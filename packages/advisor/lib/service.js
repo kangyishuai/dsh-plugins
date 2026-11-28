@@ -40,6 +40,7 @@ import {
 import { createLedger } from "./ledger.js";
 import { FALLBACK, loadMessagesSync, pickLanguage } from "./messages.js";
 import { formatMoney, fromUsd } from "./money.js";
+import { resolveDataRoot } from "./paths.js";
 import { parseAdvice, summarizeAdvice, TOOL_DESCRIPTION } from "./prompt.js";
 import { pairingCheck, resolveRoute } from "./route.js";
 import {
@@ -82,26 +83,6 @@ function declareRemote(Proto, method) {
     throw new Error(`advisor: cannot declare Remote method ${method}`);
   }
   initializers[0].call(Object.create(Proto.prototype));
-}
-
-/**
- * 数据根：config.dataRoot > $DSH_HOME > ~/.dsh。
- * @param {any} config
- * @returns {string}
- */
-export function resolveDataRoot(config) {
-  if (config && typeof config.dataRoot === "string" && config.dataRoot.trim() !== "") {
-    return config.dataRoot;
-  }
-  const fromEnv = process.env.DSH_HOME;
-  if (typeof fromEnv === "string" && fromEnv.trim() !== "") return fromEnv;
-  return joinHome();
-}
-
-/** @returns {string} */
-function joinHome() {
-  const env = process.env.HOME ?? process.env.USERPROFILE ?? "";
-  return env === "" ? ".dsh" : `${env}/.dsh`;
 }
 
 /**
