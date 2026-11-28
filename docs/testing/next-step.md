@@ -194,7 +194,7 @@ pnpm verify                          # 仓库门禁（含单测、规范、文�
 | 子代理与会话状态   | `origin === "subagent"` 或 `delegationDepth > 0` 的会话跳过；会话不 live 时跳过。                                                                                                                                                                                                                                                                                                                                                                                   |
 | 投影折叠           | card + decision + reveal 记录折叠成 `{ cards, decisions, reveals }`；`turn` 是 key；旧记录（无 `value`/`shown`）读成 `shown:true / value:"must"`；`resolveVisibility` 覆盖「显示 × 揭示 × 决策 × 是否最新轮」全组合。                                                                                                                                                                                                                                               |
 | RPC                | `act` 返回 `stale` / `missing` / `disabled` / `error` 的优先级；`act` 只写 decision 并回按钮文本，**不发送**；`generateNow` 只对「最近一个已完成回合」生效（`no-turn` / `stale` / `exists` / `inflight` / `budget` / `disabled`），`force` 时忽略 `needed=false`；`dismiss`、`settings`、`updateSettings`、`diagnostics`（含 `lastSkip` / `skippedByModel`）形状。                                                                                                  |
-| 设置 v3            | `cardThreshold` 只认三值（非法回落 `could`）、`telemetry` 只认布尔、预算默认 **60**；迁移只改「恰好等于旧默认值」的字段：v1 的 30 → 60、v2 的 120 → 60，显式 `schemaVersion:2/3` 的 30 / 45 / 120（非旧默认值）不动；读取不凭空建文件。                                                                                                                                                                                                                             |
+| 设置 v4            | `cardThreshold` 只认三值（非法回落 `could`）、`telemetry` 只认布尔、卡片预算默认 **60**、输出预算默认 **2000**、生成超时默认 **45s**；迁移只改「恰好等于旧默认值」的字段：v1 的 30 → 60、v2 的 120 → 60、v3 的 500 → 2000 与 20000 → 45000；显式非默认值不动；读取不凭空建文件。                                                                                                                                                                                    |
 | 客户端纯函数       | 只对最后一轮渲染可交互卡；有 decision 即只读并回显被点那一粒（`decision.index` → `label`）；ghost 显示条件（ghost 开、草稿空、无附件/`@`/`/`、`phase === "plain"`、空闲）；草稿非空时胶囊禁用；`⌘↵` 只在「输入干净 + 空闲 + 卡片可交互」时接管；关闭总开关时依赖设置项不渲染。                                                                                                                                                                                      |
 | 旧卡折叠           | `test/client-card-collapse.test.js`：`state="readonly"` 的卡必须折叠成一行（`data-next-step-collapsed`，只有摘要首句、无提问/胶囊/✕，完整摘要在 `title`）；可交互卡与已决策卡不折叠；`firstSentenceOf` 的截断/压空白/上限。                                                                                                                                                                                                                                         |
 | 预算升级可观测     | `test/diagnostics-budget-escalations.test.js`：真实 `client.js` 的 `diagnosticsText()` 必须渲染「预算升级：N 次」（老宿主缺字段按 0、脏值不显示 NaN），行序在计数摘要之后；中英文案（内联字典 + `locale/*.json`）一致；`countBudgetEscalation` 口径 = 每次生成最多 +1。                                                                                                                                                                                             |
@@ -205,7 +205,7 @@ pnpm verify                          # 仓库门禁（含单测、规范、文�
 
 **时序用例用假时钟，不要用 `sleep` 猜时序**：`test/client-retry-feedback.test.js` 的 grace /
 `generateState` 轮询 / 客户端超时，以及 `test/settings-save-status.test.js` 的「已保存」复位窗口，都走
-`setTimeout` + `Date.now()`（线上 2.5s / 2s / 30–60s / 2.5s，测试里缩短成 5ms / 10ms / 40ms / 300ms）。
+`setTimeout` + `Date.now()`（线上 2.5s / 2s / 50–130s / 2.5s，测试里缩短成 5ms / 10ms / 40ms / 300ms）。
 这两个文件共用 **`test/helpers/clock.js`**：`installClock()` 接管 `setTimeout` / `clearTimeout` /
 `Date.now`，由 `waitFor()` 一步一步推进假时间并断言「等到目标状态」，**没有真实 sleep**。原因是
 2026-11-28 复审记录的已知 flake：并行全仓测试（`pnpm verify` 里 8 包并发、机器负载高）时真实定时器会被
@@ -542,7 +542,7 @@ v0.4 把「这一轮为什么没出卡」变成可查的数据，所以测试要
 | 首屏只有 3 行（2 开关 + 档位三选一），其余折叠                        | 设置页按 §7.2 收敛，且**档位不是隐藏开关**                                                      |
 | 「更多设置」展开后 4 开关 + 预算 + 暂停 + 诊断 + 回顾                 | 渐进披露没有把功能藏丢                                                                          |
 | 档位切「严格」→ 文件 `cardThreshold=must`；切回「平衡」→ `could`      | UI ↔ RPC ↔ 磁盘闭环                                                                             |
-| 设置文件带 `schemaVersion=3`、预算 60                                 | v3 契约与迁移结果（AUD-NS-02：默认 120 → 60）                                                   |
+| 设置文件带 `schemaVersion=4`、预算 2000、超时 45s、卡片预算 60        | v4 契约与迁移结果（AUD-NS-02：默认 120 → 60；v4：500→2000、20s→45s）                            |
 | `events.jsonl` 存在且第一条是 `meta`（`scheme` + `tier`）             | 采集起算点先于一切事件                                                                          |
 | 每个合格回合都有 `turn` 行（`gate` / `sid` / `feat` 齐全）            | **没出卡的回合也留痕**（这是复盘的地基）                                                        |
 | 出过的卡带 `cand.value` / `cand.shown` / `latencyMs` / `model`        | 三档判定与耗时可用于分组                                                                        |
@@ -669,7 +669,7 @@ ls ~/.dsh/next-step/report-*.md
 「pv4 形态（78 空 + 24 格式）拆 byDetail」「pv3 形态（2 空 + 17 格式）两条判读都不触发」
 「非空格式失败仍走 schema-failures」「renderMarkdown 归因段」四条。同批小修：
 
-- **F-2 补生成小回归**：被取代的旧生成现在会跑到 20s，用户此时点「补生成」不再拿到 `inflight`——
+- **F-2 补生成小回归**：被取代的旧生成现在会跑到 45s，用户此时点「补生成」不再拿到 `inflight`——
   在途的是别的回合或已 superseded 时先取消再生成；只有「本次回合且未被取代」才等。
   纯判断 `inflightBlocksGenerateNow()` + `test/inflight.test.js` 单测。
 - **F-6 折叠首句**：`firstSentenceOf` 补英文 `.`（后接空白/结尾才切，不吃 `v0.5.0`）；测试见
@@ -758,11 +758,11 @@ ls ~/.dsh/next-step/report-*.md
 
 ### 9.2 修法
 
-| 层          | 改动                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| host 纯逻辑 | 新增 `lib/generate-status.js`：每会话记录最近一次**已结束**的生成 `{turn, ok, reason, detail, at}`（成功也记，供客户端清掉旧失败；FIFO 上限 64；detail 截断 240 字）。`writeCardFor` 包一层 `generateCardFor`，在**唯一出口**记录结局；所有失败分支统一带 `reason` + `detail`（schema 的 `json:empty`、宿主错误消息、`generation timeout after 20s` 等），超时/取消的 reason 从笼统的 `aborted` 细分为 `timeout` / `cancelled`。                                                                       |
-| host RPC    | 新增**只读** `nextStep/generateState`（`{ inflight, turn, last }`）与 `nextStep/cancelGenerate`（客户端超时兜底：取消该会话在途生成，返回 `{cancelled}`）。`generateNow` 的失败返回继续带 `reason` 并新增 `detail`；`inflight` 也带 detail。两者都不写会话日志、不写 decision。                                                                                                                                                                                                                        |
-| client      | 补生成入口变成四态状态机 `idle / loading / waiting / error`：挂载时查一次 `generateState`（自动生成失败或刷新后 → 直接「重试 + 一行原因」；同回合在途 → 等待态）；`waiting` 每 2 秒轮询，后台失败转 error、成功则随投影出卡；失败显示一行原因摘要 + 「查看详情」展开 detail；按钮文案「重试」。客户端超时 = `clamp(服务端 timeoutMs + 5s, 30s, 60s)`，超时**先调 `cancelGenerate` 再结束 loading**，显示「生成超时，可重试」。换轮次/换会话会重置状态并作废晚到的 RPC 回执；旧宿主缺新方法时静默降级。 |
+| 层          | 改动                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| host 纯逻辑 | 新增 `lib/generate-status.js`：每会话记录最近一次**已结束**的生成 `{turn, ok, reason, detail, at}`（成功也记，供客户端清掉旧失败；FIFO 上限 64；detail 截断 240 字）。`writeCardFor` 包一层 `generateCardFor`，在**唯一出口**记录结局；所有失败分支统一带 `reason` + `detail`（schema 的 `json:empty`、宿主错误消息、`generation timeout after 20s` 等），超时/取消的 reason 从笼统的 `aborted` 细分为 `timeout` / `cancelled`。                                                                        |
+| host RPC    | 新增**只读** `nextStep/generateState`（`{ inflight, turn, last }`）与 `nextStep/cancelGenerate`（客户端超时兜底：取消该会话在途生成，返回 `{cancelled}`）。`generateNow` 的失败返回继续带 `reason` 并新增 `detail`；`inflight` 也带 detail。两者都不写会话日志、不写 decision。                                                                                                                                                                                                                         |
+| client      | 补生成入口变成四态状态机 `idle / loading / waiting / error`：挂载时查一次 `generateState`（自动生成失败或刷新后 → 直接「重试 + 一行原因」；同回合在途 → 等待态）；`waiting` 每 2 秒轮询，后台失败转 error、成功则随投影出卡；失败显示一行原因摘要 + 「查看详情」展开 detail；按钮文案「重试」。客户端超时 = `clamp(服务端 timeoutMs + 5s, 30s, 130s)`，超时**先调 `cancelGenerate` 再结束 loading**，显示「生成超时，可重试」。换轮次/换会话会重置状态并作废晚到的 RPC 回执；旧宿主缺新方法时静默降级。 |
 
 ### 9.3 先红后绿与变异证据
 
@@ -777,7 +777,7 @@ ls ~/.dsh/next-step/report-*.md
 
 ### 9.4 口径与未验证项
 
-- 服务端仍有自己的生成超时（默认 20 秒，设置可调 3–120 秒）；客户端兜底（30–60 秒）只在 RPC 自身挂住时
+- 服务端仍有自己的生成超时（默认 45 秒，设置文件可调 3–120 秒）；客户端兜底（50–130 秒）只在 RPC 自身挂住时
   触发，且会**取消服务端在途生成**，所以默认路径下不会出现「UI 结束、后台还在跑」。
 - `inflight` 语义变化：它不再作为用户可见的错误，而是「后台仍在生成」的等待信号；等待结束后由
   `generateState.last` 决定「出卡 / 重试 + 原因」。

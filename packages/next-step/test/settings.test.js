@@ -10,6 +10,8 @@ import {
   DEFAULT_SETTINGS,
   LEGACY_MAX_CARDS,
   LEGACY_MAX_CARDS_V2,
+  LEGACY_MAX_TOKENS,
+  LEGACY_TIMEOUT_MS,
   loadSettings,
   loadSettingsWithMeta,
   migrateSettings,
@@ -491,8 +493,10 @@ test("默认值：档位平衡、采集开、schemaVersion 与常量一致、预
   assert.equal(settings.cardThreshold, "could", "默认档位应为平衡（could）");
   assert.equal(settings.telemetry, true, "采集默认开");
   assert.equal(settings.schemaVersion, SETTINGS_SCHEMA_VERSION);
-  assert.equal(SETTINGS_SCHEMA_VERSION, 3, "设置结构升到 v3（预算默认值迁移）");
+  assert.equal(SETTINGS_SCHEMA_VERSION, 4, "设置结构升到 v4（预算/超时默认值迁移）");
   assert.equal(settings.maxCardsPerSession, 60);
+  assert.equal(settings.maxTokens, 2000, "推理模型需要 2000 才不容易只出推理块");
+  assert.equal(settings.timeoutMs, 45000, "20s 对推理模型偏紧，默认 45s");
 });
 
 test("cardThreshold 只接受三个枚举值，非法值回落默认档位", () => {
@@ -543,7 +547,7 @@ test("migrateSettings：v2 文件里恰好是 v2 旧默认 120 → 60", () => {
     schemaVersion: 2,
     maxCardsPerSession: LEGACY_MAX_CARDS_V2,
   });
-  assert.equal(migrated, true, "v2 → v3 需要写回一次");
+  assert.equal(migrated, true, "v2 → v4 需要写回一次");
   assert.equal(settings.maxCardsPerSession, 60, "等于 v2 旧默认（120）时跟着新默认走");
   assert.equal(settings.schemaVersion, SETTINGS_SCHEMA_VERSION);
 });
@@ -555,13 +559,49 @@ test("migrateSettings：v2 文件里用户自己设的数字（30 / 45）不动"
   assert.equal(fortyFive.settings.maxCardsPerSession, 45);
 });
 
-test("migrateSettings：已是 v3 的文件里 120 是用户显式选择，不再迁移", () => {
+test("migrateSettings：已是当前版本的文件里 120 是用户显式选择，不再迁移", () => {
   const { settings, migrated } = migrateSettings({
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     maxCardsPerSession: 120,
   });
   assert.equal(migrated, false);
   assert.equal(settings.maxCardsPerSession, 120);
+});
+
+test("migrateSettings：v3 文件里的旧默认 500/20000 → 2000/45000", () => {
+  const { settings, migrated } = migrateSettings({
+    schemaVersion: 3,
+    enabled: true,
+    maxTokens: LEGACY_MAX_TOKENS,
+    timeoutMs: LEGACY_TIMEOUT_MS,
+  });
+  assert.equal(migrated, true, "v3 → v4 需要写回一次");
+  assert.equal(settings.maxTokens, 2000);
+  assert.equal(settings.timeoutMs, 45000);
+  assert.equal(settings.schemaVersion, SETTINGS_SCHEMA_VERSION);
+});
+
+test("migrateSettings：v3 文件里用户显式改过的预算/超时不动", () => {
+  const { settings } = migrateSettings({
+    schemaVersion: 3,
+    maxTokens: 800,
+    timeoutMs: 30000,
+  });
+  assert.equal(settings.maxTokens, 800, "显式预算不该被迁移");
+  assert.equal(settings.timeoutMs, 30000, "显式超时不该被迁移");
+});
+
+test("migrateSettings：v1/v2 文件里的旧默认预算/超时也迁移", () => {
+  const v1 = migrateSettings({ maxTokens: LEGACY_MAX_TOKENS, timeoutMs: LEGACY_TIMEOUT_MS });
+  assert.equal(v1.settings.maxTokens, 2000);
+  assert.equal(v1.settings.timeoutMs, 45000);
+  const v2 = migrateSettings({
+    schemaVersion: 2,
+    maxTokens: LEGACY_MAX_TOKENS,
+    timeoutMs: LEGACY_TIMEOUT_MS,
+  });
+  assert.equal(v2.settings.maxTokens, 2000);
+  assert.equal(v2.settings.timeoutMs, 45000);
 });
 
 test("migrateSettings：非法输入不抛错，返回默认值", () => {

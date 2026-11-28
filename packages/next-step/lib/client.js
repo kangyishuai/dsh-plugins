@@ -35,8 +35,8 @@ window.__ModuleLoader__.load({
      * 补生成 / 等待 / 客户端超时的时序（**单测出口 `__test.timings` 会改它**，线上永远是下面这组）。
      * - `retryGraceMs`：没出卡时等多久再露出补生成按钮（给自动生成留窗口，避免闪一下）。
      * - `pollIntervalMs`：后台还有生成在跑时，隔多久查一次 `generateState`（不把 inflight 当永久态）。
-     * - 客户端超时 = `clamp(服务端 timeoutMs + margin, floor, ceil)`：服务端默认 20s → 30s，
-     *   用户把服务端超时调到 50s/120s 时 → 55s/60s。超过就结束 loading，并**取消服务端在途生成**
+     * - 客户端超时 = `clamp(服务端 timeoutMs + margin, floor, ceil)`：服务端默认 45s → 50s，
+     *   用户把服务端超时调到 120s 时 → 125s（上限 130s）。超过就结束 loading，并**取消服务端在途生成**
      *   （不能 UI 说超时、后台还在跑），然后显示「生成超时，可重试」。
      */
     let TIMINGS = {
@@ -44,7 +44,7 @@ window.__ModuleLoader__.load({
       pollIntervalMs: 2000,
       clientTimeoutMarginMs: 5000,
       clientTimeoutFloorMs: 30000,
-      clientTimeoutCeilMs: 60000,
+      clientTimeoutCeilMs: 130000,
       // 设置分节「已保存」短暂态保留时长（[plugin-conventions §7.2.6]）；单测把它改短。
       settingsSaveResetMs: 2500,
     };

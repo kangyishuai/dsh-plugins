@@ -999,7 +999,7 @@ const main = async () => {
         /** @type {any[]} */
         let deepCards = [];
         let deepGenerated = false;
-        const cardDeadline = Date.now() + 30000;
+        const cardDeadline = Date.now() + 60000;
         while (Date.now() < cardDeadline) {
           deepCards = await cardsNow(cdp);
           if (deepCards.some((c) => c.state === "interactive")) break;
