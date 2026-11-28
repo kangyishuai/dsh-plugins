@@ -4,10 +4,10 @@
 // 先用带原子写的 JSON 仓储，把 schema 版本与迁移握在自己手里；M2 再评估迁到 storageDomain
 // （届时用同一套 spec 形状，迁移点集中在 load/save 两处）。
 
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-
 import { BUDGET_FIELDS, DEFAULT_BUDGET } from "./budget.js";
+import { writeFileAtomicSync } from "./fs-atomic.js";
 import { mergeArtifactRefs, normalizeArtifactRef } from "./library.js";
 import { DEFAULT_NOTIFY_PREFS } from "./notify.js";
 import { REPLAY_EVENT_CAP, THREAD_STATES } from "./overview.js";
@@ -711,11 +711,9 @@ export class ProjectStore {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    mkdirSync(dirname(this.file), { recursive: true });
-    const tmp = `${this.file}.tmp-${this.now()}`;
-    // 紧凑 JSON：pretty 版本实测大 57%（2.36MB 时单次写 6ms），落盘体积/耗时都是纯浪费
-    writeFileSync(tmp, `${JSON.stringify(this.state)}\n`, { mode: 0o600 });
-    renameSync(tmp, this.file);
+    // 紧凑 JSON：pretty 版本实测大 57%（2.36MB 时单次写 6ms），落盘体积/耗时都是纯浪费。
+    // 原子写原语见 ./fs-atomic.js（唯一临时名 + rename + 失败清理）。
+    writeFileAtomicSync(this.file, `${JSON.stringify(this.state)}\n`, { mode: 0o600 });
     this.lastSaveError = "";
     return this;
   }
