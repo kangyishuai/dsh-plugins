@@ -85,3 +85,50 @@ next-step 279 / casefile 285 / session-rewind 303 / projects 840，全绿。
 - **P8 / W5 / A5（小件清理）**：死 RPC（advisor 4 个、projects 6 个）、死导出、
   rewind 的 `summarizeFiles`（在同步 getter 里返回 async，rejection 会逃出 try/catch）。
   这类「纯删除」风险最低，适合与工具链任务并行。
+
+## 第 2 轮（2026-11-29）
+
+**目标**：C-2 原子写——三个审计各自独立修过一遍的同一个 bug 类，符合 [ADR 0025](../adr/0025-shared-code-boundary.md)
+的锁定门槛（同一实现 ≥ 2 份、同一 bug ≥ 2 次）。
+
+### 做了什么
+
+1. **`atomic-write` 概念归一**（[cross-cutting.md](cross-cutting.md)）：8 份实现 / 4 种策略 → 一份规范副本，
+   每个包 `lib/fs-atomic.js` 逐字节相同；块内含 async + sync 两种（casefile 的 store 与 projects 的 save
+   是同步路径）、`isTempSibling()`（认历史命名的残骸，升级后老文件也能被体检列出）、可注入的 `fs` 端口
+   （session-rewind 用它模拟 ENOSPC/EACCES）。
+2. **防回流**：ARCH007 增加「每个包必须有 `lib/fs-atomic.js` 并导出 `writeFileAtomic`」，
+   ARCH008 增加 `atomic-write` 逐字节锁，**新增 ARCH010**：`.tmp` 字面量只许出现在 `fs-atomic.js`。
+3. **修掉的真实缺陷**（不是风格问题）：
+   - 固定临时名并发互踩：session-delete 的 journal / receipts / preferences、next-step settings、
+     projects store 的时间戳命名、advisor settings（后者还绕过了自家 `fs-atomic`）；
+   - session-delete 回收站 meta 之前是裸 `writeFile`，崩溃会留下「有 data 无 meta」的条目 → 原子写；
+   - 删掉只写不读的 `<trash>/.history`（恢复动作本来就有 audit 记录）。
+4. **行为对照测试只写一份**：`scripts/test/atomic-write-conformance.test.js` 对 8 份副本跑同一组断言
+   （并发写入、mode 保留、失败不改目标、临时文件识别、JSON 格式），并额外断言副本与文档一致。
+
+### 验证
+
+```bash
+node scripts/check-architecture.mjs            # 467 个源文件，含 ARCH010
+node --test scripts/test/atomic-write-conformance.test.js   # 10 pass（8 份副本各一轮）
+pnpm verify                                    # 全绿
+```
+
+单测计数：btw 125 / session-delete 140 / advisor 238 / artifacts 103 / next-step 281 /
+casefile 288 / session-rewind 303 / projects 840。
+
+### 学到的 / 坑
+
+- 「规范副本」的代码块必须**自包含且可注入**：rewind 的文件引擎靠注入 fs 模拟磁盘错误，
+  直接把 `node:fs/promises` 写死会毁掉它的失败路径测试，所以块留了 `options.fs` 端口。
+- 测试里「制造写入失败」的手法依赖临时文件名（造一个 `<file>.tmp` 目录）。临时名变成唯一之后
+  这种注入失效，改成「把目标文件换成目录让 rename 失败」——反而更贴近真实故障。
+- 一个包原有的「独占创建版本文件」（artifacts 的 `open(..., "wx")` + 占位）不是原子写，
+  是**版本抢占**语义：把它放进 `fs-atomic.js` 作为包内专属原语（临时名知识仍集中），没有强行统一。
+
+### 下一步
+
+- **C-2b 进程内写串行化**：4 套机制，只有「读-改-写」需要排队；先确认哪些调用点真的会丢更新。
+- **T2/T3 工具链收敛**（−2.4k 行，纯删除）：需要一次 GUI 冒烟验证，排在有桌面环境时做。
+- **纯删除小件**：advisor 4 个 / projects 6 个零调用 RPC、53 个多余导出、rewind 死接口（D7/W5/A5）。

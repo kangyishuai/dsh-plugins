@@ -75,6 +75,127 @@ export function resolveDataRoot(config, env = process.env, home = homedir()) {
 
 <!-- canonical:end data-root -->
 
+## atomic-write：原子写文件
+
+同一个文件被并发写时，最常见的两个 bug 都在这一层：**「读全文再覆盖」会丢数据**、
+**固定 .tmp 名会互相截断**。历史上这条逻辑有 8 份实现、4 种策略，三个包在三次独立审计里
+各自修了一遍同名的 bug（artifacts AUD-ARTIFACTS-02、btw AUD-BTW-05、casefile AUD-CASEFILE-07），
+所以它符合 [ADR 0025](../adr/0025-shared-code-boundary.md) 的锁定门槛。
+
+不变量：
+
+- 临时文件与目标**同目录**（跨文件系统的 rename 不是原子的），名字带 pid + 进程内自增序号 + 随机后缀。
+- 失败要清理临时文件，并且**不掩盖原始错误**。
+- 目标文件只会是「旧内容」或「新内容」，不会有半截。
+- 落盘前自动建父目录（调用方不必重复 mkdir）。
+- 小 JSON 文件用 `writeJsonAtomic`（两空格缩进 + 结尾换行）；**大文件自己 `JSON.stringify`**
+  后走 `writeFileAtomic`——缩进会把 2 MB 的文件放大 57%（projects 实测）。
+- 同步版只给已有的同步写路径用（casefile 的 store、projects 的 save）；新代码不要引入同步 IO。
+
+副本位置：每个包的 `lib/fs-atomic.js`。**包内其他文件不允许出现 `.tmp` 字面量**（ARCH010）——
+临时名的知识只属于这个模块；识别残留用 `isTempSibling()`，它会同时认历史命名的残骸。
+
+<!-- canonical:start atomic-write -->
+
+```js
+/** 临时文件序号：同一进程内自增，保证同毫秒/同文件的两次写不会撞名。 */
+let tempCounter = 0;
+
+/**
+ * 同目录唯一临时文件路径：`<file>.<pid>-<n>-<hex>.tmp`。
+ * 必须与目标同目录——`rename` 只有同文件系统内才原子。对外不导出：临时名的知识只属于本模块，
+ * 识别残留用 `isTempSibling()`。
+ * @param {string} file
+ * @returns {string}
+ */
+function tempSiblingPath(file) {
+  tempCounter += 1;
+  return `${file}.${process.pid}-${tempCounter}-${randomBytes(4).toString("hex")}.tmp`;
+}
+
+/**
+ * 这个文件名是不是原子写留下的临时文件（崩溃在 rename 之前）。
+ * 同时认历史命名的残骸（`<file>.tmp` 与 `<file>.tmp-<…>`），升级后老的也能被体检列出来。
+ * @param {string} name
+ * @returns {boolean}
+ */
+export function isTempSibling(name) {
+  return name.endsWith(".tmp") || name.includes(".tmp-");
+}
+
+/**
+ * 原子替换整份文件：先写同目录唯一临时文件，再 `rename`。
+ * 崩溃最多留下一个临时文件；目标文件要么是旧内容、要么是新内容，不会有半截。
+ * @param {string} file
+ * @param {string | Uint8Array} data
+ * @param {{ mode?: number, fs?: typeof nodeFs }} [options] `mode` 在 rename 前应用；
+ *   `fs` 可注入（测试用，必须是 `node:fs/promises` 的形状）
+ * @returns {Promise<void>}
+ */
+export async function writeFileAtomic(file, data, options = {}) {
+  const io = options.fs ?? nodeFs;
+  const temp = tempSiblingPath(file);
+  await io.mkdir(dirname(file), { recursive: true });
+  try {
+    await io.writeFile(temp, data);
+    if (typeof options.mode === "number") await io.chmod(temp, options.mode);
+    await io.rename(temp, file);
+  } catch (error) {
+    // 清理失败不该掩盖原始错误；残留的临时文件可被 isTempSibling 识别。
+    await io.rm(temp, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
+/**
+ * `writeFileAtomic` 的同步版本（只给已有的同步写路径用，新代码不要引入同步 IO）。
+ * @param {string} file
+ * @param {string | Uint8Array} data
+ * @param {{ mode?: number }} [options]
+ * @returns {void}
+ */
+export function writeFileAtomicSync(file, data, options = {}) {
+  const temp = tempSiblingPath(file);
+  mkdirSync(dirname(file), { recursive: true });
+  try {
+    writeFileSync(temp, data);
+    if (typeof options.mode === "number") chmodSync(temp, options.mode);
+    renameSync(temp, file);
+  } catch (error) {
+    try {
+      rmSync(temp, { force: true });
+    } catch {
+      // 同 async 版：清理失败不掩盖原始错误
+    }
+    throw error;
+  }
+}
+
+/**
+ * 原子写一份「整份替换」的小 JSON（设置、元数据、manifest）：两空格缩进 + 结尾换行。
+ * 大文件（>100 KB 量级）自己 `JSON.stringify` 后走 `writeFileAtomic`——缩进会显著放大体积。
+ * @param {string} file
+ * @param {unknown} value
+ * @param {{ mode?: number, fs?: typeof nodeFs }} [options]
+ * @returns {Promise<void>}
+ */
+export function writeJsonAtomic(file, value, options = {}) {
+  return writeFileAtomic(file, `${JSON.stringify(value, null, 2)}\n`, options);
+}
+
+/**
+ * @param {string} file
+ * @param {unknown} value
+ * @param {{ mode?: number }} [options]
+ * @returns {void}
+ */
+export function writeJsonAtomicSync(file, value, options = {}) {
+  writeFileAtomicSync(file, `${JSON.stringify(value, null, 2)}\n`, options);
+}
+```
+
+<!-- canonical:end atomic-write -->
+
 ## host-profile-dir：宿主配置目录
 
 读宿主自己的文件（例如 `cordis.patch.yml`）时用 `join(homedir(), ".dsh")` 推导，
@@ -85,21 +206,22 @@ export function resolveDataRoot(config, env = process.env, home = homedir()) {
 
 2026-11-29 审计的结论（三个包 + rewind 的 trash/audit/原子写逐项对比）：
 
-- **值得锁的原语**（纯函数、无状态，逐字节副本安全）：原子写、审计记录字段规格、设置 schema 与迁移。
+- **值得锁的原语**（纯函数、无状态，逐字节副本安全）：原子写（已完成，见上）、
+  审计记录字段规格、设置 schema 与迁移、进程内写串行化。
 - **不值得锁的状态机**：trash 的「回收单位 / 身份键 / 恢复目标 / 崩溃模型 / 保留策略」在三个包里
   语义确实不同（会话目录 vs 工件目录 vs 文件集合；journal+refs vs 无 vs manifest+rescue；
   无保留策略 vs 无 vs 20 op / 30 天 / 1 GiB）。统一状态机会过拟合，且与 ARCH001（包隔离）冲突。
   trash 只**对齐不变量**：命名、entry meta schema、目标已存在时拒绝覆盖、未知条目保留并告警、
   purge 必须给影响面 + `dryRun`。
-- **已知的具体缺陷**（不是风格问题，会真丢数据）：固定 `.tmp` 名在并发写时互相踩
-  （session-delete 的 journal / receipts / preferences，advisor 的 settings）；
-  `trash.js` 写 meta 用裸 `writeFile`，崩溃会留下「有 data 无 meta」的条目；
-  btw 的 `settingsPath` 绕过本包 `paths.js`。
+- 原子写落地后顺带修掉的缺陷：固定 `.tmp` 名并发互踩（session-delete 的 journal / receipts /
+  preferences、next-step settings、projects store 的时间戳命名、advisor settings）、
+  session-delete 回收站 meta 裸写留下的「有 data 无 meta」条目、只写不读的 `.history`。
 
-| 概念       | 现状（已核实）                                                                                                                                                              | 要锁什么                                                                    | 顺序              |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ----------------- |
-| 原子写文件 | **8 份实现 / 4 种策略**：固定 `.tmp`（journal、receipts、preferences、advisor settings）、随机后缀（btw settings/history、artifacts store）、`O_EXCL` 版本抢占、rewind 自建 | 一份规格：唯一临时名 + rename + 失败清理 + 是否 fsync；先修固定 `.tmp` 撞名 | C-2               |
-| 审计记录   | 3 种形状、3 种持久性（持久 JSONL / 仅 `ctx.logger` / 无上限无队列）。**先定「落盘还是 logger」**（产品决策 B-5）                                                            | 字段规格 + 脱敏 + 追加原子性                                                | C-4（阻塞于 B-5） |
-| 回收站     | 3 套语义不同（见上）；共享的只有 rename、拒绝覆盖、未知条目保留                                                                                                             | 只锁不变量清单，不锁实现                                                    | C-3               |
-| 设置持久化 | 4 份，两种交互形态（自动保存 vs 显式保存）、两种 schema 版本策略                                                                                                            | 文件名、`schemaVersion` 迁移、保存回执、写串行化                            | C-5               |
-| 目录布局   | 数据根已锁；**插件子目录仍分散**：session-delete 的 journal/audit/receipts/prefs 各拼一处、artifacts 的目录在 store 内部拼、btw 的 settingsPath 绕过 paths.js               | 每包 `paths.js` 拥有全部子目录名（纯布局，不跨包锁）                        | C-6               |
+| 概念           | 现状（已核实）                                                                                                                                                | 要锁什么                                                            | 顺序              |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------- |
+| 原子写文件     | 8 份实现 / 4 种策略 → **已收敛为 `atomic-write` 规范副本**（ARCH008 + ARCH010 防回流）                                                                        | 完成                                                                | C-2 ✅            |
+| 进程内写串行化 | 4 套（advisor per-path 队列、btw per-file 队列、artifacts per-id 锁、casefile `withLock`）；读-改-写在没排队的地方会丢更新                                    | 一份 `serializeByPath` 规格；先看哪个包真的需要（只有读-改-写需要） | C-2b              |
+| 审计记录       | 3 种形状、3 种持久性（持久 JSONL / 仅 `ctx.logger` / 无上限无队列）。**先定「落盘还是 logger」**（产品决策 B-5）                                              | 字段规格 + 脱敏 + 追加原子性                                        | C-4（阻塞于 B-5） |
+| 回收站         | 3 套语义不同（见上）；共享的只有 rename、拒绝覆盖、未知条目保留                                                                                               | 只锁不变量清单，不锁实现                                            | C-3               |
+| 设置持久化     | 4 份，两种交互形态（自动保存 vs 显式保存）、两种 schema 版本策略                                                                                              | 文件名、`schemaVersion` 迁移、保存回执、写串行化                    | C-5               |
+| 目录布局       | 数据根已锁；**插件子目录仍分散**：session-delete 的 journal/audit/receipts/prefs 各拼一处、artifacts 的目录在 store 内部拼、btw 的 settingsPath 绕过 paths.js | 每包 `paths.js` 拥有全部子目录名（纯布局，不跨包锁）                | C-6               |

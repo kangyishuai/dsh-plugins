@@ -44,6 +44,16 @@ export function resolveDataRoot(config, env = process.env, home = homedir()) {
 \`\`\`
 
 <!-- canonical:end data-root -->
+
+<!-- canonical:start atomic-write -->
+
+\`\`\`js
+export async function writeFileAtomic(file) {
+  return file;
+}
+\`\`\`
+
+<!-- canonical:end atomic-write -->
 `;
 
 function pathsFile() {
@@ -56,6 +66,21 @@ export function resolveDataRoot(config, env = process.env, home = homedir()) {
   return resolve(home, ".dsh");
 }
 // <<< canonical:end data-root
+`;
+}
+
+/** 最小 fs-atomic.js（marker + 一个导出），用于规则判定。 */
+const FS_ATOMIC_BLOCK = `export async function writeFileAtomic(file) {
+  return file;
+}`;
+
+/** @param {string} [body] */
+function fsAtomicFile(body = FS_ATOMIC_BLOCK) {
+  return `// @ts-check
+
+// >>> canonical:start atomic-write
+${body}
+// <<< canonical:end atomic-write
 `;
 }
 
@@ -102,10 +127,12 @@ test("canonical 块：文档围栏与文件标记都能抽出，规范化忽略�
 test("ARCH001 跨包相对引用报错，包内引用放行", () => {
   const fx = fixture({
     "packages/one/lib/paths.js": pathsFile(),
+    "packages/one/lib/fs-atomic.js": fsAtomicFile(),
     "packages/one/lib/a.js":
       'import { x } from "./b.js";\nimport { y } from "../../two/lib/c.js";\n',
     "packages/one/lib/b.js": "export const x = 1;\n",
     "packages/two/lib/paths.js": pathsFile(),
+    "packages/two/lib/fs-atomic.js": fsAtomicFile(),
     "packages/two/lib/c.js": "export const y = 1;\n",
   });
   try {
@@ -120,6 +147,7 @@ test("ARCH001 跨包相对引用报错，包内引用放行", () => {
 test("ARCH002 只允许 node: / 宿主 seam / react", () => {
   const fx = fixture({
     "packages/one/lib/paths.js": pathsFile(),
+    "packages/one/lib/fs-atomic.js": fsAtomicFile(),
     "packages/one/lib/a.js":
       'import lodash from "lodash";\nimport { x } from "@deepseek-ai/dsh-tools";\n',
   });
@@ -135,6 +163,7 @@ test("ARCH002 只允许 node: / 宿主 seam / react", () => {
 test("ARCH003 host 半不许引用 client 专属宿主包", () => {
   const fx = fixture({
     "packages/one/lib/paths.js": pathsFile(),
+    "packages/one/lib/fs-atomic.js": fsAtomicFile(),
     "packages/one/lib/service.js": 'import { m } from "@deepseek-ai/dsh-client-ui-primitives";\n',
     "packages/one/lib/client.js": 'require("@deepseek-ai/dsh-client-ui-primitives");\n',
   });
@@ -150,6 +179,7 @@ test("ARCH003 host 半不许引用 client 专属宿主包", () => {
 test("ARCH004 入口是叶子：内部模块不许 import index.js / client.js", () => {
   const fx = fixture({
     "packages/one/lib/paths.js": pathsFile(),
+    "packages/one/lib/fs-atomic.js": fsAtomicFile(),
     "packages/one/lib/index.js": 'import "./service.js";\n',
     "packages/one/lib/service.js": 'import "./index.js";\nimport "./client.js";\n',
   });
@@ -164,6 +194,7 @@ test("ARCH004 入口是叶子：内部模块不许 import index.js / client.js",
 test("ARCH005 只有 index.js 能 import service.js", () => {
   const fx = fixture({
     "packages/one/lib/paths.js": pathsFile(),
+    "packages/one/lib/fs-atomic.js": fsAtomicFile(),
     "packages/one/lib/index.js": 'import "./service.js";\n',
     "packages/one/lib/service.js": "export const s = 1;\n",
     "packages/one/lib/domain.js": 'import { s } from "./service.js";\n',
@@ -181,6 +212,7 @@ test("ARCH006 新文件超限报错；基线里的文件涨了也报错", () => 
   const big = `${"// x\n".repeat(2001)}`;
   const fx = fixture({
     "packages/one/lib/paths.js": pathsFile(),
+    "packages/one/lib/fs-atomic.js": fsAtomicFile(),
     "packages/one/lib/huge.js": big,
     "packages/one/lib/baselined.js": "// x\n".repeat(2001),
     "scripts/architecture-baseline.json": JSON.stringify({
@@ -200,14 +232,18 @@ test("ARCH006 新文件超限报错；基线里的文件涨了也报错", () => 
   }
 });
 
-test("ARCH007 缺 lib/paths.js 或缺 resolveDataRoot 都报错", () => {
+test("ARCH007 两个标准模块缺失或没导出规范符号都报错", () => {
   const fx = fixture({
     "packages/one/lib/index.js": "export const a = 1;\n",
     "packages/two/lib/paths.js": "export const nope = 1;\n",
+    "packages/two/lib/fs-atomic.js": "export const nope = 1;\n",
   });
   try {
     const issues = rules(fx, "ARCH007");
-    assert.equal(issues.length, 2);
+    // one：两个模块都缺；two：两个模块都在但都没导出规范符号
+    assert.equal(issues.length, 4);
+    assert.ok(issues.some((issue) => issue.message.includes("paths.js")));
+    assert.ok(issues.some((issue) => issue.message.includes("fs-atomic.js")));
   } finally {
     fx.cleanup();
   }
@@ -217,6 +253,7 @@ test("ARCH008 副本与文档不一致时报错，一致时通过", () => {
   const fx = fixture({
     "docs/architecture/cross-cutting.md": CANONICAL_DOC,
     "packages/one/lib/paths.js": pathsFile(),
+    "packages/one/lib/fs-atomic.js": fsAtomicFile(),
   });
   try {
     assert.equal(rules(fx, "ARCH008").length, 0);
@@ -233,6 +270,7 @@ test("ARCH008 副本与文档不一致时报错，一致时通过", () => {
 test("ARCH009 paths.js 之外出现 DSH_HOME 报错（注释与测试不算）", () => {
   const fx = fixture({
     "packages/one/lib/paths.js": pathsFile(),
+    "packages/one/lib/fs-atomic.js": fsAtomicFile(),
     "packages/one/lib/a.js": "// 注释里的 DSH_HOME 不算\nconst x = 1;\n",
     "packages/one/test/a.test.js": 'process.env.DSH_HOME = "/tmp";\n',
     "packages/one/lib/b.js": 'const root = process.env.DSH_HOME || "/x";\n',
@@ -241,6 +279,22 @@ test("ARCH009 paths.js 之外出现 DSH_HOME 报错（注释与测试不算）",
     const issues = rules(fx, "ARCH009");
     assert.equal(issues.length, 1);
     assert.match(issues[0].message, /b\.js/u);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("ARCH010 临时文件名只许出现在 fs-atomic.js（注释不算）", () => {
+  const fx = fixture({
+    "packages/one/lib/paths.js": pathsFile(),
+    "packages/one/lib/fs-atomic.js": fsAtomicFile(),
+    "packages/one/lib/a.js": 'const tmp = "a.tmp";\nconst doc = "// 注释里的 .tmp 不算";\n',
+    "packages/one/lib/b.js": "// 注释里提到 .tmp 是允许的\nexport const b = 1;\n",
+  });
+  try {
+    const issues = rules(fx, "ARCH010");
+    assert.equal(issues.length, 1);
+    assert.match(issues[0].message, /a\.js/u);
   } finally {
     fx.cleanup();
   }

@@ -315,12 +315,18 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
       }
     }
 
-    // ---- ARCH007 路径解析模块必须存在，且导出规范化的 resolveDataRoot ----
-    const pathsRel = posix.join(base, "lib", "paths.js");
-    if (!sources.has(pathsRel)) {
-      report("error", "ARCH007", `${base} 缺少 lib/paths.js（数据根解析的唯一位置）`);
-    } else if (!/export function resolveDataRoot\s*\(/u.test(sources.get(pathsRel) ?? "")) {
-      report("error", "ARCH007", `${pathsRel} 没有导出 resolveDataRoot`);
+    // ---- ARCH007 标准模块必须存在：数据根解析与原子写各只有一个位置 ----
+    for (const [name, symbol, why] of [
+      ["paths.js", "resolveDataRoot", "数据根解析的唯一位置"],
+      ["fs-atomic.js", "writeFileAtomic", "原子写的唯一位置"],
+    ]) {
+      const rel = posix.join(base, "lib", name);
+      const source = sources.get(rel);
+      if (source === undefined) {
+        report("error", "ARCH007", `${base} 缺少 lib/${name}（${why}）`);
+      } else if (!new RegExp(`export (?:async )?function ${symbol}\\s*\\(`, "u").test(source)) {
+        report("error", "ARCH007", `${rel} 没有导出 ${symbol}`);
+      }
     }
   }
 
@@ -331,6 +337,9 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
     /** canonical id → 必须包含它的文件（按包名推导） */
     const canonicalTargets = /** @type {Record<string, string[]>} */ ({
       "data-root": plugins.map((plugin) => posix.join("packages", plugin, "lib", "paths.js")),
+      "atomic-write": plugins.map((plugin) =>
+        posix.join("packages", plugin, "lib", "fs-atomic.js"),
+      ),
     });
     for (const [id, files] of Object.entries(canonicalTargets)) {
       const expected = canonicalFromDoc(doc, id);
@@ -340,7 +349,10 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
       }
       for (const rel of files) {
         const actual = sources.get(rel);
-        if (actual === undefined) continue;
+        if (actual === undefined) {
+          report("error", "ARCH008", `${rel} 不存在（canonical:${id} 的副本必须存在于每个包）`);
+          continue;
+        }
         const block = canonicalFromFile(actual, id);
         if (block === null) {
           report(
@@ -388,6 +400,19 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
   }
   for (const rel of Object.keys(legacySites)) {
     if (!actualSites.has(rel)) report("warn", "ARCH009", `基线里的 ${rel} 已无 DSH_HOME，删掉这条`);
+  }
+
+  // ---- ARCH010 临时文件命名的知识只属于 lib/fs-atomic.js（其余文件不许出现 .tmp 字面量） ----
+  for (const [rel, source] of sources) {
+    if (!rel.startsWith("packages/") || !rel.includes("/lib/")) continue;
+    if (posix.basename(rel) === "fs-atomic.js") continue;
+    if (stripComments(source).includes(".tmp")) {
+      report(
+        "error",
+        "ARCH010",
+        `${rel} 自己拼临时文件名：原子写走 lib/fs-atomic.js（识别残留用 isTempSibling）`,
+      );
+    }
   }
 
   // ---- ARCH006 文件体积棘轮：超限文件只能变小，新文件不许超限 ----

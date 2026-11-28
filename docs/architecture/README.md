@@ -5,14 +5,14 @@
 > 规则不是口号：能机器判定的一律写进 [`scripts/check-architecture.mjs`](../../scripts/check-architecture.mjs)，
 > 在 `pnpm verify`（= CI 的 verify）里跑。改架构规则的唯一方式是改这个脚本 + 更新本文。
 
-| 文档                                                 | 内容                                                     |
-| ---------------------------------------------------- | -------------------------------------------------------- |
-| 本文件                                               | 组成地图、模块边界、依赖方向、机器可执行的规则           |
-| [cross-cutting.md](cross-cutting.md)                 | 跨包横切概念的**唯一规格**（数据根解析等），带锁定代码块 |
-| [tasks.md](tasks.md)                                 | 优化任务池：已发现、已排序、待执行、被阻塞的事项         |
-| [progress.md](progress.md)                           | 轮次记录：每轮做了什么、验证了什么、下一步               |
-| [../adr/](../adr/README.md)                          | 架构决策记录：为什么是这样                               |
-| [../plugin-conventions.md](../plugin-conventions.md) | 插件包结构 / 命名 / UI 约定（打包层面的硬规则）          |
+| 文档                                                 | 内容                                                              |
+| ---------------------------------------------------- | ----------------------------------------------------------------- |
+| 本文件                                               | 组成地图、模块边界、依赖方向、机器可执行的规则                    |
+| [cross-cutting.md](cross-cutting.md)                 | 跨包横切概念的**唯一规格**（数据根解析 / 原子写等），带锁定代码块 |
+| [tasks.md](tasks.md)                                 | 优化任务池：已发现、已排序、待执行、被阻塞的事项                  |
+| [progress.md](progress.md)                           | 轮次记录：每轮做了什么、验证了什么、下一步                        |
+| [../adr/](../adr/README.md)                          | 架构决策记录：为什么是这样                                        |
+| [../plugin-conventions.md](../plugin-conventions.md) | 插件包结构 / 命名 / UI 约定（打包层面的硬规则）                   |
 
 ---
 
@@ -24,6 +24,7 @@ packages/<plugin>/            8 个独立发布的 npm 包，彼此零依赖
   lib/service.js              host 半接线层：Remote 声明 + 工具注册 + 编排
   lib/<domain>.js             host 半领域模块（纯逻辑、可单测、不 import 宿主 RPC 之外的东西）
   lib/paths.js                路径与数据根解析（跨包规范副本，见 cross-cutting.md）
+  lib/fs-atomic.js            原子写原语（跨包规范副本，见 cross-cutting.md）
   lib/client.js               client 半：浏览器 classic script（window.__ModuleLoader__.load）
   locale/{en,zh}.json         界面文案
   cordis.patch.yml            宿主接线（bundle patch）
@@ -81,6 +82,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | ARCH007 | 每个包必须有 `lib/paths.js` 并导出 `resolveDataRoot`                                           | 数据根在多个文件里各算一遍（已发生过 8 份 4 语义） |
 | ARCH008 | `paths.js` 里的 `canonical:data-root` 块与 [cross-cutting.md](cross-cutting.md) **逐字节相同** | 同一概念在不同包里悄悄分叉                         |
 | ARCH009 | `paths.js` 之外不许出现 `DSH_HOME`（棘轮，基线只减不增）                                       | 新代码继续自算数据根                               |
+| ARCH010 | 临时文件名（`.tmp`）的知识只属于 `lib/fs-atomic.js`                                            | 固定临时名 → 并发写互相截断（已发生过 3 次）       |
 | ARCH011 | client 半不许用 `node:` 内置模块或 `process.*`                                                 | 浏览器里直接抛 `process is not defined`            |
 
 **棘轮（ratchet）怎么用**：已知的超限文件登记在
@@ -97,6 +99,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 概念                              | 唯一权威位置                                                                        | 强制方式                           |
 | --------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------- |
 | 数据根解析                        | [cross-cutting.md](cross-cutting.md) 的块                                           | ARCH007 + ARCH008（逐字节）        |
+| 原子写文件                        | [cross-cutting.md](cross-cutting.md) 的块                                           | ARCH007 + ARCH008 + ARCH010        |
 | 宿主 seam 用法 / 类型             | `types/*.d.ts` + `docs/runtime/<版本>.md`                                           | `pnpm typecheck` + `probe:runtime` |
 | 插件打包 / 入口 / 图标 / locale   | `package.json` + `scripts/check-plugins.mjs`                                        | `pnpm check`                       |
 | 破坏性操作（trash / 确认 / 审计） | [ADR 0002](../adr/0002-destructive-operations.md)                                   | 人工评审 + 单测                    |
