@@ -12,6 +12,7 @@ import { createActions } from "./actions.js";
 import { diffCapabilities, gradeCapabilities } from "./core/manifest.js";
 import { buildProvenance, parsePackageVersion, parseReaVersion } from "./core/provenance.js";
 import { CaseStore } from "./core/store.js";
+import { casefileRoot, resolveDataRoot } from "./paths.js";
 import { buildToolDefinitions } from "./tools.js";
 
 /**
@@ -35,21 +36,6 @@ function declareRemote(Proto, method) {
     throw new Error(`casefile: cannot declare Remote method ${method}`);
   }
   initializers[0].call(Object.create(Proto.prototype));
-}
-
-/**
- * 数据根：显式配置优先；否则 `<DSH_HOME>/casefile`，再退 `~/.dsh/casefile`。
- * @param {Record<string, any> | undefined} config
- * @returns {string}
- */
-export function resolveDataRoot(config) {
-  if (config && typeof config.dataRoot === "string" && config.dataRoot.trim() !== "") {
-    return config.dataRoot;
-  }
-  const home = process.env.DSH_HOME;
-  if (typeof home === "string" && home.trim() !== "") return `${home}/casefile`;
-  const userHome = process.env.HOME ?? process.env.USERPROFILE ?? "";
-  return userHome === "" ? ".dsh/casefile" : `${userHome}/.dsh/casefile`;
 }
 
 /**
@@ -95,7 +81,7 @@ export class CasefileService extends TypertRemoteService {
     super(ctx, "casefile");
     this.config = config ?? {};
     this.logger = ctx?.logger ?? console;
-    this.dataRoot = resolveDataRoot(this.config);
+    this.dataRoot = casefileRoot(this.config);
     this.store = new CaseStore({
       dataRoot: this.dataRoot,
       logger: this.logger,
@@ -185,18 +171,14 @@ export class CasefileService extends TypertRemoteService {
    * @returns {string | null}
    */
   detectReaVersion() {
-    const paths = [
-      process.env.DSH_HOME ? join(process.env.DSH_HOME, "cordis.patch.yml") : null,
-      join(homedir(), ".dsh", "cordis.patch.yml"),
-    ].filter((item) => typeof item === "string");
-    for (const patchPath of paths) {
-      try {
-        if (!existsSync(patchPath)) continue;
+    const patchPath = join(resolveDataRoot(this.config), "cordis.patch.yml");
+    try {
+      if (existsSync(patchPath)) {
         const found = parseReaVersion(readFileSync(patchPath, "utf8"));
         if (found != null) return found;
-      } catch {
-        // 读不到就继续试下一个来源
       }
+    } catch {
+      // 读不到就继续试下一个来源
     }
     try {
       const meta = join(
