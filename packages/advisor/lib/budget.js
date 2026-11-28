@@ -10,7 +10,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { dayKey } from "./day.js";
-import { serializeByPath, writeTextAtomic } from "./fs-atomic.js";
+import { serializeByPath, writeFileAtomic } from "./fs-atomic.js";
 import { toUsd } from "./money.js";
 
 export { dayKey };
@@ -98,7 +98,7 @@ export function createBudgetPool(options) {
         costUsd: current.costUsd + Math.max(0, Number(input?.costUsd ?? 0) || 0),
       };
       try {
-        await writeTextAtomic(path, `${JSON.stringify(next, null, 2)}\n`);
+        await writeFileAtomic(path, `${JSON.stringify(next, null, 2)}\n`);
       } catch (error) {
         options.logger?.warn?.(`[advisor] 写预算池失败：${String(error)}`);
       }

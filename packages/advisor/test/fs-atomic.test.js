@@ -6,7 +6,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 
-import { appendJsonLine, serializeByPath, writeTextAtomic } from "../lib/fs-atomic.js";
+import { appendJsonLine, serializeByPath, writeFileAtomic } from "../lib/fs-atomic.js";
 
 import { cleanupTempDirs, tempDir } from "./temp.js";
 
@@ -56,12 +56,12 @@ describe("appendJsonLine", () => {
   });
 });
 
-describe("writeTextAtomic", () => {
+describe("writeFileAtomic（跨包规范副本）", () => {
   it("替换整份内容且不留下临时文件", async () => {
     const home = await tempDir("advisor-atomic");
     const path = join(home, "d.json");
-    await writeTextAtomic(path, "one\n");
-    await writeTextAtomic(path, "two\n");
+    await writeFileAtomic(path, "one\n");
+    await writeFileAtomic(path, "two\n");
     assert.equal(await readFile(path, "utf8"), "two\n");
     assert.deepEqual(await readdir(home), ["d.json"]);
   });
@@ -70,7 +70,7 @@ describe("writeTextAtomic", () => {
     const home = await tempDir("advisor-atomic");
     const path = join(home, "e.json");
     await Promise.all(
-      Array.from({ length: 16 }, (_item, index) => writeTextAtomic(path, `value-${index}\n`)),
+      Array.from({ length: 16 }, (_item, index) => writeFileAtomic(path, `value-${index}\n`)),
     );
     assert.match(await readFile(path, "utf8"), /^value-\d+\n$/u);
     assert.deepEqual(await readdir(home), ["e.json"]);

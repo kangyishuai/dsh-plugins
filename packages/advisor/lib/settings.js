@@ -2,9 +2,10 @@
 // 插件设置：落在 DSH 数据根下的一个 JSON 文件，host 每次征询前重读（1s 缓存）。
 // 单独成文件的理由与 next-step 相同：冒烟脚本改文件即可验证行为，不需要重启宿主。
 // 数据根必须可注入（config.dataRoot > $DSH_HOME > ~/.dsh），见 docs/plugin-conventions.md §2。
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { writeJsonAtomic } from "./fs-atomic.js";
 import { fromUsd, normalizeCurrency } from "./money.js";
 
 /** 设置文件名（位于数据根下）。 */
@@ -304,17 +305,13 @@ export async function loadSettings(options) {
 }
 
 /**
- * 原子写设置文件（先写临时文件再 rename），避免半截文件让后续读取回落默认值。
+ * 原子写设置文件（原语见 ./fs-atomic.js），避免半截文件让后续读取回落默认值。
  * @param {{ home: string, settings: typeof DEFAULT_SETTINGS }} options
  * @returns {Promise<typeof DEFAULT_SETTINGS>}
  */
 export async function saveSettings(options) {
   const next = normalizeSettings(options.settings);
-  const path = settingsPath(options.home);
-  const temp = `${path}.tmp`;
-  await mkdir(options.home, { recursive: true });
-  await writeFile(temp, `${JSON.stringify(next, null, 2)}\n`, "utf8");
-  await rename(temp, path);
+  await writeJsonAtomic(settingsPath(options.home), next);
   return next;
 }
 

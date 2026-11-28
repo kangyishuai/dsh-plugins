@@ -11,7 +11,7 @@
 import { join } from "node:path";
 
 import { signalsOf } from "./adoption.js";
-import { appendJsonLine, readJsonLines, serializeByPath, writeTextAtomic } from "./fs-atomic.js";
+import { appendJsonLine, readJsonLines, serializeByPath, writeFileAtomic } from "./fs-atomic.js";
 import { LEDGER_DIR } from "./ledger.js";
 import { isInjectedContext, textOf, toolCallsOf } from "./transcript.js";
 
@@ -337,7 +337,7 @@ export function createDecisionLog(options) {
               }
             }
             if (!changed) return false;
-            await writeTextAtomic(
+            await writeFileAtomic(
               path,
               `${records.map((item) => JSON.stringify(item)).join("\n")}\n`,
             );
