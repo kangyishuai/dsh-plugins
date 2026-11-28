@@ -3,9 +3,10 @@
 // **纯模块**（不 import 宿主包），便于单测直接引用——service.js 会 import 宿主 RPC 协议，
 // 在 node --test 里解析不到。
 
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { writeJsonAtomic } from "./fs-atomic.js";
 import { LIMITS } from "./limits.js";
 
 /** 设置文件名（位于 <dataRoot>/btw/ 下）。 */
@@ -146,11 +147,6 @@ export async function readHistoryLimit(dataRoot) {
 export async function saveSettings(dataRoot, patch) {
   const current = await loadSettings(dataRoot);
   const merged = sanitizeSettings({ ...current, ...(patch ?? {}) });
-  const file = settingsPath(dataRoot);
-  await mkdir(dirname(file), { recursive: true });
-  // 临时名带随机后缀：同进程/同毫秒的两次保存不会撞同一个临时文件（AUD-BTW-05 同源问题）。
-  const temp = `${file}.${process.pid}.${Date.now().toString(36)}.${randomUUID().slice(0, 8)}.tmp`;
-  await writeFile(temp, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
-  await rename(temp, file);
+  await writeJsonAtomic(settingsPath(dataRoot), merged);
   return merged;
 }

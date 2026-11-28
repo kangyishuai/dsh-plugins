@@ -2,9 +2,9 @@
 // 旁问历史的持久化：一个父会话一个 JSONL 文件。只存旁问本身，绝不 dump 主会话内容。
 // 直接操作文件系统的原因：ctx.storageDomain 的精确契约尚未验证（见 notes/btw/spec.md §5），
 // 先按「可注入 dataRoot + 纯文件」实现，后续可整体替换成宿主存储。
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { readFile } from "node:fs/promises";
+
+import { writeFileAtomic } from "./fs-atomic.js";
 import { LIMITS } from "./limits.js";
 
 /**
@@ -83,12 +83,8 @@ export async function appendRecord(file, record, limit = LIMITS.perSessionRecord
     const existing = await readRecords(file);
     existing.push(record);
     const kept = existing.slice(-keep);
-    await mkdir(dirname(file), { recursive: true });
-    // 临时名带随机后缀：同进程/同毫秒的两次写入不会撞同一个临时文件（AUD-BTW-05）。
-    const temp = `${file}.${process.pid}.${Date.now().toString(36)}.${randomUUID().slice(0, 8)}.tmp`;
     const body = `${kept.map((entry) => JSON.stringify(entry)).join("\n")}\n`;
-    await writeFile(temp, body, "utf8");
-    await rename(temp, file);
+    await writeFileAtomic(file, body);
     return kept;
   });
 }
