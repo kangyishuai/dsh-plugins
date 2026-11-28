@@ -120,6 +120,12 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | N4  | 事件日志单一所有者：`events.js` 管路径与滚动，但 `service.js:1440` 又手拼 `events.jsonl.1`；`report.parseEvents` 自己重解析                                                | 待开始 |
 | N5  | 生成策略合并：`generation-budget` 只被 `generation-recovery` 用，兜底 500 两份且都已过时（设置默认 2000）；`prompt.js:380 recoveryPlan` 是另一套词表（仅测试用）           | 待开始 |
 
+### D · session-delete / btw / artifacts（审计进行中）
+
+这三个包的审计还在跑（trash/audit 三套实现的对比是重点）。回填前先按已知线索处理：
+session-delete 的 trash/audit 与 projects、session-rewind 的三套语义对比属于 C-3/C-4；
+artifacts 的 `audit.js` 与 casefile/projects 的审计记录形状同属 C-4。
+
 ## 4. 工具链与防回归
 
 `scripts/` 31k 行 = 仓库的 20%。审计结论：**16 个冒烟脚本里约 3.5k 行（16%）是同构基础设施**，
