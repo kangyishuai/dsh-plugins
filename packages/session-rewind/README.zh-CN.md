@@ -125,12 +125,14 @@ dsh plugin --profile desktop add /tmp/kangyishuai-dsh-session-rewind-*.tgz
 
 ## 兼容性
 
-| DSH 版本   | 状态                                                                                                                                                                                                                                                                                                                                       |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0.2.2-rc.5 | **0.7.0**（2026-11-19）：这一版 DSH 不需要改代码。已验证：208 项单测 + `pnpm probe:runtime` 72/72 + web `pnpm smoke:session-rewind` **52/52**（临时 DSH home）+ 桌面只读回归 **25/25**（真实 Electron，本版本）。宿主的 client 构建产物与会话格式与 rc.3 逐字节相同（[runtime rc.5](../../docs/runtime/0.2.2-rc.5.md)）。                  |
-| 0.2.2-rc.3 | **0.7.0**（2026-11-14）：这一版 DSH 不需要改代码。已验证：208 项单测 + `pnpm probe:runtime` 72/72 + web `pnpm smoke:session-rewind` **52/52**（临时 DSH home）+ 桌面只读回归 **25/25**（真实 Electron，本版本）。                                                                                                                          |
+| DSH 版本 | 状态 |
+| -------- | ---- |
+
+| 0.2.2-rc.5 | **0.8.3**（2026-11-29）：文件动作审计行、GC 诊断带会话 id、救援点部分恢复 toast、overlay 焦点测试从真实渲染树推导；设置保存状态。验证：**300 项单测**；`pnpm gate:all` 全绿 —— web **63 PASS**、桌面 **35 PASS**；首次 live `gate:all --deep` **59 PASS / 3 SKIP / 0 FAIL**。 |
+| 0.2.2-rc.5 | **0.7.0**（2026-11-19）：这一版 DSH 不需要改代码。已验证：208 项单测 + `pnpm probe:runtime` 72/72 + web `pnpm smoke:session-rewind` **52/52**（临时 DSH home）+ 桌面只读回归 **25/25**（真实 Electron，本版本）。宿主的 client 构建产物与会话格式与 rc.3 逐字节相同（[runtime rc.5](../../docs/runtime/0.2.2-rc.5.md)）。 |
+| 0.2.2-rc.3 | **0.7.0**（2026-11-14）：这一版 DSH 不需要改代码。已验证：208 项单测 + `pnpm probe:runtime` 72/72 + web `pnpm smoke:session-rewind` **52/52**（临时 DSH home）+ 桌面只读回归 **25/25**（真实 Electron，本版本）。 |
 | 0.2.2-rc.2 | **0.7.0**（2026-11-14）：设置独立成「设置 → 会话回溯」分节，抽屉 4 → 3 页签。已验证：单测 90 + `pnpm probe:runtime` 72/72 + web `smoke:session-rewind` **52/52**（临时 DSH home）+ 桌面只读回归 **25/25**（真实 Electron + 本分支构建）。0.6.2 当时的记录是单测 208 / web 49/49 / 桌面只读 24、召回 31、深链 40；本行只列 0.7.0 的新数字。 |
-| 0.2.2-rc.1 | 2026-11-09 已验证：205 个单测 + Web `smoke:session-rewind` 49/49（临时 DSH home）+ 桌面 `smoke:session-rewind-desktop` 只读 23/23、加 `--recall` 30/30、加 `--deep` 39/39（文件模式端到端，真实 Electron 渲染进程走 CDP）；全量组合 `--recall --deep` 46/46。                                                                              |
+| 0.2.2-rc.1 | 2026-11-09 已验证：205 个单测 + Web `smoke:session-rewind` 49/49（临时 DSH home）+ 桌面 `smoke:session-rewind-desktop` 只读 23/23、加 `--recall` 30/30、加 `--deep` 39/39（文件模式端到端，真实 Electron 渲染进程走 CDP）；全量组合 `--recall --deep` 46/46。 |
 
 插件不声明 `engines.dsh`，也不声明 `@deepseek-ai/*` 的 peer 范围：DSH 还在预发布阶段，预发布版本的 semver 范围不可靠（见 [ADR 0005](../../docs/adr/0005-dsh-version-compatibility.md)）。以这张表为准。DSH 升级后跑 `pnpm probe:runtime`、`pnpm smoke:session-rewind`，并看 设置 → 会话回溯 里的诊断；私有 seam 变了会降级而不是让会话出错。
 
