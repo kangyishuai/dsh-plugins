@@ -15,8 +15,8 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import * as defaultFs from "node:fs/promises";
-import { homedir } from "node:os";
 import path from "node:path";
+import { pluginDataDir, resolveDataRoot } from "./paths.js";
 
 /** 单文件大小上限：超过即整条 entry 记为 skipped（设计 §2.2）。 */
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -365,10 +365,10 @@ function defaultRandomHex(bytes = 6) {
  */
 export function createFileStore(input = {}) {
   const fs = input.fs ?? defaultFs;
-  const dataRoot = path.resolve(
-    input.dataRoot ?? input.home ?? process.env.DSH_HOME ?? path.join(homedir(), ".dsh"),
-  );
-  const home = path.resolve(input.pluginDir ?? path.join(dataRoot, "session-rewind"));
+  // 数据根解析走跨包规范副本（docs/architecture/cross-cutting.md）；`home` 是早期的注入别名。
+  const injected = input.dataRoot ?? input.home;
+  const dataRoot = resolveDataRoot(injected === undefined ? undefined : { dataRoot: injected });
+  const home = path.resolve(input.pluginDir ?? pluginDataDir(dataRoot));
   /** @type {FileStoreOptions} */
   const options = { ...DEFAULT_OPTIONS, ...(input.options ?? {}) };
   // `rescueKeep` 是早期配置名，等价于 maxRescues（保持兼容）。

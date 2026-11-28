@@ -8,8 +8,6 @@
 // Remote 方法必须声明在「被导出的那个类自身」的原型上，否则 Typert 网关不会
 // claim 端点（所有 /api/sessionRewind/* 会 404），见 docs/runtime §6.10。
 // 因此 lib/index.js 直接导出本类，不要再包一层子类。
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { deriveEventMessage, isAppendSurfaceEvent } from "@deepseek-ai/dsh-session/surface";
 import { estimateMessage } from "@deepseek-ai/dsh-token-meter/estimate";
@@ -37,6 +35,7 @@ import {
   sessionEvents,
 } from "./operations.js";
 import { findOrphans, pruneOrphans } from "./orphans.js";
+import { resolveDataRoot } from "./paths.js";
 import {
   countVisibleMessages,
   cutsOf,
@@ -69,20 +68,6 @@ function declareRemote(Proto, method) {
     throw new Error(`session-rewind: cannot declare Remote method ${method}`);
   }
   initializers[0].call(Object.create(Proto.prototype));
-}
-
-/**
- * 数据根：config.dataRoot > $DSH_HOME > ~/.dsh，再拼插件目录。
- * @param {any} config 插件配置
- * @returns {string}
- */
-export function resolveDataRoot(config) {
-  if (config && typeof config.dataRoot === "string" && config.dataRoot.trim() !== "") {
-    return config.dataRoot;
-  }
-  const fromEnv = process.env.DSH_HOME;
-  if (typeof fromEnv === "string" && fromEnv.trim() !== "") return fromEnv;
-  return join(homedir(), ".dsh");
 }
 
 /**
