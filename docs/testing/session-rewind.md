@@ -718,3 +718,9 @@ N2 1 条 + N3 2 条；overlay 接线 1 条重写）。
 - mutation 实测：① effect 回旧 `querySelector("[data-modal-autofocus]") || FOCUSABLE` → 红
   （`inline-primary` 变 `drawer-tab`）；② 去掉 `trashClear*` deps → 红；③ 真实组件主按钮不再带
   `autofocus` → 红（旧手工宿主下这条 mutation 是绿的，这正是收紧的意义）。
+
+### 2.6.2 首次 live `gate:all --deep` 实测（2026-11-29）
+
+- 命令：`pnpm gate:all --plugins session-rewind --deep --workspace ~/Workspace/<专用测试目录> --idle-session <空闲会话标题>`（工作区已按 §2.6.1 注册）。
+- 结果：**59 PASS / 3 SKIP / 0 FAIL**；3 条 SKIP 均为「删除文件」分支——当轮工具卡显示模型只调了 `glob`、没有 `apply_patch`（宿主 agent 预设默认关闭），与单插件校准结论一致，不算失败。
+- 收尾：脚本把可见会话切回原会话，测试文件已清理，`rewind-desktop-smoke.txt` 没有漏到仓库目录。
