@@ -2,8 +2,10 @@
 // 两阶段提交日志：先写 intent（打算做什么），执行，最后标记 done。
 // 启动时扫未完成的条目，决定补做还是回滚 —— 没有它，「安全删除」在断电面前不成立（ADR 0004 §3）。
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
+
+import { isTempSibling, writeJsonAtomic } from "./fs-atomic.js";
 import { journalDir, requireInside } from "./paths.js";
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
@@ -22,10 +24,8 @@ const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
  */
 
 /** @param {string} file @param {unknown} value @returns {Promise<void>} */
-async function writeAtomic(file, value) {
-  const tmp = `${file}.tmp`;
-  await writeFile(tmp, JSON.stringify(value, null, 2), "utf8");
-  await rename(tmp, file);
+function writeAtomic(file, value) {
+  return writeJsonAtomic(file, value);
 }
 
 /**
@@ -155,8 +155,8 @@ export async function listUnreadable(dataRoot) {
   /** @type {{ name: string, reason: "corrupt" | "temp" }[]} */
   const out = [];
   for (const name of names) {
-    // writeAtomic 的临时文件是 `<file>.tmp`，即 `<id>.json.tmp`；它在 rename 前崩溃时会留下。
-    if (name.endsWith(".json.tmp")) {
+    // 原子写留下的临时文件（rename 前崩溃）：识别规则由 fs-atomic.js 拥有。
+    if (isTempSibling(name)) {
       out.push({ name: name, reason: "temp" });
       continue;
     }

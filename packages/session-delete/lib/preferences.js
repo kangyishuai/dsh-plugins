@@ -3,8 +3,10 @@
 // 为什么落在宿主侧而不是 localStorage：DSH Web 以 127.0.0.1:<随机端口> 作为 origin，
 // 端口一变 localStorage 就是另一份，用户会看到「明明上次勾了却又没勾」。
 // 放的规则：坏文件、坏字段一律静默回落到默认值 —— 偏好永远不该阻断一次删除。
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+
+import { writeJsonAtomic } from "./fs-atomic.js";
 import { requireInside, trashRoot } from "./paths.js";
 
 /** 偏好文件版本号。加字段是兼容的；改语义必须递增，读到不认识的版本直接回落默认值。 */
@@ -81,10 +83,6 @@ export async function readPreferences(dataRoot, logger) {
 export async function writePreferences(dataRoot, patch, logger) {
   const current = await readPreferences(dataRoot, logger);
   const next = normalizePreferences({ ...current, ...(patch ?? {}) });
-  const file = preferencesPath(dataRoot);
-  await mkdir(trashRoot(dataRoot), { recursive: true });
-  const tmp = `${file}.tmp`;
-  await writeFile(tmp, `${JSON.stringify(next, null, 2)}\n`, "utf8");
-  await rename(tmp, file);
+  await writeJsonAtomic(preferencesPath(dataRoot), next);
   return next;
 }

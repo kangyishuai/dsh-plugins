@@ -381,14 +381,16 @@ test("trash 已移动但收尾失败：审计写明已进回收站，并写 part
   /** @type {string} */
   let entryId = "";
   const { ops, sessionId, sessionDir, dataRoot } = await fixture({
-    // 在归档步骤里制造一次确定性失败：把 journal 的原子写临时路径换成目录，
-    // 于是 updateOperation（移动后立刻写 entryId）会 EISDIR。不依赖 chmod/权限。
+    // 在归档步骤里制造一次确定性失败：把 intent 记录文件换成一个目录，
+    // 于是 updateOperation（移动后立刻写 entryId）的原子 rename 会 EISDIR。
+    // 不依赖 chmod/权限，也不依赖临时文件名（原子写的临时名是随机的）。
     gate: async () => {
       const dir = join(dataRoot, "session-trash", "journal");
       const names = await readdir(dir);
       const record = names.find((name) => name.endsWith(".json"));
       assert.ok(record, "journal 里应当已经有一条 intent 记录");
-      await mkdir(join(dir, `${String(record).replace(/\.json$/u, "")}.json.tmp`));
+      await rm(join(dir, String(record)));
+      await mkdir(join(dir, String(record)));
     },
   });
   const plan = await ops.plan(sessionId);

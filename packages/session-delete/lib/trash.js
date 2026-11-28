@@ -2,18 +2,10 @@
 // 回收站：原子移动 + meta.json + 恢复 + 彻底删除。
 // 回收站目录固定放在数据根下（同卷，rename 才是 O(1)），陌生条目一律保留并告警。
 import { randomUUID } from "node:crypto";
-import {
-  cp,
-  mkdir,
-  readdir,
-  readFile,
-  readlink,
-  rename,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, readlink, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
+
+import { writeJsonAtomic } from "./fs-atomic.js";
 import { isInside, requireInside, requireSessionId, trashRoot } from "./paths.js";
 
 /** meta.json 的格式版本；新版本读旧条目，旧版本忽略新字段。 */
@@ -269,7 +261,7 @@ export async function moveIntoTrash({ dataRoot, sessionId, sourceDir, meta }) {
     originPath: sourceDir,
     plugin: TRASH_PLUGIN,
   };
-  await writeFile(entryMetaPath(dataRoot, entryId), JSON.stringify(full, null, 2), "utf8");
+  await writeJsonAtomic(entryMetaPath(dataRoot, entryId), full);
   return { entryId, meta: full };
 }
 
@@ -352,28 +344,22 @@ export async function restoreEntry({ dataRoot, entryId, destinationDir }) {
 
   await mkdir(dirname(destination), { recursive: true });
   await moveDirectory(dataDir, destination);
-  await finalizeRestoreEntry({ dataRoot, entryId, meta, restoredTo: destination });
+  await finalizeRestoreEntry({ dataRoot, entryId });
   return { meta, restoredTo: destination };
 }
 
 /**
- * 恢复的收尾：写一份历史记录（条目被清掉后仍可查），再删除回收站条目目录。
- * 单独抽出来是因为「数据已搬回、条目还没删」正是崩溃后需要补做的那一步。
+ * 恢复的收尾：删除回收站条目目录。单独抽出来是因为「数据已搬回、条目还没删」正是崩溃后
+ * 需要补做的那一步，启动对账会用它补做。
+ *
+ * 这里曾经还会写一份 `<trash>/.history/<entryId>.json`，但全仓没有读者（恢复动作本身已经进
+ * audit 日志），属于只写不读的死面，2026-11-29 删掉。旧版本留下的 .history 文件不影响读取。
  * @param {object} options
  * @param {string} options.dataRoot
  * @param {string} options.entryId
- * @param {TrashMeta} options.meta
- * @param {string} options.restoredTo
  * @returns {Promise<void>}
  */
-export async function finalizeRestoreEntry({ dataRoot, entryId, meta, restoredTo }) {
-  const historyDir = join(trashRoot(dataRoot), ".history");
-  await mkdir(historyDir, { recursive: true });
-  await writeFile(
-    join(historyDir, `${entryId}.json`),
-    JSON.stringify({ ...meta, restoredAt: new Date().toISOString(), restoredTo }, null, 2),
-    "utf8",
-  );
+export async function finalizeRestoreEntry({ dataRoot, entryId }) {
   await rm(entryDir(dataRoot, entryId), { recursive: true, force: true });
 }
 

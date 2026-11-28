@@ -246,7 +246,7 @@ export function createRecovery({ dataRoot, refs, logger, audit, reconcile }) {
       restoredTo: meta.originPath,
       meta,
     });
-    await finalizeRestoreEntry({ dataRoot, entryId, meta, restoredTo: meta.originPath });
+    await finalizeRestoreEntry({ dataRoot, entryId });
     const summary = restoreSummary(restoredRefs, checks);
     await writeReceipt(dataRoot, {
       action: "restore",
