@@ -5,29 +5,52 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
-import { projectCwd, projectWorkspaceDir, resolveDataRoot, workspaceKey } from "../lib/paths.js";
+import {
+  projectCwd,
+  projectsRoot,
+  projectWorkspaceDir,
+  resolveDataRoot,
+  workspaceKey,
+} from "../lib/paths.js";
 import { ProjectStore } from "../lib/store.js";
 
-test("paths: 配置 > DSH_HOME > ~/.dsh（桌面无 DSH_HOME 的回归）", () => {
+// 数据根解析是跨包规范副本（docs/architecture/cross-cutting.md）：这里验语义，
+// 副本与文档逐字节一致由 scripts/check-architecture.mjs 保证。
+
+test("resolveDataRoot: 配置 > DSH_HOME > ~/.dsh（桌面无 DSH_HOME 的回归）", () => {
   assert.equal(
     resolveDataRoot({ dataRoot: "/custom/root" }, { DSH_HOME: "/srv/dsh-env" }, "/home/me"),
     "/custom/root",
   );
   assert.equal(
     resolveDataRoot({ dataRoot: "  " }, { DSH_HOME: "/srv/dsh-env" }, "/home/me"),
-    "/srv/dsh-env/projects",
+    resolve("/srv/dsh-env"),
   );
   assert.equal(
     resolveDataRoot({}, { DSH_HOME: "/srv/dsh-env" }, "/home/me"),
-    "/srv/dsh-env/projects",
+    resolve("/srv/dsh-env"),
   );
   // 2026-11-18 真机故障：桌面版进程没有任何 DSH_HOME，旧实现直接抛错。
-  assert.equal(resolveDataRoot(undefined, {}, "/home/me"), "/home/me/.dsh/projects");
-  assert.equal(resolveDataRoot({}, { DSH_HOME: "  " }, "/home/me"), "/home/me/.dsh/projects");
+  assert.equal(resolveDataRoot(undefined, {}, "/home/me"), join("/home/me", ".dsh"));
+  assert.equal(resolveDataRoot({}, { DSH_HOME: "  " }, "/home/me"), join("/home/me", ".dsh"));
 });
 
-test("paths: 配置里的相对路径按 cwd 解析", () => {
+test("resolveDataRoot: 永远返回绝对路径（相对输入按 cwd 解析）", () => {
   assert.equal(resolveDataRoot({ dataRoot: "rel" }, {}, "/home/me"), resolve("rel"));
+  assert.equal(resolveDataRoot({}, { DSH_HOME: "rel-env" }, "/home/me"), resolve("rel-env"));
+  assert.ok(resolveDataRoot({}, {}, "/home/me").startsWith("/"));
+});
+
+test("projectsRoot: 显式 dataRoot 就是插件目录（README 契约，不追加 projects）", () => {
+  assert.equal(
+    projectsRoot({ dataRoot: "/custom/projects" }, { DSH_HOME: "/srv/dsh-env" }, "/home/me"),
+    resolve("/custom/projects"),
+  );
+  assert.equal(
+    projectsRoot({}, { DSH_HOME: "/srv/dsh-env" }, "/home/me"),
+    resolve("/srv/dsh-env", "projects"),
+  );
+  assert.equal(projectsRoot(undefined, {}, "/home/me"), join("/home/me", ".dsh", "projects"));
 });
 
 // —— AUD-PROJ-01：会话 cwd 的单一出口（无目录项目绝不能把数据根当 cwd） ——

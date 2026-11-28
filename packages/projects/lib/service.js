@@ -86,7 +86,7 @@ import {
   sortRows,
   todoSummary,
 } from "./overview.js";
-import { projectCwd, projectWorkspaceDir, resolveDataRoot } from "./paths.js";
+import { projectCwd, projectsRoot, projectWorkspaceDir } from "./paths.js";
 import {
   fallbackSessionEvents,
   INHERIT_PRESET,
@@ -542,7 +542,7 @@ export class ProjectsService extends TypertRemoteService {
     });
 
     try {
-      this.dataRoot = resolveDataRoot(config);
+      this.dataRoot = projectsRoot(config);
       this.store = new ProjectStore({ root: this.dataRoot }).load();
       this.store.onSaveError = (/** @type {any} */ error) =>
         this.logger?.warn?.(

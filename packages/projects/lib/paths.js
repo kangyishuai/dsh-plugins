@@ -1,31 +1,30 @@
 // @ts-check
-// 数据根解析（**纯函数**，便于 node --test 直接引用）。
-//
-// 优先级与 btw / session-delete 一致：config.dataRoot → DSH_HOME（+ /projects）→ ~/.dsh/projects。
+// 路径解析（**纯函数**，便于 node --test 直接引用）。数据根解析是跨包规范副本，
+// 语义与实现文本以 docs/architecture/cross-cutting.md 为准，由 scripts/check-architecture.mjs 校验。
 //
 // 为什么必须有 ~/.dsh 回落：DSH 桌面版的进程环境里**不导出 DSH_HOME**（实测 2026-11-18：
 // 主进程 env 只有 HOME），此前这里直接抛错，结果 projects 面板在真实桌面里显示
 // `projects: store is unavailable`，只有 web 冒烟（显式设了 DSH_HOME）才是好的。
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 
+// >>> canonical:start data-root
 /**
- * 解析 projects 的数据根（`projects.json` 所在目录）。
- * @param {{ dataRoot?: unknown } | Record<string, unknown> | undefined} [config]
- * @param {NodeJS.ProcessEnv} [env]
- * @param {string} [home]
- * @returns {string}
+ * 数据根：config.dataRoot → $DSH_HOME → ~/.dsh。永远返回绝对路径，不创建目录。
+ * @param {{ dataRoot?: unknown } | Record<string, unknown> | undefined} [config] 插件配置。
+ * @param {NodeJS.ProcessEnv} [env] 环境变量（测试可注入）。
+ * @param {string} [home] 用户主目录（测试可注入）。
+ * @returns {string} 绝对路径。
  */
 export function resolveDataRoot(config, env = process.env, home = homedir()) {
   const configured =
-    config !== null && typeof config === "object" && "dataRoot" in config
-      ? config.dataRoot
-      : undefined;
-  if (typeof configured === "string" && configured.trim() !== "") return resolve(configured);
+    config && typeof config === "object" && "dataRoot" in config ? config.dataRoot : undefined;
+  if (typeof configured === "string" && configured.trim() !== "") return resolve(configured.trim());
   const fromEnv = typeof env?.DSH_HOME === "string" ? env.DSH_HOME.trim() : "";
-  if (fromEnv !== "") return resolve(join(fromEnv, "projects"));
-  return resolve(join(home, ".dsh", "projects"));
+  if (fromEnv !== "") return resolve(fromEnv);
+  return resolve(home, ".dsh");
 }
+// <<< canonical:end data-root
 
 /**
  * 把项目 id 收敛成安全的**单段**目录名（id 会被拼进数据根路径）。
@@ -72,4 +71,21 @@ export function projectCwd(project, dataRoot) {
     if (typeof dir === "string" && dir.trim() !== "") return dir;
   }
   return projectWorkspaceDir(dataRoot, project?.id);
+}
+
+/**
+ * 本包自己的数据目录（`projects.json` / `trash/` / `workspaces/` 都在它下面）。
+ * `config.dataRoot` 在本包里历史上就是插件目录本身（README 契约：
+ * "$DSH_HOME/projects, or config.dataRoot when set, or ~/.dsh/projects"），所以显式配置直接用；
+ * 未配置时才落到 `<数据根>/projects`。这是**布局**不是解析：解析规则只在上面那一块。
+ * @param {{ dataRoot?: unknown } | Record<string, unknown> | undefined} [config]
+ * @param {NodeJS.ProcessEnv} [env] 环境变量（测试可注入）。
+ * @param {string} [home] 用户主目录（测试可注入）。
+ * @returns {string}
+ */
+export function projectsRoot(config, env = process.env, home = homedir()) {
+  const configured =
+    config && typeof config === "object" && "dataRoot" in config ? config.dataRoot : undefined;
+  if (typeof configured === "string" && configured.trim() !== "") return resolve(configured.trim());
+  return resolve(resolveDataRoot(config, env, home), "projects");
 }

@@ -11,6 +11,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { resolveDataRoot } from "./paths.js";
 
 /** 宿主会加载的文件名（顺序即优先级，只影响拼接顺序）。 */
 export const HOST_INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md"];
@@ -81,16 +82,14 @@ export function readHostInstructions(dirs, options) {
     seen.add(file);
     files.push(file);
   };
-  // 1) 全局：$DSH_HOME/AGENTS.md（宿主 AGENTS.md 的全局层）
-  const configured =
+  // 1) 全局：$DSH_HOME/AGENTS.md（宿主 AGENTS.md 的全局层）。数据根解析走跨包规范副本。
+  const configured = resolveDataRoot(
     typeof options?.dshHome === "string" && options.dshHome !== ""
-      ? options.dshHome
-      : typeof process.env.DSH_HOME === "string" && process.env.DSH_HOME !== ""
-        ? process.env.DSH_HOME
-        : join(
-            typeof options?.home === "string" && options.home !== "" ? options.home : homedir(),
-            ".dsh",
-          );
+      ? { dataRoot: options.dshHome }
+      : undefined,
+    process.env,
+    typeof options?.home === "string" && options.home !== "" ? options.home : homedir(),
+  );
   for (const name of HOST_INSTRUCTION_FILES) collect(join(configured, name));
   // 2) 每个项目目录向上的 cwd 链
   for (const dir of Array.isArray(dirs) ? dirs : []) {
