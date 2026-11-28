@@ -17,7 +17,8 @@
   "scripts": {
     "advisor:review": "node scripts/advisor-review.mjs",
     "changeset": "changeset",
-    "check": "node scripts/check-plugins.mjs && node scripts/build-index.mjs --check",
+    "check": "node scripts/check-plugins.mjs && node scripts/build-index.mjs --check && node scripts/check-architecture.mjs",
+    "check:arch": "node scripts/check-architecture.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "check:index": "node scripts/build-index.mjs --check",
     "check:public": "node scripts/check-public.mjs",

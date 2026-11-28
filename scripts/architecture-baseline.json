@@ -1,0 +1,21 @@
+{
+  "$comment": "架构检查基线（scripts/check-architecture.mjs 读）。规则：超过 fileLineCeiling 的文件只能变小；新增条目必须在 PR 里显式说明理由（这行注释和每一条都会出现在 diff 里）。降到上限以内后请删掉对应条目。",
+  "fileLineCeiling": 2000,
+  "oversize": {
+    "packages/advisor/lib/client.js": 5286,
+    "packages/btw/lib/client.js": 2623,
+    "packages/casefile/lib/client.js": 2191,
+    "packages/next-step/lib/client.js": 2698,
+    "packages/projects/lib/client.js": 18818,
+    "packages/projects/lib/service.js": 7467,
+    "packages/session-delete/lib/client.js": 3443,
+    "packages/session-rewind/lib/client.js": 6420,
+    "packages/session-rewind/lib/files.js": 2741,
+    "packages/session-rewind/test/client.test.js": 3031,
+    "scripts/smoke-next-step.mjs": 2004,
+    "scripts/smoke-projects.mjs": 6505
+  },
+  "legacy": {
+    "dataRootSites": {}
+  }
+}

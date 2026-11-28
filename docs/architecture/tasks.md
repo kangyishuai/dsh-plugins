@@ -1,0 +1,136 @@
+# 优化任务池
+
+> 这个文件是**唯一的**待办来源：每轮从这里取任务，做完把状态改掉并写进 [progress.md](progress.md)。
+> 状态：`已完成` / `进行中` / `待开始` / `阻塞`（阻塞必须写清楚等什么）。
+>
+> 排序原则：先做「同一概念多份实现」（Single Source of Truth）和「删代码」类，再做拆模块；
+> 需要产品决策的一律先挂「阻塞」，不挡其它任务。
+
+## 0. 被阻塞：需要产品 / 重大架构决策
+
+| #    | 事项                                                                            | 阻塞原因                                                                                                              | 相关             |
+| ---- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| B-1  | 是否引入共享运行时包（`@kangyishuai/dsh-plugin-kit`）                           | 影响发布面与兼容矩阵，见 [ADR 0025](../adr/0025-shared-code-boundary.md)。触发条件已写明                              | ADR 0025         |
+| B-2  | 统一 `config.dataRoot` 的语义（现在是「数据根」和「插件目录」两种）             | 是**对外配置契约**，改语义要迁就存量用户配置；安全的做法是加新字段 + 弃用旧字段，需产品拍板                           | cross-cutting.md |
+| B-1b | projects：UI 点击「合并」按钮是否等同「这一次」的授权（现按文件夹授权闸门判断） | 安全语义，两条路径现状不一致（见 P1），需产品确认                                                                     | P1               |
+| B-3  | 每个 `client.js` 单文件 2k–19k 行，拆分需要先定 UI 组件边界                     | client 半无构建、无模块系统（classic script），拆成多文件要宿主支持或用 `__ModuleLoader__` 多次注册；需先验证宿主行为 | ARCH006 基线     |
+
+## 1. 跨包横切概念（顺序即优先级）
+
+一份规格 = [cross-cutting.md](cross-cutting.md) 里的一个 `canonical:` 块 + 所有副本逐字节一致。
+
+| #   | 概念                       | 现状                                                               | 下一步                                                                     | 状态   |
+| --- | -------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------- | ------ |
+| C-1 | 数据根解析 `data-root`     | 曾有 8 份实现 4 种语义；现已统一为规范副本                         | 完成                                                                       | 已完成 |
+| C-2 | 原子写文件                 | 5 个包各写一份（temp + rename，细节各异：唯一名、fsync、失败清理） | 先统计 5 份的**语义差异**（是否 fsync、失败是否清理临时文件），再定规格    | 待开始 |
+| C-3 | 回收站（trash）            | session-delete / projects / session-rewind 三套语义                | 同上；ADR 0002 已定原则，缺「命名 / manifest / 恢复 / 清理上限」的统一规格 | 待开始 |
+| C-4 | 审计日志（audit）          | session-delete / projects / casefile / artifacts 四种记录形状      | 与 C-3 一起做（审计与回收站是一对）                                        | 待开始 |
+| C-5 | 插件设置持久化             | advisor / btw / next-step / projects 四份，schemaVersion 策略不同  | 定规格：文件名、schemaVersion、迁移规则、保存回执                          | 待开始 |
+| C-6 | 本地日期键（按本地日分桶） | advisor / projects / next-step 各自实现                            | 小概念，等 C-5 时一起看                                                    | 待开始 |
+
+## 2. 复杂度棘轮（ARCH006 基线里的文件）
+
+超限文件只能变小。**先看能不能删，再看能不能搬**，最后才考虑拆。
+
+**硬约束：`client.js` 不能拆成多个文件。** 宿主只加载 `package.json` 的 `exports["./client"]` 一个
+classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.md)），文件之间没有模块系统。
+所以 client 半的「变小」只有两条路：**删掉重复**（例如客户端自留的默认值/校验/状态机副本，改由 host 回传）
+和**文件内分层**（让读的人能按段跳读，行数不降）。
+
+| #    | 文件                                          | 行数  | 方向                                                           | 状态   |
+| ---- | --------------------------------------------- | ----- | -------------------------------------------------------------- | ------ |
+| R-1  | `packages/projects/lib/client.js`             | 18818 | 文件内分层 + 删除与 host 重复的默认值/映射（拆文件不可行）     | 待开始 |
+| R-2  | `packages/projects/lib/service.js`            | 7467  | 按领域拆（执行 / 审批 / 预算 / 调度 / 工作区），见 §3-P5       | 待开始 |
+| R-3  | `packages/session-rewind/lib/client.js`       | 6420  | 文件内分层：viewModel 单一命名空间 + 按 tab 分块               | 待开始 |
+| R-4  | `packages/session-rewind/lib/files.js`        | 2741  | **拆 4 模块**：布局/IO、plan、rescue、apply+trash+gc，见 §3-W1 | 待开始 |
+| R-5  | `packages/advisor/lib/client.js`              | 5286  | 删客户端副本（默认值/夹紧已漂移）+ 设置卡分组件                | 待开始 |
+| R-6  | `packages/session-delete/lib/client.js`       | 3443  | 文件内分层（面板 / 确认框 / 列表行）                           | 待开始 |
+| R-7  | `packages/next-step/lib/client.js`            | 2698  | 文件内分层 + `phaseOf` 收敛到 host 状态机                      | 待开始 |
+| R-8  | `packages/btw/lib/client.js`                  | 2623  | 文件内分层                                                     | 待开始 |
+| R-9  | `packages/casefile/lib/client.js`             | 2191  | 文件内分层：locale 表 / rpc / 面板子组件 / 设置                | 待开始 |
+| R-10 | `scripts/smoke-projects.mjs`                  | 6505  | 抽公共冒烟 harness（§4-T2）                                    | 待开始 |
+| R-11 | `scripts/smoke-next-step.mjs`                 | 2004  | 同 R-10                                                        | 待开始 |
+| R-12 | `packages/session-rewind/test/client.test.js` | 3031  | 按行为分组拆测试文件（测试可以随便拆）                         | 待开始 |
+
+## 3. 包内模块边界
+
+2026-11-29 逐包审计产出（行号按 `eeb5c9d6`）。排序 = 风险调整后可消除的复杂度。
+每轮取 1–2 条落地，落地后把状态改掉。公共判断：**熵集中在 `service.js` 与 `client.js`**，
+高杠杆项几乎都是「把 `service.js` 里的决策逻辑搬进 host-free 模块」——不改产品语义，只让逻辑可单测。
+
+### P · projects（51 个 lib 文件 / ~51k 行，全仓最大）
+
+| #   | 事项                                                                                                                                                                                                                                                         | 状态                                            |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| P1  | **Merge 单实现**：UI 按钮路径（`service.js:2066-2243`）与审批路径（`execute.js:696-820`）各写一遍 assess/plan/retry，且硬前提不一致（审批过 folderGate/checkExecutable，UI 按钮不过）→ 抽 `merge-flow.js`                                                    | 待开始（UI 点击是否等同授权 = 产品决策，见 §0） |
+| P2  | **Automation supervisor**：5 条生命周期散在 service（auto-retry 扫描 424-431、auto-resolve 1951、PR 轮询 5365、提醒 arm/fire 7284、wake 3591）→ 一个模块 + 统一 `start/dispose` + 可注入 clock                                                               | 待开始                                          |
+| P3  | **host-schedule 适配器**：`schedules.js` 自称唯一入口，但 `service.js` 有 15 处裸 `schedule.*`；timing 构造又分三处（`routines:106`、`reminders:254`、`schedules:26`）                                                                                       | 待开始                                          |
+| P4  | **service.js 拆壳**（7467 行）：RPC 声明 + ctx wiring 留壳；事件管线 / thread 投影、coordinator、trash-admin 各成注入 deps 的模块。顺带把 81 处「读源码文本」断言换成行为断言（7 个测试在读 service 源码）                                                   | 待开始（large，排在 P1–P3 之后）                |
+| P5  | **Action registry**（安全面）：动作词表 5 份（`tools:18`、`executor:12/404`、`execute:44` + client 3 份手抄）+ `switchForAction` 映射 → 一张表，并补「每个动作必须有 planner + executor」机械测试                                                            | 待开始                                          |
+| P6  | `store.js`(1921) 聚合拆分：先抽 approvals 队列（~200 行，租约/TTL 状态机可脱库单测），再抽 thread 索引；store 留 facade                                                                                                                                      | 待开始                                          |
+| P7  | client 内部组件化（**不拆文件**）：`ProjectDetail` 是**单个函数 7239 行** → 按 tab/右栏/composer/审批拆成同文件组件，props 显式化；3 个 client↔lib 手抄常量（`DANGER_KEYS`/`PR_TIERS`/`PREAPPROVE_ACTIONS`）补 parity 测试                                   | 待开始                                          |
+| P8  | 小件清理包：memory 布局单源（`FRAGMENT_DIR`/slug/路径三处重复）、删 worktree V1（`worktree.js:162,184` 已 deprecated 且生产零调用）、`artifact-render.js` 生产零 importer、6 个零调用 RPC、53 个「只在本文件用却 export」的多余面（其中 3 个连文件内都没用） | 待开始                                          |
+
+层级问题（P4 的动因）：`store.js:12-18` 让**持久化层**依赖呈现词表 / 路由规则 / routine timing；
+`service.js:5-16` 直接 import `node:fs` 自写文件操作（与 store 的注入式 I/O 形成两套风格）；
+唯一的 `@deepseek-ai` 依赖在 service，导致 7467 行无法被 `node --test` import。
+
+
+### W · session-rewind
+
+| #   | 事项                                                                                                                                                                                                                 | 状态   |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| W1  | 拆 `files.js`(2741) → `store-layout`(路径/原子写/blob/entry/audit) + `restore-plan` + `rescue` + `apply`(apply+trash+gc)。store 的 35 项 API 收敛为 4 组窄接口                                                       | 待开始 |
+| W2  | preview 与 execute 合流：`service.preview`(`service.js:614-702`) 与 `rewind-flow` 各自算 cwd/tracking/失败语义（files-unavailable 一处 warning 一处抛错）→ 抽 `rewind-flow.preview()`                                | 待开始 |
+| W3  | 路径知识收口（paths.js 已建，剩消费方）：`orphans.js` 直接删 `files.js` 拥有的 sessions/trash/rescues（同一棵树两个写者）；`dirBytes` vs `dirStats`；`SAFE_ID` vs `safeSegment` 判定不等价；`store.paths` 零消费者   | 待开始 |
+| W4  | 审计记录 schema 收敛：5 处构造（`rewind-flow:216`、`files:2033`、`service:868/949/1010`），字段已漂移（flow 版缺 `action`，client 按 `action` 分 kind）→ 一个 `buildAuditRecord()`                                   | 待开始 |
+| W5  | `service.js`(1085) 拆壳 + 删死面：`deps.summarizeFiles` 无调用方且在同步 getter 里返回 async（未处理拒绝）；`discardRescue`/`paths`/`init`/`safeRelativePath`/`sessionCwd` 无消费者；头注释指向不存在的 `./audit.js` | 待开始 |
+| W6  | `plan.js` 升为唯一投影入口：会话投影 3 份（plan / service ghost describe / client isUserSource）、影响面 3 份（service.preview / tool.describeToolImpact / command.formatRewindReceipt）                             | 待开始 |
+
+### A · advisor
+
+| #   | 事项                                                                                                                                                                                                                                 | 状态   |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
+| A1  | 抽 `run-advisor.js`：`service.js:397-959`（562 行决策编排）搬到 host-free 模块（注入 settings/route/call/budget/ledger），service 只留装配 + RPC 壳                                                                                  | 待开始 |
+| A2  | 预算闸合一：`guard.checkBudget` 与 `budget.checkPool` 各自 `toUsd`+`{used,limit}`，service 两段拒绝分支各写一遍 → 一个 `limits.js`                                                                                                   | 待开始 |
+| A3  | 设置写单通道 + 全走 `fs-atomic`：`settings.js:311-319` 自写**非唯一** `${path}.tmp` 且不走 `serializeByPath`（并发写互相踩）；`setModel` 与 `updateSettings` 重复同一套 effort 校验                                                  | 待开始 |
+| A4  | 目录布局收口：`budget.js:75` 字面量 `"advisor"`、`ledger.js:83`、`decisions.js:256`、`settings.js:96`（设置文件在目录之外）→ 一处 paths；`decisions.js` 不再为常量 import `ledger.js`；删 `budget.js:16` 的 `export { dayKey }` 门面 | 待开始 |
+| A5  | 删 4 个零调用 RPC：`state`/`settings`/`routes`/`report`（`service.js:1539-1788`，全仓 grep 0 命中），数据已在 `options()` 与 `reportText`                                                                                            | 待开始 |
+| A6  | client 去重：`SETTINGS_DEFAULTS`(704-733)/`SETTINGS_LIMITS`(735-761)/clamp*(850-893) 是 host 副本，**已漂移**（client 27 键 vs host 32 键，缺 `immuneTurns/tiers/confirmedHosts/pairingEnforcement/timeoutMs`）→ 只用 host 回传值    | 待开始 |
+| A7  | i18n 三存储合一：`locale/*.json` + inline dict(104 键) + `LOCALE_EXTRA`(307 键)，靠文本扫描测试守一致                                                                                                                                | 待开始 |
+
+### C · casefile
+
+| #   | 事项                                                                                                                                                                                                                 | 状态   |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| C1  | 闭包不变量收成 `core/closure.js`：3 份实现（`actions:691`、`core/report:79`、`core/runs:137`）、3 个术语、3 份 `24*3600*1000` TTL，ADR 0024 的语义散在三处                                                           | 待开始 |
+| C2  | 动作 ×4 收敛成单表：`actions` 53 方法 ↔ `service` 46 Remote ↔ `toolHandlers()` 50 条 1:1 直传 ↔ `tools` switch；已有两条测试纯为漂移兜底（`remote-declarations`、`tool-action-coverage`，后者记录 0.1.1 已发布事故） | 待开始 |
+| C3  | 拆 `actions.js`(1999) → 8 个角色模块（records/obligations/build/loop/overview/login/trash/close），`createActions` 保留组合根，调用方不变                                                                            | 待开始 |
+| C4  | 拆 `core/store.js`(863) → 原语 / 审计 / 项目库 / trash / 产物+会话 5 模块                                                                                                                                            | 待开始 |
+| C5  | 结构化错误信封：blockers 现在被 `join("、")` 编进中文消息、客户端再正则解析回 token（靠 `blocker-labels.test.js` 粘合）→ `RemoteError(code,msg,{blockers})`                                                          | 待开始 |
+| C6  | 哈希 6 处自建 `createHash("sha256")` → 走 `core/digest.js`                                                                                                                                                           | 待开始 |
+
+### N · next-step
+
+| #   | 事项                                                                                                                                                                       | 状态   |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| N1  | 资格判定合一：6 个模块办「这一回合要不要生成」；**排队阈值 2 出现在 3 处**（`queue-gate:9`、`gates:44`、`service:557` 把 bool 反编码回数字）→ 一个 `evaluateEligibility()` | 待开始 |
+| N2  | 失败原因词表合一：6 套词表 + 24 处 `reason:"…"` 字面量 + client 16 条手抄映射（无守卫测试）→ host enum + classifier + 「每个 reason 都有 client 映射」测试                 | 待开始 |
+| N3  | 拆 `service.js`(1552) → `session-view.js`(session/deriveMessages 适配，现在同一轮最多算 3 次) + `card-pipeline.js`(生成编排)，service 只剩生命周期 + RPC                   | 待开始 |
+| N4  | 事件日志单一所有者：`events.js` 管路径与滚动，但 `service.js:1440` 又手拼 `events.jsonl.1`；`report.parseEvents` 自己重解析                                                | 待开始 |
+| N5  | 生成策略合并：`generation-budget` 只被 `generation-recovery` 用，兜底 500 两份且都已过时（设置默认 2000）；`prompt.js:380 recoveryPlan` 是另一套词表（仅测试用）           | 待开始 |
+
+## 4. 工具链与防回归
+
+| #   | 事项                                                            | 状态   |
+| --- | --------------------------------------------------------------- | ------ |
+| T-1 | 架构检查脚本 + 基线棘轮（ARCH001–011）                          | 已完成 |
+| T-2 | 冒烟脚本的公共 harness（临时宿主启动 / 装包 / 播种 / CDP 驱动） | 待开始 |
+| T-3 | `gate.mjs` 与 `gate-all.mjs` 的阶段清单是否单一来源             | 待开始 |
+| T-4 | 7 份 `settings-save-status.test.js`（共 ~3.3k 行）的重复断言    | 待开始 |
+
+## 5. 已确认不做的
+
+- 不为了「目录整齐」搬文件：移动文件本身不降低复杂度，除非同时消除重复或缩短依赖。
+- 不为了减少行数牺牲可读性（不合并语义不同的概念、不压缩成一行）。
+- 不在没验证宿主行为的前提下改 client 半的模块形态（见 B-3）。

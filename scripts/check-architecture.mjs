@@ -1,0 +1,465 @@
+#!/usr/bin/env node
+// @ts-check
+// 用法：node scripts/check-architecture.mjs
+//
+// 把 [docs/architecture/README.md] 里的架构规则变成机器检查：包隔离、半分割、入口叶子、
+// 跨包概念的规范副本（逐字节锁）、文件体积棘轮。error 让 `pnpm verify` 失败，warn 只提示。
+//
+// 设计原则：这里只放**确定性、无歧义**的规则——能用一行正则判定的，就不要靠人评审。
+// 「同一个概念有多种实现」这种需要语义判断的检查不适合放这里（会误报），
+// 改成「规范化后逐字节相同」这种可判定的形式。
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, posix } from "node:path";
+import { isMain, listPluginDirs, REPO_ROOT } from "./lib/repo.mjs";
+
+/** @typedef {{ level: "error" | "warn", rule: string, message: string }} Issue */
+
+const BASELINE_REL = join("scripts", "architecture-baseline.json");
+const CONCEPTS_DOC_REL = join("docs", "architecture", "cross-cutting.md");
+/** 宿主满足的运行时依赖：`react` 由宿主 client 运行时提供，其余一律必须是 `@deepseek-ai/*` seam。 */
+const RUNTIME_ALLOWED = new Set(["react"]);
+/** 宿主 seam 前缀：运行时由宿主提供，插件不声明依赖。 */
+const SEAM_PREFIX = "@deepseek-ai/";
+/** host 半里不该出现的宿主包前缀（那是给 client 半的）。 */
+const CLIENT_ONLY_PREFIX = "@deepseek-ai/dsh-client-";
+
+/** @type {{ fileLineCeiling: number, oversize: Record<string, number>, legacy: { dataRootSites: Record<string, number> } }} */
+export const DEFAULT_BASELINE = {
+  fileLineCeiling: 2000,
+  oversize: {},
+  legacy: { dataRootSites: {} },
+};
+
+/**
+ * 递归列出目录下的 `.js` / `.mjs` 文件（POSIX 相对路径，跳过 node_modules 与点目录）。
+ * @param {string} root
+ * @param {string} rel
+ * @returns {string[]}
+ */
+function listSourceFiles(root, rel) {
+  const dir = join(root, rel);
+  if (!existsSync(dir)) return [];
+  /** @type {string[]} */
+  const out = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+    const childRel = posix.join(rel, entry.name);
+    if (entry.isDirectory()) out.push(...listSourceFiles(root, childRel));
+    else if (entry.isFile() && /\.(?:js|mjs)$/u.test(entry.name)) out.push(childRel);
+  }
+  return out;
+}
+
+/**
+ * 参与棘轮与规则检查的全部源码（插件 lib / 插件 test / scripts）。
+ * @param {string} root
+ * @returns {string[]}
+ */
+export function listCheckedFiles(root) {
+  const files = [];
+  for (const plugin of listPluginDirs(root)) {
+    files.push(...listSourceFiles(root, posix.join("packages", plugin, "lib")));
+    files.push(...listSourceFiles(root, posix.join("packages", plugin, "test")));
+  }
+  files.push(...listSourceFiles(root, "scripts"));
+  return files.sort();
+}
+
+/**
+ * 行数：与 `wc -l` 同口径（末尾换行不算一行）。
+ * @param {string} text
+ * @returns {number}
+ */
+export function countLines(text) {
+  if (text === "") return 0;
+  return text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+}
+
+/**
+ * 抽出所有模块引用：静态 import / export-from / 动态 import() / require()。
+ * 只做词法匹配，不建 AST——插件源码风格统一，够用且没有解析器依赖。
+ * 会跳过以引号开头的行：那是字符串/模板里的示例代码，不是真的引用（本仓库的测试与文档里都有）。
+ * @param {string} source
+ * @returns {string[]}
+ */
+export function listSpecifiers(source) {
+  /** @type {Set<string>} */
+  const found = new Set();
+  /** @param {string} spec */
+  const add = (spec) => found.add(spec);
+  for (const line of source.split("\n")) {
+    const trimmed = line.trimStart();
+    if (/^["'`]/u.test(trimmed)) continue;
+    if (/^(?:import|export)\b/u.test(trimmed)) {
+      const from = /\bfrom\s*["']([^"'\s]+)["']/u.exec(line);
+      const sideEffect = /^import\s+["']([^"'\s]+)["']/u.exec(trimmed);
+      if (from) add(from[1]);
+      if (sideEffect) add(sideEffect[1]);
+    }
+    for (const match of line.matchAll(/\bimport\s*\(\s*["']([^"'\s]+)["']/gu)) add(match[1]);
+    for (const match of line.matchAll(/\brequire\s*\(\s*["']([^"'\s]+)["']/gu)) add(match[1]);
+  }
+  return [...found];
+}
+
+/**
+ * @param {string} specifier
+ * @returns {boolean}
+ */
+function isRelative(specifier) {
+  return specifier.startsWith("./") || specifier.startsWith("../");
+}
+
+/**
+ * 从 `packages/<pkg>/lib/x.js` 里的相对引用推出目标仓库相对路径。
+ * @param {string} fromRel
+ * @param {string} specifier
+ * @returns {string}
+ */
+export function resolveTarget(fromRel, specifier) {
+  return posix.normalize(posix.join(posix.dirname(fromRel), specifier));
+}
+
+/**
+ * 抽出 `<!-- canonical:start id -->` 后的第一个围栏代码块。
+ * @param {string} text
+ * @param {string} id
+ * @returns {string | null}
+ */
+export function canonicalFromDoc(text, id) {
+  const startMarker = `<!-- canonical:start ${id} -->`;
+  const start = text.indexOf(startMarker);
+  if (start < 0) return null;
+  const fenceStart = text.indexOf("```", start);
+  if (fenceStart < 0) return null;
+  const bodyStart = text.indexOf("\n", fenceStart);
+  const fenceEnd = text.indexOf("```", bodyStart);
+  if (bodyStart < 0 || fenceEnd < 0) return null;
+  return text.slice(bodyStart + 1, fenceEnd);
+}
+
+/**
+ * 抽出包内文件里 `// >>> canonical:start id` 与 `// <<< canonical:end id` 之间的内容。
+ * @param {string} text
+ * @param {string} id
+ * @returns {string | null}
+ */
+export function canonicalFromFile(text, id) {
+  const startMarker = `// >>> canonical:start ${id}`;
+  const endMarker = `// <<< canonical:end ${id}`;
+  const start = text.indexOf(startMarker);
+  const end = text.indexOf(endMarker);
+  if (start < 0 || end < 0 || end < start) return null;
+  const bodyStart = text.indexOf("\n", start);
+  if (bodyStart < 0) return null;
+  return text.slice(bodyStart + 1, end);
+}
+
+/**
+ * 比对用的规范化：去掉每行行尾空白与首尾空行。保留缩进与空行——缩进也是内容。
+ * @param {string} text
+ * @returns {string}
+ */
+export function normalizeBlock(text) {
+  const lines = text.split("\n").map((line) => line.trimEnd());
+  while (lines.length > 0 && lines[0] === "") lines.shift();
+  while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  return lines.join("\n");
+}
+
+/**
+ * 去掉注释后的代码（用于「字面量是否出现在**代码**里」这类判定）。
+ * 只做粗粒度剥离：字符串里出现 `//` 会截断本行，但本文件只用它查 DSH_HOME 这类标识符，
+ * 截断导致的漏报比误报安全（漏报由人工评审兜底）。
+ * @param {string} source
+ * @returns {string}
+ */
+export function stripComments(source) {
+  return source.replace(/\/\*[\s\S]*?\*\//gu, "").replace(/(^|[^:])\/\/[^\n]*/gu, "$1");
+}
+
+/**
+ * @param {string} root
+ * @param {string} rel
+ * @returns {string}
+ */
+function readText(root, rel) {
+  return readFileSync(join(root, rel), "utf8");
+}
+
+/**
+ * 纯函数版检查：给定根目录与基线，返回问题列表。单测用 mkdtemp 造 fixture 直接调它。
+ * @param {{ root: string, baseline?: typeof DEFAULT_BASELINE }} options
+ * @returns {Issue[]}
+ */
+export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
+  /** @type {Issue[]} */
+  const issues = [];
+  /** @param {"error" | "warn"} level @param {string} rule @param {string} message */
+  const report = (level, rule, message) => issues.push({ level, rule, message });
+
+  const plugins = listPluginDirs(root);
+  const checked = listCheckedFiles(root);
+  /** @type {Map<string, string>} */
+  const sources = new Map(checked.map((rel) => [rel, readText(root, rel)]));
+
+  // ---- ARCH001 包隔离：包之间不许互相 import（各包独立发布，跨包依赖会破坏单包装载） ----
+  // ---- ARCH002 依赖声明：只允许 node: 内置模块、宿主 seam、显式白名单 ----
+  for (const [rel, source] of sources) {
+    const plugin = rel.split("/")[1] ?? "";
+    const inPackage = rel.startsWith("packages/");
+    for (const specifier of listSpecifiers(source)) {
+      if (isRelative(specifier)) {
+        const target = resolveTarget(rel, specifier);
+        if (!target.startsWith("packages/")) continue;
+        const targetPlugin = target.split("/")[1] ?? "";
+        if (inPackage && targetPlugin !== plugin) {
+          report("error", "ARCH001", `${rel} 跨包引用 ${specifier}（${plugin} → ${targetPlugin}）`);
+        }
+        if (!inPackage) {
+          // 冒烟脚本可以 import 纯领域模块来断言（比在脚本里重写一遍逻辑好），
+          // 但入口/接线层是宿主契约，脚本绕过去就测不出真实链路。
+          const banned = ["index.js", "service.js", "client.js"];
+          if (banned.includes(posix.basename(target))) {
+            report(
+              "error",
+              "ARCH001",
+              `${rel} 引用了插件的 ${posix.basename(target)}：脚本只许用纯领域模块`,
+            );
+          }
+        }
+        continue;
+      }
+      if (specifier.startsWith("node:") || specifier.startsWith("/")) continue;
+      if (specifier.startsWith(SEAM_PREFIX) || RUNTIME_ALLOWED.has(specifier)) continue;
+      report(
+        "error",
+        "ARCH002",
+        `${rel} 引用了 ${specifier}：插件运行时零第三方依赖，只能用 node: / 宿主 seam / react`,
+      );
+    }
+  }
+
+  for (const plugin of plugins) {
+    const base = posix.join("packages", plugin);
+    const libFiles = listSourceFiles(root, posix.join(base, "lib"));
+    const clientRel = posix.join(base, "lib", "client.js");
+
+    // ---- ARCH003 半分割：host 半不许碰 client 专属宿主包 / react ----
+    for (const rel of libFiles) {
+      if (rel === clientRel) continue;
+      const source = sources.get(rel) ?? "";
+      if (source.includes(CLIENT_ONLY_PREFIX)) {
+        report(
+          "error",
+          "ARCH003",
+          `${rel} 是 host 半，却引用了 client 专属宿主包 ${CLIENT_ONLY_PREFIX}*`,
+        );
+      }
+      if (/\brequire\s*\(\s*["']react["']\s*\)/u.test(source)) {
+        report("error", "ARCH003", `${rel} 是 host 半，不许 require("react")`);
+      }
+    }
+
+    // ---- ARCH004 入口是叶子：谁都不许 import 包的入口文件 ----
+    for (const [rel, source] of sources) {
+      if (!rel.startsWith(`${base}/`)) continue;
+      for (const specifier of listSpecifiers(source)) {
+        if (!isRelative(specifier)) continue;
+        const target = resolveTarget(rel, specifier);
+        if (posix.dirname(target) !== posix.join(base, "lib")) continue;
+        const basename = posix.basename(target);
+        if (basename === "index.js" && target !== rel) {
+          report(
+            "error",
+            "ARCH004",
+            `${rel} 引用了入口 ${target}（入口只导出，不许被内部模块反向依赖）`,
+          );
+        }
+        if (basename === "client.js") {
+          report(
+            "error",
+            "ARCH004",
+            `${rel} 引用了 client 半 ${target}（两半之间只能走 Remote 线缆）`,
+          );
+        }
+      }
+    }
+
+    // ---- ARCH005 接线层唯一：service.js 只由入口 import，domain 模块不许反向依赖 ----
+    const serviceRel = posix.join(base, "lib", "service.js");
+    const entryRel = posix.join(base, "lib", "index.js");
+    if (sources.has(serviceRel)) {
+      for (const [rel, source] of sources) {
+        if (rel === serviceRel || rel === entryRel) continue;
+        if (
+          !listSpecifiers(source).some((s) => isRelative(s) && resolveTarget(rel, s) === serviceRel)
+        )
+          continue;
+        report("error", "ARCH005", `${rel} 引用了 ${serviceRel}（只有 ${entryRel} 允许）`);
+      }
+    }
+
+    // ---- ARCH011 client 半是浏览器 classic script：不许用 node 内置 / process ----
+    if (sources.has(clientRel)) {
+      const source = sources.get(clientRel) ?? "";
+      if (
+        /\brequire\s*\(\s*["']node:/u.test(source) ||
+        /\bprocess\.(?:env|argv|cwd)\b/u.test(source)
+      ) {
+        report(
+          "error",
+          "ARCH011",
+          `${clientRel} 是浏览器 classic script，不许用 node 内置模块或 process`,
+        );
+      }
+    }
+
+    // ---- ARCH007 路径解析模块必须存在，且导出规范化的 resolveDataRoot ----
+    const pathsRel = posix.join(base, "lib", "paths.js");
+    if (!sources.has(pathsRel)) {
+      report("error", "ARCH007", `${base} 缺少 lib/paths.js（数据根解析的唯一位置）`);
+    } else if (!/export function resolveDataRoot\s*\(/u.test(sources.get(pathsRel) ?? "")) {
+      report("error", "ARCH007", `${pathsRel} 没有导出 resolveDataRoot`);
+    }
+  }
+
+  // ---- ARCH008 规范副本锁：跨包概念的实现必须与 docs/architecture 里的代码块逐字节一致 ----
+  const conceptsRel = CONCEPTS_DOC_REL;
+  if (existsSync(join(root, conceptsRel))) {
+    const doc = readText(root, conceptsRel);
+    /** canonical id → 必须包含它的文件（按包名推导） */
+    const canonicalTargets = /** @type {Record<string, string[]>} */ ({
+      "data-root": plugins.map((plugin) => posix.join("packages", plugin, "lib", "paths.js")),
+    });
+    for (const [id, files] of Object.entries(canonicalTargets)) {
+      const expected = canonicalFromDoc(doc, id);
+      if (expected === null) {
+        report("error", "ARCH008", `${conceptsRel} 里找不到 canonical:${id} 代码块`);
+        continue;
+      }
+      for (const rel of files) {
+        const actual = sources.get(rel);
+        if (actual === undefined) continue;
+        const block = canonicalFromFile(actual, id);
+        if (block === null) {
+          report(
+            "error",
+            "ARCH008",
+            `${rel} 缺少 canonical:${id} 标记块（从 ${conceptsRel} 原样复制，标记也要带上）`,
+          );
+          continue;
+        }
+        if (normalizeBlock(block) !== normalizeBlock(expected)) {
+          report(
+            "error",
+            "ARCH008",
+            `${rel} 的 canonical:${id} 副本与 ${conceptsRel} 不一致（先改文档，再同步所有副本）`,
+          );
+        }
+      }
+    }
+  }
+
+  // ---- ARCH009 数据根单一位置（棘轮）：paths.js 之外不许再出现 DSH_HOME ----
+  const legacySites = baseline.legacy?.dataRootSites ?? {};
+  /** @type {Map<string, number>} */
+  const actualSites = new Map();
+  for (const rel of checked) {
+    // 只查生产代码：测试文件本来就要注入 DSH_HOME 验证解析语义。
+    if (!rel.startsWith("packages/") || !rel.includes("/lib/")) continue;
+    if (posix.basename(rel) === "paths.js") continue;
+    const hits = stripComments(sources.get(rel) ?? "").match(/DSH_HOME/gu)?.length ?? 0;
+    if (hits > 0) actualSites.set(rel, hits);
+  }
+  for (const [rel, hits] of actualSites) {
+    const allowed = legacySites[rel];
+    if (allowed === undefined) {
+      report(
+        "error",
+        "ARCH009",
+        `${rel} 自己解析数据根（DSH_HOME 出现 ${hits} 次）：请改用到 lib/paths.js`,
+      );
+    } else if (hits > allowed) {
+      report("error", "ARCH009", `${rel} 的 DSH_HOME 出现次数从基线 ${allowed} 涨到 ${hits}`);
+    } else if (hits < allowed) {
+      report("warn", "ARCH009", `${rel} 已降到 ${hits} 次，可以更新基线（只减不增）`);
+    }
+  }
+  for (const rel of Object.keys(legacySites)) {
+    if (!actualSites.has(rel)) report("warn", "ARCH009", `基线里的 ${rel} 已无 DSH_HOME，删掉这条`);
+  }
+
+  // ---- ARCH006 文件体积棘轮：超限文件只能变小，新文件不许超限 ----
+  const ceiling = baseline.fileLineCeiling ?? 2000;
+  const oversize = baseline.oversize ?? {};
+  for (const [rel, source] of sources) {
+    const lines = countLines(source);
+    const baselineLines = oversize[rel];
+    if (lines > ceiling) {
+      if (baselineLines === undefined) {
+        report(
+          "error",
+          "ARCH006",
+          `${rel} 有 ${lines} 行，超过新文件上限 ${ceiling}：拆开，或先在基线登记并说明理由`,
+        );
+      } else if (lines > baselineLines) {
+        report(
+          "error",
+          "ARCH006",
+          `${rel} 从基线 ${baselineLines} 行涨到 ${lines} 行（超限文件只许变小）`,
+        );
+      }
+    } else if (baselineLines !== undefined) {
+      report("warn", "ARCH006", `${rel} 已降到 ${lines} 行（上限内），把基线里这条删掉`);
+    }
+  }
+  for (const rel of Object.keys(oversize)) {
+    if (!sources.has(rel)) report("warn", "ARCH006", `基线里的 ${rel} 已不存在，删掉这条`);
+  }
+
+  return issues;
+}
+
+/**
+ * 读基线文件（缺文件时用默认值，便于在 fixture 里只测规则）。
+ * @param {string} root
+ * @returns {typeof DEFAULT_BASELINE}
+ */
+export function readBaseline(root) {
+  const file = join(root, BASELINE_REL);
+  if (!existsSync(file)) return DEFAULT_BASELINE;
+  const parsed = JSON.parse(readFileSync(file, "utf8"));
+  return {
+    fileLineCeiling: parsed.fileLineCeiling ?? DEFAULT_BASELINE.fileLineCeiling,
+    oversize: parsed.oversize ?? {},
+    legacy: { dataRootSites: parsed.legacy?.dataRootSites ?? {} },
+  };
+}
+
+/**
+ * @param {Issue[]} issues
+ * @returns {void}
+ */
+export function printIssues(issues) {
+  for (const issue of issues) {
+    const tag = issue.level === "error" ? "error" : "warn ";
+    console.log(`  ${tag} ${issue.rule}  ${issue.message}`);
+  }
+}
+
+if (isMain(import.meta.url)) {
+  const issues = findArchitectureIssues({ root: REPO_ROOT, baseline: readBaseline(REPO_ROOT) });
+  const errors = issues.filter((issue) => issue.level === "error");
+  if (issues.length > 0) {
+    console.log(`架构检查：${issues.length} 条（error ${errors.length}）`);
+    printIssues(issues);
+  }
+  if (errors.length > 0) {
+    console.log(
+      `\n规则依据：docs/architecture/README.md；跨包规范副本：docs/architecture/cross-cutting.md`,
+    );
+    process.exit(1);
+  }
+  console.log(`架构检查通过：${listCheckedFiles(REPO_ROOT).length} 个源文件`);
+}
