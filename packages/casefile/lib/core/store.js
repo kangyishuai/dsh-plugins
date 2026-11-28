@@ -11,7 +11,7 @@
 //   - JSONL append-only，修改用新记录 + supersedes（M0 先只追加）；
 //   - 所有路径从 dataRoot 派生，不写死 ~/.dsh（可在临时目录里测）。
 
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import {
   appendFileSync,
   existsSync,
@@ -24,6 +24,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
+
+import { writeJsonAtomicSync } from "../fs-atomic.js";
 import {
   CasefileInputError,
   ID_RE,
@@ -202,25 +204,13 @@ export class CaseStore {
   }
 
   /**
-   * 原子写 JSON（先写唯一临时文件再 rename）。
-   * 临时名带 pid + 随机后缀：同一个文件被并发写时不会互相截断（AUD-CASEFILE-07）。
+   * 原子写 JSON（原语见 ../fs-atomic.js：唯一临时名 + rename + 失败清理）。
+   * **同步**是因为本包的 actions 是同步的；新代码不要再引入新的同步写路径。
    * @param {string} file
    * @param {Record<string, any>} value
    */
   writeJson(file, value) {
-    mkdirSync(dirname(file), { recursive: true });
-    const tmp = `${file}.tmp-${process.pid}-${randomBytes(6).toString("hex")}`;
-    try {
-      writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-      renameSync(tmp, file);
-    } catch (error) {
-      try {
-        rmSync(tmp, { force: true });
-      } catch {
-        /* 清理失败不掩盖原始错误 */
-      }
-      throw error;
-    }
+    writeJsonAtomicSync(file, value);
   }
 
   /**
