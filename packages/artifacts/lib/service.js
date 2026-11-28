@@ -10,8 +10,9 @@
 import { Remote, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import { describeAudit, formatAudit } from "./audit.js";
 import { createArtifactLibrary, LIBRARY_METHODS } from "./library.js";
+import { resolveDataRoot } from "./paths.js";
 import { createRouteHandler } from "./route.js";
-import { createArtifactStore, resolveDataRoot } from "./store.js";
+import { createArtifactStore } from "./store.js";
 import { createToolDefinition } from "./tool.js";
 
 /** 路由前缀：GET /artifacts/<id>[?v=N][&download=1]。 */

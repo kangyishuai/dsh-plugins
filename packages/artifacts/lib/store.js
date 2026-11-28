@@ -9,7 +9,7 @@
 //     的独占创建（`open(..., "wx")`，即 O_EXCL）抢版本号：冲突就重读 meta 重算，有限重试；
 //   - `read()` 校验 meta 的 bytes/sha256：不一致抛 corrupt-version，绝不静默返回坏内容
 //     （错误码仍是契约里已有的 `artifacts/failed`，附加 `reason: "corrupt-version"`）；
-//   - 数据根可注入（config.dataRoot > $DSH_HOME > ~/.dsh），测试用 mkdtemp；
+//   - 数据根可注入（见 ./paths.js 的跨包规范副本），测试用 mkdtemp；
 //   - 0.2 起 meta 带 `kind`（html/markdown/json/csv/image）与归属字段（projectId/sessionId/
 //     threadId/source）；旧 meta 缺这些字段时按 html + 无归属读，不迁移、不改名（见 ADR 0020）；
 //   - 删除遵循 ADR 0002：默认移入 `<root>/artifacts-trash/`，硬删只发生在 purge（清回收站）。
@@ -420,20 +420,6 @@ export function summarizeArtifacts(rows) {
   }
   const byProject = [...buckets.values()].sort((a, b) => b.bytes - a.bytes);
   return { count: rows.length, bytes, byProject };
-}
-
-/**
- * 数据根：config.dataRoot > $DSH_HOME > ~/.dsh。与 advisor / session-delete 同一约定。
- * @param {Record<string, unknown> | undefined} config
- * @returns {string}
- */
-export function resolveDataRoot(config) {
-  const configured = config?.dataRoot;
-  if (typeof configured === "string" && configured.trim() !== "") return configured;
-  const fromEnv = process.env.DSH_HOME;
-  if (typeof fromEnv === "string" && fromEnv.trim() !== "") return fromEnv;
-  const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
-  return home === "" ? ".dsh" : `${home}/.dsh`;
 }
 
 /**
