@@ -11,7 +11,7 @@
     "packages/session-delete/lib/client.js": 3443,
     "packages/session-rewind/lib/client.js": 6420,
     "packages/session-rewind/lib/files.js": 2741,
-    "packages/session-rewind/test/client.test.js": 3031,
+    "packages/session-rewind/test/client.test.js": 3018,
     "scripts/smoke-next-step.mjs": 2004,
     "scripts/smoke-projects.mjs": 6505
   },
