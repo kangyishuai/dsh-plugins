@@ -801,6 +801,7 @@ test("纯逻辑出口：失败原因 → 摘要 key 映射与 detail 截断（�
     assert.ok(clipped.length <= RETRY_DETAIL_CHARS);
     // 客户端超时 = clamp(服务端 timeout + margin, 30s, 60s)（线上默认服务端 20s → 30s）。
     assert.equal(retryTimeoutOf({ timeoutMs: 20000 }), 30000);
+    assert.equal(retryTimeoutOf({ timeoutMs: 45000 }), 50000, "新默认 45s → 客户端等 50s");
     assert.equal(retryTimeoutOf({ timeoutMs: 50000 }), 55000);
     assert.equal(
       retryTimeoutOf({ timeoutMs: 120000 }),
