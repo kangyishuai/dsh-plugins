@@ -1163,9 +1163,16 @@ const main = async () => {
       // 优先历史会话（有用户消息的会话才有 /advisor 命令卡片 DOM）；点击后等导航/渲染落定。
       for (let i = 0; i < Math.min(rows.length, 6); i += 1) {
         rows[i].click();
-        await sleep(900);
-        if (good()) {
-          return { status: "clicked-session", key: rows[i].getAttribute("data-row-key"), userMessages: userMessages() };
+        // 大会话导航可能 >1s：轮询到超时再换下一行（固定 900ms 会把历史会话误判成不可用 → 落到空白会话）。
+        for (let wait = 0; wait < 10; wait += 1) {
+          await sleep(400);
+          if (good()) {
+            return {
+              status: "clicked-session",
+              key: rows[i].getAttribute("data-row-key"),
+              userMessages: userMessages(),
+            };
+          }
         }
       }
       // 没有可用历史会话（全新 profile）才新建空白会话；此时卡片断言会按数据分支处理。
@@ -1180,6 +1187,7 @@ const main = async () => {
       return { status: "no-target" };
     })()`,
     );
+    const blankSession = chatView?.status === "clicked-new-session";
     if (chatView && chatView.status !== "already") {
       console.log(
         `      诊断：初始视图无 composer（${JSON.stringify(chatView)}），已尝试切回聊天会话。`,
@@ -1582,11 +1590,18 @@ const main = async () => {
           /生效[:：]/u.test(String(value?.last?.text ?? "")),
         8_000,
       );
-      check(
-        "/advisor status 卡片显示原始命令行与完整输出（DOM）",
-        statusCard.ok,
-        JSON.stringify({ last: statusCard.value?.last ?? null, error: statusCard.error }),
-      );
+      if (blankSession) {
+        skip(
+          "/advisor status 卡片显示原始命令行与完整输出（DOM）",
+          "本轮自愈落到空白会话：命令卡片 DOM 只在有历史的会话渲染；回执与会话日志断言已覆盖输出",
+        );
+      } else {
+        check(
+          "/advisor status 卡片显示原始命令行与完整输出（DOM）",
+          statusCard.ok,
+          JSON.stringify({ last: statusCard.value?.last ?? null, error: statusCard.error }),
+        );
+      }
       if (statusCard.ok) {
         console.log(
           `      status card: ${String(statusCard.value?.last?.text ?? "")
@@ -1690,11 +1705,18 @@ const main = async () => {
           (String(value?.last?.text ?? "").match(/\n/g) ?? []).length >= 2,
         8_000,
       );
-      check(
-        "/advisor doctor 卡片显示多行检查结果（DOM）",
-        doctorCard.ok,
-        JSON.stringify({ last: doctorCard.value?.last ?? null, error: doctorCard.error }),
-      );
+      if (blankSession) {
+        skip(
+          "/advisor doctor 卡片显示多行检查结果（DOM）",
+          "本轮自愈落到空白会话：命令卡片 DOM 只在有历史的会话渲染；回执与会话日志断言已覆盖输出",
+        );
+      } else {
+        check(
+          "/advisor doctor 卡片显示多行检查结果（DOM）",
+          doctorCard.ok,
+          JSON.stringify({ last: doctorCard.value?.last ?? null, error: doctorCard.error }),
+        );
+      }
       await cdp.screenshot(join(SHOTS, "05-doctor.png"));
 
       // ---------- H. --advice：/advisor report + 展开顾问线（只读，不发起徵询） ----------
