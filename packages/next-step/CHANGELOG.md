@@ -1,5 +1,11 @@
 # @kangyishuai/dsh-next-step
 
+## 0.5.4
+
+### Patch Changes
+
+- [#409](https://github.com/kangyishuai/dsh-plugins/pull/409) [`54c81b9`](https://github.com/kangyishuai/dsh-plugins/commit/54c81b97c6795d33f0b19ed37b35d85cb91c618d) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 生成超时默认从 20s 提到 45s、客户端等待上限 60s→130s；v4 设置迁移把旧的默认 500/20000 升到 2000/45000（只迁移恰好等于旧默认的值），避免推理模型「空输出→升级预算」叠加后频繁触发 20s 超时。
+
 ## 0.5.3
 
 ### Patch Changes
