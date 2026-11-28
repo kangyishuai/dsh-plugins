@@ -20,7 +20,6 @@
 // package.json 的 dependencies —— `pnpm check` 会拦（AGENTS.md 硬性约定 3）。
 
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { BlockAssembler, createUserMessage } from "@deepseek-ai/dsh-llm";
 import { appendPluginRecord, pluginRecordOf } from "@deepseek-ai/dsh-session";
@@ -57,6 +56,7 @@ import {
   runWithRecovery,
 } from "./generation-recovery.js";
 import { createInflightRegistry, inflightBlocksGenerateNow } from "./inflight.js";
+import { resolveDataRoot } from "./paths.js";
 import { nextStepProjection } from "./projection.js";
 import {
   buildMessages,
@@ -100,20 +100,6 @@ function declareRemote(Proto, method) {
     throw new Error(`next-step: cannot declare Remote method ${method}`);
   }
   initializers[0].call(Object.create(Proto.prototype));
-}
-
-/**
- * 数据根：config.dataRoot > $DSH_HOME > ~/.dsh。
- * @param {any} config
- * @returns {string}
- */
-export function resolveDataRoot(config) {
-  if (config && typeof config.dataRoot === "string" && config.dataRoot.trim() !== "") {
-    return config.dataRoot;
-  }
-  const fromEnv = process.env.DSH_HOME;
-  if (typeof fromEnv === "string" && fromEnv.trim() !== "") return fromEnv;
-  return join(homedir(), ".dsh");
 }
 
 /**
