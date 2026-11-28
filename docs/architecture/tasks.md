@@ -8,13 +8,14 @@
 
 ## 0. 被阻塞：需要产品 / 重大架构决策
 
-| #    | 事项                                                                            | 阻塞原因                                                                                                              | 相关             |
-| ---- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| B-1  | 是否引入共享运行时包（`@kangyishuai/dsh-plugin-kit`）                           | 影响发布面与兼容矩阵，见 [ADR 0025](../adr/0025-shared-code-boundary.md)。触发条件已写明                              | ADR 0025         |
-| B-2  | 统一 `config.dataRoot` 的语义（现在是「数据根」和「插件目录」两种）             | 是**对外配置契约**，改语义要迁就存量用户配置；安全的做法是加新字段 + 弃用旧字段，需产品拍板                           | cross-cutting.md |
-| B-1b | projects：UI 点击「合并」按钮是否等同「这一次」的授权（现按文件夹授权闸门判断） | 安全语义，两条路径现状不一致（见 P1），需产品确认                                                                     | P1               |
-| B-3  | 每个 `client.js` 单文件 2k–19k 行，拆分需要先定 UI 组件边界                     | client 半无构建、无模块系统（classic script），拆成多文件要宿主支持或用 `__ModuleLoader__` 多次注册；需先验证宿主行为 | ARCH006 基线     |
-| B-4  | 治理重构的分支 / 合并节奏：现在全部提交在一条长期分支上                         | 未推送、未开 PR；长期分支会积累合并风险，每轮开 PR 又有评审成本                                                       | progress.md      |
+| #    | 事项                                                                                | 阻塞原因                                                                                                              | 相关             |
+| ---- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| B-1  | 是否引入共享运行时包（`@kangyishuai/dsh-plugin-kit`）                               | 影响发布面与兼容矩阵，见 [ADR 0025](../adr/0025-shared-code-boundary.md)。触发条件已写明                              | ADR 0025         |
+| B-2  | 统一 `config.dataRoot` 的语义（现在是「数据根」和「插件目录」两种）                 | 是**对外配置契约**，改语义要迁就存量用户配置；安全的做法是加新字段 + 弃用旧字段，需产品拍板                           | cross-cutting.md |
+| B-1b | projects：UI 点击「合并」按钮是否等同「这一次」的授权（现按文件夹授权闸门判断）     | 安全语义，两条路径现状不一致（见 P1），需产品确认                                                                     | P1               |
+| B-3  | 每个 `client.js` 单文件 2k–19k 行，拆分需要先定 UI 组件边界                         | client 半无构建、无模块系统（classic script），拆成多文件要宿主支持或用 `__ModuleLoader__` 多次注册；需先验证宿主行为 | ARCH006 基线     |
+| B-4  | 治理重构的分支 / 合并节奏：现在全部提交在一条长期分支上                             | 未推送、未开 PR；长期分支会积累合并风险，每轮开 PR 又有评审成本                                                       | progress.md      |
+| B-5  | 审计要落盘还是只进 `ctx.logger`（ADR 0002 只要求 logger，取证需求已做成持久 JSONL） | 涉及取证能力与磁盘占用，三个包现状不一致；先定规格才能统一审计记录形状                                                | C-4 / D2         |
 
 ## 1. 跨包横切概念（顺序即优先级）
 
@@ -121,11 +122,18 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | N4  | 事件日志单一所有者：`events.js` 管路径与滚动，但 `service.js:1440` 又手拼 `events.jsonl.1`；`report.parseEvents` 自己重解析                                                | 待开始 |
 | N5  | 生成策略合并：`generation-budget` 只被 `generation-recovery` 用，兜底 500 两份且都已过时（设置默认 2000）；`prompt.js:380 recoveryPlan` 是另一套词表（仅测试用）           | 待开始 |
 
-### D · session-delete / btw / artifacts（审计进行中）
+### D · session-delete / btw / artifacts
 
-这三个包的审计还在跑（trash/audit 三套实现的对比是重点）。回填前先按已知线索处理：
-session-delete 的 trash/audit 与 projects、session-rewind 的三套语义对比属于 C-3/C-4；
-artifacts 的 `audit.js` 与 casefile/projects 的审计记录形状同属 C-4。
+| #   | 事项                                                                                                                                                                                                                                                                                                                                                                                         | 状态                          |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| D1  | **session-delete `operations.js` 拆 + 恢复流水去重**（1531 行 / 8 类职责）：恢复现在有 4 个 owner（`operations.restore` 编排、`trash.restoreEntry` 搬文件、`restore.verifyRestored` 校验、`recovery.reconcileRestore` 崩溃修复，后者重复了前三者的流水）→ operations 单一 `finishRestore`；删只写不读的 `.history`（`trash.js:369-378`），操作记录 4 套 → 3 套（journal / audit / receipts） | 待开始                        |
+| D2  | **三套操作记录 + 3 种审计形状**并入 C-3/C-4：session-delete 持久 JSONL（4KB 行上限、0600）、artifacts 只写 `ctx.logger`（不落盘）、rewind JSONL 无上限无队列——字段集合三者不同。「审计是否必须落盘」是产品决策（ADR 0002 只要求 logger），取证需求已做成持久 JSONL                                                                                                                           | 待开始（部分阻塞：见 §0 B-5） |
+| D3  | **artifacts `store.js` 拆 + 单一访问路径**（1076 行）：meta/filter、写与版本、trash 三模块；`tool.js` 现在直连 store 且自带第二套 `{ok:false,code}` 信封（应复用 `library.js` 的校验/写入原语）；删 `index.js` 的 ~30 个零 importer 聚合导出                                                                                                                                                 | 待开始                        |
+| D4  | **btw `service.js` 拆 + run-state 合一**（629 行）：命令处理搬 `handle.js`；`notice` 与 `live` 是两个内存 run 状态、各自轮询与清理 → 合一；allowedTools 双权威（config vs settings）；提示词两 owner（`prompts.js` vs `bounded.js`）；成本/耗时 client 有副本（`client.js:350/368`，`format.js` 自称「等价副本」）→ host 预格式化                                                            | 待开始                        |
+| D5  | **contract 守卫补齐**：session-delete / btw 缺 `remote-declarations` 静态对账（artifacts 已有）；btw / artifacts 的 client 词典与 `locale/*.json` 缺键集对账（session-delete 已有 `client.test.js:220-231`）；artifacts 的 `client.js` 注入 `locale` 却 0 次使用、UI 中文硬编码                                                                                                              | 待开始                        |
+| D6  | **session-delete / artifacts 的 service 样板表驱动**：session-delete 303-486 行是 18 个「try/catch + rethrow」复制；artifacts 4 个破坏性方法各写一遍 try/finally 审计（只有 `declareRemote` 表驱动）                                                                                                                                                                                         | 待开始                        |
+| D7  | 纯删除：`refs.describeTrashRoot`（从未调用）、`btw markdown.parseInline`、`btw notice.NOTICE_STATES`；ADR 0004 的文件图已过时（写着 `lib/reconcile.js`、8 个 host 文件，实际是 `receipts.js`、18 个）                                                                                                                                                                                        | 待开始                        |
+
 
 ## 4. 工具链与防回归
 

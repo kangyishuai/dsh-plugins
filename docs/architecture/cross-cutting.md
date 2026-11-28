@@ -83,12 +83,23 @@ export function resolveDataRoot(config, env = process.env, home = homedir()) {
 
 ## 待规范化（已知缺口）
 
-这些概念目前仍是每个包自己一份、语义尚未统一。已在 [tasks.md](tasks.md) 里挂账，
-规范化顺序按「同一概念的实现份数」从多到少：
+2026-11-29 审计的结论（三个包 + rewind 的 trash/audit/原子写逐项对比）：
 
-| 概念                        | 现状                                                             | 目标                                                     |
-| --------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------- |
-| 原子写文件（temp + rename） | 5 个包各写一份                                                   | 一份规范副本，`fsync` 与 `rename` 顺序固定               |
-| 回收站（trash）             | session-delete / projects / session-rewind 三套不同语义          | 一份「可恢复删除」规格：命名、manifest、恢复、清理、上限 |
-| 审计日志（audit）           | session-delete / projects / casefile / artifacts 各自的记录形状  | 一份审计记录规格（字段、脱敏、追加原子性）               |
-| 插件设置持久化              | advisor / btw / next-step / projects 各一份，schema 版本策略不同 | 一份设置规格：文件名、schemaVersion 迁移、保存回执       |
+- **值得锁的原语**（纯函数、无状态，逐字节副本安全）：原子写、审计记录字段规格、设置 schema 与迁移。
+- **不值得锁的状态机**：trash 的「回收单位 / 身份键 / 恢复目标 / 崩溃模型 / 保留策略」在三个包里
+  语义确实不同（会话目录 vs 工件目录 vs 文件集合；journal+refs vs 无 vs manifest+rescue；
+  无保留策略 vs 无 vs 20 op / 30 天 / 1 GiB）。统一状态机会过拟合，且与 ARCH001（包隔离）冲突。
+  trash 只**对齐不变量**：命名、entry meta schema、目标已存在时拒绝覆盖、未知条目保留并告警、
+  purge 必须给影响面 + `dryRun`。
+- **已知的具体缺陷**（不是风格问题，会真丢数据）：固定 `.tmp` 名在并发写时互相踩
+  （session-delete 的 journal / receipts / preferences，advisor 的 settings）；
+  `trash.js` 写 meta 用裸 `writeFile`，崩溃会留下「有 data 无 meta」的条目；
+  btw 的 `settingsPath` 绕过本包 `paths.js`。
+
+| 概念       | 现状（已核实）                                                                                                                                                              | 要锁什么                                                                    | 顺序              |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ----------------- |
+| 原子写文件 | **8 份实现 / 4 种策略**：固定 `.tmp`（journal、receipts、preferences、advisor settings）、随机后缀（btw settings/history、artifacts store）、`O_EXCL` 版本抢占、rewind 自建 | 一份规格：唯一临时名 + rename + 失败清理 + 是否 fsync；先修固定 `.tmp` 撞名 | C-2               |
+| 审计记录   | 3 种形状、3 种持久性（持久 JSONL / 仅 `ctx.logger` / 无上限无队列）。**先定「落盘还是 logger」**（产品决策 B-5）                                                            | 字段规格 + 脱敏 + 追加原子性                                                | C-4（阻塞于 B-5） |
+| 回收站     | 3 套语义不同（见上）；共享的只有 rename、拒绝覆盖、未知条目保留                                                                                                             | 只锁不变量清单，不锁实现                                                    | C-3               |
+| 设置持久化 | 4 份，两种交互形态（自动保存 vs 显式保存）、两种 schema 版本策略                                                                                                            | 文件名、`schemaVersion` 迁移、保存回执、写串行化                            | C-5               |
+| 目录布局   | 数据根已锁；**插件子目录仍分散**：session-delete 的 journal/audit/receipts/prefs 各拼一处、artifacts 的目录在 store 内部拼、btw 的 settingsPath 绕过 paths.js               | 每包 `paths.js` 拥有全部子目录名（纯布局，不跨包锁）                        | C-6               |
