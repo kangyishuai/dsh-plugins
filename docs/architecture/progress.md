@@ -27,6 +27,20 @@
 4. **ADR 0025**：决定「包之间不共享运行时依赖，横切概念用规范副本 + 逐字节机器锁」，
    把「是否引入共享包」记为待确认并写明重新评估的触发条件（任务池 B-1）。
 
+### 审计（本轮产出，喂进任务池 §3/§4）
+
+5 个只读审计并行跑完 8 个包 + 工具链，结论按「风险调整后可消除的复杂度」进
+[tasks.md](tasks.md)。最重要的三条跨包结论：
+
+1. 唯一被证实的「同概念多实现」高发区是：数据根/目录布局、原子写、设置默认值与校验、i18n 三存储。
+   后两者在两个包里都靠注释声称「同语义」而**已经漂移**（advisor 客户端默认值缺 5 个键、
+   rewind 两套会话投影）。
+2. **真熵位置高度集中**：两个 `service.js`（advisor 1980 / projects 7467）与 `client.js`
+   （projects 单个函数 7239 行）。高杠杆重构几乎都是「把 `service.js` 里的决策逻辑
+   搬进 host-free 模块」——不改产品语义，只让逻辑可被 `node --test` 直接覆盖。
+3. `scripts/` 的 16 个冒烟脚本里约 3.5k 行是同构基础设施，而 `scripts/lib/` 一行都没吸收；
+   连 PASS/SKIP/FAIL 计数公式都已漂移（两处 skipped 口径不同）。
+
 ### 验证
 
 ```bash
@@ -35,8 +49,13 @@ node --test scripts/test/check-architecture.test.js   # 14 pass
 pnpm typecheck && pnpm lint && pnpm check && pnpm check:docs && pnpm check:public && pnpm test
 ```
 
-单测计数（本轮迁移后）：btw 125 / session-delete 140 / advisor 243 / artifacts 101 /
-next-step 279 / casefile 285 / session-rewind 300 / projects 838，全绿。
+单测计数（本轮迁移后）：btw 125 / session-delete 141 / advisor 243 / artifacts 101 /
+next-step 279 / casefile 285 / session-rewind 303 / projects 840，全绿。
+
+端到端反证（证明规则真的会拦，不是摆设）：往 `packages/advisor/lib/` 临时放一个
+跨包 import + 第三方依赖的探针文件，检查器报 `ARCH001` + `ARCH002` 并 exit 1；删除后回到绿。
+
+本轮 10 个提交：1 个仓库级（治理基建）+ 8 个逐包（数据根迁移）+ 1 个 changeset。
 
 ### 学到的 / 坑
 
@@ -49,5 +68,10 @@ next-step 279 / casefile 285 / session-rewind 300 / projects 838，全绿。
 
 ### 下一步
 
-- 取审计结果回填任务池 §3（包内模块边界）。
-- C-2 原子写：先统计 5 份实现的语义差异，再决定规格。
+- **T2/T3（工具链，纯删除收益）**：`lib/cdp.mjs` + `lib/desktop-smoke.mjs` + `lib/web-smoke.mjs`，
+  预计 −2.4k 行，且 `--require` / 计数行 / 失败留现场语义从此只维护一处。不碰 `packages/**`。
+- **C-2 原子写**：先统计 5 份实现的语义差异（是否 fsync、失败是否清理临时文件、临时文件名是否唯一），
+  再定规格；advisor 已有一处「非唯一 `.tmp` 且不走串行化」的并发写竞态，属于要先修的。
+- **P8 / W5 / A5（小件清理）**：死 RPC（advisor 4 个、projects 6 个）、死导出、
+  rewind 的 `summarizeFiles`（在同步 getter 里返回 async，rejection 会逃出 try/catch）。
+  这类「纯删除」风险最低，适合与工具链任务并行。

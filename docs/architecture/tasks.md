@@ -122,12 +122,23 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 
 ## 4. 工具链与防回归
 
-| #   | 事项                                                            | 状态   |
-| --- | --------------------------------------------------------------- | ------ |
-| T-1 | 架构检查脚本 + 基线棘轮（ARCH001–011）                          | 已完成 |
-| T-2 | 冒烟脚本的公共 harness（临时宿主启动 / 装包 / 播种 / CDP 驱动） | 待开始 |
-| T-3 | `gate.mjs` 与 `gate-all.mjs` 的阶段清单是否单一来源             | 待开始 |
-| T-4 | 7 份 `settings-save-status.test.js`（共 ~3.3k 行）的重复断言    | 待开始 |
+`scripts/` 31k 行 = 仓库的 20%。审计结论：**16 个冒烟脚本里约 3.5k 行（16%）是同构基础设施**，
+而 `scripts/lib/` 今天只吸收了 0 行——这是「同一段宿主引导抄 8 份」的根因。
+
+| #   | 事项                                                                                                                                                                                                                                  | 状态                                   |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| T1  | 架构检查脚本 + 基线棘轮（ARCH001–011）+ 14 个单测                                                                                                                                                                                     | 已完成                                 |
+| T2  | `lib/cdp.mjs` + `lib/desktop-smoke.mjs`：`connect()` 9 份、桌面 CLI 解析 8 份、tally/计数行 8 份（**公式已漂移**：两处 skipped 口径不同）、通用交互 ~700 行 → 各一份。预计 −1,300 行                                                  | 待开始                                 |
+| T3  | `lib/web-smoke.mjs`：临时宿主 boot（mkdtemp→profile→workspace→pack/install→spawn→waitForBoot→ego→解析）8 份 1,156 行 + 收尾 8 份 200 行 → 一份。预计 −1,100 行                                                                        | 待开始                                 |
+| T4  | `lib/session-log.mjs`：会话日志 zstd 解码 + digest/事件读取在 next-step / session-rewind 冒烟里近乎逐行复制（639 行）→ 一份，用 fixture 单测                                                                                          | 待开始                                 |
+| T5  | 扩 `lib/browser-helpers.mjs`：`purgeLoopbackCookies` 3 份、composer 输入、clickByText、dialog 文本、截图 → 一份（§6.3 三条硬约定集中）                                                                                                | 待开始                                 |
+| T6  | `workspace-register.mjs` 增 `seedTestWorkspace()`，替掉 6 处手写 `workspace.json`（现存 realpath/symlink/原子写保护只有 CLI 用到）                                                                                                    | 待开始                                 |
+| T7  | gate / gate-all 的 plan、runner、汇总收敛到 `lib/gate-plan.mjs`（两套 stage 循环 + 两套 runner + 两套报告，−500~600 行）                                                                                                              | 待开始（输出格式是否统一 = 产品决策）  |
+| T8  | 门禁 SSOT：「哪些插件 / 哪些阶段」现在 4 处手工同步且**已经不一致**（CI dry-run 只列 5/8 个插件）；收敛成一份数据，CI verify 直接调 `pnpm verify`；nightly 的 `probe-runtime` 无 `--surface` 会 SKIP 假绿                             | 待开始（`.github/**` 属人工合并档）    |
+| T9  | `checkRepo` 单函数 478 行、`smoke-projects` 单块 4,914 行、`build-index` icon 流水线 → 按规则/阶段拆函数，为「函数级体积棘轮」铺路                                                                                                    | 待开始（需产品决策：是否接受基线登记） |
+| T10 | 补机器检查：① 禁止冒烟脚本重新定义 `connect`/`waitForBoot`/`check`/`skip`（防第 9 份复制）；② 每个 `scripts/*.mjs` 必须可从 package.json / workflow / import 图到达；③ 禁止 `scripts/*` 互相 import 私有函数（只许走 `scripts/lib/`） | 待开始                                 |
+| T11 | `automerge-guard.mjs` 头注释说「什么都不改」，实际会武装 auto-merge（与 ADR 0014 增补矛盾）——文档-代码漂移，`check-docs` 抓不到                                                                                                       | 待开始（1 行注释修复）                 |
+
 
 ## 5. 已确认不做的
 
