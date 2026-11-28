@@ -3001,8 +3001,15 @@ describe("cold-start visibility (USIM-U3-01)", () => {
     await flush();
     // 第一次失败（宿主还没 resume 完），此时还没成功。
     assert.equal(harness.calls.filter((/** @type {any} */ call) => call.name === "cuts").length, 1);
-    // 等退避重试（300ms 起步）跑完。
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    // 等退避重试（300ms 起步）。用轮询而不是固定 sleep：`pnpm -r` 并行跑测试时定时器可能被
+    // 拖后，固定 700ms 会偶发假红（2026-11-29 实测）。
+    const deadline = Date.now() + 5000;
+    while (
+      harness.calls.filter((/** @type {any} */ call) => call.name === "cuts").length < 2 &&
+      Date.now() < deadline
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
     const cutCalls = harness.calls.filter((/** @type {any} */ call) => call.name === "cuts");
     assert.ok(cutCalls.length >= 2, `expected a retry, got ${cutCalls.length}`);
     for (const call of cutCalls) assert.deepEqual(call.request, { sessionId: "s1" });

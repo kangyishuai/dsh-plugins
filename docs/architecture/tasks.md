@@ -154,6 +154,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | T9  | `checkRepo` 单函数 478 行、`smoke-projects` 单块 4,914 行、`build-index` icon 流水线 → 按规则/阶段拆函数，为「函数级体积棘轮」铺路                                                                                                    | 待开始（需产品决策：是否接受基线登记） |
 | T10 | 补机器检查：① 禁止冒烟脚本重新定义 `connect`/`waitForBoot`/`check`/`skip`（防第 9 份复制）；② 每个 `scripts/*.mjs` 必须可从 package.json / workflow / import 图到达；③ 禁止 `scripts/*` 互相 import 私有函数（只许走 `scripts/lib/`） | 待开始                                 |
 | T11 | `automerge-guard.mjs` 头注释说「什么都不改」，实际会武装 auto-merge（与 ADR 0014 增补矛盾）——文档-代码漂移，`check-docs` 抓不到                                                                                                       | 待开始（1 行注释修复）                 |
+| T12 | **测试里的固定 sleep 是 flaky 源头**：23 处 `setTimeout(resolve, N)`，`pnpm -r` 并行跑时定时器会被拖后。已修 session-rewind 的冷启动重试测试（改成轮询等条件），其余按同一手法收（等条件而不是等时间）                                | 待开始                                 |
 
 
 ## 5. 已确认不做的
