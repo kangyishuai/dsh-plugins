@@ -16,6 +16,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import * as defaultFs from "node:fs/promises";
 import path from "node:path";
+
+import {
+  writeFileAtomic as writeFileAtomicWith,
+  writeJsonAtomic as writeJsonAtomicWith,
+} from "./fs-atomic.js";
 import { pluginDataDir, resolveDataRoot } from "./paths.js";
 
 /** 单文件大小上限：超过即整条 entry 记为 skipped（设计 §2.2）。 */
@@ -385,7 +390,6 @@ export function createFileStore(input = {}) {
 
   /** @type {Promise<void> | null} */
   let readyPromise = null;
-  let tmpCounter = 0;
 
   // ---------------------------------------------------------------- 路径
 
@@ -456,29 +460,15 @@ export function createFileStore(input = {}) {
   // ---------------------------------------------------------------- 低层 IO
 
   /**
-   * 原子写：同目录临时文件 + rename。`mode` 会先 chmod 临时文件再改名字。
+   * 原子写：规范原语见 ./fs-atomic.js。这里的薄适配只有一个目的——把**注入的** fs 端口传进去，
+   * 让测试能模拟 ENOSPC / EACCES（本引擎的失败路径都靠这个端口覆盖）。
    * @param {string} filePath
    * @param {string | Uint8Array} data
    * @param {number} [mode]
    * @returns {Promise<void>}
    */
-  async function writeFileAtomic(filePath, data, mode) {
-    const dir = path.dirname(filePath);
-    await fs.mkdir(dir, { recursive: true });
-    tmpCounter += 1;
-    const tmp = path.join(dir, `.tmp-${process.pid}-${tmpCounter}-${randomHex(4)}`);
-    try {
-      await fs.writeFile(tmp, data);
-      if (typeof mode === "number") await fs.chmod(tmp, mode);
-      await fs.rename(tmp, filePath);
-    } catch (error) {
-      try {
-        await fs.rm(tmp, { force: true });
-      } catch {
-        // 清理失败不影响原始错误
-      }
-      throw error;
-    }
+  function writeFileAtomic(filePath, data, mode) {
+    return writeFileAtomicWith(filePath, data, typeof mode === "number" ? { fs, mode } : { fs });
   }
 
   /**
@@ -486,8 +476,8 @@ export function createFileStore(input = {}) {
    * @param {unknown} value
    * @returns {Promise<void>}
    */
-  async function writeJsonAtomic(filePath, value) {
-    await writeFileAtomic(filePath, `${JSON.stringify(value, null, 2)}\n`);
+  function writeJsonAtomic(filePath, value) {
+    return writeJsonAtomicWith(filePath, value, { fs });
   }
 
   /**
