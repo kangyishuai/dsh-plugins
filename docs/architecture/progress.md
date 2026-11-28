@@ -66,6 +66,11 @@ next-step 279 / casefile 285 / session-rewind 303 / projects 840，全绿。
 - 规范副本必须**彻底自包含**：块里带 `// @ts-check` 或 import 语句会让「放在文件中部」失败，
   所以锁定块只有函数本体，import 在前言、由文档正文约束。
 
+### 分支与合并状态
+
+全部工作在隔离 worktree 的 `refactor/repo-arch-governance` 分支上，未推送、未开 PR
+（是否 push / 开 PR / 按什么节奏合并需要人决定，见任务池 B-4）。`pnpm verify` 全绿。
+
 ### 下一步
 
 - **T2/T3（工具链，纯删除收益）**：`lib/cdp.mjs` + `lib/desktop-smoke.mjs` + `lib/web-smoke.mjs`，
