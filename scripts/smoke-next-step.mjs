@@ -854,7 +854,7 @@ const reopened = await page.evaluate((id) => {
   return true;
 }, sessionId);
 await page.waitForTimeout(2500);
-const cardsAfterReload = await waitForCards(30000, 1);
+const cardsAfterReload = await waitForCards(60000, 1);
 const reloadedCard = cardsAfterReload.find((c) => c.turn === card.turn) || null;
 check(
   "刷新页面后重新打开会话",
@@ -1154,11 +1154,24 @@ check(
   tierCould.ok === true && tierRestored !== null && tierRestored.cardThreshold === "could",
   JSON.stringify({ clicked: tierCould.ok, cardThreshold: tierRestored === null ? null : tierRestored.cardThreshold }),
 );
-// 设置结构 v3（本批 AUD-NS-02）：预算默认 120 → 60；旧文件里恰好 120 的值由 migrateSettings 迁移。
+// 设置结构 v4（2026-11-29）：预算默认 500→2000、超时默认 20s→45s；旧默认值由 migrateSettings 迁移。
 check(
-  "设置文件带 schemaVersion=3 且预算默认 60",
-  tierRestored !== null && tierRestored.schemaVersion === 3 && tierRestored.maxCardsPerSession === 60,
-  JSON.stringify(tierRestored === null ? null : { schemaVersion: tierRestored.schemaVersion, maxCardsPerSession: tierRestored.maxCardsPerSession }),
+  "设置文件带 schemaVersion=4、预算 2000、超时 45s、卡片预算默认 60",
+  tierRestored !== null &&
+    tierRestored.schemaVersion === 4 &&
+    tierRestored.maxTokens === 2000 &&
+    tierRestored.timeoutMs === 45000 &&
+    tierRestored.maxCardsPerSession === 60,
+  JSON.stringify(
+    tierRestored === null
+      ? null
+      : {
+          schemaVersion: tierRestored.schemaVersion,
+          maxTokens: tierRestored.maxTokens,
+          timeoutMs: tierRestored.timeoutMs,
+          maxCardsPerSession: tierRestored.maxCardsPerSession,
+        },
+  ),
 );
 
 // ---------- 6.5 采集：events.jsonl 有 turn / action / followup，且不含对话原文 ----------
