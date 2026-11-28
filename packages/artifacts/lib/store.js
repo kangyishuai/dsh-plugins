@@ -14,8 +14,10 @@
 //     threadId/source）；旧 meta 缺这些字段时按 html + 无归属读，不迁移、不改名（见 ADR 0020）；
 //   - 删除遵循 ADR 0002：默认移入 `<root>/artifacts-trash/`，硬删只发生在 purge（清回收站）。
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
+
+import { publishFileExclusive, writeJsonAtomic } from "./fs-atomic.js";
 
 /** 单页上限：与 Claude 的 16 MiB 相比刻意收紧，先保证内存与写放大可控。 */
 export const MAX_BYTES = 2 * 1024 * 1024;
@@ -599,13 +601,6 @@ export function createArtifactStore({ root }) {
   const artifactDir = (id) => join(dir, assertSafeArtifactId(id, dir));
   /** @param {string} id */
   const metaPath = (id) => join(artifactDir(id), "meta.json");
-  /**
-   * 同目录唯一临时名：固定 `${file}.tmp` 会让并发写者互相覆盖（AUD-ARTIFACTS-02）。
-   * @param {string} path
-   * @returns {string}
-   */
-  const tempPathFor = (path) => `${path}.${randomBytes(6).toString("hex")}.tmp`;
-
   /** @param {string} id @returns {Promise<ArtifactMeta | undefined>} */
   async function readMeta(id) {
     try {
@@ -617,12 +612,9 @@ export function createArtifactStore({ root }) {
     }
   }
 
-  /** 原子写 meta：唯一 tmp + rename。 @param {string} id @param {ArtifactMeta} meta */
+  /** 原子写 meta（原语见 ./fs-atomic.js）。 @param {string} id @param {ArtifactMeta} meta */
   async function writeMeta(id, meta) {
-    await mkdir(artifactDir(id), { recursive: true });
-    const tmp = tempPathFor(metaPath(id));
-    await writeFile(tmp, JSON.stringify(meta, null, 2), "utf8");
-    await rename(tmp, metaPath(id));
+    await writeJsonAtomic(metaPath(id), meta);
   }
 
   /**
@@ -634,18 +626,8 @@ export function createArtifactStore({ root }) {
    * @param {Buffer} data
    * @returns {Promise<void>}
    */
-  async function publishVersionFile(file, data) {
-    const claim = await open(file, "wx");
-    await claim.close();
-    const tmp = tempPathFor(file);
-    try {
-      await writeFile(tmp, data);
-      await rename(tmp, file);
-    } catch (error) {
-      await rm(tmp, { force: true }).catch(() => {});
-      await rm(file, { force: true }).catch(() => {});
-      throw error;
-    }
+  function publishVersionFile(file, data) {
+    return publishFileExclusive(file, data);
   }
 
   /**
