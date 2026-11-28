@@ -467,7 +467,6 @@ export class SessionRewindService extends TypertRemoteService {
   deps() {
     const sessions = serviceOf(this.ctx, "sessions");
     const agents = serviceOf(this.ctx, "agents");
-    const store = this.store;
     return {
       available: Boolean(sessions) || Boolean(agents),
       getAgent: (/** @type {string} */ sessionId) =>
@@ -477,13 +476,6 @@ export class SessionRewindService extends TypertRemoteService {
       createMarkerMessage: (/** @type {number} */ targetSeq, /** @type {any} */ extra) =>
         createUserMessage(createMarkerMessageInput(targetSeq, extra)),
       inflight: this.inflight,
-      summarizeFiles: (/** @type {string} */ sessionId, /** @type {number} */ targetSeq) => {
-        try {
-          return store.summarize(sessionId, targetSeq);
-        } catch (_error) {
-          return undefined;
-        }
-      },
     };
   }
 
