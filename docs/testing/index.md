@@ -190,7 +190,7 @@ tarball 的 HTTP 状态），可见后 `gh run rerun <run-id> --failed` 即可�
 | artifacts      | **101**               | 4 PASS                                         | **12/12 PASS**                             |
 | btw            | **125**               | 16 PASS / 2 SKIP                               | **24 PASS / 3 SKIP**（默认段）             |
 | casefile       | **285**               | 31 PASS / 1 SKIP                               | **69/69 PASS**                             |
-| next-step      | **277**               | 21 PASS / 4 SKIP                               | **74 PASS / 0 SKIP**                       |
+| next-step      | **280**               | 21 PASS / 4 SKIP                               | **74 PASS / 0 SKIP**                       |
 | projects       | **839**               | 24 PASS / 1 SKIP                               | **271 PASS / 1 SKIP**                      |
 | session-delete | **141**               | 20 PASS / 2 SKIP                               | **32 PASS / 1 SKIP**                       |
 | session-rewind | **300**               | **35 PASS**（含确认框默认聚焦）                | **63/63 PASS**                             |
