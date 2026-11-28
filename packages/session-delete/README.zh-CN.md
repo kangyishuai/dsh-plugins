@@ -8,7 +8,7 @@
 
 非官方 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 插件，与 DeepSeek 无关。
 
-> **状态：早期可用。** 已在当前目标 DSH 版本上用 `pnpm smoke:session-delete`（临时 DSH home，33 项端到端断言）和 `pnpm probe:runtime` 验证；桌面只读回归是在更早的版本上做的。具体范围见[兼容性与降级](#兼容性与降级)表格。`pnpm gate session-delete` 一条命令跑完发版门禁。仍是年轻软件，重要数据请自行备份。
+> **状态：早期可用。** 已在当前目标 DSH 版本上用 `pnpm smoke:session-delete`（临时 DSH home，33 项端到端断言）和 `pnpm probe:runtime` 验证；桌面只读回归已在 0.2.2-rc.5 上复跑（`pnpm gate:all`：20 PASS / 2 SKIP / 0 FAIL）。具体范围见[兼容性与降级](#兼容性与降级)表格。`pnpm gate session-delete` 一条命令跑完发版门禁。仍是年轻软件，重要数据请自行备份。
 
 
 ![删除确认框：一行影响面、可选的级联勾选、以及「详情」折叠](https://raw.githubusercontent.com/kangyishuai/dsh-plugins/main/packages/session-delete/docs/images/overview.png)
@@ -127,16 +127,18 @@ dsh plugin --profile desktop add /tmp/kangyishuai-dsh-session-delete-*.tgz
 - `minimal` —— 宿主没有 `workspaceRegistry`（例如 headless 组合）。删除照常进行；归档闸门、置顶/工作区记账、投影缓存这些步骤被跳过并写进回执。
 - `unknown` —— 持久化本体缺失：**只读模式**。plan、审计、回收站列表还能用；删除、恢复、彻底删除被禁用。
 
-| 插件版本 | 已验证的 DSH 版本               | 说明                                                                                                                                                                                                                                                                                                                                                                    |
-| -------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.5.0    | **0.2.2-rc.5**（桌面版）        | 这一版 DSH 不需要改代码。已验证：86 项单测 + `pnpm probe:runtime` 72/72 + web `pnpm smoke:session-delete` **33/33**（临时 DSH home）+ 桌面只读回归 **16 PASS + 2 SKIP**——回收站为空时「保留全选与批量操作」「条目布局」两条数据相关断言记 SKIP（见 [runtime rc.5 §6.1](../../docs/runtime/0.2.2-rc.5.md#61-session-delete-桌面回归空回收站会假红)）。                   |
-| 0.5.0    | **0.2.2-rc.3**（桌面版）        | 这一版 DSH 不需要改代码。已验证：86 项单测 + `pnpm probe:runtime` 72/72 + web `pnpm smoke:session-delete` **33/33**（临时 DSH home）+ 桌面只读回归 **18/18**。                                                                                                                                                                                                          |
-| 0.5.0    | **0.2.2-rc.2**（桌面版）        | 界面重构：确认框默认焦点落在「移入回收站」（回车即执行）、记忆「同时删除子会话」、回收站单页化并把审计/体检/回执迁到设置页、批量彻底删除按 20 条分批；会话菜单走官方 `contextMenus` 并新增 `⌘⌥⌫`、工作区菜单新增「删除此工作区的全部会话」。发版门禁 4 步全绿（verify / 探针 72 项 / web 冒烟 33 项 / 桌面只读回归 18 项），桌面回归在**发布产物 0.5.0** 上复跑 18/18。 |
-| 0.4.9    | **0.2.2-rc.2**（桌面版）        | 回收站计数徽章的前景色改用配对 token：深色主题下 `state-error` 是浅红 `#f25a5a`，原先配写死白只有 3.29:1，配 `label-primary-foreground` 是 5.75:1（浅色仍 4.5:1）。新增 `test/client.test.js` 守住「token 必须真实存在 + 底色/前景成对」。桌面只读回归 14/14，单测 53。                                                                                                 |
-| 0.4.8    | **0.2.2-rc.2**（桌面版）        | macOS 窗口拖动修复：自绘确认框 fallback 的遮罩声明 `data-window-drag-exclude`。桌面只读回归在发布版上复跑 14/14，宿主探针 67/67。                                                                                                                                                                                                                                       |
-| 0.4.7    | **0.2.2-rc.2**（临时 DSH home） | `pnpm smoke:session-delete` 24/24（临时 DSH home）；此前 23/24 是冒烟把「新会话」临时行当成会话计数，修好行选择与按 ID 断言后全绿（见 [runtime 0.2.2-rc.2 §7](../../docs/runtime/0.2.2-rc.2.md)）。桌面只读回归跑在已装的 0.4.6 上（与 0.4.7 只差一处 Biome 模板字符串）：14/14。                                                                                       |
-| 0.4.2    | **0.2.2-rc.1**（桌面版）        | `pnpm smoke:session-delete` 24 项断言全绿，并确认同一版本桌面版里插件正常激活、没有 bundle 错误。                                                                                                                                                                                                                                                                       |
-| 0.4.2    | 0.2.1-rc.5（桌面版）            | `pnpm smoke:session-delete` 24 项断言全绿，并在同一版本桌面版做过人工 GUI 验收。                                                                                                                                                                                                                                                                                        |
+| 插件版本 | 已验证的 DSH 版本 | 说明 |
+| -------- | ----------------- | ---- |
+
+| 0.6.2 | **0.2.2-rc.5**（桌面版） | 本地化元数据/图标、设置保存状态；体检新增坏 journal/`.tmp` 记录（标题带条数）。验证：**141 项单测**；`pnpm gate:all` 全绿 —— web **32 PASS / 1 SKIP**、桌面 **20 PASS / 2 SKIP**。 |
+| 0.5.0 | **0.2.2-rc.5**（桌面版） | 这一版 DSH 不需要改代码。已验证：86 项单测 + `pnpm probe:runtime` 72/72 + web `pnpm smoke:session-delete` **33/33**（临时 DSH home）+ 桌面只读回归 **16 PASS + 2 SKIP**——回收站为空时「保留全选与批量操作」「条目布局」两条数据相关断言记 SKIP（见 [runtime rc.5 §6.1](../../docs/runtime/0.2.2-rc.5.md#61-session-delete-桌面回归空回收站会假红)）。 |
+| 0.5.0 | **0.2.2-rc.3**（桌面版） | 这一版 DSH 不需要改代码。已验证：86 项单测 + `pnpm probe:runtime` 72/72 + web `pnpm smoke:session-delete` **33/33**（临时 DSH home）+ 桌面只读回归 **18/18**。 |
+| 0.5.0 | **0.2.2-rc.2**（桌面版） | 界面重构：确认框默认焦点落在「移入回收站」（回车即执行）、记忆「同时删除子会话」、回收站单页化并把审计/体检/回执迁到设置页、批量彻底删除按 20 条分批；会话菜单走官方 `contextMenus` 并新增 `⌘⌥⌫`、工作区菜单新增「删除此工作区的全部会话」。发版门禁 4 步全绿（verify / 探针 72 项 / web 冒烟 33 项 / 桌面只读回归 18 项），桌面回归在**发布产物 0.5.0** 上复跑 18/18。 |
+| 0.4.9 | **0.2.2-rc.2**（桌面版） | 回收站计数徽章的前景色改用配对 token：深色主题下 `state-error` 是浅红 `#f25a5a`，原先配写死白只有 3.29:1，配 `label-primary-foreground` 是 5.75:1（浅色仍 4.5:1）。新增 `test/client.test.js` 守住「token 必须真实存在 + 底色/前景成对」。桌面只读回归 14/14，单测 53。 |
+| 0.4.8 | **0.2.2-rc.2**（桌面版） | macOS 窗口拖动修复：自绘确认框 fallback 的遮罩声明 `data-window-drag-exclude`。桌面只读回归在发布版上复跑 14/14，宿主探针 67/67。 |
+| 0.4.7 | **0.2.2-rc.2**（临时 DSH home） | `pnpm smoke:session-delete` 24/24（临时 DSH home）；此前 23/24 是冒烟把「新会话」临时行当成会话计数，修好行选择与按 ID 断言后全绿（见 [runtime 0.2.2-rc.2 §7](../../docs/runtime/0.2.2-rc.2.md)）。桌面只读回归跑在已装的 0.4.6 上（与 0.4.7 只差一处 Biome 模板字符串）：14/14。 |
+| 0.4.2 | **0.2.2-rc.1**（桌面版） | `pnpm smoke:session-delete` 24 项断言全绿，并确认同一版本桌面版里插件正常激活、没有 bundle 错误。 |
+| 0.4.2 | 0.2.1-rc.5（桌面版） | `pnpm smoke:session-delete` 24 项断言全绿，并在同一版本桌面版做过人工 GUI 验收。 |
 
 目前只在 **macOS** 上验证过。Windows 相关路径（`session.lock` 的 EBUSY/EPERM 重试、宿主在那儿用的命名信号量）代码里有，但**还没实测**。
 

@@ -72,11 +72,13 @@ dsh plugin --profile desktop add @kangyishuai/dsh-artifacts
 
 ## 兼容性
 
-| 插件  | 验证过的 DSH | 说明                                                                                                                                                |
-| ----- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.0.0 | 0.2.2-rc.3   | 预览/版本机制                                                                                                                                       |
-| 0.2.0 | 0.2.2-rc.5   | `pnpm smoke:artifacts` 10/10（web，临时 `DSH_HOME`）；`pnpm gate artifacts` 全绿——桌面只读回归 **4 PASS**                                           |
-| 0.2.1 | 0.2.2-rc.5   | 仅 a11y 补丁：`pnpm smoke:artifacts` **11/11**（web，含搜索 label 与筛选 `aria-pressed` 断言）；`pnpm gate artifacts` 全绿——桌面只读回归 **4 PASS** |
+| 插件 | 验证过的 DSH | 说明 |
+| ---- | ------------ | ---- |
+
+| 0.2.4 | 0.2.2-rc.5 | 本地化元数据/图标；工件库空态补解释（工件是什么、怎么发布）。验证：**101 项单测**；`pnpm gate:all` 全绿 —— web **12 PASS**、桌面 **4 PASS**。 |
+| 0.0.0 | 0.2.2-rc.3 | 预览/版本机制 |
+| 0.2.0 | 0.2.2-rc.5 | `pnpm smoke:artifacts` 10/10（web，临时 `DSH_HOME`）；`pnpm gate artifacts` 全绿——桌面只读回归 **4 PASS** |
+| 0.2.1 | 0.2.2-rc.5 | 仅 a11y 补丁：`pnpm smoke:artifacts` **11/11**（web，含搜索 label 与筛选 `aria-pressed` 断言）；`pnpm gate artifacts` 全绿——桌面只读回归 **4 PASS** |
 
 ## 卸载后残留
 

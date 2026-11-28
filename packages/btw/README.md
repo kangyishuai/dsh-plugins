@@ -122,13 +122,15 @@ Removing the plugin removes **code only**; it never deletes data it wrote:
 
 ## Compatibility
 
-| Plugin | Verified on DSH                                                                                     |
-| ------ | --------------------------------------------------------------------------------------------------- |
-| 0.6.0  | 0.2.2-rc.3                                                                                          |
-| 0.6.0  | 0.2.2-rc.5                                                                                          |
-| 0.6.1  | 0.2.2-rc.5                                                                                          |
-| 0.6.2  | 0.2.2-rc.5（发布后 `--npm` web 复验 + 线上索引 13/13 + live 桌面重启后复验）                        |
-| 0.6.3  | 0.2.2-rc.5（发布后 `--npm` web 复验 + 线上索引 13/13 + 临时宿主 bounded e2e + live 桌面重启后手测） |
+| Plugin | Verified on DSH |
+| ------ | --------------- |
+| 0.6.0  | 0.2.2-rc.3      |
+
+| 0.6.5 | 0.2.2-rc.5（2026-11-29 `pnpm gate:all` 绿：web **24 PASS / 3 SKIP**、desktop **16 PASS / 2 SKIP**；单测 **125**） |
+| 0.6.0 | 0.2.2-rc.5 |
+| 0.6.1 | 0.2.2-rc.5 |
+| 0.6.2 | 0.2.2-rc.5（发布后 `--npm` web 复验 + 线上索引 13/13 + live 桌面重启后复验） |
+| 0.6.3 | 0.2.2-rc.5（发布后 `--npm` web 复验 + 线上索引 13/13 + 临时宿主 bounded e2e + live 桌面重启后手测） |
 
 The underlying host seams (command dispatch while busy, fork cache reuse, `tools.guard`, `workspaceRegistry.archiveSession`) were verified on DSH 0.2.2-rc.3 and re-checked unchanged on 0.2.2-rc.5 ([runtime rc.5](../../docs/runtime/0.2.2-rc.5.md): a 43-package diff found no change in any seam this plugin uses).
 
