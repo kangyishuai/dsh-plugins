@@ -115,13 +115,13 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 
 ### N · next-step
 
-| #   | 事项                                                                                                                                                                       | 状态   |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| N1  | 资格判定合一：6 个模块办「这一回合要不要生成」；**排队阈值 2 出现在 3 处**（`queue-gate:9`、`gates:44`、`service:557` 把 bool 反编码回数字）→ 一个 `evaluateEligibility()` | 待开始 |
-| N2  | 失败原因词表合一：6 套词表 + 24 处 `reason:"…"` 字面量 + client 16 条手抄映射（无守卫测试）→ host enum + classifier + 「每个 reason 都有 client 映射」测试                 | 待开始 |
-| N3  | 拆 `service.js`(1552) → `session-view.js`(session/deriveMessages 适配，现在同一轮最多算 3 次) + `card-pipeline.js`(生成编排)，service 只剩生命周期 + RPC                   | 待开始 |
-| N4  | 事件日志单一所有者：`events.js` 管路径与滚动，但 `service.js:1440` 又手拼 `events.jsonl.1`；`report.parseEvents` 自己重解析                                                | 待开始 |
-| N5  | 生成策略合并：`generation-budget` 只被 `generation-recovery` 用，兜底 500 两份且都已过时（设置默认 2000）；`prompt.js:380 recoveryPlan` 是另一套词表（仅测试用）           | 待开始 |
+| #   | 事项                                                                                                                                                                                                                                                                 | 状态     |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| N1  | 资格判定合一：**排队阈值 2 的 3 处 → 1 处**（`queue-gate.js` 是权威；`gates.js` 不再写死 2，`service.js` 不再把 bool 反编码成 `2 : 0`，改为直接把真实排队数交给闸）。剩余：6 个模块办一件事的整体合并（闸序由 ADR 0013 钉死）                                        | 部分完成 |
+| N2  | 失败原因词表合一：6 套词表 + 24 处 `reason:"…"` 字面量 + client 16 条手抄映射（无守卫测试）→ host enum + classifier + 「每个 reason 都有 client 映射」测试                                                                                                           | 待开始   |
+| N3  | 拆 `service.js`(1552) → `session-view.js`(session/deriveMessages 适配，现在同一轮最多算 3 次) + `card-pipeline.js`(生成编排)，service 只剩生命周期 + RPC                                                                                                             | 待开始   |
+| N4  | 事件日志单一所有者：`events.js` 管路径与滚动，但 `service.js:1440` 又手拼 `events.jsonl.1`；`report.parseEvents` 自己重解析                                                                                                                                          | 待开始   |
+| N5  | 生成策略合并：**兜底预算 500 两份 → 1 份**（`DEFAULT_BASE_TOKENS` 由 generation-budget 拥有，generation-recovery 与其测试都改为 import；测试的基线也从 `DEFAULT_SETTINGS.maxTokens` 派生，不再手抄）。剩余：兜底 500 与设置默认 2000 不一致，是否需要对齐 = 产品决策 | 部分完成 |
 
 ### D · session-delete / btw / artifacts
 

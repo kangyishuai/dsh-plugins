@@ -358,3 +358,41 @@ pnpm verify                                     # 全绿
   需要先理出注入面）。
 - **P6 projects store.js 抽 approvals 队列**（~185 行，租约/TTL 状态机可脱库单测）。
 - **T2/T3 工具链收敛**（−2.4k 行）需要一次 GUI 冒烟验证。
+
+## 第 8 轮（2026-11-29）
+
+**目标**：next-step 的两个「同一阈值/默认值多处写」的 SSOT 问题（审计 N1/N5 的具体部分）。
+
+### 做了什么
+
+1. **排队闸值 3 处 → 1 处**。这条业务规则（用户已排 ≥2 条就不再出卡）此前在三个地方各写一次：
+   - `queue-gate.js`：`QUEUED_MESSAGE_LIMIT = 2`（权威）
+   - `gates.js`：`input.queued >= 2`（写死字面量）
+   - `service.js`：`shouldSkipForQueue(...) ? 2 : 0`（把 bool 反编码回数字，只为喂给上面的字面量比较）
+     现在 `gates.cheapSkipReason` 收 `queued` 真实条数 + 可选 `queuedLimit`，内部调
+     `shouldSkipForQueue`；service 直接传排队数。顺手让「阈值可覆盖 / 可关闭（0）」在闸上真正生效。
+2. **兜底预算 500 两份 → 1 份**。`generation-budget.recoveryFor` 与 `generation-recovery.runWithRecovery`
+   各写一遍 500（后者还带一句「与 recoveryFor 的口径一致」的注释——典型的靠注释维持同步）。
+   现在 `DEFAULT_BASE_TOKENS` 由 generation-budget 拥有，另一处改为 import。
+3. **测试不再手抄默认值**：`generation-recovery.test.js` 的 `BASE = 2000` 改成
+   `DEFAULT_SETTINGS.maxTokens`；`generation-budget.test.js` 的 500 断言改成对常量的断言 + 常量值断言。
+4. 闸的单测加强：默认阈值等于 `QUEUED_MESSAGE_LIMIT`、可被 `queuedLimit` 覆盖、`0` 可关闭。
+
+### 验证
+
+```bash
+node --test packages/next-step/test/*.test.js   # 282 pass
+pnpm verify                                      # 全绿
+```
+
+### 学到的 / 坑
+
+- 「bool 反编码成数字」是明显的坏味道：`shouldSkipForQueue(x) ? 2 : 0` 之所以存在，是因为下游闸
+  拿不到那个求值函数、只能拿到一个数字。把**求值**下移到闸里，两个模块的口径才真正合一。
+- 靠注释维持同步（「与 X 的口径一致」）等于没有同步。这类注释应该被 import 替换掉。
+
+### 下一步
+
+- **D1 session-delete operations.js 拆模块**（1531 行 / 8 类职责；health 段依赖 host capability 层）。
+- **P6 projects store.js 抽 approvals 队列**（~185 行，租约/TTL 状态机可脱库单测）。
+- **N1 剩余**：6 个资格判定模块的整体合并（闸序由 ADR 0013 钉死，合并时要保留顺序）。
