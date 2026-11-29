@@ -3579,3 +3579,46 @@ pnpm verify                                     # 全绿（架构检查 556 文�
 - **「先抽个简单的」也可能撞出重复实现**：提一个小纯函数时 `tsc` 的「重复声明」直接暴露了
   同一语义的两份实现 —— 这是抽取代价最低、收益最实的形态。
 - **没有渲染测试的 1,603 行 JSX 不该盲拆**：这条要写进任务池作为 P7 的前置（先补渲染基线）。
+
+## 第 85 轮（2026-11-29）
+
+**目标**：P7 的前置 —— 把「迷你 React 运行时」统一成一份（渲染基线）。
+
+### 扫描结果：11 份 hooks 运行时副本
+
+client 半是 classic script、不能 import，测试只能「真执行源码 + 假 React」驱动组件。这段运行时
+（`createHooks` / `installGlobals` / `loadClient`）在 **11 个测试文件**里各抄一份，
+归一化后长度 **3,020–3,849 字符**不等 —— **已经漂了**（`useMemo` 有的带 deps 有的不带）。
+
+### 做了什么
+
+1. 新增 `scripts/lib/client-test-runtime.mjs`：`createHooks()`（超集：state/ref/effect/layout/callback/memo）、
+   `installBrowserGlobals()`、`loadClientModule(clientPath, hooks, options)`（返回 `api` / `module` / `browser`）。
+2. **迁移 1 个文件**（`projects/test/client-nits.test.js`，−235 行）作为样板并验证通过。
+3. 新增 `scripts/test/client-hook-runtime-single-source.test.js`：**白名单只许变短** ——
+   除清单里的 9 份外，任何测试再自带 `createHooks()` 都会红；清单里的文件一旦迁移完也必须从清单删掉。
+
+### 诚实记录：一次失败的批量迁移
+
+我试图用脚本一次性迁移剩余 5 个文件，结果**全废**：它们的 boot 辅助（`bootSettings` / `bootPlugin`）
+各自有 `try/finally` 结构，我的「删除 installGlobals + 替换 exec 段」把 `finally` 变成孤儿，
+还顺手删掉了 `const CLIENT` 定义 → 4 个包测试红。
+
+处理：`git checkout --` **回滚这 5 个测试文件**（它们本轮只有这一处改动），保留可用的部分
+（共享运行时 + 1 处迁移 + 白名单守卫）。剩余 9 份进白名单，下一轮按文件逐个迁移。
+
+> 结论：**批量脚本迁移测试文件的正确姿势是先读一个文件的结构**，`try/finally` 与常量定义的位置
+> 每个文件都不同；机械替换只适合结构完全一致的场景。
+
+### 验证
+
+```bash
+node --test scripts/test/client-hook-runtime-single-source.test.js   # 2 pass
+node --test packages/projects/test/*.test.js                        # 856 pass
+pnpm verify                                                          # 全绿（架构检查 558 文件）
+```
+
+### 下一步
+
+- **P7 前置续**：把剩余 9 份逐文件迁移到共享运行时（每个文件单独验证），再补「渲染成树 + 快照断言」
+  的能力（当前运行时只挂载组件、不做树序列化）。
