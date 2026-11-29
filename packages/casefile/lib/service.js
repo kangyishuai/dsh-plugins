@@ -13,6 +13,7 @@ import { diffCapabilities, gradeCapabilities } from "./core/manifest.js";
 import { buildProvenance, parsePackageVersion, parseReaVersion } from "./core/provenance.js";
 import { CaseStore } from "./core/store.js";
 import { casefileRoot, resolveDataRoot } from "./paths.js";
+import { buildToolHandlers } from "./tool-handlers.js";
 import { buildToolDefinitions } from "./tools.js";
 
 /**
@@ -278,61 +279,12 @@ export class CasefileService extends TypertRemoteService {
    * @returns {Record<string, (...args: any[]) => any>}
    */
   toolHandlers() {
-    return {
-      openProject: (input, exec) => this.actions.openProject(input, exec),
-      rememberProject: (exec, projectId) => this.actions.remember(exec, projectId),
-      lastOpenedProjectId: () => this.store.lastOpenedProjectId(),
-      listProjects: () => this.actions.listProjects(),
-      getProject: (projectId) => this.actions.detail(projectId),
-      updateProject: (projectId, patch) => this.actions.updateProject(projectId, patch),
-      addEvidence: (projectId, input, exec) => this.actions.addEvidence(projectId, input, exec),
-      listEvidence: (projectId, filter) => this.actions.listEvidence(projectId, filter),
-      showEvidence: (projectId, evidenceId) => this.actions.showEvidence(projectId, evidenceId),
-      addClaim: (projectId, input) => this.actions.addClaim(projectId, input),
-      listClaims: (projectId, filter) => this.actions.listClaims(projectId, filter),
-      searchClaims: (projectId, query) => this.actions.searchClaims(projectId, query),
-      selectClaims: (projectId, ids, selected) =>
-        this.actions.selectClaims(projectId, ids, selected),
-      addFeature: (projectId, input) => this.actions.addFeature(projectId, input),
-      listFeatures: (projectId) => this.actions.listFeatures(projectId),
-      addUnknown: (projectId, input) => this.actions.addUnknown(projectId, input),
-      listUnknowns: (projectId) => this.actions.listUnknowns(projectId),
-      resolveUnknown: (projectId, id, note) => this.actions.resolveUnknown(projectId, id, note),
-      addObligation: (projectId, input) => this.actions.addObligation(projectId, input),
-      listObligations: (projectId) => this.actions.listObligations(projectId),
-      addCheck: (projectId, input) => this.actions.addCheck(projectId, input),
-      listChecks: (projectId, id) => this.actions.listChecks(projectId, id),
-      closeObligation: (projectId, id, input) => this.actions.closeObligation(projectId, id, input),
-      reopenObligation: (projectId, id, note) => this.actions.reopenObligation(projectId, id, note),
-      overview: () => this.actions.overview(),
-      awaitLogin: (projectId, input) => this.actions.awaitLogin(projectId, input),
+    return buildToolHandlers({
+      actions: this.actions,
+      store: this.store,
       accessState: () => this.accessState(),
-      provenanceInfo: () => this.provenance(),
-      inspectApp: (input) => this.actions.inspectAppBundle(input),
-      archiveProject: (projectId, options) => this.actions.archiveProject(projectId, options),
-      dropProject: (projectId, options) => this.actions.dropProject(projectId, options),
-      listTrash: () => this.actions.listTrash(),
-      restoreTrash: (name, options) => this.actions.restoreTrash(name, options),
-      purgeTrash: (options) => this.actions.purgeTrash(options),
-      runCycle: (projectId, input) => this.actions.runCycle(projectId, input),
-      isBuilderSession: (sessionId) =>
-        this.store.listBuilderSessions().has(String(sessionId ?? "")),
-      closeProject: (projectId, options) => this.actions.closeProject(projectId, options),
-      closePreview: (projectId, options) => this.actions.closePreview(projectId, options),
-      exportReport: (projectId, options) => this.actions.exportReport(projectId, options),
-      exportBundle: (projectId, options) => this.actions.exportBundle(projectId, options),
-      ingestReport: (projectId, payload, options) =>
-        this.actions.ingestReport(projectId, payload, options),
-      setAutonomy: (projectId, input) => this.actions.setAutonomy(projectId, input),
-      autonomyStatus: (projectId) => this.actions.autonomyStatus(projectId),
-      advanceLoop: (projectId, input) => this.actions.advanceLoop(projectId, input),
-      startBuilder: (projectId, input) => this.actions.startBuilder(projectId, input),
-      awaitBuilder: (projectId, input) => this.actions.awaitBuilder(projectId, input),
-      startBuild: (projectId, input) => this.actions.startBuild(projectId, input),
-      runCheck: (projectId, input) => this.actions.runCheck(projectId, input),
-      loopStatus: (projectId, stop) => this.actions.loopStatus(projectId, stop),
-      exportSpecPack: (projectId, options) => this.actions.exportSpecPack(projectId, options),
-    };
+      provenance: () => this.provenance(),
+    });
   }
 
   // ---------- Remote ----------
