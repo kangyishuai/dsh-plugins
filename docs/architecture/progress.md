@@ -941,3 +941,43 @@ pnpm verify                                           # 全绿
   automation supervisor（5 条生命周期）或 15 处裸 `schedule.*` 的 guard+classify 包装。
 - **T12**：测试里 ~22 处固定 sleep。
 - **C2 收尾**：casefile `toolHandlers` 表的单表化。
+
+## 第 22 轮（2026-11-29）
+
+**目标**：仓库最后一个巨型 host 文件 `projects/lib/service.js`（7404 行 / 159 个方法）的第一刀。
+
+### 做了什么
+
+1. **新增 `lib/pr-flow.js`（453 行）**：`openPr` / `mergePr` 的完整判定与执行链（档位决策 → 数提交 →
+   保护分支 → 审批队列 → push（含 gh https 兜底）→ `gh pr create` → 写回线程状态）。
+   它对 service 的依赖只有三项：`requireStore` / `waitServices` / `lastMessageOf`，全部显式注入；
+   其余是既有的纯函数模块（`autopr.js` / `executor.js`）。
+2. **`service.js` 7404 → 7004 行**：两个方法变成 6 行转调。`this.` 依赖面测量显示 openPr 3 项、
+   mergePr 1 项——这是它能被干净抽出的前提。
+3. **3 条源码守卫跟着实现搬家**：`service-wiring-guards.test.js` 里读 `service.js` 文本的断言
+   （合并要 `pickRepoRoot`、失败次数要落盘、openPr 数提交用线程 worktree）改读 `pr-flow.js`，
+   并加了一个 `prFlowRegion()` 截取器。**守卫的价值是断言「实现里有这个行为」，不是「行为在哪个文件」**。
+4. **顺带修掉一个真实的 CI 偶发红**：`session-delete` 设置保存提示的 300ms 回落测试用固定
+   `sleep(360)` 断言；满载时定时器晚到就假失败。改成 `waitUntil` 轮询（上限 3s），并把 `pump`
+   补了类型（TS7006）。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 848 pass
+pnpm verify                                     # 全绿（含修好的偶发红）
+```
+
+### 学到的 / 坑
+
+- **抽方法前先量 `this.` 依赖面**：`grep -oE "this\.[a-zA-Z]+" | sort | uniq -c` 十秒钟就能判断一个
+  方法能不能干净搬走。openPr 只有 3 项、mergePr 只有 1 项 → 可搬；`pollPrs` 有 12 项（都指向自己的
+  定时器状态）→ 也能搬，但价值低；`constructor` 类的方法（489 行）依赖 20+ 项 → 只能留。
+- **源码守卫必须跟着实现走**：这类测试是「行为在源码里存在」的断言，重构时应更新扫描目标而不是删掉它。
+- 固定 sleep 的测试在 CI 上一定会偶发红——**一旦出现，就是修它的最好时机**（我已经第二次修同一个模式）。
+
+### 下一步
+
+- **projects `service.js` 继续**：automation supervisor（5 条生命周期）或 15 处裸 `schedule.*` 包装。
+- **T12 剩余**：~20 处固定 sleep。
+- **C2 收尾**：casefile `toolHandlers` 单表化。
