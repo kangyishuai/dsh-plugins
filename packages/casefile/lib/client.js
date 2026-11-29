@@ -389,9 +389,9 @@ window.__ModuleLoader__.load({
      */
     function formatBytes(value) {
       var bytes = Number(value) || 0;
-      if (bytes < 1024) return bytes + " B";
-      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
-      return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
     }
 
     // 业务拒绝里的 blocker 令牌 → 文案 key（与 actions 产出的字符串一一对应）。
@@ -435,7 +435,7 @@ window.__ModuleLoader__.load({
     function vocab(t, group, value) {
       var raw = value === undefined || value === null ? "" : String(value);
       var known = /** @type {Record<string, string[]>} */ (VOCAB)[group] || [];
-      if (raw !== "" && known.indexOf(raw) >= 0) return text(t, group + "." + raw);
+      if (raw !== "" && known.indexOf(raw) >= 0) return text(t, `${group}.${raw}`);
       return raw;
     }
 
