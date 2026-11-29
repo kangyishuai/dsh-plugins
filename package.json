@@ -24,6 +24,7 @@
     "check:public": "node scripts/check-public.mjs",
     "format": "biome check --write .",
     "report:client-halves": "node scripts/client-halves-report.mjs",
+    "report:tests": "node scripts/test-counts-report.mjs",
     "gate": "node scripts/gate.mjs",
     "gate:advisor": "node scripts/gate.mjs advisor",
     "gate:all": "node scripts/gate-all.mjs",
