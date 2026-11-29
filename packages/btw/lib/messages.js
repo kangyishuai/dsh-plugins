@@ -12,6 +12,26 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+/** 默认文案（locale 未加载时兜底）。 */
+export const FALLBACK = {
+  description: "Ask a read-only side question without interrupting the main task",
+  hint: "[question]",
+  noHistory: "No side question yet in this session.",
+  forkUnavailable: "Side questions are unavailable right now (the subagent runtime is not loaded).",
+  forkFailed: "The side question could not start. Try again, or ask in the main conversation.",
+  emptyAnswer: "The model returned no answer. Try rephrasing, or ask in the main conversation.",
+  timeout: "The side question timed out before it answered.",
+  cancelled: "The side question was cancelled.",
+  tooLong: "That question is too long ({length} characters, limit {max}).",
+  threadFull: "This side-question thread is full ({max} turns). Start a new one.",
+  meta: "btw · new {newTokens} tokens · cached {cachedTokens} · {ms}",
+  panelOnly: "Side question answered; the full answer is in the side-question panel.",
+  reopen: "Last side question: {question}",
+  costWarn:
+    "This session's context is ~{pressure} tokens; a side question forks the whole session, and earlier runs actually used 0.75–1.2× that (~{low}–{high} tokens). If the cache expired, expect that order of magnitude.",
+  costLast: "Last actual: {tokens} tokens.",
+};
+
 /**
  * locale/*.json 里的语义路径 → host 半 FALLBACK 使用的平面键。
  * 新增 host 文案时两处一起加；`test/index.test.js` 会守住映射结果不是对象/空值。

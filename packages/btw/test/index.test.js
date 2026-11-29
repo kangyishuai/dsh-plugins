@@ -441,19 +441,22 @@ test("history: 降低 historyLimit 后读侧立即只返回 N 条，下次写入
 });
 
 test("service: 服务端历史读写都用设置里的 historyLimit（死设置回归）", async () => {
-  const source = await readFile(join(import.meta.dirname, "..", "lib", "service.js"), "utf8");
+  // 命令处理搬进 handle.js 后，这条不变量跨两个文件：读侧 RPC 在 service.js、落盘在 handle.js。
+  const service = await readFile(join(import.meta.dirname, "..", "lib", "service.js"), "utf8");
+  const handle = await readFile(join(import.meta.dirname, "..", "lib", "handle.js"), "utf8");
+  const both = `${service}\n${handle}`;
   assert.equal(
-    (source.match(/LIMITS\.perSessionRecords/g) ?? []).length,
+    (both.match(/LIMITS\.perSessionRecords/g) ?? []).length,
     0,
-    "service.js 不能再硬编码 perSessionRecords：那样 historyLimit 就是可改、可存、但永不生效的死设置",
+    "不能再硬编码 perSessionRecords：那样 historyLimit 就是可改、可存、但永不生效的死设置",
   );
   assert.ok(
-    (source.match(/readHistoryLimit\(/g) ?? []).length >= 4,
+    (both.match(/readHistoryLimit\(/g) ?? []).length >= 4,
     "history 读写路径（history/stats/threads/promote/costHint）都要读配置上限",
   );
   assert.ok(
-    source.includes("historyLimitOf(") && source.includes("appendRecord(file, record,"),
-    "handle() 落盘时要用设置里的上限",
+    both.includes("historyLimitOf(") && both.includes("appendRecord(file, record,"),
+    "落盘时要用设置里的上限",
   );
 });
 
@@ -754,7 +757,10 @@ test("bounded: 没有 snapshotEvents / 抛错都降级为空", () => {
 });
 
 test("service: bounded 只在 eligible 时取事件，不再无条件 snapshotEvents（AUD-BTW-07）", async () => {
-  const source = await readFile(join(import.meta.dirname, "..", "lib", "service.js"), "utf8");
+  // 命令处理搬进 handle.js：判定与取事件都在那里，这里同时覆盖两个文件。
+  const service = await readFile(join(import.meta.dirname, "..", "lib", "service.js"), "utf8");
+  const handle = await readFile(join(import.meta.dirname, "..", "lib", "handle.js"), "utf8");
+  const source = `${service}\n${handle}`;
   // 只看代码，注释里提到旧实现不算违规
   const code = source.replace(/\/\*[\s\S]*?\*\//gu, "").replace(/\/\/[^\n]*/gu, "");
   assert.equal(

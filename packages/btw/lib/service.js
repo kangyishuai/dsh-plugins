@@ -5,39 +5,25 @@
 import { fileURLToPath } from "node:url";
 import { Remote, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import { renderBadge } from "./badge.js";
-import {
-  buildBoundedDigest,
-  buildBoundedPrompt,
-  collectBoundedEvents,
-  isBoundedEligible,
-} from "./bounded.js";
 import { parseAllowedTools } from "./config.js";
 import { buildCostHint, formatCostHintLine, lastPromptTokens } from "./cost-hint.js";
 import { createFollowUpQueue } from "./followup-queue.js";
 import { formatDuration, formatTokens } from "./format.js";
-import { appendRecord, lastRecord, listRecent } from "./history.js";
-import { clip, LIMITS } from "./limits.js";
+import { createCommandHandler } from "./handle.js";
+import { lastRecord, listRecent } from "./history.js";
+import { LIMITS } from "./limits.js";
 import { createLiveTracker } from "./live.js";
 import { parseMarkdown } from "./markdown.js";
-import { format, loadMessagesSync, pickLanguage } from "./messages.js";
+import { FALLBACK, format, loadMessagesSync, pickLanguage } from "./messages.js";
 import { createNoticeTracker } from "./notice.js";
 import { historyFile, resolveDataRoot } from "./paths.js";
-import {
-  buildSettingsPatch,
-  historyLimitOf,
-  loadSettings,
-  readHistoryLimit,
-  saveSettings,
-} from "./settings.js";
-import { observeUsage, runSideQuestion } from "./subagent.js";
+import { buildSettingsPatch, loadSettings, readHistoryLimit, saveSettings } from "./settings.js";
+import { observeUsage } from "./subagent.js";
 import {
   listThreads,
-  newThreadId,
-  parseCommandArgs,
   promoteRecordForThread,
   renderPromoteDraft,
   renderThreadDetails,
-  threadHistory,
 } from "./threads.js";
 
 /**
@@ -69,26 +55,6 @@ function declareRemote(Proto, method) {
 function localeDirOf() {
   return fileURLToPath(new URL("../locale/", import.meta.url));
 }
-
-/** 默认文案（locale 未加载时兜底）。 */
-const FALLBACK = {
-  description: "Ask a read-only side question without interrupting the main task",
-  hint: "[question]",
-  noHistory: "No side question yet in this session.",
-  forkUnavailable: "Side questions are unavailable right now (the subagent runtime is not loaded).",
-  forkFailed: "The side question could not start. Try again, or ask in the main conversation.",
-  emptyAnswer: "The model returned no answer. Try rephrasing, or ask in the main conversation.",
-  timeout: "The side question timed out before it answered.",
-  cancelled: "The side question was cancelled.",
-  tooLong: "That question is too long ({length} characters, limit {max}).",
-  threadFull: "This side-question thread is full ({max} turns). Start a new one.",
-  meta: "btw · new {newTokens} tokens · cached {cachedTokens} · {ms}",
-  panelOnly: "Side question answered; the full answer is in the side-question panel.",
-  reopen: "Last side question: {question}",
-  costWarn:
-    "This session's context is ~{pressure} tokens; a side question forks the whole session, and earlier runs actually used 0.75–1.2× that (~{low}–{high} tokens). If the cache expired, expect that order of magnitude.",
-  costLast: "Last actual: {tokens} tokens.",
-};
 
 /**
  * 旁问服务：注册 `/btw` 命令，并对外暴露只读的历史查询。
@@ -161,6 +127,28 @@ export class BtwService extends TypertRemoteService {
     this.logger.info(
       `[btw] /btw registered (read-only, ${this.allowedTools.size} allowed tool(s))`,
     );
+
+    // `/btw` 的命令流程搬进 handle.js（约 180 行分支逻辑与 RPC 转发分开）。
+    // 显式注入它真正用到的能力：类不再把自己的字段当全局变量借给处理逻辑。
+    /** @type {(invocation: any) => Promise<{ kind: 'success' | 'error', text: string }>} */
+    this.commandHandler = createCommandHandler({
+      deps: {
+        messages: this.messages,
+        notices: this.notices,
+        liveTracker: this.liveTracker,
+        followUps: this.followUps,
+        allowedTools: this.allowedTools,
+        scoped: this.scoped,
+        dataRoot: this.dataRoot,
+        usageBySession: this.usageBySession,
+        logger: this.logger,
+        withCostHint: (/** @type {string} */ text, /** @type {any} */ hint) =>
+          this.withCostHint(text, hint),
+        pressureOf: (/** @type {string} */ sessionId) => this.pressureOf(sessionId),
+        formatReopen: (/** @type {any} */ record) => this.formatReopen(record),
+        formatAnswer: (/** @type {any} */ record) => this.formatAnswer(record),
+      },
+    });
   }
 
   /**
@@ -169,189 +157,7 @@ export class BtwService extends TypertRemoteService {
    * @returns {Promise<{ kind: 'success' | 'error', text: string }>}
    */
   async handle(invocation) {
-    const agent = invocation?.agent;
-    // 回执/历史都按父会话 id 归属；抽出来避免多处 `agent?.id ?? ""` 漂移。
-    const parentSessionId = String(agent?.id ?? "");
-    const file = historyFile(this.dataRoot, parentSessionId);
-    // 追问用 `/btw --thread <id> <问题>` 标记线程（见 threads.js 的 parseThreadFlag 说明）。
-    const parsed = parseCommandArgs(String(invocation?.rawInput ?? ""));
-    let threadId = parsed.threadId;
-    let scope = parsed.scope;
-    let rawQuestion = parsed.question;
-    // 裸 `/btw`（无参数）时先看有没有抽屉登记的追问：
-    // 有就当追问处理，没有才走「重开上一条」的老语义。
-    if (threadId === "" && rawQuestion === "") {
-      const queued = this.followUps.take(parentSessionId);
-      if (queued !== undefined) {
-        threadId = queued.threadId;
-        scope = queued.scope;
-        rawQuestion = queued.question;
-      }
-    }
-    const question = clip(rawQuestion, LIMITS.questionChars);
-
-    if (question.text === "") {
-      const previous = await lastRecord(file).catch(() => undefined);
-      if (previous === undefined)
-        return { kind: "error", text: this.messages.noHistory ?? FALLBACK.noHistory };
-      return { kind: "success", text: this.formatReopen(previous) };
-    }
-    if (question.truncated) {
-      return {
-        kind: "error",
-        text: format(this.messages.tooLong ?? FALLBACK.tooLong, {
-          length: String(invocation?.rawInput ?? "").trim().length,
-          max: LIMITS.questionChars,
-        }),
-      };
-    }
-
-    const stored = await loadSettings(this.dataRoot).catch(() => undefined);
-    // 设置页的「每会话保留条数」在这里生效（1–200，默认 50）：落盘裁剪与读侧上限同源。
-    const historyLimit = historyLimitOf(stored);
-    const allowedTools = stored === undefined ? this.allowedTools : new Set(stored.allowedTools);
-    // 回放给模型的历史也不超过保留上限（降低上限后不必等下一次落盘就一致）。
-    const replayLimit = Math.min(LIMITS.replayRecords, historyLimit);
-    const sessionHistory = await listRecent(file, replayLimit).catch(() => []);
-    // 成本提示（Phase 1，只提示不阻断）：父会话 contextPressure 粗估 + 上次真实 prompt 总量。
-    // 探针结论：fork prompt 约为 contextPressure 的 0.75–1.2 倍，见 notes/btw/fork-cost.md §5。
-    const pressure = this.pressureOf(parentSessionId);
-    const costHint = buildCostHint({
-      pressureTokens: Number(pressure?.pressureTokens),
-      contextWindow: Number(pressure?.contextWindow),
-      lastActualPromptTokens: lastPromptTokens(sessionHistory),
-    });
-    // 追问：把同线程的问答回放给模型（每轮重新 fork，靠上下文重建多轮语义）。
-    const priorThread = threadId === "" ? [] : threadHistory(sessionHistory, threadId);
-    if (threadId !== "" && priorThread.length >= LIMITS.threadTurns) {
-      return {
-        kind: "error",
-        text: format(this.messages.threadFull ?? FALLBACK.threadFull, {
-          max: LIMITS.threadTurns,
-        }),
-      };
-    }
-    const history = [...sessionHistory, ...priorThread].slice(-replayLimit);
-    // bounded-context（ADR-0022）：只有用户显式开启、且父会话压力超过阈值时才用
-    // spawn（fresh context）+「最近 N 条消息 + 问题」替代 full fork。默认关，绝不静默切换。
-    // 注意：**先判 eligible 再取事件**。旧版无条件 snapshotEvents() 把整棵事件数组物化一遍，
-    // 哪怕 bounded 没开、最后只用到 12 条消息（AUD-BTW-07）。取到的事件是**全量**：
-    // 真实事件流里消息之间夹着 step/tool/job 事件，尾部窗口凑不满 12 条消息（复审 BLK-1）。
-    const boundedEligible = isBoundedEligible(stored, pressure?.pressureTokens);
-    let mode = "fork";
-    /** @type {{ type: "text", text: string }[] | undefined} */
-    let boundedPrompt;
-    if (boundedEligible) {
-      let parentSession;
-      try {
-        parentSession = agent?.session;
-      } catch {
-        parentSession = undefined;
-      }
-      const collected = collectBoundedEvents(parentSession, true);
-      const digest = buildBoundedDigest(collected.events);
-      if (digest.messages > 0) {
-        mode = "bounded";
-        boundedPrompt = buildBoundedPrompt(question.text, digest, { history });
-      } else {
-        // 不静默降级：用户开了 bounded 却拿不到 digest 时，这次会退回 full fork
-        // （一次可能几十万 tokens）。日志里留一条，README 的副作用一节也写明了。
-        this.logger?.warn?.(
-          "[btw] bounded-context is enabled but the parent session has no digestible messages; falling back to a full fork",
-        );
-      }
-    }
-    // 线程 id 在 fork 之前就定下来：面板流式卡片和最终记录必须是同一个线程。
-    const recordThreadId = threadId === "" ? newThreadId() : threadId;
-    // 可见回执从这里开始：`/btw` 一旦真的开始跑，就给 client 一个「进行中」状态
-    // （空白会话里宿主的命令卡片不渲染，用户否则完全看不到反馈）。
-    this.notices.begin(parentSessionId, { threadId: recordThreadId });
-    // 面板流式：登记这次 run；fork 拿到 childId 后 onChild 会接上实时文本。
-    const run = this.liveTracker.begin(parentSessionId, {
-      threadId: recordThreadId,
-      question: question.text,
-    });
-    /** @type {Awaited<ReturnType<typeof runSideQuestion>>} */
-    let outcome;
-    try {
-      outcome = await runSideQuestion({
-        ctx: this.scoped,
-        workspaceRegistry: this.scoped?.workspaceRegistry,
-        agent,
-        question: question.text,
-        scope,
-        history,
-        provider: mode === "bounded" ? "spawn" : "fork",
-        prompt: boundedPrompt,
-        allowedTools,
-        signal: invocation?.signal,
-        usageBySession: this.usageBySession,
-        onChild: (childId) => this.liveTracker.attachChild(run, childId),
-      });
-    } catch (error) {
-      // 运行体抛错（而不是返回错误码）时也要收掉回执，不能把 toast 永远停在「进行中」。
-      this.notices.fail(parentSessionId, {
-        threadId: recordThreadId,
-        text: this.messages.forkFailed ?? FALLBACK.forkFailed,
-      });
-      throw error;
-    } finally {
-      this.liveTracker.finish(run);
-    }
-
-    if (outcome.code === "subagents_unavailable") {
-      const text = this.messages.forkUnavailable ?? FALLBACK.forkUnavailable;
-      this.notices.fail(parentSessionId, { threadId: recordThreadId, text });
-      return { kind: "error", text };
-    }
-    if (!outcome.ok) {
-      const key =
-        outcome.status === "timeout"
-          ? "timeout"
-          : outcome.status === "cancelled"
-            ? "cancelled"
-            : outcome.code === "empty_answer"
-              ? "emptyAnswer"
-              : "forkFailed";
-      const text = this.messages[key] ?? FALLBACK[key] ?? FALLBACK.forkFailed;
-      this.notices.fail(parentSessionId, { threadId: recordThreadId, text });
-      return { kind: "error", text };
-    }
-
-    const recordId = `btw_${Date.now().toString(36)}`;
-    const record = {
-      id: recordId,
-      // 线程：追问沿用传入的 threadId；首问用 fork 前就定下的新线程 id（v0.4 流式共用）
-      threadId: recordThreadId,
-      parentSessionId,
-      childSessionId: outcome.childId ?? null,
-      question: question.text,
-      answer: outcome.text,
-      // fork（全量父会话）或 bounded（spawn + 最近 N 条）；老记录没有该字段按 fork 处理。
-      mode,
-      status: outcome.status,
-      cost: outcome.usage ?? null,
-      ms: outcome.ms,
-      at: Date.now(),
-    };
-    await appendRecord(file, record, historyLimit).catch(() => {});
-    // 成功回执：只带答案预览与耗时（完整答案在面板/命令结果里）。
-    this.notices.done(parentSessionId, {
-      threadId: recordThreadId,
-      ms: record.ms,
-      preview: outcome.text,
-      answerChars: String(outcome.text ?? "").length,
-    });
-    // 设置里关掉「主对话显示完整答案」时，只回一行提示；面板历史里仍有完整答案。
-    // bounded 已经把成本封顶；此时再贴「fork 可能花几十万 tokens」的警告会误导，所以跳过。
-    const answerHint = mode === "bounded" ? null : costHint;
-    if (stored !== undefined && stored.echoAnswer === false) {
-      return {
-        kind: "success",
-        text: this.withCostHint(this.messages.panelOnly ?? FALLBACK.panelOnly, answerHint),
-      };
-    }
-    return { kind: "success", text: this.withCostHint(this.formatAnswer(record), answerHint) };
+    return this.commandHandler(invocation);
   }
 
   /**
