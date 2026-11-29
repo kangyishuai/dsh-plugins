@@ -77,18 +77,16 @@ import {
 } from "./overview.js";
 import { projectCwd, projectsRoot, projectWorkspaceDir } from "./paths.js";
 import {
-  fallbackSessionEvents,
   INHERIT_PRESET,
   inheritOption,
   PRESET_SAFETY_NOTES,
-  planPresetApplication,
   summarizeCatalog,
-  verifyPresetApplication,
 } from "./permission-narrow.js";
 import { buildPersona } from "./persona.js";
 import { createPrFlow } from "./pr-flow.js";
 import { nextPollDelay, realtimeCiSpec } from "./pr-poll.js";
 import { createPrPollRunner } from "./pr-poll-runner.js";
+import { createPresetApplication } from "./preset-application.js";
 import { INSTRUCTION_CHAR_LIMIT, listMemoryFiles, readProjectFiles } from "./project-files.js";
 import { createProjectTrash } from "./project-trash.js";
 import { createReminderTimers } from "./reminder-timers.js";
@@ -186,22 +184,6 @@ async function runGit(args, cwd) {
  */
 async function runGh(args, cwd) {
   return runCommand("gh", args, { cwd });
-}
-
-/**
- * 读一个宿主服务的 override（F52 兜底路径的回读：`approval.overrideOf` / `sandboxPolicy.overrideOf`）。
- * 拿不到/调用失败一律返回 undefined——**不编造**，"读不到"和"没有 override"是两件事。
- * @param {any} service @param {string} method @param {any} session
- * @returns {string|undefined}
- */
-function hostOverride(service, method, session) {
-  if (!service || typeof service[method] !== "function") return undefined;
-  try {
-    const value = service[method](session);
-    return typeof value === "string" && value !== "" ? value : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -400,6 +382,16 @@ export class ProjectsService extends TypertRemoteService {
       applyPresetToSession: (projectId, sessionId, preset) =>
         this.applyPresetToSession(projectId, sessionId, preset),
       warmUpCoordinator: (projectId, sessionId) => this.warmUpCoordinator(projectId, sessionId),
+    });
+
+    // Preset 应用（句柄获取与降级，见 lib/preset-application.js）。
+    this.presets = createPresetApplication({
+      getStore: () => this.requireStore(),
+      hostService: (name) => this.hostService(name),
+      sessionController: this.sessionController,
+      sessionHandles: this.sessionHandles,
+      presetApplied: this.presetApplied,
+      permissionPresets: () => this.permissionPresets(),
     });
     /** F29：每日自动 resolve 的 timer 句柄（dispose 时清掉）。 @type {any} */
     this.autoResolveTimer = null;
@@ -2030,6 +2022,21 @@ export class ProjectsService extends TypertRemoteService {
   /** @param {string} projectId @param {string} sessionId @param {any} input */
   async selectThreadModel(projectId, sessionId, input) {
     return this.provisioning.selectThreadModel(projectId, sessionId, input);
+  }
+
+  /** @param {string} sessionId @returns {Promise<any>} */
+  async sessionHandleFor(sessionId) {
+    return this.presets.sessionHandleFor(sessionId);
+  }
+
+  /** @param {any} session @returns {any} */
+  sessionOverrideSpec(session) {
+    return this.presets.sessionOverrideSpec(session);
+  }
+
+  /** @param {string} projectId @param {string} sessionId @param {string} kind */
+  async applyPresetToSession(projectId, sessionId, kind) {
+    return this.presets.applyPresetToSession(projectId, sessionId, kind);
   }
 
   /**
@@ -4542,48 +4549,6 @@ export class ProjectsService extends TypertRemoteService {
   }
 
   /**
-   * 取会话句柄：先缓存，再试 `sessions` 注册表，最后 `sessionController.resolveAgent`。
-   * 三条路都不通就返回 undefined——调用方必须如实标「待应用」，不许假装已生效。
-   * @param {string} sessionId
-   * @returns {Promise<any|undefined>}
-   */
-  async sessionHandleFor(sessionId) {
-    const cached = this.sessionHandles.get(sessionId);
-    if (cached) return cached;
-    const sessions = this.hostService("sessions");
-    if (sessions && typeof sessions === "object") {
-      for (const method of ["get", "lookup", "resolve"]) {
-        const fn = /** @type {any} */ (sessions)[method];
-        if (typeof fn !== "function") continue;
-        try {
-          const found = await fn.call(sessions, sessionId);
-          if (found && typeof found.append === "function") {
-            this.sessionHandles.set(sessionId, found);
-            return found;
-          }
-        } catch {
-          /* 这条获取路径不通就试下一条 */
-        }
-      }
-    }
-    const sc = this.sessionController;
-    const resolveAgent = /** @type {any} */ (sc)?.resolveAgent;
-    if (typeof resolveAgent === "function") {
-      try {
-        const resolved = await resolveAgent.call(sc, sessionId);
-        const session = resolved?.agent?.session;
-        if (session && typeof session.append === "function") {
-          this.sessionHandles.set(sessionId, session);
-          return session;
-        }
-      } catch {
-        /* agent 可能还是懒创建的：留给 agent/created 钩子或「应用」按钮重试 */
-      }
-    }
-    return undefined;
-  }
-
-  /**
    * F52：宿主的 catalog + 人话选项 + 本部署默认档。**名字一律来自 catalog，不写死**。
    * @returns {any}
    */
@@ -4627,136 +4592,6 @@ export class ProjectsService extends TypertRemoteService {
       inherit: inheritOption(summary.defaultHuman, summary.defaultPreset),
       notes: [...PRESET_SAFETY_NOTES],
     };
-  }
-
-  /**
-   * F52：给一个会话套用项目档位（并回读）。返回的结构就是证据：
-   * `targetPreset` / `currentPreset` / `mode` / `ok` / `reason`。
-   * @param {string} projectId @param {string} sessionId @param {string} kind
-   * @returns {Promise<any>}
-   */
-  async applyPresetToSession(projectId, sessionId, kind) {
-    const store = this.requireStore();
-    const project = store.getProject(projectId);
-    const targetPreset = typeof project?.preset === "string" ? project.preset : "";
-    const record = {
-      sessionId,
-      kind,
-      projectId,
-      targetPreset,
-      currentPreset: "",
-      mode: "",
-      ok: false,
-      reason: "",
-      at: new Date().toISOString(),
-    };
-    if (targetPreset === INHERIT_PRESET) {
-      record.ok = true;
-      record.mode = "inherit";
-      record.reason = "inherit-host-default";
-      this.presetApplied.set(sessionId, record);
-      return record;
-    }
-    const presets = this.permissionPresets();
-    if (!presets) {
-      record.reason = "permission-presets-unavailable";
-      this.presetApplied.set(sessionId, record);
-      return record;
-    }
-    const session = await this.sessionHandleFor(sessionId);
-    if (!session) {
-      record.reason = "session-handle-unavailable";
-      this.presetApplied.set(sessionId, record);
-      store.appendAudit({
-        action: "preset/pending",
-        projectId,
-        sessionId,
-        kind,
-        preset: targetPreset,
-      });
-      store.save();
-      return record;
-    }
-    let names = [];
-    try {
-      const catalog = presets.catalog();
-      names = (Array.isArray(catalog?.options) ? catalog.options : []).map(
-        (/** @type {any} */ option) =>
-          typeof option === "string" ? option : String(option?.value ?? ""),
-      );
-    } catch {
-      names = [];
-    }
-    let spec;
-    try {
-      spec = typeof presets.resolve === "function" ? presets.resolve(targetPreset) : undefined;
-    } catch {
-      spec = undefined;
-    }
-    const plan = planPresetApplication({
-      preset: targetPreset,
-      catalogNames: names,
-      fallbackSpec: spec,
-    });
-    try {
-      if (plan.mode === "preset" && typeof presets.set === "function") {
-        presets.set(session, plan.name);
-        record.mode = "preset";
-      } else if (plan.mode === "fallback") {
-        // 没有匹配档位：用两个会话事件兜底（公开 Session API，不引宿主包）
-        for (const event of fallbackSessionEvents(plan.spec))
-          session.append(event.type, event.payload);
-        record.mode = "fallback";
-      } else {
-        record.mode = "invalid";
-        record.reason = plan.mode === "invalid" ? plan.reason : "preset/set-unavailable";
-      }
-    } catch (error) {
-      record.mode = record.mode || "error";
-      record.reason = String(/** @type {any} */ (error)?.message ?? error).slice(0, 160);
-    }
-    // 回读：preset 路径读 `current(session)`；兜底路径读 approval/sandbox 的 override
-    try {
-      const currentPreset = String(presets.current?.(session) ?? "");
-      record.currentPreset = currentPreset;
-      const currentSpec =
-        record.mode === "fallback" ? this.sessionOverrideSpec(session) : undefined;
-      const verdict = verifyPresetApplication({
-        targetPreset,
-        currentPreset,
-        targetSpec: spec,
-        currentSpec,
-      });
-      record.ok = verdict.ok;
-      if (!verdict.ok && record.reason === "") record.reason = verdict.reason;
-    } catch (error) {
-      record.reason = `preset/readback-failed:${String(/** @type {any} */ (error)?.message ?? error).slice(0, 120)}`;
-    }
-    this.presetApplied.set(sessionId, record);
-    store.appendAudit({
-      action: record.ok ? "preset/applied" : "preset/apply-failed",
-      projectId,
-      sessionId,
-      kind,
-      preset: targetPreset,
-      current: record.currentPreset,
-      mode: record.mode,
-      reason: record.reason,
-    });
-    store.save();
-    return record;
-  }
-
-  /**
-   * 兜底路径的回读：approval/sandbox 的 override（都收 Session，见 runtime §12）。
-   * @param {any} session
-   * @returns {{ sandbox: string, approval: string }|undefined}
-   */
-  sessionOverrideSpec(session) {
-    const approval = hostOverride(this.hostService("approval"), "overrideOf", session);
-    const sandbox = hostOverride(this.hostService("sandboxPolicy"), "overrideOf", session);
-    if (approval === undefined && sandbox === undefined) return undefined;
-    return { approval: approval ?? "", sandbox: sandbox ?? "" };
   }
 
   /**
