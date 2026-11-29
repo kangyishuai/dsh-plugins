@@ -2018,6 +2018,7 @@ window.__ModuleLoader__.load({
     var rowGap6 = { display: "flex", gap: "6px", alignItems: "center" };
     var rowGap8 = { display: "flex", alignItems: "center", gap: "8px" };
     var inlineRowGap4 = { display: "inline-flex", alignItems: "center", gap: "4px" };
+    var inlineCenter = { display: "inline-flex", alignItems: "center", justifyContent: "center" };
 
     var styles = {
       // —— B2：协调者区 / thread chip / 展开面板 ——
@@ -2186,9 +2187,7 @@ window.__ModuleLoader__.load({
         padding: "6px 0",
       },
       iconButton: {
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
+        ...inlineCenter,
         width: "28px",
         height: "28px",
         padding: 0,
@@ -2199,9 +2198,7 @@ window.__ModuleLoader__.load({
         cursor: "pointer",
       },
       primaryButton: {
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
+        ...inlineCenter,
         // 窄容器（右栏展开面板 375px）里按钮不许被压成逐字换行
         whiteSpace: "nowrap",
         flexShrink: 0,
@@ -2215,9 +2212,7 @@ window.__ModuleLoader__.load({
         cursor: "pointer",
       },
       secondaryButton: {
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
+        ...inlineCenter,
         whiteSpace: "nowrap",
         flexShrink: 0,
         padding: "6px 12px",
@@ -2318,9 +2313,7 @@ window.__ModuleLoader__.load({
         fontSize: "13px",
       },
       entryIcon: {
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
+        ...inlineCenter,
         width: "32px",
         height: "32px",
         borderRadius: "8px",
@@ -2565,9 +2558,7 @@ window.__ModuleLoader__.load({
       },
       // —— B1：Overview 药丸条 / 分组 / 行解剖 / Welcome 头 ——
       badge: {
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
+        ...inlineCenter,
         minWidth: "18px",
         height: "18px",
         padding: "0 5px",
@@ -3389,6 +3380,9 @@ window.__ModuleLoader__.load({
 
     // 菜单项按钮属性（type/role/style 三行）重复 13 次：抽一份（必须声明在 menuItemStyle 之后）。
     var menuItemProps = { type: "button", role: "menuitem", style: menuItemStyle };
+
+    // 小号「胶囊按钮」（在 secondaryButton 基础上收窄间距与字号）重复 7 次。
+    var chipButton = { ...styles.secondaryButton, padding: "1px 8px", fontSize: "11.5px" };
 
     /**
      * toast 栈：面板内自绘（右下角），3.5s 自动消失、可点 × 关、最多 3 条。
@@ -8367,9 +8361,7 @@ window.__ModuleLoader__.load({
               style: {
                 ...styles.dot,
                 marginTop: "5px",
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
+                ...inlineCenter,
                 background:
                   state === "working" || state === "resolved" ? "transparent" : stateColor,
                 boxShadow: row.unread === true ? `0 0 0 3px ${T.accent}` : "none",
@@ -9190,9 +9182,7 @@ window.__ModuleLoader__.load({
                                   {
                                     type: "button",
                                     style: {
-                                      ...styles.secondaryButton,
-                                      padding: "1px 8px",
-                                      fontSize: "11.5px",
+                                      ...chipButton,
                                     },
                                     "data-projects-thread-pr-copy": row.sessionId,
                                     onClick: () => {
@@ -9226,9 +9216,7 @@ window.__ModuleLoader__.load({
                               {
                                 type: "button",
                                 style: {
-                                  ...styles.secondaryButton,
-                                  padding: "1px 8px",
-                                  fontSize: "11.5px",
+                                  ...chipButton,
                                 },
                                 "data-projects-thread-pr-continue": row.sessionId,
                                 disabled: busyAction !== "",
@@ -9247,9 +9235,7 @@ window.__ModuleLoader__.load({
                                 {
                                   type: "button",
                                   style: {
-                                    ...styles.secondaryButton,
-                                    padding: "1px 8px",
-                                    fontSize: "11.5px",
+                                    ...chipButton,
                                     opacity: dangerOn ? 1 : 0.6,
                                   },
                                   "data-projects-thread-pr-merge": row.sessionId,
@@ -10063,9 +10049,7 @@ window.__ModuleLoader__.load({
                         {
                           type: "button",
                           style: {
-                            ...styles.secondaryButton,
-                            padding: "1px 8px",
-                            fontSize: "11.5px",
+                            ...chipButton,
                           },
                           "data-projects-saved-view-apply": view.id,
                           onClick: () => {
@@ -10081,9 +10065,7 @@ window.__ModuleLoader__.load({
                         {
                           type: "button",
                           style: {
-                            ...styles.secondaryButton,
-                            padding: "1px 8px",
-                            fontSize: "11.5px",
+                            ...chipButton,
                           },
                           "data-projects-saved-view-delete": view.id,
                           onClick: () => deleteView(view.id),
@@ -11339,9 +11321,7 @@ window.__ModuleLoader__.load({
                       {
                         type: "button",
                         style: {
-                          ...styles.secondaryButton,
-                          padding: "1px 8px",
-                          fontSize: "11.5px",
+                          ...chipButton,
                           whiteSpace: "nowrap",
                         },
                         "data-projects-coordinator-model-pill": "",
@@ -11955,9 +11935,7 @@ window.__ModuleLoader__.load({
                   {
                     type: "button",
                     style: {
-                      ...styles.secondaryButton,
-                      padding: "1px 8px",
-                      fontSize: "11.5px",
+                      ...chipButton,
                       minHeight: "24px",
                       ...inlineRowGap4,
                     },
@@ -12205,9 +12183,7 @@ window.__ModuleLoader__.load({
                     padding: "2px 6px",
                     minWidth: "26px",
                     minHeight: "26px",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
+                    ...inlineCenter,
                     cursor: "pointer",
                   },
                   "data-panel-settings-open": "",
@@ -15355,9 +15331,7 @@ window.__ModuleLoader__.load({
         {
           "data-projects-nav-icon": "",
           style: {
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
+            ...inlineCenter,
             width: size,
             height: size,
             fontSize: size - 2,

@@ -7320,3 +7320,34 @@ node --test packages/projects/test/*.test.js   # 865 pass
 node scripts/check-architecture.mjs            # 通过（基线 18647）
 pnpm verify                                    # 全绿
 ```
+
+## 第 179 轮（2026-11-30）
+
+**目标**：`projects/lib/client.js` 第四批等价删减。
+
+### 本轮删减：2 个常量（15 处）
+
+| 常量           | 内容                                                                  | 处数 |
+| -------------- | --------------------------------------------------------------------- | ---- |
+| `inlineCenter` | `display:inline-flex` + `alignItems:center` + `justifyContent:center` | 8    |
+| `chipButton`   | `...styles.secondaryButton` + `padding:1px 8px` + `fontSize:11.5px`   | 7    |
+
+- **18,647 → 18,621 行（−26）**；基线再收紧；
+- **四轮合计：18,765 → 18,621（−144 行）**，全部等价删减。
+
+### 一个「快照 vs 现场求值」的判据
+
+`chipButton` 是 `{ ...styles.secondaryButton, … }` 的**快照**，而原写法每次渲染都现场展开
+`styles.secondaryButton`。两者等价的前提是 **`styles` 是模块级常量、渲染期不变**——
+本文件确实如此（`var styles = {…}` 一次性构造）。若将来 `styles.secondaryButton` 变成可变量，
+这个快照就会变成 bug。
+
+> 抽「展开型常量」时的额外检查：**被展开的对象是不是稳定的**。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 865 pass
+node scripts/check-architecture.mjs            # 通过（基线 18621）
+pnpm verify                                    # 全绿
+```
