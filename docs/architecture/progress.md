@@ -5267,3 +5267,39 @@ pnpm verify                                          # 全绿（架构检查 584
 
 - **「成对守卫」要主动枚举，不能等人撞上**：前 5 对是靠具体问题发现的，这一轮换成「列出所有
   X ↔ Y 关系，逐个问反方向有没有人查」，立刻找到了一个真缺口。
+
+## 第 127 轮（2026-11-29）
+
+**目标**：继续枚举关系对，这次找到的是**首屏承诺**：根 README 的「verified on DSH」徽章。
+
+### 枚举结果
+
+| 关系                                                                         | 正向                                               | 反向                               |
+| ---------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------------- |
+| `index-meta.json` ↔ 根 README 插件清单                                       | ✅ `check-plugins`                                 | ✅ `check-plugins`（双语各查一处） |
+| `index-meta.json` ↔ `.github/labeler.yml`                                    | ✅ `pnpm new` 自动登记 + `scaffold-and-check` 测试 | ✅ 同左                            |
+| `package.json` 的 `engines`/`peerDependencies` 必须留空（AGENTS 硬性约定 3） | ✅ `check-plugins`（`engines.dsh` 会 warn）        | —（8 个包确实都没写）              |
+| **README「verified on DSH」徽章 ↔ `docs/runtime/<版本>.md`**                 | 徽章链接被 `check:docs` 校验                       | ❌ **文字说的版本没人查**          |
+
+### 新增 `scripts/test/readme-verified-badge.test.js`
+
+徽章文字与链接同处一行、但由人工编辑：升级目标版本时改一处忘另一处，就会出现
+「徽章说 rc.5、点进去是 rc.6 的勘察记录」——这是仓库对用户的第一句承诺。
+
+判定：解析 shields.io badge URL（`<label>-<message>-<color>`，`.` 转义成 `--`，颜色是末尾 6 位 hex），
+要求 message 里的版本 == 链接文档文件名里的版本。负向验证：把徽章文字改成 rc.3、链接仍是 rc.5
+→ 立刻报「徽章写 0.2.2-rc.3，但链接指向 0.2.2-rc.5」。
+
+### 验证
+
+```bash
+node --test scripts/test/readme-verified-badge.test.js   # 1 pass（负向验证过）
+pnpm verify                                             # 全绿（架构检查 585 文件）
+```
+
+### 学到的 / 坑
+
+- **「链接有效」不等于「说的对」**：`check:docs` 只保证链接不死，徽章里说的版本仍可能与目标不一致。
+  这类「文字承诺 vs 机器事实」的错位值得单独一条守卫。
+- shields.io 的 URL 编码（`.` → `--`、颜色段在末尾）是解析时最容易搞错的地方：先把
+  `[^"]*` 之类的贪婪匹配换成能跨过 `>` 的 `[\s\S]{0,200}?`，再单独剥掉颜色段。
