@@ -318,6 +318,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `gate-all.test.js`                          | gate:all 的插件清单、阶段顺序、判定                                                                                                 |
 | `gate-plan.test.js`                         | 单插件门禁的**步骤推导规则**：skip-desktop / deep±workspace / 缺 web 冒烟 / 有 client 半却缺桌面脚本→MISS / 无 client 半→n/a        |
 | `silent-catch-reasons.test.js`              | 吞错的 catch 必须写明理由：块内既无语句也无注释的空 catch 判失败；例外进 ALLOWED 并说明（当前仅 session-delete/client.js 棘轮文件） |
+| `ratchet-table-freshness.test.js`           | `tasks.md §2` 棘轮表写的行数必须与真实文件一致（过期即红，负向验证过）                                                              |
 | `gate-coverage.test.js`                     | 每个发布插件被 gate/冒烟/文档三处覆盖 + 桌面脚本支持 --require                                                                      |
 | `gate.test.js`                              | 单插件门禁的判定（真绿/假绿）                                                                                                       |
 | `guards-inventory.test.js`                  | 本清单与 `scripts/test/` 目录双向一致                                                                                               |

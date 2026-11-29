@@ -123,19 +123,19 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 所以 client 半的「变小」只有两条路：**删掉重复**（例如客户端自留的默认值/校验/状态机副本，改由 host 回传）
 和**文件内分层**（让读的人能按段跳读，行数不降）。
 
-| #    | 文件                                          | 行数（第 111 轮实测） | 方向与现状                                                                                                                                       | 状态             |
+| #    | 文件                                          | 行数（第 191 轮实测） | 方向与现状                                                                                                                                       | 状态             |
 | ---- | --------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- |
-| R-1  | `packages/projects/lib/client.js`             | 18,781                | 拆文件不可行（见上）。**文件内提取已冻结**：提取会让文件净涨、被 ARCH006 挡（[ADR 0026](../adr/0026-oversize-file-ratchet-vs-decomposition.md)） | 阻塞（ADR 0026） |
-| R-2  | `packages/projects/lib/service.js`            | 4,617                 | 已完成（§3-P3：7,404 → 4,616，抽出 13 个领域模块；第 106 轮删死方法后再降 33 行）                                                                | 已完成           |
-| R-3  | `packages/session-rewind/lib/client.js`       | 6,416                 | 文件内分层（viewModel 单一命名空间 + 按 tab 分块），行数不降                                                                                     | 待开始           |
+| R-1  | `packages/projects/lib/client.js`             | 18,580                | 拆文件不可行（见上）。**文件内提取已冻结**：提取会让文件净涨、被 ARCH006 挡（[ADR 0026](../adr/0026-oversize-file-ratchet-vs-decomposition.md)） | 阻塞（ADR 0026） |
+| R-2  | `packages/projects/lib/service.js`            | 4,545                 | 已完成（§3-P3：7,404 → 4,616，抽出 13 个领域模块；第 106 轮删死方法后再降 33 行）                                                                | 已完成           |
+| R-3  | `packages/session-rewind/lib/client.js`       | 6,394                 | 文件内分层（viewModel 单一命名空间 + 按 tab 分块），行数不降                                                                                     | 待开始           |
 | R-4  | `packages/session-rewind/lib/files.js`        | 355                   | 已完成（§3-W1：2,731 → 355，拆成 9 个层模块）                                                                                                    | 已完成           |
 | R-5  | `packages/advisor/lib/client.js`              | 5,267                 | `t` 兜底已收敛（第 38 轮）；客户端设置默认值副本已对账（A6 完成，有 parity 测试）；剩余 = 设置卡分组件（受 ADR 0026 约束，需先有等价删减）       | 进行中           |
 | R-6  | `packages/session-delete/lib/client.js`       | 3,443                 | 文件内分层（面板 / 确认框 / 列表行），行数不降                                                                                                   | 待开始           |
 | R-7  | `packages/next-step/lib/client.js`            | 2,692                 | 文件内分层 + `phaseOf` 收敛到 host 状态机                                                                                                        | 待开始           |
 | R-8  | `packages/btw/lib/client.js`                  | 2,623                 | 文件内分层                                                                                                                                       | 待开始           |
 | R-9  | `packages/casefile/lib/client.js`             | 2,191                 | 文件内分层（locale 表 / rpc / 面板子组件 / 设置）                                                                                                | 待开始           |
-| R-10 | `scripts/smoke-projects.mjs`                  | 6,476                 | 抽公共冒烟 harness（§4-T2）；受 ARCH006 约束，每次必须先删后加                                                                                   | 待开始           |
-| R-11 | `scripts/smoke-next-step.mjs`                 | 1,948                 | 同 R-10                                                                                                                                          | 待开始           |
+| R-10 | `scripts/smoke-projects.mjs`                  | 6,466                 | 抽公共冒烟 harness（§4-T2）；受 ARCH006 约束，每次必须先删后加                                                                                   | 待开始           |
+| R-11 | `scripts/smoke-next-step.mjs`                 | 1,934                 | 同 R-10                                                                                                                                          | 待开始           |
 | R-12 | `packages/session-rewind/test/client.test.js` | 3,018                 | 按行为分组拆测试文件（测试不受棘轮约束）                                                                                                         | 待开始           |
 
 > 「行数不降」的条目（R-3/R-6–R-9）做的是**让读的人能按段跳读**（加分区注释、把散落的同主题代码聚到一起），
@@ -265,6 +265,8 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | T42 | README 徽章一致性（第 127 轮）：`scripts/test/readme-verified-badge.test.js` —— 两个根 README 的 「verified on DSH」徽章文字版本必须与它链接到的 `docs/runtime/<版本>.md` 一致（负向验证过）。同类关系已核实的还有 index-meta ↔ README 清单/labeler（双向都被 check-plugins 覆盖）                                                 | 已完成                                                                                                                                                        |
 | T43 | 守卫负向验证抽查（第 172 轮）：抽查 4 条关键守卫，抓到 `ci-covers-verify` 的假绿——它用 `includes()` 判定，**注释掉 CI 步骤仍算命中**；改为只认「真正会执行的 run 行」，负向验证过                                                                                                                                                  | 已完成（第 172–174 轮抽查 11 条守卫（文本型 + 结构型）：10 条本来有效、1 条有洞已修；教训是负向验证要先断言「改动真的发生了」，否则「绿」可能只是「没改动」） |
 | T44 | 吞错必须有理由（第 184 轮）：`scripts/test/silent-catch-reasons.test.js` —— 空 catch（既无语句也无注释）判失败，例外进 ALLOWED 并写理由；当前全仓 162 处只注释 catch 合规、4 处空 catch 已处理（1 处补注释、3 处棘轮文件入白名单）                                                                                                 | 已完成                                                                                                                                                        |
+| T45 | 棘轮表新鲜度（第 191 轮）：`scripts/test/ratchet-table-freshness.test.js` —— §2 表里每行行数与真实文件逐一比对，不一致即红（负向验证过）；本轮同时把 5 行过期数字改成实测值                                                                                                                                                        | 已完成                                                                                                                                                        |
+
 
 
 | T43 | 版本承诺 ↔ 勘察记录双向守卫（第 128 轮）：`scripts/test/runtime-versions-evidenced.test.js` —— README 提到的每个 DSH 版本都要有 `docs/runtime/<版本>.md`，且每份勘察记录都要被别处链接（双向负向验证过）。当前 5 份记录、8 个包 README 全部一致 | 已完成 |
