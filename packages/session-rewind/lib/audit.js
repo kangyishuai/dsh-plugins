@@ -8,6 +8,9 @@ import path from "node:path";
 
 import { errorCode } from "./store-io.js";
 
+/** 审计文件上限：超过就滚动到 `audit.jsonl.1`（旧 `.1` 被覆盖）。取证面也不能无界增长。 */
+export const AUDIT_MAX_BYTES = 2 * 1024 * 1024;
+
 /**
  * @param {{
  *   fs: any,
@@ -19,6 +22,9 @@ export function createAuditLog(input) {
   const { fs, home, io } = input;
   const { ensureReady } = io;
   const auditPath = path.join(home, "audit.jsonl");
+  const rolledPath = `${auditPath}.1`;
+  /** 进程内写串行：并发 append 可能让两行 JSON 交错，读侧只能整行丢弃（取证数据静默丢失）。 */
+  let tail = Promise.resolve();
 
   /** @param {unknown} value @returns {value is Record<string, any>} */
   function isRecord(value) {
@@ -31,8 +37,22 @@ export function createAuditLog(input) {
    * @returns {Promise<void>}
    */
   async function appendAudit(record) {
-    await ensureReady();
-    await fs.appendFile(path.join(home, "audit.jsonl"), `${JSON.stringify(record)}\n`);
+    tail = tail.then(async () => {
+      await ensureReady();
+      const line = `${JSON.stringify(record)}\n`;
+      // 先补后滚：超上限时把当前文件改名为 `.1`，再从空文件继续写。
+      try {
+        const stats = await fs.stat(auditPath);
+        if (stats.size + line.length > AUDIT_MAX_BYTES) {
+          await fs.rm(rolledPath, { force: true }).catch(() => {});
+          await fs.rename(auditPath, rolledPath);
+        }
+      } catch (error) {
+        if (errorCode(error) !== "ENOENT") throw error;
+      }
+      await fs.appendFile(auditPath, line);
+    });
+    return tail;
   }
 
   /**
@@ -43,13 +63,17 @@ export function createAuditLog(input) {
   async function readAudit(request = {}) {
     const limit =
       Number.isSafeInteger(request.limit) && (request.limit ?? 0) > 0 ? request.limit : 100;
-    let text;
-    try {
-      text = await fs.readFile(path.join(home, "audit.jsonl"), "utf8");
-    } catch (error) {
-      if (errorCode(error) === "ENOENT") return [];
-      throw error;
+    // 先读滚动历史再读当前文件：拼起来就是「旧 → 新」，最后 reverse 得到「最新在前」。
+    /** @type {string[]} */
+    const chunks = [];
+    for (const file of [rolledPath, auditPath]) {
+      try {
+        chunks.push(await fs.readFile(file, "utf8"));
+      } catch (error) {
+        if (errorCode(error) !== "ENOENT") throw error;
+      }
     }
+    const text = chunks.join("");
     /** @type {Array<Record<string, any>>} */
     const records = [];
     for (const line of text.split("\n")) {
