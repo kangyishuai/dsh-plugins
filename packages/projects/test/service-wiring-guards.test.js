@@ -23,6 +23,26 @@ const prPollRunnerSource = readFileSync(join(here, "..", "lib", "pr-poll-runner.
 const routineEngineSource = readFileSync(join(here, "..", "lib", "routine-engine.js"), "utf8");
 // 线程/协调者创建也是独立模块（2026-11-29）。
 const provisioningSource = readFileSync(join(here, "..", "lib", "thread-provisioning.js"), "utf8");
+// 协调者唤醒（判定链 + 限频留痕）也是独立模块（2026-11-29）。
+const wakeSource = readFileSync(join(here, "..", "lib", "coordinator-wake.js"), "utf8");
+
+/**
+ * 在 coordinator-wake 里截出某个函数体。
+ * @param {string} name
+ * @returns {string}
+ */
+function wakeRegion(name) {
+  const asyncAt = wakeSource.indexOf(`async function ${name}(`);
+  const start = asyncAt >= 0 ? asyncAt : wakeSource.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, `找不到 coordinator-wake 函数 ${name}`);
+  const rest = wakeSource.slice(start + 1);
+  const nextCandidates = [
+    rest.indexOf("\n  async function ", 1),
+    rest.indexOf("\n  function ", 1),
+    rest.indexOf("\n  return {", 1),
+  ].filter((index) => index > 0);
+  return rest.slice(0, nextCandidates.length > 0 ? Math.min(...nextCandidates) : rest.length);
+}
 
 /**
  * 在 thread-provisioning 里截出某个函数体。
@@ -639,7 +659,7 @@ describe("2026-11-28 审计：接线守卫（第二批）", () => {
 
 describe("AUD-HIST-06：无协调者时不再每轮写 wake/skipped", () => {
   it("maybeWakeCoordinator 的 no-coordinator 分支走限频审计，不再直接 appendAudit+save", () => {
-    const region = methodRegion(serviceSource, "maybeWakeCoordinator");
+    const region = wakeRegion("maybeWakeCoordinator");
     assert.match(region, /noteWakeSkip\(project\.id, "no-coordinator"/u);
     assert.doesNotMatch(
       region,
@@ -655,7 +675,7 @@ describe("AUD-HIST-06：无协调者时不再每轮写 wake/skipped", () => {
   });
 
   it("noteWakeSkip 用纯函数判定 + 内存水位，且写盘一次", () => {
-    const region = methodRegion(serviceSource, "noteWakeSkip");
+    const region = wakeRegion("noteWakeSkip");
     assert.match(region, /shouldRecordWakeSkip\(/u);
     assert.match(region, /wakeSkipAudit/u);
     assert.match(region, /limited: true/u);
