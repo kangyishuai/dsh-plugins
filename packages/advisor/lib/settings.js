@@ -11,6 +11,17 @@ import { fromUsd, normalizeCurrency } from "./money.js";
 /** 设置文件名（位于数据根下）。 */
 export const SETTINGS_FILE = "advisor.settings.json";
 
+/**
+ * 设置文件的结构版本。**改结构就要 +1 并写迁移**（btw / next-step 的教训：没有版本号时，
+ * 「旧文件里的旧默认值」会被当成用户显式选择，改默认值等于改用户设置）。
+ */
+export const SETTINGS_SCHEMA_VERSION = 1;
+
+/**
+ * 设置文件的结构版本。**改结构就要 +1 并写迁移**（btw / next-step 的教训：没有版本号时，
+ * 「旧文件里的旧默认值」会被当成用户显式选择，改默认值等于改用户设置）。
+ */
+
 /** 三种模式：关闭 / 影子（只记账不回灌）/ 顾问（正常征询）。 */
 export const MODES = Object.freeze(/** @type {const} */ (["off", "shadow", "advisory"]));
 
@@ -23,6 +34,7 @@ export const TRACE_PROMPT_MODES = Object.freeze(/** @type {const} */ (["preview"
  * - privacyScope 默认 summary：只发摘要，不发文件全文。
  */
 export const DEFAULT_SETTINGS = Object.freeze({
+  schemaVersion: SETTINGS_SCHEMA_VERSION,
   mode: "off",
   provider: "",
   model: "",
@@ -191,6 +203,8 @@ export function normalizeSettings(raw) {
   const input = raw !== null && typeof raw === "object" ? /** @type {any} */ (raw) : {};
   /** @type {any} */
   const out = { ...DEFAULT_SETTINGS };
+  // 版本号恒为当前值：读到旧文件时补齐，未来迁移在此处按 input.schemaVersion 分派。
+  out.schemaVersion = SETTINGS_SCHEMA_VERSION;
 
   out.currency = normalizeCurrency(input.currency);
   const rawRate = Number(input.usdToCny);
