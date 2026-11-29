@@ -5674,3 +5674,46 @@ node --test packages/projects/test/*.test.js        # 862 pass（861 + 1 守卫�
 node scripts/check-architecture.mjs                # 591 文件；projects client 18,765（基线收紧）
 pnpm verify                                        # 全绿
 ```
+
+## 第 136 轮（2026-11-29）
+
+**目标**：继续清扫「文案当协议」—— 这次在 `artifacts` 找到一处**跨半格式契约**。
+
+### 现状：客户端解析宿主渲染的工具行
+
+`artifacts` 的时间线行要从工具结果文本里认领 artifact id，格式是 `lib/tool.js` 的
+`renderToolOutput` 生成的：`artifact <id> · <title> · vN · N B · kind`。
+
+客户端解析逻辑有**充分单测**（中文 id、标题里含 `·`、嵌套 text block 等都覆盖了），
+但那些用例用的是**手写的样例文本**：宿主渲染格式一改（分隔符、字段顺序、值形状），
+样例仍然「合理」，客户端却解析失败 —— 表现是行不再指向正确产物，而测试全绿。
+
+### 补的是「两半接起来」的测试
+
+`packages/artifacts/test/tool-line-contract.test.js`（3 条）：
+拿**真实的** `renderToolOutput` 输出喂给**真实的** client 解析函数（经共享 client 测试运行时加载）：
+
+1. publish 行 → 客户端认出同一个 id；
+2. 标题里含分隔符（`周报 · 2026 Q4`）→ 仍不截错；
+3. **负向**：`list` 行与失败行不该被当成 publish 行（返回 undefined）。
+
+负向验证：把宿主渲染的 `·` 改成 `|` → 立刻有 2 条红（说明这条契约真的连着两半）。
+
+### 踩坑
+
+- 共享运行时返回的是 `{ api, module, browser }`，其中 `api` 已经是 `module.__test`；
+  我一开始按 `module.exports.__test` 取，拿到 `undefined` —— 读一遍实现就清楚了。
+- 真实渲染用的是 `value.version`（不是 `latest`），样本要与**实际形状**一致，否则测试看着绿、
+  其实验的是一个不存在的输入。
+
+### 验证
+
+```bash
+node --test packages/artifacts/test/*.test.js   # 110 pass（107 + 3）
+pnpm verify                                      # 全绿（架构检查 592 文件）
+```
+
+### 学到的 / 坑
+
+- **有单测不等于有契约测试**：手写样例验证的是「解析器能处理我想到的文本」，不是「解析器与
+  生成器对同一份格式达成一致」。跨半/跨模块的文本格式，必须**一端生成、另一端消费**地测。
