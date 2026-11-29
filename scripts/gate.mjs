@@ -19,13 +19,13 @@
 //     `missing-counts` 失败。桌面同理（可见会话有运行中的回合时脚本按设计 SKIP 也算失败）。
 //   - 只有显式 --skip-desktop 才跳过桌面端，且结束时会大声提示「门禁不完整」。
 //   - 每个插件缺哪个脚本就跳过哪一步（并在输出里说明），不假装跑过。
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { countedStageVerdict, parseCounts } from "./lib/gate-verdict.mjs";
-
+import { runPnpm } from "./lib/pnpm-run.mjs";
 import { isMain } from "./lib/repo.mjs";
 
 const REPO = resolve(import.meta.dirname, "..");
@@ -210,7 +210,7 @@ const main = async () => {
     console.log("");
     console.log(`▶ [${index}/${stages.length}] ${stage.title}`);
     const stageStart = Date.now();
-    const { code, output } = await run(stage.args);
+    const { code, output } = await runPnpm(stage.args, { cwd: REPO });
     const countsForStage = parseCounts(output);
     if (code !== 0) {
       records.push({
@@ -348,26 +348,4 @@ async function writeGateReport(plugin, verdict, records, meta) {
  * @param {string[]} args
  * @returns {Promise<{ code: number, output: string }>}
  */
-function run(args) {
-  return new Promise((done) => {
-    const child = spawn("pnpm", args, {
-      cwd: REPO,
-      stdio: ["inherit", "pipe", "pipe"],
-      env: process.env,
-    });
-    /** @type {string[]} */
-    const chunks = [];
-    child.stdout?.on("data", (chunk) => {
-      process.stdout.write(chunk);
-      chunks.push(String(chunk));
-    });
-    child.stderr?.on("data", (chunk) => {
-      process.stderr.write(chunk);
-      chunks.push(String(chunk));
-    });
-    child.on("close", (code) => done({ code: code ?? 1, output: chunks.join("") }));
-    child.on("error", () => done({ code: 1, output: chunks.join("") }));
-  });
-}
-
 if (isMain(import.meta.url)) await main();
