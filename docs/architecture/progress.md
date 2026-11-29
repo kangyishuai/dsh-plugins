@@ -1113,3 +1113,42 @@ pnpm verify                            # 全绿（8 个包 2378 条测试）
 - **projects `service.js`（6726 行）**：`cleanupBranches` / 回收站两方法（继续按依赖面筛）。
 - **T12**：~20 处固定 sleep。
 - 工具链：`scripts/lib/` 里仍有若干 `smoke-*` 共享逻辑可再收一轮（T2/T3 的残余）。
+
+## 第 26 轮（2026-11-29）
+
+**目标**：`projects/service.js` 第三、四刀——继续按「大小 × this 依赖数」筛出的下一批目标。
+
+### 做了什么
+
+1. **新增 `lib/branch-cleanup.js`（154 行）**：`cleanupBranches`（129 行 / 3 个 this 依赖）。
+   这是一串破坏性判定：线程在跑 → 分支是否我们的 → 是否已合并 → 有无未推送提交 →
+   worktree 是否干净；默认 dry-run、真删要 confirm、worktree 默认保留。依赖只有三项
+   （取 store、线程实时状态、线程忙判定）。
+2. **新增 `lib/project-trash.js`（317 行）**：回收站四个动作 `listTrash` / `deleteTrashEntry` /
+   `restoreTrash` / `purgeTrash`（合计 270 行，4 个方法共享同一套「trash 目录 + manifest」知识，
+   是 ADR 0002「可看、可还原、默认 dry-run」的落地形态）。
+3. `service.js` **6726 → 6371 行**，七个方法变成转调。
+4. **6 条源码守卫跟着实现搬家**（thread-busy、confirm+worktree 审计、purge 枚举整个 trash 根、
+   deleteTrashEntry 拒绝 `.`、restoreTrash 搬 workspace、AUD-PROJ-11 校验 manifest id）。
+5. 收紧 ARCH006 基线：service.js 6726 → 6371。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 848 pass
+pnpm verify                                     # 全绿
+```
+
+### 学到的 / 坑
+
+- 又是「插入位置切碎文档」：把转调方法插在 `async prOverview(` 前面时，把它与自己的文档分开了
+  （TS 立刻报 `@param` 隐式 any）。**插到目标方法的闭合括号之后**是稳定做法——已第二次踩。
+- 抽 `listTrash` 时发现原方法返回 `{ entries }` 而不是数组：我在写转调 JSDoc 时按直觉写成
+  `@returns {any[]}`，typecheck 立刻抓住。**注释要按实现的真实形状写**，别按名字猜。
+- 源码守卫是行为断言：跟着实现搬到新文件后，守卫的价值完全保留（本轮 6 条全部照搬并验证）。
+
+### 下一步
+
+- **projects `service.js`（6371 行）**：`pollPrs`（142/2）、`previewDeleteProject`（84/4）、
+  `runRoutineNow`（108/4）、`fireReminder`（126/3）是按依赖面筛出的下一批。
+- **T12**：~20 处固定 sleep。
