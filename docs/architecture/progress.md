@@ -4537,3 +4537,44 @@ pnpm verify                                         # 全绿（架构检查 572 
   正则里漏掉 `?.` 会把活代码误判成死代码；反过来，这也是我第一次扫时唯一「幸存」的原因。
 - **删代码之后必须扫文档**：`threadStats` 在三处文档里仍被描述为「现算的 RPC」，
   文档不会因为代码删除而变红——这类过期描述只能靠人工回看被删符号的名字。
+
+## 第 108 轮（2026-11-29）
+
+**目标**：补齐 RPC 契约的**反方向**守卫 —— 「客户端调用了，但 host 半没声明」。
+
+### 背景：已有的守卫只查一个方向
+
+- `ARCH012`：声明了但没人调 → **死端点**（有基线兜底）；
+- 各包 `remote-declarations.test.js`：service 上的 `async` 方法集合 == `declareRemote` 集合；
+- 但「客户端 `call(ctx, "x")` 而 host 没声明 `x`」此前**没有任何守卫**——后果是那**一个**端点 404：
+  页面照常渲染，只有那个动作点了没反应（docs/runtime 0.2.2-rc.3 §12.6）。
+
+### 新增 `scripts/test/client-rpc-declared.test.js`
+
+对每个有 client 半的包，抽出客户端调用的 RPC 名（`call/rpc/invoke/remote(...)` 的第一个字符串参数），
+核对它们都在 `declareRemote` 清单里。负向验证：删掉 `session-delete` 的 `declareRemote(…, "plan")`
+→ 立刻报「client 调用了 plan()，但 host 半没有声明」。
+
+### 一处特例：`artifacts` 用「遍历方法集」声明
+
+它的 8 个 Remote 由 `for (const method of LIBRARY_METHODS) declareRemote(...)` 一次性登记
+（`LIBRARY_METHODS` 就是契约的单一权威）。静态扫描看不到逐条声明，所以给它**显式 allowlist +
+配套断言**：一旦改成逐条声明，配套断言会红、提醒删 allowlist（与「名单只许变短」同一思路）。
+
+### 复核：四个包当前全部合规
+
+`casefile 11 / projects 81 / session-delete 13 / session-rewind 12` 个客户端 RPC 全部有对应声明。
+
+### 验证
+
+```bash
+node --test scripts/test/client-rpc-declared.test.js   # 2 pass（负向验证过）
+pnpm verify                                            # 全绿（架构检查 573 文件）
+```
+
+### 学到的 / 坑
+
+- **「声明 → 调用」和「调用 → 声明」是两个方向**：ARCH012 守前者，后者空了很久。
+  这种「少一条就 404」的静默失败，正是本项目一直在清的那类问题。
+- 特例写成**allowlist + 反向断言**，而不是在测试里硬「跳过 artifacts」——否则它哪天改成逐条声明，
+  allowlist 会一直躺着没人清理。
