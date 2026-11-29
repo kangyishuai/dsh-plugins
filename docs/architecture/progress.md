@@ -719,3 +719,44 @@ pnpm verify                                     # 全绿
 - **projects service.js（7407 行）**：15 处裸 `schedule.*` 的 guard+classify 包装（P3 修订版）。
 - **rewind files.js（2731 行）**：W1 四模块拆分。
 - **T12**：测试里 ~22 处固定 sleep。
+
+## 第 17 轮（2026-11-29）
+
+**目标**：W1 第一刀——session-rewind 的 `files.js`（2731 行）里，**存储层**与**编排层**混在一个工厂里。
+
+### 做了什么
+
+1. **新增 `lib/store-io.js`（599 行）**：`createStoreIo({ fs, home, now, digest })` 拥有
+   布局（`paths` + `sessionDirOf`/`trashDirOf`/`rescueDirOf`/`blobPathOf`）、原子写包装、
+   `readJson`/`listSubdirs`/`dirStats`/`sizeOf`/`removeTree`/`moveFile`、哈希与编解码、
+   `ensureReady`/`ensureSessionMeta`、blob 读写、entries 读写（含增量缓存）。
+   连同 `FileStoreError`、`FILE_ERROR_CODES`、`safeSegment`、`hexOf`、`errorCode` 一起搬过去
+   ——它们都是「存储怎么落盘」的知识。
+2. **`files.js` 2731 → 2256 行**：编排层只做 `createStoreIo(...)` + 解构，`paths` 从存储层取；
+   对外的 `FileStoreError` / `FILE_ERROR_CODES` 从新模块 re-export（公开面不变）。
+3. **新增 `test/store-io.test.js`（5 条）**：布局形状（含 blob 两级分片）、`safeSegment`/`hexOf`/`errorCode`、
+   `ensureReady` 的 meta 与「不留 .tmp」、blob 内容寻址、entries 坏行跳过。
+4. **收紧 ARCH006 基线**：rewind/files.js 2731 → 2256。
+
+### 验证
+
+```bash
+node --test packages/session-rewind/test/*.test.js   # 309 pass（304 + 5 条新用例）
+pnpm verify                                           # 全绿
+```
+
+### 学到的 / 坑
+
+- **闭包工厂也能按「依赖面」切开**：这批函数只依赖 `fs / home / now / digest` 四个注入项 +
+  组内的几个小工具，所以能整块搬走而不需要传 context 对象。判据是「这组函数用到的闭包变量
+  恰好都能参数化」——而不是靠函数名分类。
+- `FileEntry` 这种**记录形状**应该跟着读写它的模块走，不该留在编排层；搬完顺手把 `@typedef` 一起搬，
+  编排层用 `import("./store-io.js").FileEntry` 引用（否则会出现「形状在 A、读写者在 B」）。
+- 移动后被 typecheck 抓住的漏项是 `safeSegment`/`hexOf`/`errorCode`/`FileStoreError`/`FILE_ERROR_CODES`
+  ——这五个正是「存储层契约」，比按行数猜更可靠。
+
+### 下一步
+
+- **W1 剩余**：plan / rescue / apply+trash+gc 三组继续按依赖面切。
+- **projects `service.js`**：15 处裸 `schedule.*` 的 guard+classify 包装（P3 修订版）。
+- **T12**：测试里 ~22 处固定 sleep。
