@@ -20,6 +20,7 @@ import { promisify } from "node:util";
 import { zstdCompressSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
 import { NOTICE_DISMISS_SOURCE, PURGE_LOOPBACK_COOKIES_SOURCE } from "./lib/browser-helpers.mjs";
+import { bootUrlOf, parseBootUrl } from "./lib/host-boot.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -223,9 +224,9 @@ const main = async () => {
   while (Date.now() < deadline) {
     await flush();
     const text = chunks.join("");
-    const match = text.match(/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([A-Za-z0-9_-]+)/u);
-    if (match) {
-      url = `http://127.0.0.1:${match[1]}/?token=${match[2]}`;
+    const boot = parseBootUrl(text);
+    if (boot) {
+      url = bootUrlOf(boot.port, boot.token);
       break;
     }
     await sleep(400);

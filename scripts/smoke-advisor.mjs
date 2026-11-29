@@ -21,6 +21,7 @@ import { promisify } from "node:util";
 import { zstdDecompressSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
 import { NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
+import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   isFailedRun,
   reclaimTimedOutTaskSpace,
@@ -77,10 +78,8 @@ async function waitForBoot(logPath, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const text = await readIfExists(logPath);
-    const match = text.match(/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([\w-]+)/u);
-    if (match) {
-      return { port: Number(match[1]), token: match[2], activationFailures: 0, text };
-    }
+    const boot = parseBootUrl(text);
+    if (boot) return { port: boot.port, token: boot.token, activationFailures: 0, text };
     if (/error:/u.test(text)) return { port: 0, token: "", activationFailures: 1, text };
     await sleep(500);
   }

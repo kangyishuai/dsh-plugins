@@ -25,6 +25,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
+import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   reclaimTimedOutTaskSpace,
   reportBrowserFailureHint,
@@ -75,8 +76,8 @@ async function waitForUrl(logPath, timeoutMs) {
   while (Date.now() < deadline) {
     try {
       const text = await readFile(logPath, "utf8");
-      const match = /http:\/\/127\.0\.0\.1:(\d+)\/\?token=([A-Za-z0-9_-]+)/u.exec(text);
-      if (match) return { port: match[1], token: match[2], log: text };
+      const boot = parseBootUrl(text);
+      if (boot) return { port: String(boot.port), token: boot.token, log: text };
       if (process.env.SMOKE_DEBUG && text.length > 0 && /error:/u.test(text))
         return { port: undefined, token: undefined, log: text };
     } catch {}

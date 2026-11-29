@@ -32,6 +32,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
 import { NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
+import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   reclaimTimedOutTaskSpace,
   reportBrowserFailureHint,
@@ -74,8 +75,8 @@ async function hasCommand(name) {
  * @returns {{ port: number, token: string } | undefined}
  */
 function parseUrl(text) {
-  const match = text.match(/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([\w-]+)/u);
-  return match === null ? undefined : { port: Number(match[1]), token: match[2] };
+  const boot = parseBootUrl(text);
+  return boot === null ? undefined : boot;
 }
 
 /**

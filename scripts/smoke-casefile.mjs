@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
+import { parseBootUrl } from "./lib/host-boot.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -80,8 +81,8 @@ async function waitForBoot(logPath, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const text = await readIfExists(logPath);
-    const line = text.match(/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([\w-]+)/u);
-    if (line) return { port: Number(line[1]), token: line[2], text };
+    const boot = parseBootUrl(text);
+    if (boot) return { port: boot.port, token: boot.token, text };
     if (/did not activate|^error:/mu.test(text)) return { port: 0, token: "", text };
     await sleep(500);
   }

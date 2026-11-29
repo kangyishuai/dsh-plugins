@@ -40,6 +40,7 @@ import { promisify } from "node:util";
 import { gunzipSync, zstdDecompressSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
 import { NOTICE_DISMISS_SOURCE, PURGE_LOOPBACK_COOKIES_SOURCE } from "./lib/browser-helpers.mjs";
+import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   reclaimTimedOutTaskSpace,
   reportBrowserFailureHint,
@@ -96,10 +97,10 @@ async function waitForBoot(logPath, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const text = await readIfExists(logPath);
-    const match = text.match(/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([A-Za-z0-9_-]+)/u);
-    if (match) {
+    const boot = parseBootUrl(text);
+    if (boot) {
       const activationFailures = (text.match(/did not activate/gu) ?? []).length;
-      return { port: Number(match[1]), token: match[2], activationFailures, text };
+      return { port: boot.port, token: boot.token, activationFailures, text };
     }
     if (/error:/u.test(text)) break;
     await sleep(500);

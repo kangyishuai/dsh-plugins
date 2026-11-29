@@ -27,6 +27,7 @@ import {
 } from "../packages/projects/lib/overview.js";
 import { ProjectStore } from "../packages/projects/lib/store.js";
 import { sleep } from "./lib/async-utils.mjs";
+import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   isFailedRun,
   reclaimTimedOutTaskSpace,
@@ -43,9 +44,7 @@ const PKG_DIR = join(REPO, "packages", "projects");
 const PACKAGE = "@kangyishuai/dsh-projects";
 const PROFILE = "proj";
 
-/** 宿主句柄：INFRA 早退时也要先杀掉，否则每轮失败都会留一个 150–280MB 的孤儿宿主。
- * @type {import("node:child_process").ChildProcess | undefined}
- */
+/** @type {import("node:child_process").ChildProcess | undefined} 宿主句柄：INFRA 早退时也要先杀掉，否则每轮失败都会留一个孤儿宿主。 */
 let activeHost;
 
 /**
@@ -209,8 +208,8 @@ async function waitForBoot(logPath, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const text = await readIfExists(logPath);
-    const match = text.match(/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([\w-]+)/u);
-    if (match) return { port: Number(match[1]), token: match[2], text };
+    const boot = parseBootUrl(text);
+    if (boot) return { port: boot.port, token: boot.token, text };
     if (/did not activate/u.test(text)) return { port: 0, token: "", text };
     await sleep(500);
   }
