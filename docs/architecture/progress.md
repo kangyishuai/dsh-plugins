@@ -2356,3 +2356,46 @@ pnpm verify                                      # 全绿（架构检查 535 文
 - **T3/T5/T6**：scripts 宿主引导共享（工具链最后大块）。
 - **T16 余下**：`service-wiring-guards`（41 处）等逐处正则。
 - **B-6 / B-1~B-5**：等产品决策。
+
+## 第 56 轮（2026-11-29）
+
+**目标**：T5 的第一项 —— `purgeLoopbackCookies` 三份拷贝收进 `lib/browser-helpers.mjs`。
+
+### 背景（这条不是洁癖）
+
+ego-browser 的 profile 会**跨任务累积**每个临时宿主的 `dsh-auth` cookie；请求头超限后宿主返回
+HTTP 431，Chromium 把它统一报成 `net::ERR_HTTP_RESPONSE_CODE_FAILURE`——看起来像「页面挂了」。
+清理逻辑必须**只删 host 是 loopback 的 cookie**（绝不能清空整个浏览器：那是用户真实 profile）。
+
+这段 25 行的函数在 3 个脚本里各写一份（`smoke-next-step` / `smoke-session-rewind` /
+`readme-shots-session-rewind`），逐字节相同。
+
+### 做了什么
+
+1. **新增 `PURGE_LOOPBACK_COOKIES_SOURCE`** 到 `scripts/lib/browser-helpers.mjs`——
+   沿用该模块已有的 `NOTICE_DISMISS_SOURCE` 模式（`String.raw` 片段，注入浏览器脚本执行）。
+   注释里写明**为什么只能删 loopback**（安全边界，不是风格）。
+2. 3 个脚本改为 `${PURGE_LOOPBACK_COOKIES_SOURCE}` 插值；`smoke-next-step` 回到 2000 行以内
+   （基线里那条自动清掉）。
+3. **验证靠既有断路器**：`scripts/test/smoke-browser-scripts.test.js` 会把生成的浏览器脚本
+   真的 `node --check` 一遍——片段插值最容易把模板拼坏，这条测试正好覆盖。4 条全绿。
+
+### 验证
+
+```bash
+node --test scripts/test/smoke-browser-scripts.test.js   # 4 pass（生成脚本语法）
+pnpm verify                                              # 全绿（架构检查 535 文件）
+```
+
+### 学到的 / 坑
+
+- **注入式片段要沿用同一个模式**：`browser-helpers.mjs` 里已经有 `NOTICE_DISMISS_SOURCE`，
+  新增 `PURGE_LOOPBACK_COOKIES_SOURCE` 走同一条路（`String.raw` + 插值），比另造一套机制便宜得多。
+- **「生成代码」的重构必须靠能真跑生成的测试验证**：静态 `node --check` 只查外层模板，
+  拼坏的字符串要到运行期才炸——这正是 `smoke-browser-scripts.test.js` 存在的理由。
+
+### 下一步
+
+- **T5 余下**：composer 输入、clickByText、dialog 文本、截图（同样走 `String.raw` 片段）。
+- **T3/T6**：宿主 boot 引导（8 份 1,156 行）、workspace seed。
+- **B-6 / B-1~B-5**：等产品决策。
