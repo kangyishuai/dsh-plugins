@@ -6,6 +6,8 @@
 //   unresolved  两边都在或两边都不在，解释不了 → **什么都不动**，保留记录供人工核对。
 // 数据安全优先：任何分支都不删唯一副本；补做失败也不会把现场改坏。
 import { stat } from "node:fs/promises";
+
+import { messageOf } from "./errors.js";
 import { finishOperation, listPending } from "./journal.js";
 import { directorySize, locateSession } from "./locate.js";
 import { requireSessionId } from "./paths.js";
@@ -25,10 +27,6 @@ import {
 /** @typedef {"completed" | "rolled-back" | "unresolved" | "failed"} RecoveryOutcome */
 
 /** @param {unknown} error @returns {string} */
-function messageOf(error) {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** @param {string} path @returns {Promise<boolean>} */
 async function isDirectory(path) {
   try {
