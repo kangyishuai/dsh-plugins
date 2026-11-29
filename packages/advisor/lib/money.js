@@ -5,9 +5,6 @@
 // 「设置里的金额按什么币种填写/展示」以及「显示时怎么把 USD 折算回去」。
 // 汇率是手动配置的，插件不联网取价。
 
-/** 支持设置的币种。 */
-export const CURRENCIES = Object.freeze(/** @type {const} */ (["USD", "CNY"]));
-
 /** 默认汇率：1 USD = 7.2 CNY（只是初始值，请按实际汇率修改）。 */
 export const DEFAULT_USD_TO_CNY = 7.2;
 
