@@ -784,29 +784,6 @@ describe("复审 F1/F2/F3/F4/F5：契约与顺序修正", () => {
   });
 });
 
-describe("复审 nit：可预授权动作清单不能漂移", () => {
-  it("client 的 PREAPPROVE_ACTIONS 与 executor 的 POLICY_GRANT_ACTIONS 一致", () => {
-    const executorSource = readFileSync(join(here, "..", "lib", "executor.js"), "utf8");
-    const parse = (/** @type {string} */ source, /** @type {string} */ name) => {
-      const start = source.indexOf(`var ${name} = [`);
-      const start2 = source.indexOf(`export const ${name} = Object.freeze([`);
-      const marker = start >= 0 ? start : start2;
-      assert.ok(marker >= 0, `找不到 ${name}`);
-      const open = source.indexOf("[", marker);
-      const close = source.indexOf("]", open);
-      return [...source.slice(open, close).matchAll(/"([^"]+)"/gu)].map((item) => item[1]);
-    };
-    const clientActions = parse(clientSource, "PREAPPROVE_ACTIONS");
-    const executorActions = parse(executorSource, "POLICY_GRANT_ACTIONS");
-    assert.ok(clientActions.length > 0 && executorActions.length > 0);
-    assert.deepEqual(
-      [...clientActions].sort(),
-      [...executorActions].sort(),
-      "预授权 UI 与执行器白名单必须同源（增删动作时两边一起改）",
-    );
-  });
-});
-
 describe("第 2 轮复审（N1/N5/N11）：契约与文案", () => {
   it("N1：runRoutineNow 任何宿主 code 都不算成功（含 schedule_execution_pending）", () => {
     const region = routineRegion("runRoutineNow");

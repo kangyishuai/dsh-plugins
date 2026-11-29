@@ -5,6 +5,7 @@
 // 为什么值得抽：执行分支最容易出的是「某条分支忘了 return，悄悄掉到最后那个 deferred」——
 // 纯函数单测抓不到，只有真机或这一层能抓（0.3.x 就踩过一次）。
 
+import { FOLDER_GATED_ACTIONS } from "./actions.js";
 import { pickRepoRoot } from "./autopr.js";
 import {
   allowedMergeMethodsFromRepo,
@@ -41,7 +42,6 @@ import { WORKTREE_DIR } from "./worktree.js";
  */
 
 /** F55：会**在项目目录里跑命令**的危险动作（gh/git 的 cwd 就是项目目录）。 */
-const FOLDER_GATED_ACTIONS = Object.freeze(["merge", "push-branch", "push-protected-branch"]);
 
 /**
  * F55：动作**实际在哪个目录里跑**——闸门按它求 mode，而不是一律按 `dirs[0]`。

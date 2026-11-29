@@ -14,16 +14,15 @@
  * @property {() => Promise<{ instructions: string, memoryIndex: string }>} readMemory
  */
 
-/** 允许申请的危险动作白名单（其余一律拒绝，并在返回里说明）。 */
-export const REQUESTABLE_ACTIONS = Object.freeze([
-  "merge",
-  "push-branch",
-  "push-protected-branch",
-  "purge-trash",
-  "delete-thread",
-  "delete-project",
-  "change-settings",
-]);
+/**
+ * 允许申请的危险动作白名单（其余一律拒绝，并在返回里说明）。
+ *
+ * **与 `executor.js` 的 DANGER_ACTIONS 是同一个集合**——两者都引用 `actions.js` 的
+ * `DANGEROUS_ACTIONS`，避免「能申请但永远不能执行」的静默失效。
+ */
+import { DANGEROUS_ACTIONS } from "./actions.js";
+
+export const REQUESTABLE_ACTIONS = DANGEROUS_ACTIONS;
 
 /**
  * 申请一个危险动作（入审批队列，不执行）。
