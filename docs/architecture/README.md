@@ -82,6 +82,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 113  | `attach.js`              | 把一个已归属项目的会话接上项目上下文                                                                 |
 | 79   | `auto-retry.js`          | 失败自动重试的判定：只在线程「以失败结束」时再发一句「继续」，生命周期内最多 2 次                    |
 | 112  | `autofix.js`             | auto-fix 循环：轮数上限、无进展即停、不碰测试断言。纯函数、零 I/O                                    |
+| 182  | `automation.js`          | **后台自动化**：auto-resolve / auto-retry / PR 轮询 / 提醒 arm 的启停与扫描（定时器纪律集中在一处）  |
 | 181  | `autopr.js`              | auto PR：档位决策与幂等。纯函数、零 I/O                                                              |
 | 86   | `autoresolve.js`         | F29 自动 resolve：纯函数、零 I/O（服务层负责启动/每日触发与写审计）                                  |
 | 155  | `branch-cleanup.js`      | **分支/worktree 清理**：合并之后回收「我们自己的」分支                                               |

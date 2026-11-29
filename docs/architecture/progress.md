@@ -1485,3 +1485,40 @@ pnpm verify                                     # 全绿
 
 - **`service.js`（4708 行）**：只剩 auto-retry/auto-resolve 两个小扫描（~60 行）与定时器开关（`setPrPolling` 32）。
 - 之后 service.js 将基本只剩「Remote 转发 + 跨领域编排」，可以进入下一阶段（client 半的文件内分层 / 工具链 T2/T3）。
+
+## 第 36 轮（2026-11-29）
+
+**目标**：`projects/service.js` 第十二刀——**后台自动化**（审计 P2 的 automation supervisor 收口）。
+
+### 做了什么
+
+1. **新增 `lib/automation.js`（182 行）**：五条生命周期的启停与扫描 ——
+   auto-resolve（每日一次 `runAutoResolve` + `checkAutoResolve` + `startAutoResolveTimer`）、
+   auto-retry（`scanAutoRetry` + `scheduleAutoRetry`）、PR 轮询开关（`setPrPolling`）、
+   提醒 arm、唤醒对账（后两条的实现已在独立模块，这里只管启动）。
+   集中点：这些定时器共享同一纪律 —— **进程内资源、`unref()`、dispose 时全部停掉、单例防重入**。
+2. `service.js` **4708 → 4624 行**；六个方法变成转调。
+3. 引入 `this.timers` 容器：定时器句柄由 service 持有、模块写入（`autoResolveTimer` 的读写权明确）。
+4. 收紧 ARCH006 基线：service.js 4708 → 4624。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 848 pass
+pnpm verify                                     # 全绿
+```
+
+### 学到的 / 坑
+
+- **可变的注入端口不能用解构**：把「定时器句柄槽」当作端口传进去以后，TS 把解构出来的绑定视为只读
+  （`Cannot assign to 'timerSlot' because it is a constant` / `never`）。正确做法是**传一个容器对象**
+  （`{ autoResolveTimer }`），模块写它的字段——这样所有权（谁持有）与写入权（谁能改）都显式了。
+- **初始化顺序是隐式契约**：`createAutomation` 依赖 `prPoll`/`autoRetryScheduler`/`views`，
+  我最初把它放在这些字段赋值之前，`TS2565 used before being assigned` 直接指出。
+- 守卫迁移照旧：`autoresolve.test.js` 里「启动路径跑一次 / 审计动作名 / 24h 间隔 / planAutoResolve」
+  四条断言分别指向 service（启动）与 automation（实现）。
+
+### 下一步
+
+- **`service.js`（4624 行）收尾**：只剩 Remote 转发与跨领域编排 —— 拆分目标达成。
+- 下一阶段候选：**client 半的文件内分层**（不可拆文件，只能做分区与去重）、**T4 断言清单**、**T2/T3 工具链残余**。
