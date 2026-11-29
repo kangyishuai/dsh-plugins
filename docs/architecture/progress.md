@@ -553,3 +553,38 @@ pnpm verify                                           # 全绿
 - **D1 收尾**：`makePlan` 事实收集段（`lib/plan-facts.js`）。
 - **casefile 动作×4 收敛为单表**。
 - **T2/T3 工具链收敛**（−2.4k 行）需要一次 GUI 冒烟验证。
+
+## 第 13 轮（2026-11-29）
+
+**目标**：session-rewind 的孤儿清理模块 **自己拼插件布局**，与文件引擎（`files.js`）抢同一棵树的所有权。
+
+### 做了什么
+
+1. **布局改为注入**：`orphans.js` 里的 `<dataRoot>/session-rewind/{sessions,trash,rescues}` 三处硬编码
+   换成 `layoutOf(input)`——优先用调用方传的 `paths`（就是 `store.paths`，此前**零消费者**），
+   没传时用 `paths.js` 的 `pluginDataDir(dataRoot)` 兜底（不再手写 "session-rewind" 字面量）。
+2. **service 两处调用都绑定 store 布局**：`cleanupOrphans()` 直接传 `paths: this.store.paths`；
+   `buildHealth` 的 `findOrphans` 依赖改成绑定同一份布局的闭包。
+3. **新增 1 条测试**：「布局由调用方注入」——把插件数据放在**别处**、`dataRoot` 下没有 `session-rewind`
+   目录，验证 `findOrphans`/`pruneOrphans` 仍能找到并只删真实孤儿（若还自己拼路径，这条测试会找不到任何东西）。
+
+### 验证
+
+```bash
+node --test packages/session-rewind/test/*.test.js   # 304 pass（303 + 1 条新用例）
+pnpm verify                                           # 全绿
+```
+
+### 学到的 / 坑
+
+- 审计里「同一棵树两个写者」的根因不是「谁删的」，而是**布局知识有两个所有者**。
+  修法不是把删除动作搬进 store（那会牺牲 orphans 的 `fs` 注入与失败注入能力），而是把**布局**变成
+  注入项：写者仍可以有两个，但目录名的定义只有一个。
+- `store.paths` 这个导出存在了很久却零消费者——「已经提供了正确的 seam 但没人用」是比
+  「没有 seam」更隐蔽的熵：看起来有抽象，实际上调用方在各自重写。
+
+### 下一步
+
+- **D1 收尾**：`makePlan` 事实收集段。
+- **casefile 动作×4 收敛为单表**。
+- **T2/T3 工具链收敛**（−2.4k 行）需要一次 GUI 冒烟验证。
