@@ -8,6 +8,10 @@
 https://cdn.jsdelivr.net/npm/@kangyishuai/dsh-plugin-index/index.json
 ```
 
+## 0. 跨包对照表
+
+- [settings-save-status.md](settings-save-status.md)：7 个包同一条「保存状态」约定的**对照表**（状态机 + 断言清单 + 各包差异 + 计时器断言必须轮询）。
+
 ## 1. 自动化
 
 | 命令                                                                   | 覆盖什么                                                                                                                                                                                                                                    | 前置                            |
