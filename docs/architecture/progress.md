@@ -1188,3 +1188,40 @@ pnpm verify                                     # 全绿
 - **projects `service.js`（6241 行）**：`fireReminder`（126/3）、`runRoutineNow`（108/4）、
   `previewDeleteProject`（84/4）、`createThread`（137/6）是按依赖面筛出的下一批。
 - **T12**：~20 处固定 sleep。
+
+## 第 28 轮（2026-11-29）
+
+**目标**：`projects/service.js` 第六刀——提醒（reminder）的**进程内定时器生命周期**。
+
+### 做了什么
+
+1. **新增 `lib/reminder-timers.js`（123 行）**：`createReminderTimers({ getStore, logger })` 拥有
+   `armReminders`（按盘上记录重建 timer，幂等）/ `fireReminder`（到点写回，未到点再排）/
+   `dispose`（清掉所有 timer）/ `state`（arming 结论给 UI 读）。
+   边界都收在一处：`setTimeout` 的 2^31 上限（提前唤醒再排一次）、重启后补投、`unref()` 不阻止退出。
+2. **按职责边界切**：提醒的**持久化 CRUD**（create/cancel/complete/due/ack/view）留在 service，
+   只把「随进程生灭的资源」搬走——这不是按行数切，而是按「谁拥有定时器」切。
+3. `service.js` **6241 → 6151 行**：删掉 `reminderTimers` Map 与 `reminderArming` 字段，
+   dispose 与所有读状态的地方改走模块。
+4. 收紧 ARCH006 基线：service.js 6241 → 6151。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 848 pass
+pnpm verify                                     # 全绿
+```
+
+### 学到的 / 坑
+
+- **机械替换要在正确的作用域里做**：我先用 `this.store` → `store` 的字符串替换，把
+  `const store = this.store;` 变成了 `const store = store;`（自引用）；把 `this.reminderTimers`
+  → `timers` 又把局部变量 `const timers = ...` 与外层 Map 撞名。类型检查一次全抓出来。
+  教训：**替换前先确认目标标识符在目标作用域里没有同名局部**，或改用显式重命名。
+- 抽「定时器」这类资源所有权时，`dispose` 必须一起搬：否则会出现「模块清一半、service 清一半」。
+
+### 下一步
+
+- **projects `service.js`（6151 行）**：`createThread`（137/6）、`runRoutineNow`（108/4）、
+  `previewDeleteProject`（84/4）是按依赖面筛出的下一批；`automation supervisor` 需要整块搬。
+- **T12**：~20 处固定 sleep。
