@@ -21,6 +21,24 @@ const projectTrashSource = readFileSync(join(here, "..", "lib", "project-trash.j
 const prPollRunnerSource = readFileSync(join(here, "..", "lib", "pr-poll-runner.js"), "utf8");
 // Routine 引擎（宿主 schedule.* 的唯一入口）也是独立模块（2026-11-29）。
 const routineEngineSource = readFileSync(join(here, "..", "lib", "routine-engine.js"), "utf8");
+// 线程/协调者创建也是独立模块（2026-11-29）。
+const provisioningSource = readFileSync(join(here, "..", "lib", "thread-provisioning.js"), "utf8");
+
+/**
+ * 在 thread-provisioning 里截出某个函数体。
+ * @param {string} name
+ * @returns {string}
+ */
+function provisioningRegion(name) {
+  const start = provisioningSource.indexOf(`async function ${name}(`);
+  assert.ok(start >= 0, `找不到 thread-provisioning 函数 ${name}`);
+  const rest = provisioningSource.slice(start + 1);
+  const nextCandidates = [
+    rest.indexOf("\n  async function ", 1),
+    rest.indexOf("\n  return {", 1),
+  ].filter((index) => index > 0);
+  return rest.slice(0, nextCandidates.length > 0 ? Math.min(...nextCandidates) : rest.length);
+}
 
 /**
  * 在 routine 引擎里截出某个函数体（它们是 `async function name(` 形态）。
@@ -184,10 +202,21 @@ describe("审查 P1 回归防线", () => {
   it("AUD-PROJ-01：协调者/定时/提醒的 cwd 都走 projectCwd，不再回落 this.dataRoot", () => {
     // 4 条路径：createCoordinator / updateRoutine / createRoutine / createReminder。
     // 其中 routine 两条在 lib/routine-engine.js（2026-11-29 抽出），其余仍在 service。
-    for (const name of ["createCoordinator", "createReminder"]) {
-      const region = methodRegion(serviceSource, name);
-      assert.match(region, /projectCwd\(project, this\.dataRoot\)/u, `${name} 的 cwd 必须同源`);
-      assert.doesNotMatch(region, /: this\.dataRoot/u, `${name} 不能回落数据根`);
+    const coordinatorRegion = provisioningRegion("createCoordinator");
+    assert.match(
+      coordinatorRegion,
+      /projectCwd\(project, dataRoot\)/u,
+      "createCoordinator 的 cwd 必须同源",
+    );
+    assert.doesNotMatch(coordinatorRegion, /: dataRoot/u, "createCoordinator 不能回落数据根");
+    {
+      const region = methodRegion(serviceSource, "createReminder");
+      assert.match(
+        region,
+        /projectCwd\(project, this\.dataRoot\)/u,
+        "createReminder 的 cwd 必须同源",
+      );
+      assert.doesNotMatch(region, /: this\.dataRoot/u, "createReminder 不能回落数据根");
     }
     for (const name of ["updateRoutine", "createRoutine"]) {
       const region = routineRegion(name);
@@ -200,8 +229,7 @@ describe("审查 P1 回归防线", () => {
       "不允许再出现「无目录 → 插件数据根」的回落",
     );
     // 协调者创建处必须有兜底短路（异常输入时宁可不建，也不把数据根交出去）
-    const region = methodRegion(serviceSource, "createCoordinator");
-    assert.match(region, /refusing to use the plugin data root/u);
+    assert.match(provisioningSource, /refusing to use the plugin data root/u);
   });
 
   it("AUD-PROJ-02：pause/archive/delete 都会对账宿主定时任务", () => {
@@ -300,7 +328,7 @@ describe("审查 P2 回归防线（第三批）", () => {
     const detach = serviceSource.slice(detachStart, detachStart + 1600);
     assert.match(detach, /detached:/u);
     assert.match(detach, /worktree/u);
-    const create = methodRegion(serviceSource, "createThread");
+    const create = provisioningRegion("createThread");
     assert.match(create, /thread\/prompt-failed/u);
     assert.match(create, /promptFailed/u);
   });
@@ -594,7 +622,9 @@ describe("2026-11-28 审计：接线守卫（第二批）", () => {
       const region = methodRegion(serviceSource, name);
       assert.match(region, /assertModelUsable\(/u, `${name} 写前校验模型`);
     }
-    const region = serviceSource.slice(serviceSource.indexOf("// F42：新线程套用项目级默认模型"));
+    const region = provisioningSource.slice(
+      provisioningSource.indexOf("// F42：新线程套用项目级默认模型"),
+    );
     assert.match(region.slice(0, 1400), /modelWarning/u, "失败要能被界面看到，不能只写审计");
   });
 

@@ -117,7 +117,8 @@ import {
   planTemplate,
   renderManagedAgentsBlock,
 } from "./template.js";
-import { createIsolatedThread, reclaimThreadWorktree, reconcileWorktrees } from "./thread.js";
+import { reclaimThreadWorktree, reconcileWorktrees } from "./thread.js";
+import { createThreadProvisioning } from "./thread-provisioning.js";
 import { REQUESTABLE_ACTIONS } from "./tools.js";
 import { impactOf, TRASH_DIR, trashDirFor } from "./trash.js";
 import {
@@ -129,8 +130,6 @@ import {
 } from "./wake.js";
 import {
   createPrCore,
-  selectModelParams,
-  selectThreadModelCore,
   sendToCoordinatorCore,
   shouldRecordCoordinatorMessage,
   steerThreadCore,
@@ -389,6 +388,18 @@ export class ProjectsService extends TypertRemoteService {
       scheduleHost: () => this.scheduleHost(),
       ensureCoordinator: (projectId) => this.ensureCoordinator(projectId),
       promptThread: (sessionId, text) => this.promptThread(sessionId, text),
+    });
+
+    // 线程 / 协调者创建（建会话 + 隔离 worktree + preset + 协调者工具，见 lib/thread-provisioning.js）。
+    this.provisioning = createThreadProvisioning({
+      getStore: () => this.requireStore(),
+      dataRoot: this.dataRoot,
+      waitServices: () => this.waitServices(),
+      sessionController: this.sessionController,
+      workspaceRegistry: () => this.workspaceRegistry,
+      applyPresetToSession: (projectId, sessionId, preset) =>
+        this.applyPresetToSession(projectId, sessionId, preset),
+      warmUpCoordinator: (projectId, sessionId) => this.warmUpCoordinator(projectId, sessionId),
     });
     /** F29：每日自动 resolve 的 timer 句柄（dispose 时清掉）。 @type {any} */
     this.autoResolveTimer = null;
@@ -2006,6 +2017,21 @@ export class ProjectsService extends TypertRemoteService {
     return this.hostService("schedule");
   }
 
+  /** @param {string} projectId @param {any} task */
+  async createThread(projectId, task) {
+    return this.provisioning.createThread(projectId, task);
+  }
+
+  /** @param {string} projectId */
+  async createCoordinator(projectId) {
+    return this.provisioning.createCoordinator(projectId);
+  }
+
+  /** @param {string} projectId @param {string} sessionId @param {any} input */
+  async selectThreadModel(projectId, sessionId, input) {
+    return this.provisioning.selectThreadModel(projectId, sessionId, input);
+  }
+
   /**
    * 分支/worktree 清理（默认 dry-run；真删要 confirm，见 lib/branch-cleanup.js）。
    * @param {string} projectId @param {any} [options]
@@ -2694,123 +2720,6 @@ export class ProjectsService extends TypertRemoteService {
     });
     this.coordinatorInFlight.set(projectId, task);
     return task;
-  }
-
-  /**
-   * 真正的协调器创建逻辑（只由 ensureCoordinator 调用，保证单飞）。
-   * @param {string} projectId
-   */
-  async createCoordinator(projectId) {
-    const store = this.requireStore();
-    const project = store.getProject(projectId);
-    if (!project) throw new Error(`projects: unknown project ${projectId}`);
-    if (typeof project.coordinatorSessionId === "string" && project.coordinatorSessionId !== "") {
-      return { sessionId: project.coordinatorSessionId, created: false };
-    }
-    const sc = this.sessionController;
-    if (!sc) throw new Error("projects: session controller unavailable");
-    // AUD-PROJ-01：无目录项目以前把 **插件数据根** 当协调者 cwd（projects.json / trash/ /
-    // 其它项目的记忆与规则都在那儿，默认档案又是 danger-full-access）。统一走 projectCwd：
-    // 绑了目录用 dirs[0]，没绑就用该项目的专用工作区 `<dataRoot>/workspaces/<id>`。
-    const cwd = projectCwd(project, this.dataRoot);
-    if (cwd === this.dataRoot) {
-      // 兜底短路：真出现「专用工作区等于数据根」的异常输入，宁可不建也不把数据根交出去。
-      throw new Error("projects: refusing to use the plugin data root as a session cwd");
-    }
-    // 无目录项目才需要建目录（专用工作区不会预先存在）；绑了目录就用用户的目录，不动它。
-    if (!Array.isArray(project.dirs) || project.dirs.length === 0) {
-      mkdirSync(cwd, { recursive: true });
-    }
-    const created = await sc.create({ cwd });
-    const sessionId = String(created.sessionId);
-
-    // 把协调器会话挂进对应目录的 workspace，让它成为「正常工作区会话」。
-    // 依据 runtime §11.21：裸会话拿不到运行时上下文提醒，于是项目上下文/人格都进不去。
-    // 失败不阻断（协调器仍可用，只是暂时没有上下文）。
-    try {
-      const registry = this.workspaceRegistry;
-      if (registry && typeof registry.create === "function") {
-        const ws = await registry.create(cwd, project.name);
-        if (ws && typeof ws.attachSession === "function") {
-          await ws.attachSession(sessionId);
-          store.appendAudit({
-            action: "coordinator/workspace",
-            projectId,
-            sessionId,
-            result: "attached",
-          });
-        }
-      }
-    } catch (error) {
-      store.appendAudit({
-        action: "coordinator/workspace",
-        projectId,
-        sessionId,
-        result: "skipped",
-        reason: String(/** @type {any} */ (error)?.message ?? error).slice(0, 160),
-      });
-    }
-
-    store.updateProject(projectId, { coordinatorSessionId: sessionId });
-    store.appendAudit({ action: "coordinator/created", projectId, sessionId });
-    store.save();
-    // F52：协调器会话同样套用项目档位（句柄拿不到就标 pending，等 agent/created 或「应用」按钮补）
-    if (typeof project.preset === "string" && project.preset !== "") {
-      try {
-        await this.applyPresetToSession(projectId, sessionId, "coordinator");
-      } catch (error) {
-        store.appendAudit({
-          action: "preset/pending",
-          projectId,
-          sessionId,
-          reason: String(/** @type {any} */ (error)?.message ?? error).slice(0, 160),
-        });
-        store.save();
-      }
-    }
-    // F42：协调器会话也要套用项目级默认模型 / effort（空串 = 继承宿主默认）。
-    // 少了这一步，宿主默认模型若是严格校验的供应商，协调者一开会话就 400
-    // （真机：deepseek-official 拒绝 REA MCP 的 pattern 里孤立代理项转义）。
-    // 协调者用**自己的**默认模型（与线程分开），没设就继承宿主默认。
-    const coordinatorDefaults = project.coordinatorDefaults ?? { provider: "", model: "" };
-    if (
-      String(coordinatorDefaults.provider ?? "") !== "" &&
-      String(coordinatorDefaults.model ?? "") !== ""
-    ) {
-      try {
-        // 直接调宿主 selectModel：协调者不是「线程」，走 selectThreadModel 会找不到线程记录
-        // （真机审计原文：projects: unknown thread session-…）。
-        await sc.selectModel(
-          selectModelParams(
-            sessionId,
-            coordinatorDefaults.provider,
-            coordinatorDefaults.model,
-            coordinatorDefaults.reasoningEffort || "",
-          ),
-          new AbortController().signal,
-        );
-        store.appendAudit({
-          action: "coordinator/model-default",
-          projectId,
-          sessionId,
-          provider: coordinatorDefaults.provider,
-          model: coordinatorDefaults.model,
-        });
-        store.save();
-      } catch (error) {
-        store.appendAudit({
-          action: "coordinator/model-default-failed",
-          projectId,
-          sessionId,
-          reason: String(/** @type {any} */ (error)?.message ?? error).slice(0, 120),
-        });
-        store.save();
-      }
-    }
-    // 显式挂人格：agent 是懒创建的，靠 agent/created 钩子会受时序影响。
-    // 这里主动预热一轮（轻量文本）并在几秒内重试挂载；失败只记审计，不阻断。
-    const attached = await this.warmUpCoordinator(projectId, sessionId);
-    return { sessionId, created: true, personaAttached: attached };
   }
 
   /**
@@ -3731,144 +3640,6 @@ export class ProjectsService extends TypertRemoteService {
   }
 
   /**
-   * 建一个线程（尽力隔离到独立 worktree）。
-   * @param {string} projectId
-   * @param {string} task
-   */
-  async createThread(projectId, task) {
-    await this.waitServices();
-    const store = this.requireStore();
-    // 预算闸：暂停/归档、每日线程数、并发数。拒绝时给可读原因，不静默降级。
-    const project = store.getProject(projectId);
-    if (!project) throw new Error(`projects: unknown project ${projectId}`);
-    const nowMs = Date.now();
-    const tokenVerdict = checkTokenBudget({
-      dailyTokens: project.budget?.dailyTokens,
-      usedTokens: store.tokenUsageToday(projectId, nowMs),
-    });
-    // 周预算（规格 §7.7.4）：按自然周（周一 00:00 起）聚合
-    const weekVerdict = checkWeeklyTokenBudget({
-      weeklyTokens: project.budget?.weeklyTokens,
-      usedTokens: store.tokenUsageSince(projectId, startOfWeek(nowMs)),
-    });
-    if (!tokenVerdict.ok) {
-      store.appendAudit({ action: "thread/rejected", projectId, reason: tokenVerdict.reason });
-      store.save();
-      throw new Error(
-        `projects: ${tokenVerdict.reason} (used=${tokenVerdict.used}, limit=${tokenVerdict.limit})`,
-      );
-    }
-    if (!weekVerdict.ok) {
-      store.appendAudit({ action: "thread/rejected", projectId, reason: weekVerdict.reason });
-      store.save();
-      throw new Error(
-        `projects: ${weekVerdict.reason} (used=${weekVerdict.used}, limit=${weekVerdict.limit})`,
-      );
-    }
-    const verdict = checkThreadBudget({
-      project,
-      threads: store.listThreads(projectId),
-      now: nowMs,
-    });
-    if (!verdict.ok) {
-      store.appendAudit({ action: "thread/rejected", projectId, reason: verdict.reason });
-      store.save();
-      throw new Error(
-        `projects: ${verdict.reason} (today=${verdict.used.today}, running=${verdict.used.running})`,
-      );
-    }
-    const sc = this.sessionController;
-    if (!sc) throw new Error("projects: session controller unavailable");
-    const thread = await createIsolatedThread({
-      store,
-      dataRoot: this.dataRoot,
-      projectId,
-      deps: {
-        runGit: runGit,
-        createSession: async (/** @type {{cwd: string}} */ request) => {
-          const created = await sc.create({ cwd: request.cwd });
-          // 成功也要留痕：面板建线程不写审计的话，"可审计"就只是句口号（走查发现）
-          store.appendAudit({
-            action: "thread/created",
-            projectId,
-            sessionId: String(created.sessionId),
-            isolated: created.isolated === true,
-            task: String(task ?? "").slice(0, 120),
-          });
-          store.save();
-          return { sessionId: String(created.sessionId) };
-        },
-      },
-    });
-    // 行标题优先展示用户写的任务：宿主投影标题可能是首个工具名（真机审查抓到的 P1）
-    store.setThreadTask(thread.sessionId, String(task ?? ""));
-    store.save();
-    // F52：新线程会话套用项目权限档位（默认 null = 继承宿主，什么都不做）
-    if (typeof project.preset === "string" && project.preset !== "") {
-      try {
-        await this.applyPresetToSession(projectId, thread.sessionId, "thread");
-      } catch (error) {
-        store.appendAudit({
-          action: "preset/pending",
-          projectId,
-          sessionId: thread.sessionId,
-          reason: String(/** @type {any} */ (error)?.message ?? error).slice(0, 160),
-        });
-        store.save();
-      }
-    }
-    // F42：新线程套用项目级默认模型 / effort（空串 = 继承宿主默认，不强行 selectModel）
-    const defaults = project.threadDefaults ?? { provider: "", model: "" };
-    if (String(defaults.provider ?? "") !== "" && String(defaults.model ?? "") !== "") {
-      try {
-        await this.selectThreadModel(projectId, thread.sessionId, {
-          provider: defaults.provider,
-          model: defaults.model,
-          reasoningEffort: defaults.reasoningEffort || undefined,
-        });
-      } catch (error) {
-        const reason = String(/** @type {any} */ (error)?.message ?? error).slice(0, 160);
-        store.appendAudit({
-          action: "thread/model-default-failed",
-          projectId,
-          sessionId: thread.sessionId,
-          reason,
-        });
-        store.save();
-        // AUD-PROJ-24：以前只写审计——用户以为「项目默认模型」生效了，实际跑宿主默认。
-        // 把失败原因带到回执上，面板据此提示（真实数据里这件事发生过 5 次）。
-        /** @type {any} */ (thread).modelWarning = reason;
-      }
-    }
-    if (typeof task === "string" && task.trim() !== "") {
-      try {
-        await sc.prompt(
-          {
-            requestId: `projects-thread-${Date.now()}`,
-            sessionId: thread.sessionId,
-            mode: "queue",
-            content: [{ type: "text", text: task }],
-          },
-          new AbortController().signal,
-        );
-      } catch (error) {
-        // 线程建成功、任务从没送达：以前完全静默，用户看到一条永远 idle 的线程
-        const reason = String(/** @type {any} */ (error)?.message ?? error).slice(0, 160);
-        store.appendAudit({
-          action: "thread/prompt-failed",
-          projectId,
-          sessionId: thread.sessionId,
-          reason,
-        });
-        store.save();
-        /** @type {any} */ (thread).promptFailed = true;
-        thread.warning = `prompt-failed: ${reason}`;
-      }
-    }
-    return thread;
-  }
-
-  /**
    * 回收一个线程的 worktree（三重判据不满足就拒绝）。
    * @param {string} sessionId
    */
@@ -4151,23 +3922,6 @@ export class ProjectsService extends TypertRemoteService {
       throw new Error(modelUnavailableMessage({ provider: input?.provider, model }));
     }
     return { checked: verdict.checked, found: verdict.found };
-  }
-
-  /**
-   * F24：给一个线程换模型 / effort（转 `session/selectModel`），**回读** `modelSelection`。
-   * @param {string} projectId
-   * @param {string} sessionId
-   * @param {{ provider?: string, model?: string, reasoningEffort?: string }} input
-   */
-  async selectThreadModel(projectId, sessionId, input) {
-    await this.waitServices();
-    return selectThreadModelCore({
-      store: this.requireStore(),
-      sessionController: this.sessionController,
-      projectId,
-      sessionId,
-      input,
-    });
   }
 
   /**
