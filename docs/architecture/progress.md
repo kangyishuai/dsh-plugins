@@ -438,3 +438,43 @@ pnpm verify                                           # 全绿
   以及「恢复的 4 个 owner 收敛成一个 `finishRestore`」（语义去重，比重排文件更有价值）。
 - **P6 projects store.js 抽 approvals 队列**（~185 行，租约/TTL 状态机可脱库单测）。
 - **T2/T3 工具链收敛**（−2.4k 行）需要一次 GUI 冒烟验证。
+
+## 第 10 轮（2026-11-29）
+
+**目标**：D1 的第二刀——恢复有**两条入口**（用户点「恢复」/ 崩溃后的启动对账），收尾流水是同一段，
+此前两边各写一遍。
+
+### 做了什么
+
+1. **新增 `lib/restore-finish.js`（91 行）**，只统一共享的那段：
+   - `restoredSnapshotOf(meta)`：删除前引用快照的归一（此前 operations 有一份、recovery 内联一份、
+     `recheckRestore` 里又手抄一份——**三份**）；
+   - `finishRestoreRefs(...)`：按快照恢复引用 + 失败项重试一次（恢复入口重试、对账层保持单次尝试，
+     用 `retry` 区分——**没有**强行把两者语义拉平）；
+   - `restoreReceiptOf(...)`：回执形状（`recheckRestore` 读它做重检，两条入口必须写同一个形状）。
+2. **两条入口迁移**：`operations.restore` / `recheckRestore` / `recovery.reconcileRestore` 都改用它；
+   各自独有的字段（`wasLive` / `recovered`）由调用方 spread 补上。
+3. `operations.js` **1288 → 1245 行**（本轮起点 1531）。
+4. 新增 `test/restore-finish.test.js`（5 条）：快照归一、回执形状（并断言独有字段**不**在里面）、
+   「全部成功只跑一遍」、「失败项重试且成功项不重试」、`retry:false` 只尝试一次。
+
+### 验证
+
+```bash
+node --test packages/session-delete/test/*.test.js   # 149 pass（144 + 5 条新用例）
+pnpm verify                                           # 全绿
+```
+
+### 学到的 / 坑
+
+- 合并两条入口时最容易犯的错是**把不同的失败语义也合并掉**：恢复入口对引用失败要重试（用户在场、
+  多等 120ms 值得），对账层在启动时跑、没有 `refreshHost` 可用。这次用 `retry` 选项显式保留差异，
+  并在注释里写明为什么——比「统一成一种语义」安全。
+- 回执是**跨入口的数据契约**（重检读它）：它的形状应该只有一处定义，独有字段由调用方追加。
+  这比「两个地方各写一遍 object literal」更能防止字段漂移。
+
+### 下一步
+
+- **D1 剩余**：`makePlan` 事实收集段与 batch（`restoreMany`/`purgeMany`）两段。
+- **P6 projects store.js 抽 approvals 队列**（~185 行，租约/TTL 状态机可脱库单测）。
+- **T2/T3 工具链收敛**（−2.4k 行）需要一次 GUI 冒烟验证。
