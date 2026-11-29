@@ -2484,3 +2484,44 @@ pnpm verify                           # 全绿（架构检查 536 文件）
 - **T3**：宿主 boot 引导（8 份 ~1,156 行）—— 工具链最后的大块，风险最高，需要单独几轮。
 - **T16 余下**：`service-wiring-guards`（41 处）等逐处正则。
 - **B-6 / B-1~B-5**：等产品决策。
+
+## 第 59 轮（2026-11-29）
+
+**目标**：advisor 的三条待办复核（A2/A3/A5）+ 落地 A4（目录布局单源）。
+
+### 复核：两条已完成、一条判为不做
+
+| 条目                                             | 结论                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A3「设置写非唯一 `.tmp` + 不走 serializeByPath」 | **已完成** —— `fs-atomic` 的临时名已经是 `${file}.${pid}-${counter}-${random}.tmp`，`service.writeSettings` 也整段走 `serializeByPath`                                                                                                                                                                   |
+| A5「删 4 个零调用 RPC」                          | **已完成** —— advisor 现在只声明 9 个 RPC（candidates/setModel/options/updateSettings/models/modelInfo/doctor/preview/advice），`state`/`settings`/`routes`/`report` 都不在了                                                                                                                            |
+| A2「预算闸合一 `limits.js`」                     | **不做** —— `checkBudget`（每轮/每会话/每小时调用次数 + **个人日预算**）与 `checkPool`（**工作区级**跨会话日调用数与花费）是两个不同域；共有的只有「`used + estimated >= limit`」这一行比较，抽出来只是把 `>=` 换个地方写。两边注释里已经各自写明「已达上限就拒绝、带 estimated 供文案区分」，规则不漂移 |
+
+### 落地 A4：插件目录名单源
+
+以前 `"advisor"` 这个目录名写死在三处（账本 / 预算池 / 决策日志），改目录名要同时改三处——
+漏一处就是「预算记在 A 目录、账本读 B 目录」的静默错位（数据看起来「丢了」，其实是写歪了）。
+
+- `paths.js` 新增 **`PLUGIN_DIR`** 与 **`pluginDataDir(dataRoot)`**（唯一权威）
+- `ledger.js` 的 `LEDGER_DIR` 改为 `PLUGIN_DIR`；`budget.js` / `ledger.js` / `decisions.js` 三处拼路径
+  全部改调 `pluginDataDir`
+- 新增 `test/paths-single-source.test.js`：`pluginDataDir` 语义 + 禁止再出现 `join(home, "advisor")`
+
+### 验证
+
+```bash
+node --test packages/advisor/test/*.test.js   # 252 pass（250 + 2 条新守卫）
+pnpm verify                                    # 全绿（架构检查 537 文件）
+```
+
+### 学到的 / 坑
+
+- **审计结论会过期**：A3/A5 都在前面的轮次（C-2 原子写收口、T13 死端点清理）里顺带做掉了，
+  但任务池没同步。**每轮动手前先复核条目现状**，比照着旧结论改代码便宜得多。
+- 「多个模块各写死同一个目录名」是典型的**静默错位**来源：它不会报错，只会让数据写到别处。
+
+### 下一步
+
+- **A1**：`runAdvisor`（562 行 / 18 个依赖）抽 host-free 模块 —— advisor 最大的一块，需要单独一轮。
+- **A6**：client 的 `SETTINGS_DEFAULTS`/`LIMITS` 副本与 host 已漂移（27 vs 32 键）。
+- **T3**：宿主 boot 引导（8 份 ~1,156 行）。
