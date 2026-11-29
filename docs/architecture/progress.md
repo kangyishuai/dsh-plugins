@@ -2321,3 +2321,38 @@ pnpm verify                                           # 全绿（架构检查 53
 - **D6 剩半**：artifacts 的 4 个破坏性方法各写一遍 try/finally 审计。
 - **T3/T5/T6**：scripts 宿主引导共享。
 - **B-6 / B-1~B-5**：等产品决策。
+
+## 第 55 轮（2026-11-29）
+
+**目标**：D6 剩半 —— artifacts 的**危险操作审计**收成一处（archive / remove / restore / purge）。
+
+### 做了什么
+
+1. **新增 `audited(method, run)`**：危险操作统一审计——即使契约层意外抛出（真实 bug / 宿主序列化失败），
+   审计也要落一条（ADR 0002）。结果与异常放进**本次调用的局部变量**，并发调用不会读到彼此的状态。
+   以前四个方法各写一遍 try/catch/finally，改一处要同步四处，**漏掉 finally 就等于「失败的操作没有审计」**。
+2. 四处全部改为 `return this.audited("x", () => this.library.x(request ?? {}))`；
+   `service.js` 只留一处实现。
+3. **新增 `test/service-audit-guard.test.js`**：禁止手写 finally-audit 样板（匹配前剥注释）+ 四个动作都必须
+   走包装。负向验证通过。
+
+### 一个类型契约的连带影响
+
+`audited` 一开始写成 `async` 方法，立刻撞上 artifacts 的既有契约测试：
+**「service 上每个 async 方法都必须是 Remote」**（`remote-declarations.test.js`）——内部助手不该被算成端点。
+改成 **promise 链**（`.then/.catch/.finally`）后既保留语义，又不破坏这条契约。
+
+这说明那条契约本身是**对的**：它逼着内部助手不要长成「看起来像端点的样子」。
+
+### 验证
+
+```bash
+node --test packages/artifacts/test/*.test.js   # 105 pass
+pnpm verify                                      # 全绿（架构检查 535 文件）
+```
+
+### 下一步
+
+- **T3/T5/T6**：scripts 宿主引导共享（工具链最后大块）。
+- **T16 余下**：`service-wiring-guards`（41 处）等逐处正则。
+- **B-6 / B-1~B-5**：等产品决策。
