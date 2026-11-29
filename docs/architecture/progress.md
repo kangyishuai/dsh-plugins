@@ -1382,3 +1382,38 @@ pnpm verify                                     # 全绿
 - **projects `service.js`（5083 行）**：`maybeWakeCoordinator`（114/10）+ `reconcileWakes`（35/4）+
   `noteWakeSkip`（28/2）= 唤醒生命周期（177 行）；`previewDeleteProject`（84/4）。
 - **T4**：6 份 `settings-save-status` 的「断言清单」文档（跨包无法共享代码，但可共享口径）。
+
+## 第 33 轮（2026-11-29）
+
+**目标**：把 32 轮拆解后的**真实分层**写进架构地图，并让它**不能再过期**。
+
+### 做了什么
+
+1. **架构地图补 §2.1「各包的分层模块清单」**：逐个包列出领域模块（行数 + 职责一句话），
+   作为「新增功能该放哪」的速查表。projects 59 个、rewind 24 个、session-delete 21 个详细列表；
+   advisor / artifacts / btw / casefile / next-step 一行汇总。`service.js` 只做转发与跨领域编排、
+   `client.js` 是宿主要求的单文件 classic script —— 这两条边界写进小节开头。
+2. **新增 ARCH016**：`README` 的模块清单必须提到每个包 `lib/` 下的领域模块（基础设施与规范副本除外）。
+   这样「新增/改名模块却不更新地图」会被 `pnpm check` 拦下——**文档的新鲜度变成机器约束**。
+   正反两条单测：缺一个模块报一条、真实仓库零 error。
+3. 顺带补齐两条缺失的模块职责（`auto-retry.js`、`row-subtitle.js`）。
+
+### 验证
+
+```bash
+node scripts/check-architecture.mjs                    # 508 文件，ARCH016 = 0
+node --test scripts/test/check-architecture.test.js    # 19 pass
+pnpm verify                                             # 全绿
+```
+
+### 学到的 / 坑
+
+- **文档的价值有一半是「新鲜度」**：这份清单如果只写不校验，三个月后就是新的熵源。
+  做法上选了最宽松可维护的判据（**名字出现即可**），既拦住「完全没写」，又不强制行数/顺序。
+- 生成清单时顺手发现两条模块的职责注释缺失——**「写进文档」的过程本身就是一次审计**。
+
+### 下一步
+
+- **projects `service.js`（5083 行）**：唤醒生命周期（`maybeWakeCoordinator` 114 + `reconcileWakes` 35 +
+  `noteWakeSkip` 28）、`previewDeleteProject`（84）。
+- **T4**：6 份 `settings-save-status` 的「断言清单」文档。
