@@ -79,3 +79,67 @@ test("任务池的每一行状态都在允许集合里（否则「唯一待办�
     "状态只能是：已完成 / 进行中 / 待开始 / 阻塞 / 已否决 / 部分完成",
   );
 });
+
+/** 仓库根下的文本文件（用于「脚本是否被引用」的扫描）。 */
+const SCRIPT_REFERENCE_GLOBS = [".mjs", ".js", ".json", ".md", ".yml", ".yaml"];
+
+test("每个 scripts/*.mjs 都必须被引用（package.json / workflow / import 图 / 文档）", () => {
+  const dir = join(root, "scripts");
+  // 跳过 `.` 开头的临时文件：`check-smoke-browser-scripts` 的测试会并发创建探针。
+  const scripts = readdirSync(dir).filter((name) => name.endsWith(".mjs") && !name.startsWith("."));
+  /** 引用来源：package.json、workflow、任何其它脚本/测试/文档 */
+  const haystacks = ["package.json"];
+  const workflowsDir = join(root, ".github", "workflows");
+  if (existsSync(workflowsDir)) {
+    for (const name of readdirSync(workflowsDir)) {
+      if (name.endsWith(".yml") || name.endsWith(".yaml")) {
+        haystacks.push(join(".github", "workflows", name));
+      }
+    }
+  }
+  const corpus = [];
+  const walk = (rel) => {
+    const abs = join(root, rel);
+    if (existsSync(abs) && readdirSync(dirname(abs)).length >= 0) {
+      for (const entry of readdirSync(abs, { withFileTypes: true })) {
+        const childRel = join(rel, entry.name);
+        if (entry.isDirectory()) {
+          if (["node_modules", ".git", "notes", "build"].includes(entry.name)) continue;
+          walk(childRel);
+        } else if (SCRIPT_REFERENCE_GLOBS.some((ext) => entry.name.endsWith(ext))) {
+          corpus.push(childRel);
+        }
+      }
+    }
+  };
+  for (const rel of haystacks) {
+    if (existsSync(join(root, rel))) corpus.push(rel);
+  }
+  for (const rel of ["scripts", "docs", "packages", "templates", ".github"]) walk(rel);
+  const sources = corpus.map((rel) => [rel, readFileSync(join(root, rel), "utf8")]);
+  const unresolved = [];
+  for (const script of scripts) {
+    const referenced = sources.some(
+      ([rel, text]) => !rel.endsWith(`${join("scripts")}/${script}`) && text.includes(script),
+    );
+    if (!referenced) unresolved.push(script);
+  }
+  assert.deepEqual(
+    unresolved,
+    [],
+    "这些脚本没有任何入口（package.json / workflow / import / 文档）：要么接上，要么删掉",
+  );
+});
+
+test("顶层 scripts/*.mjs 不许互相 import（共享逻辑放 scripts/lib/）", () => {
+  const dir = join(root, "scripts");
+  const offenders = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".mjs") || name.startsWith(".")) continue;
+    const source = readFileSync(join(dir, name), "utf8");
+    for (const match of source.matchAll(/from "\.\/([\w.-]+\.mjs)"/gu)) {
+      if (match[1] !== name) offenders.push(`${name} → ./${match[1]}`);
+    }
+  }
+  assert.deepEqual(offenders, [], "顶层脚本之间的依赖必须走 scripts/lib/，否则 lib 就成了摆设");
+});
