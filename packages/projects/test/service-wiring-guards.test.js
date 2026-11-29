@@ -486,6 +486,24 @@ describe("剩余审查项", () => {
 describe("第二轮独立复审修复（P0/P1）", () => {
   const executeSource = readFileSync(join(here, "..", "lib", "execute.js"), "utf8");
 
+  it("合并按钮的授权来自「这一次点击」，不再被项目级 danger 开关挡住（B-1b）", () => {
+    // 客户端：合并按钮的 disabled 不能再读 danger.autoMerge（那是**模型发起**合并的开关）
+    const mergeButtonAt = clientSource.indexOf('"data-projects-thread-pr-merge"');
+    assert.ok(mergeButtonAt > 0, "找不到合并按钮");
+    const region = clientSource.slice(Math.max(0, mergeButtonAt - 1200), mergeButtonAt + 2400);
+    assert.doesNotMatch(
+      region,
+      /policy\?\.danger\?\.autoMerge/u,
+      "UI 合并按钮不该再由 danger.autoMerge 门控（点击本身就是这一次的授权）",
+    );
+    // 宿主：授权判定要显式传 authorized / quietFolder 两个来源
+    const mergeStart = prFlowSource.indexOf("async function mergePr(");
+    assert.ok(mergeStart > 0);
+    const hostRegion = prFlowSource.slice(mergeStart, mergeStart + 2200);
+    assert.match(hostRegion, /authorized: confirm === true/u, "点击即授权的来源要显式传给判定");
+    assert.match(hostRegion, /isQuietFolder\(/u, "要读「本文件夹不再询问」标记");
+  });
+
   it("审批合并与 UI 用同一个仓库解析（线程 worktree 优先）与同一套 assessMergePr", () => {
     assert.match(executeSource, /pickRepoRoot\(/u);
     const mergeStart = executeSource.indexOf('if (approval.action === "merge") {');

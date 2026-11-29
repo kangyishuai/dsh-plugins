@@ -66,6 +66,7 @@ const AUDIT_ACTIONS = [
   "pr/merge-blocked",
   "pr/merge-failed",
   "pr/merge-pending",
+  "pr/merge-quiet-folder",
   "pr/merge-refused",
   "pr/merged",
   "pr/opened",

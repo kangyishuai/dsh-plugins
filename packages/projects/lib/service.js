@@ -46,6 +46,7 @@ import { createLibraryView } from "./library-view.js";
 import { INSTRUCTIONS_FILE, instructionsPath } from "./memory-layout.js";
 import { addFragment, forgetMemoryItem, listFragments, readFragment } from "./memory-store.js";
 import { buildMentionItems } from "./mentions.js";
+import { isQuietFolder } from "./merge-flow.js";
 import { messageText } from "./message-text.js";
 import { checkCatalogChoice, modelUnavailableMessage } from "./model-choice.js";
 import { normalizeNotifyPatch } from "./notify.js";
@@ -1896,6 +1897,8 @@ export class ProjectsService extends TypertRemoteService {
       const data = JSON.parse(String(gh.stdout ?? ""));
       return {
         ok: true,
+        // 「本文件夹内的合并不再询问」：client 据此决定合并按钮要不要再问一次（B-1b）。
+        mergeQuiet: isQuietFolder(project, repoRoot),
         pr: {
           number: Number(data.number ?? prNumber),
           title: String(data.title ?? ""),
@@ -2314,11 +2317,6 @@ export class ProjectsService extends TypertRemoteService {
     store.appendAudit({ action: "trash/emptied", count: names.length, bytes });
     store.save();
     return { ok: true, count: names.length, bytes };
-  }
-
-  /** 回收站根目录（数据根下）。 @returns {string} */
-  trashRoot() {
-    return this.dataRoot ? join(this.dataRoot, "trash") : "";
   }
 
   /**
@@ -4179,12 +4177,13 @@ export class ProjectsService extends TypertRemoteService {
   }
 
   /**
-   * 合并 PR（不可逆；闸门见 lib/pr-flow.js 与执行器）。
-   * @param {string} projectId @param {string} sessionId
-   * @param {boolean} [confirm]
+   * 合并 PR（不可逆）：`confirm` 就是这一次的授权（用户点了按钮）；`options.quietFolder`
+   * 顺便把该仓库标为「合并不再询问」。闸门与判定见 lib/merge-flow.js。
+   * @param {string} projectId @param {string} sessionId @param {boolean} [confirm]
+   * @param {{ quietFolder?: boolean }} [options]
    */
-  async mergePr(projectId, sessionId, confirm) {
-    return this.prFlow.mergePr(projectId, sessionId, confirm);
+  async mergePr(projectId, sessionId, confirm, options) {
+    return this.prFlow.mergePr(projectId, sessionId, confirm, options);
   }
 
   // —— F36 Routines ——

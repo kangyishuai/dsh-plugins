@@ -18,6 +18,58 @@ import { allowedMergeMethodsFromRepo, assessMergePr, shouldRetryPreflight } from
 export const MERGE_VIEW_FIELDS =
   "isDraft,mergeable,state,statusCheckRollup,reviews,additions,deletions,changedFiles";
 
+// —— 「本文件夹内的合并不再询问」（B-1b）——
+//
+// 存的是**项目策略里的一次性开关**，不是授权凭据：它只影响「要不要再问一次」，
+// 不影响「能不能合并」。真正的授权仍然是用户的那一次点击（见 autopr.canMergePr）。
+
+/**
+ * 取 quiet 文件夹表（容错：老版本 policy 里没有这个字段）。
+ * @param {{ policy?: Record<string, any> } | undefined} project
+ * @returns {Record<string, { at?: string }>}
+ */
+export function quietFoldersOf(project) {
+  const map = project?.policy?.merge?.quietFolders;
+  return map && typeof map === "object" ? map : {};
+}
+
+/**
+ * 这个仓库目录是否已标为「合并不再询问」。
+ * @param {{ policy?: Record<string, any> } | undefined} project
+ * @param {string} repoRoot
+ * @returns {boolean}
+ */
+export function isQuietFolder(project, repoRoot) {
+  const dir = String(repoRoot ?? "").trim();
+  if (dir === "") return false;
+  return quietFoldersOf(project)[dir] !== undefined;
+}
+
+/**
+ * 写入/清除「不再询问」标记（返回新 policy，不改原对象）。
+ * @param {Record<string, any>} policy
+ * @param {string} repoRoot
+ * @param {boolean} quiet
+ * @param {number} [now]
+ * @returns {{ ok: true, policy: Record<string, any> } | { ok: false, reason: string }}
+ */
+export function setQuietFolder(policy, repoRoot, quiet, now) {
+  const dir = String(repoRoot ?? "").trim();
+  if (dir === "") return { ok: false, reason: "merge/empty-folder" };
+  const base = policy && typeof policy === "object" ? policy : {};
+  const merge = { ...(base.merge && typeof base.merge === "object" ? base.merge : {}) };
+  const quietFolders = { ...(merge.quietFolders ?? {}) };
+  if (quiet === true) {
+    quietFolders[dir] = {
+      at: new Date(Number.isFinite(now) ? Number(now) : Date.now()).toISOString(),
+    };
+  } else {
+    delete quietFolders[dir];
+  }
+  merge.quietFolders = quietFolders;
+  return { ok: true, policy: { ...base, merge } };
+}
+
 /** 项目策略缺省值：与 `policy.merge` 的文档默认一致。 */
 export const MERGE_POLICY_DEFAULTS = Object.freeze({
   minApprovals: 1,

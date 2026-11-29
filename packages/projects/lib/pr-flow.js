@@ -18,9 +18,11 @@ import {
 import { parseRepoFromRemote } from "./executor.js";
 import {
   assessMerge,
+  isQuietFolder,
   mergePolicyOf,
   readAllowedMergeMethods,
   readMergeView,
+  setQuietFolder,
   settleMergeable,
 } from "./merge-flow.js";
 
@@ -281,9 +283,12 @@ export function createPrFlow(input) {
   /**
    * 合并 PR（不可逆动作，门禁三重：PR 存在 + 二次确认 + 危险开关 autoMerge）。
    * `gh pr merge --squash --delete-branch` 在项目目录跑；成功记 mergedAt 与审计。
-   * @param {string} projectId @param {string} sessionId @param {boolean} [confirm]
+   * @param {string} projectId
+   * @param {string} sessionId
+   * @param {boolean} [confirm] 这一次的授权：用户点了合并按钮就传 true
+   * @param {{ quietFolder?: boolean }} [options] `quietFolder`：顺便把该仓库标为「合并不再询问」
    */
-  async function mergePr(projectId, sessionId, confirm) {
+  async function mergePr(projectId, sessionId, confirm, options) {
     const store = host.requireStore();
     const project = store.getProject(String(projectId ?? ""));
     if (!project) throw new Error(`projects: unknown project ${projectId}`);
@@ -291,10 +296,18 @@ export function createPrFlow(input) {
       .listThreads(project.id)
       .find((/** @type {any} */ item) => String(item.sessionId) === String(sessionId));
     if (!thread) throw new Error(`projects: unknown thread ${sessionId}`);
+    // 授权判定：点击即「这一次的授权」；本文件夹已标为不再询问时也放行（B-1b）。
+    // 注意这时还拿不到 repoRoot（要等线程解析）——所以先取一次目录，再判。
+    const authorizedRepo = pickRepoRoot({
+      worktree: thread.worktree,
+      dir: thread.dir,
+      dirs: project.dirs,
+    });
+    const quiet = isQuietFolder(project, authorizedRepo);
     const decision = canMergePr({
       prNumber: Number(thread.prNumber),
-      confirmed: confirm === true,
-      dangerAutoMerge: project.policy?.danger?.autoMerge === true,
+      authorized: confirm === true,
+      quietFolder: quiet,
     });
     if (!decision.ok) {
       store.appendAudit({
@@ -302,6 +315,9 @@ export function createPrFlow(input) {
         projectId: project.id,
         sessionId,
         reason: decision.reason,
+        // 审计要能回答「是没点按钮，还是文件夹没授权」
+        authorizedByClick: confirm === true,
+        quietFolder: quiet,
       });
       store.save();
       return { ok: false, reason: decision.reason };
@@ -411,7 +427,22 @@ export function createPrFlow(input) {
       projectId: project.id,
       sessionId,
       prNumber: Number(thread.prNumber),
+      authorizedByClick: confirm === true,
+      quietFolder: quiet,
     });
+    // 「本文件夹内的合并不再询问」：只在合并**成功之后**写，避免失败也把问询关掉。
+    if (options?.quietFolder === true && authorizedRepo !== "") {
+      const applied = setQuietFolder(project.policy, authorizedRepo, true);
+      if (applied.ok) {
+        store.updateProject(project.id, { policy: applied.policy });
+        store.appendAudit({
+          action: "pr/merge-quiet-folder",
+          projectId: project.id,
+          sessionId,
+          repo: authorizedRepo,
+        });
+      }
+    }
     store.save();
     return { ok: true, prNumber: Number(thread.prNumber) };
   }

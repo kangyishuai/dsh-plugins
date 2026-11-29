@@ -629,7 +629,6 @@
     "detail.prCard.merge": "合并 ⏎",
     "detail.prCard.mergeArmed": "再点一次确认合并",
     "detail.prCard.mergeHint": "点两次确认（squash + 删除分支）",
-    "detail.prCard.mergeOff": "需要先打开「允许自动合并 PR」危险开关",
     "detail.prCard.mergeOk": "已合并 #{number}",
     "detail.prCard.mergeFail": "合并失败：{reason}",
     "settings.autoRetry": "失败自动重试（最多 2 次）",
@@ -841,6 +840,10 @@
     "settings.saveFailed": "保存失败",
     "settings.saveFailedDetail": "保存失败：{reason}",
     "settings.saveRetry": "重试",
-    "settings.saveProjectChanged": "项目已切换，请重新保存"
+    "settings.saveProjectChanged": "项目已切换，请重新保存",
+    "detail.prCard.mergeArmedHint": "再点一次即合并（不可撤销）",
+    "detail.prCard.mergeQuietHint": "本文件夹已设为不再询问，点一次即合并",
+    "detail.prCard.mergeQuietAction": "以后不再询问",
+    "detail.prCard.mergeQuietActionHint": "合并成功后在当前仓库记住：以后合并直接执行"
   }
 }
