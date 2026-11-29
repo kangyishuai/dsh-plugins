@@ -76,8 +76,10 @@ export const MEMORY_FRAGMENT_PREVIEW_CHARS = 320;
 /** 碎片标题上限。 */
 export const MEMORY_FRAGMENT_TITLE_MAX_CHARS = 120;
 
-/** 碎片目录（相对项目目录）。 */
-export const FRAGMENT_DIR = "fragments";
+// 碎片目录由 memory-layout.js 拥有（布局是数据契约），这里 re-export 保持既有导入面。
+import { FRAGMENT_DIR } from "./memory-layout.js";
+
+export { FRAGMENT_DIR };
 
 /**
  * 把标题压成文件名安全、可读的 slug。中文保留（文件系统允许），其余替换成 `-`。

@@ -200,7 +200,8 @@ describe("审查 P1（第二批）回归防线", () => {
     const start = serviceSource.indexOf("applyProjectTemplate(");
     assert.ok(start >= 0);
     const region = serviceSource.slice(start, start + 3000);
-    assert.match(region, /join\(this\.dataRoot, project\.id, "instructions\.md"\)/u);
+    // 路径一律走 lib/memory-layout.js（布局的唯一权威），且必须基于 this.dataRoot
+    assert.match(region, /const instructions = instructionsPath\(this\.dataRoot, project\.id\)/u);
     assert.doesNotMatch(region, /const instructions = join\(base/u);
   });
 

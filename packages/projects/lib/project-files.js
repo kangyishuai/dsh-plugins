@@ -6,6 +6,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+import { instructionsPath, memoryDir, memoryIndexPath, projectDir } from "./memory-layout.js";
+
 /** 单个文件最多读这么多字符：防手滑把大文件塞进每一步的提示词。 */
 export const MAX_FILE_CHARS = 64 * 1024;
 
@@ -46,9 +48,9 @@ export function statSafe(file) {
  * @returns {{ instructions: string, memoryIndex: string, dir: string, instructionsStat: {bytes: number, updatedAt: string} | null, memoryStat: {bytes: number, updatedAt: string} | null }}
  */
 export function readProjectFiles(dataRoot, projectId) {
-  const dir = join(dataRoot, projectId);
-  const instructionsFile = join(dir, "instructions.md");
-  const memoryFile = join(dir, "memory", "MEMORY.md");
+  const dir = projectDir(dataRoot, projectId);
+  const instructionsFile = instructionsPath(dataRoot, projectId);
+  const memoryFile = memoryIndexPath(dataRoot, projectId);
   return {
     dir,
     instructions: readCapped(instructionsFile).trim(),
@@ -64,7 +66,7 @@ export function readProjectFiles(dataRoot, projectId) {
  * @returns {Array<{ name: string, bytes: number, updatedAt: string }>}
  */
 export function listMemoryFiles(dataRoot, projectId) {
-  const dir = join(dataRoot, projectId, "memory");
+  const dir = memoryDir(dataRoot, projectId);
   /** @type {import("node:fs").Dirent[]} */
   let entries = [];
   try {

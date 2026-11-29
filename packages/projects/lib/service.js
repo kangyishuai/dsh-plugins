@@ -58,6 +58,7 @@ import { applyFolderDecision, folderAuthSummary } from "./folder-auth.js";
 import { githubCheckResult, parseGhAuthStatus, parseGhRepoList } from "./github.js";
 import { ARTIFACTS_CONTRACT, refFromArtifactRow, summarizeArtifactRefs } from "./library.js";
 import { appendEntry, parseMemoryBlocks } from "./memory.js";
+import { INSTRUCTIONS_FILE, instructionsPath, memoryIndexPath } from "./memory-layout.js";
 import { addFragment, forgetMemoryItem, listFragments, readFragment } from "./memory-store.js";
 import { buildMentionItems } from "./mentions.js";
 import { checkCatalogChoice, modelUnavailableMessage } from "./model-choice.js";
@@ -972,7 +973,7 @@ export class ProjectsService extends TypertRemoteService {
       store.save();
       return { ok: false, reason: "too-long", limit: MAX };
     }
-    const file = join(this.dataRoot, projectId, "instructions.md");
+    const file = instructionsPath(this.dataRoot, projectId);
     mkdirSync(dirname(file), { recursive: true });
     if (text.trim() === "") {
       // 清空 = 删文件：留一个空文件会让"有没有规则"变得难以判断
@@ -995,7 +996,7 @@ export class ProjectsService extends TypertRemoteService {
   appendMemory(projectId, text) {
     const store = this.requireStore();
     if (!store.getProject(projectId)) throw new Error(`projects: unknown project ${projectId}`);
-    const file = join(this.dataRoot, projectId, "memory", "MEMORY.md");
+    const file = memoryIndexPath(this.dataRoot, projectId);
     const existing = existsSync(file) ? readFileSync(file, "utf8") : "";
     const result = appendEntry(existing, text, { at: new Date().toISOString() });
     if (!result.ok) {
@@ -5596,14 +5597,14 @@ export class ProjectsService extends TypertRemoteService {
     writeFileSync(agentsPath, merged.text, { mode: 0o600 });
     // instructions.md 的**读路径**固定在数据根（project-files.js）；写进用户仓库等于
     // 模板永远读不到 + 往别人仓库丢未跟踪文件（审查实测）。AGENTS.md 仍写项目目录（受管块）。
-    const instructions = join(this.dataRoot, project.id, "instructions.md");
+    const instructions = instructionsPath(this.dataRoot, project.id);
     let instructionsCreated = false;
     if (!existsSync(instructions)) {
       const plan = planTemplate({
         dir: base,
         exists: { dirExists: true, agentsMd: false, instructionsMd: false },
       });
-      const template = plan.files.find((file) => String(file.path).endsWith("instructions.md"));
+      const template = plan.files.find((file) => String(file.path).endsWith(INSTRUCTIONS_FILE));
       mkdirSync(dirname(instructions), { recursive: true });
       try {
         writeFileSync(instructions, template?.content ?? "", { flag: "wx" });

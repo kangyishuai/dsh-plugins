@@ -15,7 +15,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, relative, resolve } from "node:path";
-
 import {
   appendEntry,
   fragmentIndexLine,
@@ -28,12 +27,7 @@ import {
   removeMemoryBlock,
   uniqueFragmentSlug,
 } from "./memory.js";
-
-/** 碎片目录名（相对项目目录）。 */
-export const FRAGMENT_DIR = "fragments";
-
-/** 索引文件名。 */
-export const MEMORY_INDEX_FILE = "MEMORY.md";
+import { fragmentDir, memoryIndexPath } from "./memory-layout.js";
 
 /** 允许的 forget kind（未知值一律拒绝，不静默当成 entry）。 */
 export const FORGET_KINDS = Object.freeze(["fragment", "entry"]);
@@ -52,16 +46,6 @@ export function normalizeFragmentSlug(slug) {
   if (value.includes("..") || value.includes("/") || value.includes("\\")) return "";
   if (!/^[\p{Letter}\p{Number}._-]+$/u.test(value)) return "";
   return value;
-}
-
-/** @param {string} dataRoot @param {string} projectId */
-export function fragmentDir(dataRoot, projectId) {
-  return join(dataRoot, String(projectId ?? ""), "memory", FRAGMENT_DIR);
-}
-
-/** @param {string} dataRoot @param {string} projectId */
-export function memoryIndexPath(dataRoot, projectId) {
-  return join(dataRoot, String(projectId ?? ""), "memory", MEMORY_INDEX_FILE);
 }
 
 /** 目录里合法的碎片文件名（只认 .md、忽略隐藏文件），按名字排序。 @param {string} dir @returns {string[]} */
