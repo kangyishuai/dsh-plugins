@@ -10,10 +10,8 @@ import { join } from "node:path";
 
 import { dayKey, dayOfEntry } from "./day.js";
 import { appendJsonLine } from "./fs-atomic.js";
-import { PLUGIN_DIR, pluginDataDir } from "./paths.js";
+import { pluginDataDir } from "./paths.js";
 
-/** 账本目录名（位于数据根下）：与插件目录同一个名字，取唯一权威。 */
-export const LEDGER_DIR = PLUGIN_DIR;
 /** 账本文件名。 */
 export const LEDGER_FILE = "usage.jsonl";
 /** 建议账本（跨会话汇总用，一行一条建议）。 */
