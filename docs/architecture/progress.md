@@ -7505,3 +7505,40 @@ pnpm verify                                          # 全绿
 pnpm check:docs   # 0 错误（178 Markdown / 452 链接锚点）
 pnpm verify       # 全绿
 ```
+
+## 第 184 轮（2026-11-30）
+
+**目标**：转向「错误处理」维度 —— 扫「吞掉的错误有没有解释」。
+
+### 扫描：全仓 162 处「只注释/空」的 catch
+
+| 形态                                 | 数量  | 判断                      |
+| ------------------------------------ | ----- | ------------------------- |
+| 块内**有注释**（说明为什么可以降级） | 158   | ✅ 符合本仓库既有风格     |
+| 块内**既无语句也无注释**             | **4** | ❌ 无法与「忘了处理」区分 |
+
+4 处分别在 `next-step/session-records.js`（解析单条会话记录失败即跳过）与
+`session-delete/client.js` 三处（可选宿主回调 / 进度上报）。
+
+### 处置
+
+- `next-step/session-records.js` 那处**补了注释**（小文件，+2 行无副作用）；
+- `session-delete/client.js` 三处**进 allowlist**：它是棘轮文件（基线 3,443 行），补两行注释会**超基线**，
+  而语义已有 `test/batch*.test.js` 覆盖。
+
+### 新守卫：`silent-catch-reasons.test.js`
+
+两条用例：
+
+1. 块内既无语句也无注释的 catch → **失败**（要求写注释，或把文件加进 `ALLOWED` 并说明理由）；
+2. `ALLOWED` 的条目必须**仍然有**空 catch（防豁免腐烂：修好之后忘了删豁免）。
+
+负向验证：在 `session-records.js` 里临时加一个空 catch → 立刻红；复原后绿。
+
+### 验证
+
+```bash
+node --test scripts/test/silent-catch-reasons.test.js   # 2 pass（负向验证过）
+node --test scripts/test/guards-inventory.test.js      # 守卫已登记到 §3.1
+pnpm verify                                            # 全绿（架构检查 620 文件）
+```

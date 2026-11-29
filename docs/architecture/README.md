@@ -286,56 +286,57 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 （`pnpm test` 里的 `scripts/test/*.test.js`）。共同点：它们防的都是「本地全绿、远端才炸」
 或「静默丢失」的失败，而不是代码风格。
 
-| 守卫文件                                    | 防什么                                                                                                                       |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `adr-index.test.js`                         | ADR 文件都在索引里、索引无死条目、状态用词合法（双向）                                                                       |
-| `advisor-review.test.js`                    | advisor-review 脚本的解析/仲裁逻辑                                                                                           |
-| `arch-rules-documented.test.js`             | 检查器实现的 ARCH 规则 == 文档表格（双向）                                                                                   |
-| `atomic-write-conformance.test.js`          | 各包 fs-atomic 实现符合 atomic-write 规范副本                                                                                |
-| `audit-envelope-covered.test.js`            | 两个落盘审计的最小信封（action + 时间戳）                                                                                    |
-| `automerge-guard.test.js`                   | automerge 标签机检的白名单判定                                                                                               |
-| `changeset-packages.test.js`                | changeset 包名/bump 合法、正文非空                                                                                           |
-| `check-architecture.test.js`                | 16 条 ARCH 规则各自的单测                                                                                                    |
-| `check-docs.test.js`                        | 文档链接/锚点/版本引用一致性                                                                                                 |
-| `check-plugins.test.js`                     | 包构成、exports、locale、files、README 清单                                                                                  |
-| `check-public.test.js`                      | 公开边界：notes 不入库、绝对路径、token 形态                                                                                 |
-| `ci-covers-verify.test.js`                  | verify 每步都有 CI 对应 + workflow 引用的脚本/任务存在（双向）                                                               |
-| `client-hook-runtime-single-source.test.js` | 小 hooks 运行时与遍历/轮询助手只有一份实现                                                                                   |
-| `client-rpc-declared.test.js`               | client 调用的每个 RPC 都在 host 半声明                                                                                       |
-| `client-test-runtime.test.js`               | 共享 client 测试运行时（hooks/浏览器桩）自身行为                                                                             |
-| `cross-half-constants.test.js`              | 跨半手抄常量必须有 parity 对照测试                                                                                           |
-| `data-layout-single-source.test.js`         | 数据目录名只在 paths.js 出现                                                                                                 |
-| `deep-delete-gate.test.js`                  | gate --deep 的前置与白名单                                                                                                   |
-| `destructive-ui-autofocus.test.js`          | 破坏性确认框的焦点契约（两种合规实现）                                                                                       |
-| `docs-anchors.test.js`                      | docs/testing 里的插件锚点都在 client 半存在                                                                                  |
-| `docs-module-inventory.test.js`             | 架构地图列出的模块都真实存在（文件→地图由 ARCH016 守）                                                                       |
-| `ego-cleanup.test.js`                       | ego TaskSpace 清理只清 agent 所有权                                                                                          |
-| `export-surface.test.js`                    | lib 导出都有调用方（无死导出）                                                                                               |
-| `gate-all.test.js`                          | gate:all 的插件清单、阶段顺序、判定                                                                                          |
-| `gate-plan.test.js`                         | 单插件门禁的**步骤推导规则**：skip-desktop / deep±workspace / 缺 web 冒烟 / 有 client 半却缺桌面脚本→MISS / 无 client 半→n/a |
-| `gate-coverage.test.js`                     | 每个发布插件被 gate/冒烟/文档三处覆盖 + 桌面脚本支持 --require                                                               |
-| `gate.test.js`                              | 单插件门禁的判定（真绿/假绿）                                                                                                |
-| `guards-inventory.test.js`                  | 本清单与 `scripts/test/` 目录双向一致                                                                                        |
-| `host-boot.test.js`                         | 启动地址解析与 boot URL 单一实现                                                                                             |
-| `host-tokens.test.js`                       | 宿主主题 token 快照与抽取值一致                                                                                              |
-| `index-build.test.js`                       | 索引生成器与校验器                                                                                                           |
-| `locale-keys-used.test.js`                  | locale 键都被代码引用（meta 为宿主读）                                                                                       |
-| `log-writers-bounded.test.js`               | 落盘日志必须有限制与滚动；只增不减的集合索引必须压缩                                                                         |
-| `memory-tracking-bounded.test.js`           | 每会话内存表必须淘汰（要求调用点存在）                                                                                       |
-| `no-dead-methods.test.js`                   | 服务类无零调用方法、client 样式表无死键                                                                                      |
-| `prepare-dsh-surface.test.js`               | 宿主 surface 准备脚本                                                                                                        |
-| `probe-runtime.test.js`                     | 宿主 API/slot/seam 体检                                                                                                      |
-| `publish.test.js`                           | 发版脚本的版本推导                                                                                                           |
-| `readme-verified-badge.test.js`             | README 徽章文字版本 == 链接的 runtime 文档                                                                                   |
-| `register-test-workspace.test.js`           | 测试工作区注册脚本                                                                                                           |
-| `remote-contract-codes.test.js`             | artifacts 错误码与 §8.4 表格双向一致                                                                                         |
-| `runtime-versions-evidenced.test.js`        | README 提到的 DSH 版本都有勘察记录、记录都被引用（双向）                                                                     |
-| `save-status-contract.test.js`              | 保存状态约定每类用例都在（按钮/自动/只读）                                                                                   |
-| `scaffold-and-check.test.js`                | 模板生成的新插件能通过 check（含 labeler/下拉登记）                                                                          |
-| `settings-schema.test.js`                   | settings 结构版本与默认值                                                                                                    |
-| `smoke-browser-scripts.test.js`             | 冒烟脚本的浏览器助手单一实现                                                                                                 |
-| `test-conventions.test.js`                  | 任务池状态合法性、脚本被引用、文件命名等仓库约定                                                                             |
-| `worktree.test.js`                          | worktree 创建/删除与 notes 链接                                                                                              |
+| 守卫文件                                    | 防什么                                                                                                                              |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `adr-index.test.js`                         | ADR 文件都在索引里、索引无死条目、状态用词合法（双向）                                                                              |
+| `advisor-review.test.js`                    | advisor-review 脚本的解析/仲裁逻辑                                                                                                  |
+| `arch-rules-documented.test.js`             | 检查器实现的 ARCH 规则 == 文档表格（双向）                                                                                          |
+| `atomic-write-conformance.test.js`          | 各包 fs-atomic 实现符合 atomic-write 规范副本                                                                                       |
+| `audit-envelope-covered.test.js`            | 两个落盘审计的最小信封（action + 时间戳）                                                                                           |
+| `automerge-guard.test.js`                   | automerge 标签机检的白名单判定                                                                                                      |
+| `changeset-packages.test.js`                | changeset 包名/bump 合法、正文非空                                                                                                  |
+| `check-architecture.test.js`                | 16 条 ARCH 规则各自的单测                                                                                                           |
+| `check-docs.test.js`                        | 文档链接/锚点/版本引用一致性                                                                                                        |
+| `check-plugins.test.js`                     | 包构成、exports、locale、files、README 清单                                                                                         |
+| `check-public.test.js`                      | 公开边界：notes 不入库、绝对路径、token 形态                                                                                        |
+| `ci-covers-verify.test.js`                  | verify 每步都有 CI 对应 + workflow 引用的脚本/任务存在（双向）                                                                      |
+| `client-hook-runtime-single-source.test.js` | 小 hooks 运行时与遍历/轮询助手只有一份实现                                                                                          |
+| `client-rpc-declared.test.js`               | client 调用的每个 RPC 都在 host 半声明                                                                                              |
+| `client-test-runtime.test.js`               | 共享 client 测试运行时（hooks/浏览器桩）自身行为                                                                                    |
+| `cross-half-constants.test.js`              | 跨半手抄常量必须有 parity 对照测试                                                                                                  |
+| `data-layout-single-source.test.js`         | 数据目录名只在 paths.js 出现                                                                                                        |
+| `deep-delete-gate.test.js`                  | gate --deep 的前置与白名单                                                                                                          |
+| `destructive-ui-autofocus.test.js`          | 破坏性确认框的焦点契约（两种合规实现）                                                                                              |
+| `docs-anchors.test.js`                      | docs/testing 里的插件锚点都在 client 半存在                                                                                         |
+| `docs-module-inventory.test.js`             | 架构地图列出的模块都真实存在（文件→地图由 ARCH016 守）                                                                              |
+| `ego-cleanup.test.js`                       | ego TaskSpace 清理只清 agent 所有权                                                                                                 |
+| `export-surface.test.js`                    | lib 导出都有调用方（无死导出）                                                                                                      |
+| `gate-all.test.js`                          | gate:all 的插件清单、阶段顺序、判定                                                                                                 |
+| `gate-plan.test.js`                         | 单插件门禁的**步骤推导规则**：skip-desktop / deep±workspace / 缺 web 冒烟 / 有 client 半却缺桌面脚本→MISS / 无 client 半→n/a        |
+| `silent-catch-reasons.test.js`              | 吞错的 catch 必须写明理由：块内既无语句也无注释的空 catch 判失败；例外进 ALLOWED 并说明（当前仅 session-delete/client.js 棘轮文件） |
+| `gate-coverage.test.js`                     | 每个发布插件被 gate/冒烟/文档三处覆盖 + 桌面脚本支持 --require                                                                      |
+| `gate.test.js`                              | 单插件门禁的判定（真绿/假绿）                                                                                                       |
+| `guards-inventory.test.js`                  | 本清单与 `scripts/test/` 目录双向一致                                                                                               |
+| `host-boot.test.js`                         | 启动地址解析与 boot URL 单一实现                                                                                                    |
+| `host-tokens.test.js`                       | 宿主主题 token 快照与抽取值一致                                                                                                     |
+| `index-build.test.js`                       | 索引生成器与校验器                                                                                                                  |
+| `locale-keys-used.test.js`                  | locale 键都被代码引用（meta 为宿主读）                                                                                              |
+| `log-writers-bounded.test.js`               | 落盘日志必须有限制与滚动；只增不减的集合索引必须压缩                                                                                |
+| `memory-tracking-bounded.test.js`           | 每会话内存表必须淘汰（要求调用点存在）                                                                                              |
+| `no-dead-methods.test.js`                   | 服务类无零调用方法、client 样式表无死键                                                                                             |
+| `prepare-dsh-surface.test.js`               | 宿主 surface 准备脚本                                                                                                               |
+| `probe-runtime.test.js`                     | 宿主 API/slot/seam 体检                                                                                                             |
+| `publish.test.js`                           | 发版脚本的版本推导                                                                                                                  |
+| `readme-verified-badge.test.js`             | README 徽章文字版本 == 链接的 runtime 文档                                                                                          |
+| `register-test-workspace.test.js`           | 测试工作区注册脚本                                                                                                                  |
+| `remote-contract-codes.test.js`             | artifacts 错误码与 §8.4 表格双向一致                                                                                                |
+| `runtime-versions-evidenced.test.js`        | README 提到的 DSH 版本都有勘察记录、记录都被引用（双向）                                                                            |
+| `save-status-contract.test.js`              | 保存状态约定每类用例都在（按钮/自动/只读）                                                                                          |
+| `scaffold-and-check.test.js`                | 模板生成的新插件能通过 check（含 labeler/下拉登记）                                                                                 |
+| `settings-schema.test.js`                   | settings 结构版本与默认值                                                                                                           |
+| `smoke-browser-scripts.test.js`             | 冒烟脚本的浏览器助手单一实现                                                                                                        |
+| `test-conventions.test.js`                  | 任务池状态合法性、脚本被引用、文件命名等仓库约定                                                                                    |
+| `worktree.test.js`                          | worktree 创建/删除与 notes 链接                                                                                                     |
 
 > 这张表与目录**双向**同步：新增 `scripts/test/*.test.js` 时必须在本表登记一行（
 > `guards-inventory.test.js` 会把漏登记的判红），删掉文件时也要删本表的行。
