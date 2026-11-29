@@ -6289,3 +6289,36 @@ node --test packages/casefile/test/*.test.js   # 318 pass
 pnpm typecheck                                   # 0 error
 pnpm verify                                      # 全绿（架构检查 605 文件）
 ```
+
+## 第 151 轮（2026-11-29）
+
+**目标**：C4 第四步 —— 项目库拆进 `core/projects.js`。
+
+### 搬的是什么
+
+10 个方法（建/读/改/归档 + 列表 + 「最近打开」）构成一个完整的生命周期：`createProject` →
+`updateProject` / `touch` → `archiveProject` → `listProjects` / `listProjectIds`。它们共享同一套规则：
+**写入原子、更新走锁、列表遇到不认识的目录跳过、「最近打开」写失败不影响读**（复审 F6）。
+这些规则原先散在 900 行的 store 里，谁与谁配套看不出来。
+
+### 改法
+
+- 新增 `core/projects.js`（234 行）：`createProjectRepo(deps)`，依赖注入
+  （`readJson / writeJson / updateJson / withLock / audit / projectDir / logger / CaseStoreError`）；
+- store 保留 10 个**一行委托**（`store.*` 是 casefile 内部公共面，31+ 处调用点不迁移）；
+- `store.js` 575 → **481 行**；C4 四步累计 **902 → 481（−421）**；casefile 33 个领域模块。
+
+### 一个反复出现的摩擦点：模块间的符号归属
+
+`CaseStoreError` 定义在 **store.js** 里，而新模块需要用同一个类（否则 `instanceof` 与错误码判断会分叉）。
+两条路：① 把类搬到 `core/errors.js`（会牵动全部调用方）；② **通过 deps 注入**。
+这轮选 ②：搬类属于「错误类型的所有权」重构，值得单独一轮，混在拆壳里会让这轮不可回滚。
+（已记入下一轮的候选：把 `CaseStoreError` 提到 `core/errors.js`，store 只 re-export 保持兼容。）
+
+### 验证
+
+```bash
+node --test packages/casefile/test/*.test.js   # 318 pass
+pnpm typecheck                                   # 0 error
+pnpm verify                                      # 全绿（架构检查 606 文件）
+```

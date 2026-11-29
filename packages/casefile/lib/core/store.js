@@ -11,29 +11,15 @@
 //   - JSONL append-only，修改用新记录 + supersedes（M0 先只追加）；
 //   - 所有路径从 dataRoot 派生，不写死 ~/.dsh（可在临时目录里测）。
 
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 
 import { writeJsonAtomicSync } from "../fs-atomic.js";
 import { createAuditStore } from "./audit-store.js";
 import { createBuilderSessions } from "./builder-sessions.js";
 import { hashBytes } from "./digest.js";
-import {
-  CasefileInputError,
-  ID_RE,
-  normalizeProjectInput,
-  nowIso,
-  SCHEMA_VERSION,
-  slugify,
-} from "./model.js";
+import { CasefileInputError, ID_RE, SCHEMA_VERSION } from "./model.js";
+import { createProjectRepo } from "./projects.js";
 import { createProjectTrash } from "./trash.js";
 
 /** 存储错误：带稳定 code。 */
@@ -104,6 +90,20 @@ export class CaseStore {
     /** builder 会话索引文件（数据根级，不分项目）。 */
 
     // 项目回收站（搬迁/列表/恢复/彻底删除）见 core/trash.js；这里只把能力注入进去。
+    // 项目库（建/读/改/归档 + 最近打开）见 core/projects.js。
+    this.projects = createProjectRepo({
+      dataRoot: this.dataRoot,
+      logger: this.logger,
+      projectDir: (/** @type {string} */ id) => this.projectDir(id),
+      readJson: (/** @type {string} */ file) => this.readJson(file),
+      writeJson: (/** @type {string} */ file, /** @type {any} */ value) =>
+        this.writeJson(file, value),
+      updateJson: (/** @type {string} */ file, /** @type {any} */ mutate) =>
+        this.updateJson(file, mutate),
+      withLock: (/** @type {string} */ key, /** @type {any} */ fn) => this.withLock(key, fn),
+      audit: (/** @type {string} */ id, /** @type {any} */ entry) => this.audit(id, entry),
+      CaseStoreError,
+    });
     // builder 会话索引（集合语义 + 有界压缩）见 core/builder-sessions.js。
     this.builderSessions = createBuilderSessions({ dataRoot: this.dataRoot });
     // 审计落盘（项目内 / 数据根级）见 core/audit-store.js。
@@ -130,6 +130,87 @@ export class CaseStore {
   /** 创建数据根与 projects 目录。 */
   ensureRoot() {
     mkdirSync(join(this.dataRoot, "projects"), { recursive: true });
+  }
+
+  /**
+   * 列出数据根下认识的 projectId（不认识的目录跳过）。
+   * @returns {string[]}
+   */
+  listProjectIds() {
+    return this.projects.listProjectIds();
+  }
+
+  /**
+   * 记「最近打开的项目」（只用于提示，不代替会话指针；写失败不影响读）。
+   * @param {string} projectId
+   */
+  markLastOpened(projectId) {
+    this.projects.markLastOpened(projectId);
+  }
+
+  /** 读「最近打开的项目」id；文件不存在/读坏返回 null。 @returns {string | null} */
+  lastOpenedProjectId() {
+    return this.projects.lastOpenedProjectId();
+  }
+
+  /**
+   * 建项目（不覆盖已有）。
+   * @param {Record<string, any>} input
+   * @returns {Record<string, any>}
+   */
+  createProject(input) {
+    return this.projects.createProject(input);
+  }
+
+  /**
+   * 读项目；不存在返回 null。
+   * @param {string} projectId
+   * @returns {Record<string, any> | null}
+   */
+  getProject(projectId) {
+    return this.projects.getProject(projectId);
+  }
+
+  /**
+   * 归档项目（只改 state，不搬目录）。
+   * @param {string} projectId
+   * @param {string} [reason]
+   * @returns {Record<string, any>}
+   */
+  archiveProject(projectId, reason) {
+    return this.projects.archiveProject(projectId, reason);
+  }
+
+  /**
+   * 局部更新项目字段。
+   * @param {string} projectId
+   * @param {Record<string, any>} patch
+   * @returns {Record<string, any>}
+   */
+  updateProject(projectId, patch) {
+    return this.projects.updateProject(projectId, patch);
+  }
+
+  /**
+   * 只更新 updatedAt（便宜的"最近活动"口径）。
+   * @param {string} projectId
+   */
+  touch(projectId) {
+    this.projects.touch(projectId);
+  }
+
+  /**
+   * 由标题生成唯一 projectId。
+   * @param {string} title
+   * @returns {string}
+   */
+  uniqueProjectId(title) {
+    return this.projects.uniqueProjectId(title);
+  }
+
+  /** 全部项目（按 updatedAt 倒序）。 @returns {Record<string, any>[]} */
+  listProjects() {
+    return this.projects.listProjects();
   }
 
   /** builder 会话索引文件路径（测试与排障用）。 @returns {string} */
@@ -196,18 +277,6 @@ export class CaseStore {
       throw new CaseStoreError("bad-project-id", `非法项目 id：${String(projectId)}`);
     }
     return join(this.dataRoot, "projects", projectId);
-  }
-
-  /**
-   * 列出磁盘上的项目 id。
-   * @returns {string[]}
-   */
-  listProjectIds() {
-    const dir = join(this.dataRoot, "projects");
-    return readdirSync(dir, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && ID_RE.test(entry.name))
-      .map((entry) => entry.name)
-      .sort();
   }
 
   /**
@@ -355,172 +424,6 @@ export class CaseStore {
   }
 
   /**
-   * 记「最近打开的项目」（跨会话/UI 共用；只用于提示，不代替会话指针）。
-   * @param {string} projectId
-   */
-  markLastOpened(projectId) {
-    const id = String(projectId ?? "");
-    if (!ID_RE.test(id)) return;
-    // 「最近打开」只用于缺 projectId 时的提示；数据根只读/磁盘写满时写不进去，
-    // 不能因此让纯读动作（get/list）失败（复审 F6）。
-    try {
-      this.writeJson(join(this.dataRoot, "last-opened.json"), {
-        version: 1,
-        projectId: id,
-        at: nowIso(),
-      });
-    } catch (error) {
-      this.logger.warn(`casefile: 记「最近打开」失败（忽略，不影响本次读取）：${String(error)}`);
-    }
-  }
-
-  /**
-   * 读「最近打开的项目」id；文件不存在/读坏返回 null。
-   * @returns {string | null}
-   */
-  lastOpenedProjectId() {
-    const value = this.readJson(join(this.dataRoot, "last-opened.json"));
-    const id = value?.projectId;
-    return typeof id === "string" && ID_RE.test(id) ? id : null;
-  }
-
-  /**
-   * 建项目（不覆盖已有）。
-   * @param {Record<string, any>} input
-   * @returns {Record<string, any>}
-   */
-  createProject(input) {
-    const normalized = normalizeProjectInput(input);
-    const dir = this.projectDir(normalized.id);
-    if (existsSync(join(dir, "project.json"))) {
-      throw new CaseStoreError("project-exists", `项目已存在：${normalized.id}`);
-    }
-    const now = nowIso();
-    const project = {
-      version: SCHEMA_VERSION,
-      id: normalized.id,
-      title: normalized.title,
-      target: normalized.target,
-      authTier: normalized.authTier,
-      scope: normalized.scope,
-      reaVersion: normalized.reaVersion,
-      capabilityHash: normalized.capabilityHash,
-      state: "investigating",
-      createdAt: now,
-      updatedAt: now,
-    };
-    mkdirSync(dir, { recursive: true });
-    this.writeJson(join(dir, "project.json"), project);
-    this.audit(project.id, {
-      actor: "user",
-      action: "project/create",
-      target: project.id,
-      detail: { title: project.title, authTier: project.authTier, scope: project.scope },
-    });
-    return project;
-  }
-
-  /**
-   * 读项目；不存在返回 null。
-   * @param {string} projectId
-   * @returns {Record<string, any> | null}
-   */
-  getProject(projectId) {
-    return this.readJson(join(this.projectDir(projectId), "project.json"));
-  }
-
-  /**
-   * 归档：状态改为 archived，文件保留。误建/待整理的项目用它收起来。
-   * @param {string} projectId
-   * @param {string} [reason]
-   * @returns {Record<string, any>}
-   */
-  archiveProject(projectId, reason) {
-    const project = this.getProject(projectId);
-    if (!project) throw new CaseStoreError("project-not-found", `项目不存在：${projectId}`);
-    const next = {
-      ...project,
-      state: "archived",
-      archivedAt: new Date().toISOString(),
-      archiveReason: reason == null ? "" : String(reason).slice(0, 500),
-    };
-    this.writeJson(join(this.projectDir(projectId), "project.json"), next);
-    return next;
-  }
-
-  /**
-   * 局部更新项目字段。
-   * @param {string} projectId
-   * @param {Record<string, any>} patch
-   * @returns {Record<string, any>}
-   */
-  updateProject(projectId, patch) {
-    const project = this.getProject(projectId);
-    if (!project) throw new CaseStoreError("project-not-found", `项目不存在：${projectId}`);
-    const next = { ...project };
-    if (patch.title != null) next.title = String(patch.title).slice(0, 200);
-    if (patch.authTier != null) {
-      if (!["owned", "authorized", "research"].includes(String(patch.authTier))) {
-        throw new CasefileInputError("invalid-input", `非法授权档：${patch.authTier}`);
-      }
-      next.authTier = String(patch.authTier);
-    }
-    if (patch.scope != null) {
-      if (!["all", "selected"].includes(String(patch.scope))) {
-        throw new CasefileInputError("invalid-input", `非法范围：${patch.scope}`);
-      }
-      next.scope = String(patch.scope);
-    }
-    if (patch.state != null) next.state = String(patch.state).slice(0, 32);
-    if (patch.reaVersion != null) next.reaVersion = String(patch.reaVersion).slice(0, 64);
-    if (patch.autonomy != null && typeof patch.autonomy === "object") {
-      next.autonomy = {
-        level: String(patch.autonomy.level ?? "L2").slice(0, 4),
-        unlockedAt: patch.autonomy.unlockedAt ?? null,
-        budget: patch.autonomy.budget ?? null,
-      };
-    }
-    if (patch.capabilityHash != null)
-      next.capabilityHash = String(patch.capabilityHash).slice(0, 128);
-    next.updatedAt = nowIso();
-    this.writeJson(join(this.projectDir(projectId), "project.json"), next);
-    this.audit(projectId, {
-      actor: "user",
-      action: "project/update",
-      target: projectId,
-      detail: { patch: Object.keys(patch) },
-    });
-    return next;
-  }
-
-  /**
-   * 只更新 updatedAt，不写审计（记录追加时用）。
-   * 走 updateJson 的进程内锁：连续的 add 不会互相覆盖 project.json（AUD-CASEFILE-07）。
-   * @param {string} projectId
-   * @returns {Promise<Record<string, any> | null>}
-   */
-  touch(projectId) {
-    const file = join(this.projectDir(projectId), "project.json");
-    return this.updateJson(file, (project) => ({ ...project, updatedAt: nowIso() }));
-  }
-
-  /**
-   * 由标题推导一个未被占用的 id（`foo`、`foo-2`…）。
-   * @param {string} title
-   * @returns {string}
-   */
-  uniqueProjectId(title) {
-    const base = slugify(title);
-    let candidate = base;
-    let n = 2;
-    while (existsSync(join(this.dataRoot, "projects", candidate, "project.json"))) {
-      candidate = `${base.slice(0, 56)}-${n}`;
-      n += 1;
-    }
-    return candidate;
-  }
-
-  /**
    * 把外部采集产物归档进项目目录，返回归档后的元信息。
    * 目的：/tmp 里的产物会被清理，清了就无法复算 sha256，项目只能停在 investigating。
    * @param {string} projectId
@@ -554,22 +457,5 @@ export class CaseStore {
     // 同样的内容只存一份：同一 sha256 已存在就直接复用
     if (!existsSync(target)) writeFileSync(target, bytes);
     return { sha256: digest, bytes: bytes.length, file, originalName: name };
-  }
-
-  /**
-   * 项目列表（跳过坏项目并告警）。
-   * @returns {Record<string, any>[]}
-   */
-  listProjects() {
-    const projects = [];
-    for (const id of this.listProjectIds()) {
-      try {
-        const project = this.getProject(id);
-        if (project) projects.push(project);
-      } catch (error) {
-        this.logger.warn(`casefile: 项目 ${id} 读取失败已跳过：${String(error)}`);
-      }
-    }
-    return projects.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
   }
 }
