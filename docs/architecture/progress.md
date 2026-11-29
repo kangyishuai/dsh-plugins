@@ -132,3 +132,43 @@ casefile 288 / session-rewind 303 / projects 840。
 - **C-2b 进程内写串行化**：4 套机制，只有「读-改-写」需要排队；先确认哪些调用点真的会丢更新。
 - **T2/T3 工具链收敛**（−2.4k 行，纯删除）：需要一次 GUI 冒烟验证，排在有桌面环境时做。
 - **纯删除小件**：advisor 4 个 / projects 6 个零调用 RPC、53 个多余导出、rewind 死接口（D7/W5/A5）。
+
+## 第 3 轮（2026-11-29）
+
+**目标**：C-2b 进程内写串行化——「读-改-写」在没排队的地方会丢更新（设置、偏好）。
+
+### 做了什么
+
+1. **`serializeByPath` 并入 `atomic-write` 规范块**（8 份副本同步；advisor 原本包内自己有一份，删除）。
+   文档写明使用条件：**只有读-改-写需要排队**，单纯整份替换不需要（`writeFileAtomic` 本身是原子的）。
+2. **4 处读-改-写全部串行化**：
+   - advisor `writeSettings`（设置页 / 命令 / 模型选择器都走它，而且 `currentSettings` 有 1s 缓存，
+     并发时更容易读到旧值）；
+   - btw `saveSettings`（读 → merge → 写整段进队列）；
+   - next-step `saveSettings`（错误仍在内层吞掉并告警，语义不变）；
+   - session-delete `writePreferences`（同一进程两个面板同时改偏好）。
+3. **每处加一个并发回归测试**：并发保存不同字段，断言所有字段都活着（此前会丢）。
+   跨包 conformance 测试也加了「10 路并发自增不丢更新」与「队列里前一个任务失败不阻塞后一个」。
+
+### 验证
+
+```bash
+node --test scripts/test/atomic-write-conformance.test.js   # 10 pass（8 份副本各一轮，含串行化）
+pnpm verify                                                 # 全绿
+```
+
+### 学到的 / 坑
+
+- 「原子写」和「写串行化」是两个概念：前者保证一次写完整、后者保证**读-改-写**不交错。
+  合并进同一个模块是对的（都是「安全地写文件」），但文档必须写清什么时候需要哪个，否则会到处误用队列。
+- 写并发测试时不能用**动态字段名**（`{[provider]: true}`）——`normalizeSettings` 会丢掉未知键，
+  测试会假失败。用真实字段。
+- 改测试文件时用「追加」而不是「正则定位替换末尾测试」：一次误替换把前面两个既有测试删掉了，
+  靠 `git checkout` 才发现。教训：批量改测试先 `git diff --stat` 确认净增行数。
+
+### 下一步
+
+- **纯删除小件**（D7 / W5 / A5）：advisor 4 个 / projects 6 个零调用 RPC、53 个多余导出、
+  rewind `discardRescue`/`paths`/`init` 等死接口、btw `parseInline`/`NOTICE_STATES`。
+- **C-4 审计记录**仍阻塞于 B-5（落盘 vs 仅 logger 的产品决策）。
+- **T2/T3 工具链收敛**需要一次 GUI 冒烟验证。

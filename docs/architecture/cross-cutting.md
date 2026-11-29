@@ -91,6 +91,8 @@ export function resolveDataRoot(config, env = process.env, home = homedir()) {
 - 小 JSON 文件用 `writeJsonAtomic`（两空格缩进 + 结尾换行）；**大文件自己 `JSON.stringify`**
   后走 `writeFileAtomic`——缩进会把 2 MB 的文件放大 57%（projects 实测）。
 - 同步版只给已有的同步写路径用（casefile 的 store、projects 的 save）；新代码不要引入同步 IO。
+- **读-改-写**（设置、偏好、计数器）必须把「读 → 合并 → 写」整段放进 `serializeByPath(path, task)`：
+  两个写者交错就会丢更新。单纯整份替换不需要排队——`writeFileAtomic` 本身是原子的。
 
 副本位置：每个包的 `lib/fs-atomic.js`。**包内其他文件不允许出现 `.tmp` 字面量**（ARCH010）——
 临时名的知识只属于这个模块；识别残留用 `isTempSibling()`，它会同时认历史命名的残骸。
@@ -100,6 +102,35 @@ export function resolveDataRoot(config, env = process.env, home = homedir()) {
 ```js
 /** 临时文件序号：同一进程内自增，保证同毫秒/同文件的两次写不会撞名。 */
 let tempCounter = 0;
+
+/** 每个路径的写队列尾巴（值总是已 settle 的 promise，不会把失败传给下一个）。 */
+/** @type {Map<string, Promise<void>>} */
+const TAILS = new Map();
+
+/**
+ * 同一个 path 上的任务按提交顺序串行执行（进程内 single-flight）。
+ * 需要它的场景只有一种：**读-改-写**——先读旧值再写新值时，两个写者交错就会丢更新
+ * （设置、偏好、计数器）。单纯整份替换不需要排队（`writeFileAtomic` 本身是原子的）。
+ * 前一个任务失败不会阻塞后一个；失败照常传回各自的调用方。
+ * @template T
+ * @param {string} path
+ * @param {() => Promise<T>} task
+ * @returns {Promise<T>}
+ */
+export function serializeByPath(path, task) {
+  const previous = TAILS.get(path) ?? Promise.resolve();
+  const run = previous.then(task, task);
+  /** @type {Promise<void>} */
+  const tail = run.then(
+    () => {},
+    () => {},
+  );
+  TAILS.set(path, tail);
+  void tail.then(() => {
+    if (TAILS.get(path) === tail) TAILS.delete(path);
+  });
+  return run;
+}
 
 /**
  * 同目录唯一临时文件路径：`<file>.<pid>-<n>-<hex>.tmp`。
@@ -217,11 +248,11 @@ export function writeJsonAtomicSync(file, value, options = {}) {
   preferences、next-step settings、projects store 的时间戳命名、advisor settings）、
   session-delete 回收站 meta 裸写留下的「有 data 无 meta」条目、只写不读的 `.history`。
 
-| 概念           | 现状（已核实）                                                                                                                                                | 要锁什么                                                            | 顺序              |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------- |
-| 原子写文件     | 8 份实现 / 4 种策略 → **已收敛为 `atomic-write` 规范副本**（ARCH008 + ARCH010 防回流）                                                                        | 完成                                                                | C-2 ✅            |
-| 进程内写串行化 | 4 套（advisor per-path 队列、btw per-file 队列、artifacts per-id 锁、casefile `withLock`）；读-改-写在没排队的地方会丢更新                                    | 一份 `serializeByPath` 规格；先看哪个包真的需要（只有读-改-写需要） | C-2b              |
-| 审计记录       | 3 种形状、3 种持久性（持久 JSONL / 仅 `ctx.logger` / 无上限无队列）。**先定「落盘还是 logger」**（产品决策 B-5）                                              | 字段规格 + 脱敏 + 追加原子性                                        | C-4（阻塞于 B-5） |
-| 回收站         | 3 套语义不同（见上）；共享的只有 rename、拒绝覆盖、未知条目保留                                                                                               | 只锁不变量清单，不锁实现                                            | C-3               |
-| 设置持久化     | 4 份，两种交互形态（自动保存 vs 显式保存）、两种 schema 版本策略                                                                                              | 文件名、`schemaVersion` 迁移、保存回执、写串行化                    | C-5               |
-| 目录布局       | 数据根已锁；**插件子目录仍分散**：session-delete 的 journal/audit/receipts/prefs 各拼一处、artifacts 的目录在 store 内部拼、btw 的 settingsPath 绕过 paths.js | 每包 `paths.js` 拥有全部子目录名（纯布局，不跨包锁）                | C-6               |
+| 概念           | 现状（已核实）                                                                                                                                                | 要锁什么                                                                                                             | 顺序              |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| 原子写文件     | 8 份实现 / 4 种策略 → **已收敛为 `atomic-write` 规范副本**（ARCH008 + ARCH010 防回流）                                                                        | 完成                                                                                                                 | C-2 ✅            |
+| 进程内写串行化 | 4 套 → **已并入 `atomic-write` 规范块**（`serializeByPath`）；4 处「读-改-写」已串行化（advisor 设置、btw 设置、next-step 设置、session-delete 偏好）         | 完成；artifacts 的 per-id 锁与 casefile 的 `withLock` 是**键级**锁定（一个 JSON 聚合内多条记录），语义不同，暂不合并 | C-2b ✅           |
+| 审计记录       | 3 种形状、3 种持久性（持久 JSONL / 仅 `ctx.logger` / 无上限无队列）。**先定「落盘还是 logger」**（产品决策 B-5）                                              | 字段规格 + 脱敏 + 追加原子性                                                                                         | C-4（阻塞于 B-5） |
+| 回收站         | 3 套语义不同（见上）；共享的只有 rename、拒绝覆盖、未知条目保留                                                                                               | 只锁不变量清单，不锁实现                                                                                             | C-3               |
+| 设置持久化     | 4 份，两种交互形态（自动保存 vs 显式保存）、两种 schema 版本策略                                                                                              | 文件名、`schemaVersion` 迁移、保存回执、写串行化                                                                     | C-5               |
+| 目录布局       | 数据根已锁；**插件子目录仍分散**：session-delete 的 journal/audit/receipts/prefs 各拼一处、artifacts 的目录在 store 内部拼、btw 的 settingsPath 绕过 paths.js | 每包 `paths.js` 拥有全部子目录名（纯布局，不跨包锁）                                                                 | C-6               |

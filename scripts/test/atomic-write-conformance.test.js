@@ -23,6 +23,7 @@ test("每个包都有 lib/fs-atomic.js，且导出同一组原语", async () => 
     const mod = await load(plugin);
     for (const name of [
       "isTempSibling",
+      "serializeByPath",
       "writeFileAtomic",
       "writeFileAtomicSync",
       "writeJsonAtomic",
@@ -35,8 +36,13 @@ test("每个包都有 lib/fs-atomic.js，且导出同一组原语", async () => 
 
 for (const plugin of plugins) {
   test(`${plugin}: 原子写语义`, async () => {
-    const { isTempSibling, writeFileAtomic, writeJsonAtomic, writeFileAtomicSync } =
-      await load(plugin);
+    const {
+      isTempSibling,
+      serializeByPath,
+      writeFileAtomic,
+      writeJsonAtomic,
+      writeFileAtomicSync,
+    } = await load(plugin);
     const dir = mkdtempSync(join(tmpdir(), `dsh-atomic-${plugin}-`));
     try {
       // 自动建父目录、JSON 格式统一、不残留临时文件
@@ -67,6 +73,33 @@ for (const plugin of plugins) {
       assert.equal(isTempSibling("a.json.tmp-1712"), true, "历史 tmp- 名");
       assert.equal(isTempSibling("a.json"), false);
       assert.equal(isTempSibling("a.tmp.json"), false, "数据文件不能误判为临时文件");
+
+      // 读-改-写串行：并发自增不能丢更新
+      const counter = join(dir, "counter.json");
+      await writeJsonAtomic(counter, { n: 0 });
+      await Promise.all(
+        Array.from({ length: 10 }, () =>
+          serializeByPath(counter, async () => {
+            const current = JSON.parse(readFileSync(counter, "utf8"));
+            await writeJsonAtomic(counter, { n: current.n + 1 });
+          }),
+        ),
+      );
+      assert.equal(JSON.parse(readFileSync(counter, "utf8")).n, 10, "读-改-写丢了更新");
+
+      // 队列里前一个任务失败不阻塞后一个
+      const order = [];
+      const failingTask = serializeByPath(counter, async () => {
+        order.push("first");
+        throw new Error("boom");
+      });
+      const after = serializeByPath(counter, async () => {
+        order.push("second");
+        return "ok";
+      });
+      await assert.rejects(() => failingTask, /boom/u);
+      assert.equal(await after, "ok");
+      assert.deepEqual(order, ["first", "second"]);
 
       // 写失败：抛出原始错误、目标不变、临时文件被清理
       const before = readFileSync(json, "utf8");
