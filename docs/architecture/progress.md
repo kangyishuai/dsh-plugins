@@ -5540,3 +5540,55 @@ pnpm check:docs                                      # 0 错误
 
 - **「顺手做完没回填」比「忘记做」更危险**：忘记做还能在做的时候发现；标错状态会让下一轮直接重复劳动。
   任务池需要像代码一样被**定期复核**，而不是只往里加行。
+
+## 第 133 轮（2026-11-29）
+
+**目标**：P5「动作词表 5 份」—— 这是**安全面**，漂移后果比一般重复严重。
+
+### 对表：同一集合写了两份，两个子集各自硬编码
+
+| 位置                                 | 集合                  | 说明                            |
+| ------------------------------------ | --------------------- | ------------------------------- |
+| `tools.js` `REQUESTABLE_ACTIONS`     | 7 个                  | 「能不能**申请**」              |
+| `executor.js` `DANGER_ACTIONS`       | 同样 7 个（顺序不同） | 「能不能**执行**」              |
+| `executor.js` `POLICY_GRANT_ACTIONS` | 5 个（子集）          | 可被 `policy.preapprove` 预授权 |
+| `execute.js` `FOLDER_GATED_ACTIONS`  | 3 个（子集）          | 受文件夹闸门约束                |
+| client `PREAPPROVE_ACTIONS`          | 5 个                  | 手抄，已有 parity 测试          |
+
+前两个**是同一个集合**，只是语义视角不同；注释里也写着「同集合」。它们漂移时不会报错：
+「审批收下了执行器永远拒绝的动作」（点了没反应），或更危险的「执行器接受未经审批的动作」。
+
+### 改法：新建 `lib/actions.js` 作为唯一权威
+
+- `DANGEROUS_ACTIONS`（全集，顺序即审批面板展示序）；
+- `POLICY_GRANT_ACTIONS` / `FOLDER_GATED_ACTIONS` **用 filter/子集派生**，不再是手写数组；
+- `tools.js` 的 `REQUESTABLE_ACTIONS` 与 `executor.js` 的 `DANGER_ACTIONS` **都直接引用同一个冻结数组**
+  （`assert.equal(a, b)` 成立，不只是内容相等）；
+- 语义仍然分开写在两个出口的注释里（「申请面」vs「执行面」），概念没有被揉在一起。
+
+### 顺带删掉一条重复用例
+
+`service-wiring-guards.test.js` 里有一条「client 的 PREAPPROVE_ACTIONS 与 executor 的 POLICY_GRANT_ACTIONS 一致」，
+靠**文本解析** `${name} = Object.freeze([`。改成别名后它解析不到——而同一不变量已由
+`client-constant-parity.test.js` 用 `import` 方式覆盖（更可靠），所以删掉重复的那条。
+
+### 新增守卫 `test/actions-vocabulary.test.js`
+
+1. 申请面与执行面**共享同一个对象**（不是两份相等副本）；
+2. `POLICY_GRANT_ACTIONS` 是真子集，且**不含** `merge` / `push-protected-branch`
+   （这两者的授权来源分别是 approval-event 与 per-incident，永远不能预授权）；
+3. `FOLDER_GATED_ACTIONS` 是真子集。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js        # 861 pass（858 + 3）
+node scripts/check-architecture.mjs                # 590 文件（ARCH016 已登记 actions.js）
+pnpm verify                                        # 全绿
+```
+
+### 学到的 / 坑
+
+- **「同集合、两语义」最该做的是共享值、分开命名**：把两个概念合并成一个名字会丢语义，各写一份会漂移；
+  正确解法是「一个值 + 两个带语义注释的出口」。
+- ARCH016 立刻抓到我没有先把 `actions.js` 登记进 §2.1——地图守卫第一次在**加模块的当轮**就生效。
