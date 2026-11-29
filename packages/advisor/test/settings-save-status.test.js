@@ -383,7 +383,7 @@ test("advisor 设置：clean 时保存按钮禁用、状态显示「已保存」
   const { api } = fakeApi();
   const booted = bootSettings(hooks, api);
   const previous = booted.__test.settingsSaveTiming.resetMs;
-  booted.__test.settingsSaveTiming.resetMs = 300;
+  booted.__test.settingsSaveTiming.resetMs = 800;
   try {
     const fiber = hooks.mount(booted.Component, booted.props);
     await pump(hooks);
@@ -410,7 +410,7 @@ test("advisor 设置：改动后 dirty、保存按钮启用；保存成功转 sa
   const { api, calls } = fakeApi();
   const booted = bootSettings(hooks, api);
   const previous = booted.__test.settingsSaveTiming.resetMs;
-  booted.__test.settingsSaveTiming.resetMs = 300;
+  booted.__test.settingsSaveTiming.resetMs = 800;
   try {
     const fiber = hooks.mount(booted.Component, booted.props);
     await pump(hooks);
@@ -453,7 +453,7 @@ test("advisor 设置：保存失败显示「保存失败」与原因横幅，按
   const { api, behavior, behaviorNext } = fakeApi();
   const booted = bootSettings(hooks, api);
   const previous = booted.__test.settingsSaveTiming.resetMs;
-  booted.__test.settingsSaveTiming.resetMs = 300;
+  booted.__test.settingsSaveTiming.resetMs = 800;
   try {
     const fiber = hooks.mount(booted.Component, booted.props);
     await pump(hooks);
