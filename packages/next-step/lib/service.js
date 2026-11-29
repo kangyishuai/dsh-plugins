@@ -73,6 +73,7 @@ import {
 import { parseEvents, renderMarkdown, summarize, verdicts, writeReport } from "./report.js";
 import { PROMPT_VERSION, SCHEME } from "./scheme.js";
 import { foldSessionRecords } from "./session-records.js";
+import { localeName, routeFor } from "./session-view.js";
 import { DEFAULT_SETTINGS, loadSettingsWithMeta, saveSettings } from "./settings.js";
 import { endKindOf, turnEndDisposition } from "./turn-dispatch.js";
 import { planCardWrite } from "./write-plan.js";
@@ -1035,34 +1036,6 @@ export class NextStepService extends TypertRemoteService {
   }
 
   /**
-   * 选路：设置显式指定 > 会话当前模型 > 全局默认。
-   * @param {any} session
-   * @param {any} settings
-   * @returns {{ provider: string, model: string }}
-   */
-  routeFor(session, settings) {
-    if (settings.provider !== "" && settings.model !== "") {
-      return { provider: settings.provider, model: settings.model };
-    }
-    const agents = serviceOf(this.ctx, "agents");
-    const current = agents?.get?.(session.id)?.model?.current?.();
-    if (typeof current?.provider === "string" && typeof current?.model === "string") {
-      return { provider: current.provider, model: current.model };
-    }
-    const fallback = serviceOf(this.ctx, "agentDefaultModel")?.currentSelection?.();
-    if (typeof fallback?.provider === "string" && typeof fallback?.model === "string") {
-      return { provider: fallback.provider, model: fallback.model };
-    }
-    throw new Error("no model route is available for the suggestion call");
-  }
-
-  /** 界面语言（只用来自解释提示词，不参与校验）。 @returns {string} */
-  localeName() {
-    const configured = typeof this.config.locale === "string" ? this.config.locale : "";
-    return configured === "" ? "auto" : configured;
-  }
-
-  /**
    * 当前设置：文件优先，1s 缓存。改文件即生效（不必重启宿主）。
    * 旧版本设置（v1 / v2）的迁移结果会在这里**写回一次**（之后不再写）。
    * @returns {Promise<any>}
@@ -1129,23 +1102,6 @@ export class NextStepService extends TypertRemoteService {
   }
 
   /**
-   * 取 live 会话。
-   * @param {string} sessionId
-   * @returns {any}
-   */
-  sessionOf(sessionId) {
-    if (typeof sessionId !== "string" || sessionId === "") {
-      throw new RemoteError("next-step/failed", "a session id is required");
-    }
-    const agent = serviceOf(this.ctx, "agents")?.get?.(sessionId);
-    if (agent?.session) return agent.session;
-    const sessions = serviceOf(this.ctx, "sessions");
-    const session = sessions?.get?.(sessionId) ?? sessions?.store?.get?.(sessionId);
-    if (session) return session;
-    throw new RemoteError("next-step/failed", `session "${sessionId}" is not open`);
-  }
-
-  /**
    * 取消该会话在途的生成（用户已经点了胶囊，或同一会话又要起一次新生成）。
    * 注意 `turn/start` **不**走这里：那条路径只 `supersede()`，让生成跑完变成 `shown:false` 候选。
    * @param {string} sessionId
@@ -1172,6 +1128,47 @@ export class NextStepService extends TypertRemoteService {
   warn(message, error) {
     const detail = error instanceof Error ? `: ${error.message}` : "";
     this.logger?.warn?.(`next-step: ${message}${detail}`);
+  }
+
+  /** 宿主能力快照：适配层需要的服务一次性解析，避免 ctx.get 散落各处。 @returns {any} */
+  hostServices() {
+    return {
+      agents: serviceOf(this.ctx, "agents"),
+      sessions: serviceOf(this.ctx, "sessions"),
+      agentDefaultModel: serviceOf(this.ctx, "agentDefaultModel"),
+    };
+  }
+
+  /**
+   * 取 live 会话。
+   * @param {string} sessionId
+   * @returns {any}
+   */
+  sessionOf(sessionId) {
+    if (typeof sessionId !== "string" || sessionId === "") {
+      throw new RemoteError("next-step/failed", "a session id is required");
+    }
+    const agent = serviceOf(this.ctx, "agents")?.get?.(sessionId);
+    if (agent?.session) return agent.session;
+    const sessions = serviceOf(this.ctx, "sessions");
+    const session = sessions?.get?.(sessionId) ?? sessions?.store?.get?.(sessionId);
+    if (session) return session;
+    throw new RemoteError("next-step/failed", `session "${sessionId}" is not open`);
+  }
+
+  /**
+   * 本次生成用的模型路由（设置优先，其次会话当前模型，最后宿主默认）。
+   * @param {any} session
+   * @param {any} settings
+   * @returns {{ provider: string, model: string }}
+   */
+  routeFor(session, settings) {
+    return routeFor(this.hostServices(), session, settings);
+  }
+
+  /** 界面语言（只用来解释提示词，不参与校验）。 @returns {string} */
+  localeName() {
+    return localeName(this.config ?? {});
   }
 
   // ---- Remote ------------------------------------------------------------
