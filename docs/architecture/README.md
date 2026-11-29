@@ -321,6 +321,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `ratchet-table-freshness.test.js`           | `tasks.md §2` 棘轮表写的行数必须与真实文件一致（过期即红，负向验证过）                                                              |
 | `audit-numbers-freshness.test.js`           | `audit-*.md`「一眼看数」表里的数字必须与仓库现状一致（源文件数取架构检查的输出、守卫/包内测试/概念/ADR/发布包各自现算）             |
 | `baseline-tightness.test.js`                | ARCH006 基线不许「松」：每个超限文件的行数余量 ≤ 25 行（负向验证过）；松动的额度会让棘轮失效                                        |
+| `audit-doc-linked.test.js`                  | 每篇 `docs/architecture/audit-*.md` 必须被 README 链接，且含「七条属性→证据」「仍未收口」两节（负向验证过）                         |
 | `gate-coverage.test.js`                     | 每个发布插件被 gate/冒烟/文档三处覆盖 + 桌面脚本支持 --require                                                                      |
 | `gate.test.js`                              | 单插件门禁的判定（真绿/假绿）                                                                                                       |
 | `guards-inventory.test.js`                  | 本清单与 `scripts/test/` 目录双向一致                                                                                               |

@@ -7858,3 +7858,32 @@ node --test scripts/test/baseline-tightness.test.js   # pass（负向验证过�
 node scripts/check-architecture.mjs                   # 通过（两处基线已收紧）
 pnpm verify                                           # 全绿（架构检查 625 文件）
 ```
+
+## 第 194 轮（2026-11-30）
+
+**目标**：给「验收审计」本身加一条守卫，防止它变成抽屉里的孤立文档。
+
+### 新守卫：`audit-doc-linked.test.js`
+
+两条要求：
+
+1. 每篇 `docs/architecture/audit-*.md` 都必须**从 README 链到**；
+2. 每篇必须含两个小节：「七条工程属性 → 证据」与「仍未收口」。
+
+为什么值得：审计文档是「治理到哪一步」的唯一结论页。它一旦没人链、或被删掉某节，结论就等于丢了——
+本仓库已经吃过一次这个亏（B-5 因为索引与任务池不同步被反复重新讨论）。
+
+负向验证：把 README 里指向审计的那一行删掉 → 立刻红（`没有被链接`）。
+
+### 顺带：审计数字守卫第二次生效
+
+新增守卫文件本身又是一个源文件（625 → 627），`audit-numbers-freshness` 立刻红，
+把审计表的数字同步（627 源文件 / 53 守卫 / 2,774 用例）后绿 —— 这正是它该做的事。
+
+### 验证
+
+```bash
+node --test scripts/test/audit-doc-linked.test.js    # pass（负向验证过）
+node --test scripts/test/audit-numbers-freshness.test.js  # pass
+pnpm verify                                          # 全绿（架构检查 627 文件）
+```
