@@ -74,3 +74,37 @@ test("服务类里没有零调用的方法（Remote 与生命周期钩子除外�
     `这些方法零调用（删掉，或加进本测试的 ALLOWED 并说明用途）：\n${dead.join("\n")}`,
   );
 });
+
+test("client 半的样式表里没有「只定义、从不使用」的键", () => {
+  // 与「死方法」同一类问题：样式键定义了没人用，行数白占着，而且会让读的人以为那段 UI 还在。
+  // projects/client.js 第 115 轮就清掉了 3 个（threadChip 13 行、chipMeta、detailHead）。
+  /** @type {string[]} */
+  const dead = [];
+  for (const pkg of readdirSync(join(root, "packages"))) {
+    /** @type {string} */
+    let source;
+    try {
+      source = readFileSync(join(root, "packages", pkg, "lib", "client.js"), "utf8");
+    } catch {
+      continue;
+    }
+    const match = /(?:var|const|let) styles = \{/u.exec(source);
+    if (!match) continue;
+    const start = match.index + match[0].length;
+    let depth = 1;
+    let index = start;
+    while (index < source.length && depth > 0) {
+      if (source[index] === "{") depth += 1;
+      else if (source[index] === "}") depth -= 1;
+      index += 1;
+    }
+    const body = source.slice(start, index - 1);
+    for (const key of [...body.matchAll(/(?:^|\n)\s{2,}([A-Za-z0-9_$-]+):\s*\{/gu)].map(
+      (item) => item[1],
+    )) {
+      const refs = (source.match(new RegExp(`\\b${key}\\b`, "gu")) ?? []).length;
+      if (refs <= 1) dead.push(`${pkg}/client.js: styles.${key}`);
+    }
+  }
+  assert.deepEqual(dead, [], `这些样式键只定义、没人用（删掉能省行数）：${dead.join(", ")}`);
+});
