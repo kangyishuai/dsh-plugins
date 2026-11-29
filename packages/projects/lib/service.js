@@ -25,6 +25,7 @@ import { createAutoRetryScheduler, shouldAutoRetry } from "./auto-retry.js";
 import { buildFixTask, errorSignature, shouldContinueFix } from "./autofix.js";
 import { pickRepoRoot } from "./autopr.js";
 import { autoResolveDaysOf, planAutoResolve } from "./autoresolve.js";
+import { createBranchCleanup } from "./branch-cleanup.js";
 import {
   checkStepBudget,
   checkThreadBudget,
@@ -95,7 +96,7 @@ import {
   shouldPollProject,
 } from "./pr-poll.js";
 import { INSTRUCTION_CHAR_LIMIT, listMemoryFiles, readProjectFiles } from "./project-files.js";
-import { buildPurgeManifest, DEFAULT_RETENTION_DAYS, selectExpired } from "./purge.js";
+import { createProjectTrash } from "./project-trash.js";
 import {
   DEFAULT_REMINDER_MODE,
   markCancelled,
@@ -135,7 +136,7 @@ import {
   reconcileHostSchedules,
 } from "./schedules.js";
 import { sessionForProjectDir } from "./session-scope.js";
-import { APPROVAL_CLAIM_TTL_MS, isSafeRecordKey, localDateKey, ProjectStore } from "./store.js";
+import { APPROVAL_CLAIM_TTL_MS, localDateKey, ProjectStore } from "./store.js";
 import {
   MANAGED_BEGIN,
   mergeManagedBlock,
@@ -144,7 +145,7 @@ import {
 } from "./template.js";
 import { createIsolatedThread, reclaimThreadWorktree, reconcileWorktrees } from "./thread.js";
 import { REQUESTABLE_ACTIONS } from "./tools.js";
-import { impactOf, TRASH_DIR, trashDirFor, trashProjectIdOf } from "./trash.js";
+import { impactOf, TRASH_DIR, trashDirFor } from "./trash.js";
 import {
   buildEnvelope,
   createInjectionGuard,
@@ -152,7 +153,6 @@ import {
   pendingWakes,
   shouldRecordWakeSkip,
 } from "./wake.js";
-import { planDeleteBranch, shouldDeleteBranch } from "./worktree.js";
 import {
   createPrCore,
   selectModelParams,
@@ -321,6 +321,21 @@ export class ProjectsService extends TypertRemoteService {
       },
       runGit: (args, cwd) => runGit(args, cwd),
       runGh: (args, cwd) => runGh(args, cwd),
+    });
+
+    // 分支/worktree 清理（破坏性判定密集，见 lib/branch-cleanup.js）。
+    this.branchCleanup = createBranchCleanup({
+      getStore: () => this.requireStore(),
+      liveSessionFacts: (force, sessionIds) => this.liveSessionFacts(force, sessionIds),
+      isThreadBusy: (thread, states, sessionId) => this.threadBusy(thread, states, sessionId),
+      runGit: (args, cwd) => runGit(args, cwd),
+    });
+
+    // 项目回收站（看/清单条/还原/按保留期清理，ADR 0002 的落地形态；见 lib/project-trash.js）。
+    this.projectTrash = createProjectTrash({
+      getStore: () => this.requireStore(),
+      dataRoot: this.dataRoot,
+      sizeOf: (target) => this.sizeOf(target),
     });
 
     // 库视图（文件面 / 产物面 / 记忆面）是纯读模型，含取数预算；实现在 lib/library-view.js。
@@ -1991,6 +2006,46 @@ export class ProjectsService extends TypertRemoteService {
   }
 
   /**
+   * 分支/worktree 清理（默认 dry-run；真删要 confirm，见 lib/branch-cleanup.js）。
+   * @param {string} projectId @param {any} [options]
+   */
+  async cleanupBranches(projectId, options) {
+    return this.branchCleanup.cleanupBranches(projectId, options);
+  }
+
+  /**
+   * 回收站里的项目（能删就要能看）。
+   * @returns {{ entries: any[] }}
+   */
+  listTrash() {
+    return this.projectTrash.listTrash();
+  }
+
+  /**
+   * 清掉回收站里的**单条**记录（与 purgeTrash 不同：这个不受保留期限制）。
+   * @param {any} [options]
+   */
+  deleteTrashEntry(options) {
+    return this.projectTrash.deleteTrashEntry(options);
+  }
+
+  /**
+   * 从回收站还原一个项目。
+   * @param {string} entryId
+   */
+  restoreTrash(entryId) {
+    return this.projectTrash.restoreTrash(entryId);
+  }
+
+  /**
+   * 回收站保留期清理（默认 dry-run；真删要 confirm 且开关打开）。
+   * @param {any} [options]
+   */
+  purgeTrash(options) {
+    return this.projectTrash.purgeTrash(options);
+  }
+
+  /**
    * 库视图：文件面 / 产物面 / 记忆面（只读；取数预算与降级逻辑见 lib/library-view.js）。
    * @param {string} projectId
    */
@@ -2622,79 +2677,6 @@ export class ProjectsService extends TypertRemoteService {
   }
 
   /**
-   * 回收站里有哪些项目（规格 §7.5 行 4a 的可恢复性：**能删就要能看、能还原**）。
-   * 直接扫数据根下的 `trash/`，每个子目录读 manifest.json。
-   */
-  listTrash() {
-    const root = join(this.dataRoot, TRASH_DIR);
-    if (!existsSync(root)) return { entries: [] };
-    /** @type {any[]} */
-    const entries = [];
-    for (const name of readdirSync(root)) {
-      const dir = join(root, name);
-      const manifestPath = join(dir, "manifest.json");
-      if (!existsSync(manifestPath)) continue;
-      try {
-        const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-        const deletedAt = Date.parse(String(manifest?.deletedAt ?? "")) || 0;
-        const project = manifest?.project ?? {};
-        entries.push({
-          entryId: name,
-          projectId: String(project.id ?? ""),
-          name: String(project.name ?? "(未命名)"),
-          deletedAt,
-          threadCount: Array.isArray(manifest?.threads) ? manifest.threads.length : 0,
-          sizeBytes: this.sizeOf(dir),
-          restorable: String(project.id ?? "") !== "",
-        });
-      } catch {
-        // 认不出的条目保留在列表里并标不可恢复，绝不静默忽略（约定 1）
-        entries.push({
-          entryId: name,
-          projectId: "",
-          name,
-          deletedAt: 0,
-          threadCount: 0,
-          sizeBytes: 0,
-          restorable: false,
-        });
-      }
-    }
-    entries.sort((a, b) => b.deletedAt - a.deletedAt);
-    return { entries };
-  }
-
-  /**
-   * 彻底删除**一个**回收站条目（不可恢复）。ADR 0002：必须显式 confirm，并写审计。
-   * 与 purgeTrash 的区别：那个只清「超过保留期」的，这个是用户主动清"刚删错又不想留"的。
-   * @param {{ entryId?: string, confirm?: boolean }} [options]
-   */
-  deleteTrashEntry(options) {
-    const input = options ?? {};
-    const entryId = String(input.entryId ?? "");
-    if (
-      !/^[A-Za-z0-9_.-]+$/u.test(entryId) ||
-      entryId === "." ||
-      entryId === ".." ||
-      entryId.includes("..")
-    ) {
-      throw new Error("projects: invalid trash entry");
-    }
-    const dir = join(this.dataRoot, TRASH_DIR, entryId);
-    if (!existsSync(dir)) throw new Error(`projects: trash entry not found ${entryId}`);
-    if (input.confirm !== true) {
-      // 不确认时只报影响面，不动手（与 purgeTrash 的 dry-run 同款语义）
-      return { ok: false, reason: "confirm-required", entryId, bytes: this.sizeOf(dir) };
-    }
-    const bytes = this.sizeOf(dir);
-    rmSync(dir, { recursive: true, force: true });
-    const store = this.requireStore();
-    store.appendAudit({ action: "trash/entry-deleted", entryId, bytes });
-    store.save();
-    return { ok: true, entryId, bytes };
-  }
-
-  /**
    * 清空回收站（不可恢复）。ADR 0002：必须显式 confirm，并写审计。
    * @param {{ confirm?: boolean }} [options]
    */
@@ -2712,342 +2694,6 @@ export class ProjectsService extends TypertRemoteService {
     store.appendAudit({ action: "trash/emptied", count: names.length, bytes });
     store.save();
     return { ok: true, count: names.length, bytes };
-  }
-
-  /**
-   * 从回收站恢复一个项目（把 manifest 里的元数据放回仓储，内容目录搬回去）。
-   * @param {string} entryId 回收站子目录名（不接受路径分隔符）
-   */
-  restoreTrash(entryId) {
-    const store = this.requireStore();
-    const id = String(entryId ?? "");
-    if (!/^[A-Za-z0-9_.-]+$/u.test(id) || id.includes("..")) {
-      throw new Error("projects: invalid trash entry");
-    }
-    const dir = join(this.dataRoot, TRASH_DIR, id);
-    const manifestPath = join(dir, "manifest.json");
-    if (!existsSync(manifestPath)) throw new Error(`projects: trash entry not found ${id}`);
-    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-    const project = manifest?.project;
-    if (!project?.id) throw new Error("projects: trash manifest has no project");
-    // AUD-PROJ-11：manifest 是**回收站里的文件**，可能被本地改坏/改过。它里面的 project.id
-    // 会被拼进 `<dataRoot>/<id>` 与 `<dataRoot>/workspaces/<id>` 做 rename 目标：
-    // 以前只校验回收站**目录名**，manifest 里改成 `../../x` 就能把内容搬出数据根。
-    // 与 store.load 同口径（isSafeRecordKey）再拒一次，纵深防御。
-    if (!isSafeRecordKey(String(project.id))) {
-      store.appendAudit({
-        action: "project/restore-refused",
-        entryId: id,
-        reason: "unsafe-project-id",
-      });
-      store.save();
-      throw new Error("projects: trash manifest has an unsafe project id");
-    }
-
-    // 同一 sessionId 可能已被挂到别的项目：恢复时不能静默覆盖那条线程（复审 P2）。
-    const restoredThreads = (Array.isArray(manifest.threads) ? manifest.threads : []).filter(
-      (/** @type {any} */ thread) => {
-        const sessionId = String(thread?.sessionId ?? "");
-        if (sessionId === "") return false;
-        const current = store.state?.threads?.[sessionId];
-        return !current || String(current.projectId ?? "") === String(project.id);
-      },
-    );
-    const skippedThreads =
-      (Array.isArray(manifest.threads) ? manifest.threads : []).length - restoredThreads.length;
-    const restored = store.restoreProject({
-      project,
-      threads: restoredThreads,
-      usage: manifest?.usage ?? null,
-    });
-    // 内容目录与 workspace 都搬回原位（失败则报错，元数据已恢复但数据留在回收站，可再试）
-    const restoreDir = (
-      /** @type {string} */ name,
-      /** @type {string} */ target,
-      /** @type {string} */ label,
-    ) => {
-      const source = join(dir, name);
-      if (!existsSync(source)) return;
-      try {
-        mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-        renameSync(source, target);
-      } catch (error) {
-        store.appendAudit({
-          action: "project/restore-content-failed",
-          projectId: project.id,
-          reason: `${label}: ${String(/** @type {any} */ (error)?.message ?? error)}`.slice(0, 160),
-        });
-        store.save();
-        throw new Error(
-          `projects: ${label} restore failed (${String(/** @type {any} */ (error)?.message ?? error)})`,
-        );
-      }
-    };
-    restoreDir("content", join(this.dataRoot, String(project.id)), "content");
-    // 无目录项目的线程 cwd 在 dataRoot/workspaces/<id>：删除时搬进回收站，恢复必须搬回去
-    restoreDir("workspace", projectWorkspaceDir(this.dataRoot, project.id), "workspace");
-    rmSync(dir, { recursive: true, force: true });
-    store.appendAudit({
-      action: "project/restored",
-      projectId: project.id,
-      entryId: id,
-      threadCount: restored.threadCount,
-      ...(skippedThreads > 0 ? { skippedThreads } : {}),
-    });
-    store.save();
-    return {
-      ok: true,
-      projectId: project.id,
-      name: restored.project.name,
-      threadCount: restored.threadCount,
-    };
-  }
-
-  /**
-   * 分支生命周期清理（规格 §7.7.5）。三条判据全部满足才删，且只用 `git branch -d`。
-   * 默认 dry-run；真删需 `confirm: true`。worktree 默认**只报告不删**：
-   * 需要调用方显式 `removeWorktrees: true`，且确认里面没有任何（含 ignored）文件。
-   * @param {string} projectId
-   * @param {{ dryRun?: boolean, confirm?: boolean, removeWorktrees?: boolean }} [options]
-   */
-  async cleanupBranches(projectId, options) {
-    const store = this.requireStore();
-    const project = store.getProject(projectId);
-    if (!project) throw new Error(`projects: unknown project ${projectId}`);
-    const dryRun = options?.dryRun !== false;
-    // ADR 0002：真删必须显式 confirm。以前 worktree 移除只看 dryRun，没 confirm 也真删，
-    // 返回值却写 dryRun:true（复审 P1：契约与审计都不成立）。
-    const willDelete = dryRun === false && options?.confirm === true;
-    const repoRoot = Array.isArray(project.dirs) ? String(project.dirs[0] ?? "") : "";
-    /** @type {any[]} */
-    const candidates = [];
-    const threads = store.listThreads(projectId);
-    const live = await this.liveSessionFacts(
-      false,
-      threads.map((/** @type {any} */ thread) => String(thread.sessionId ?? "")).filter(Boolean),
-    );
-    for (const thread of threads) {
-      const branch = typeof thread.branch === "string" ? thread.branch : "";
-      if (branch === "") continue;
-      // 在跑/等你的线程：worktree 就是它的工作目录，删了会打断 agent（审查实测）
-      if (this.threadBusy(thread, live.states, String(thread?.sessionId ?? ""))) {
-        candidates.push({ branch, ok: false, reason: "thread-busy" });
-        continue;
-      }
-      // ① 必须是我们的分支且与记录一致
-      const ours = branch.startsWith("dsh/") && branch === thread.branch;
-      if (!ours) {
-        candidates.push({ branch, ok: false, reason: "branch-not-ours" });
-        continue;
-      }
-      if (repoRoot === "") {
-        candidates.push({ branch, ok: false, reason: "no-repo" });
-        continue;
-      }
-      const current = await runGit(["rev-parse", "--abbrev-ref", "HEAD"], repoRoot);
-      if (String(current.stdout ?? "").trim() === branch) {
-        candidates.push({ branch, ok: false, reason: "current-branch" });
-        continue;
-      }
-      // ② 合并结果：记录里有 mergedAt，或远端确实已合并到 HEAD
-      let merged = typeof thread.mergedAt === "string" && thread.mergedAt !== "";
-      if (!merged) {
-        const mergedIntoHead = await runGit(
-          ["merge-base", "--is-ancestor", branch, "HEAD"],
-          repoRoot,
-        );
-        merged = mergedIntoHead.code === 0;
-      }
-      // ③ 没有未推送提交
-      const unpushed = await runGit(
-        ["rev-list", "--count", branch, "--not", "--remotes"],
-        repoRoot,
-      );
-      const verdict = shouldDeleteBranch({
-        branch,
-        threadBranch: thread.branch,
-        merged,
-        unpushedCommits:
-          unpushed.code === 0 ? Number(String(unpushed.stdout).trim() || "0") : Number.NaN,
-      });
-      const worktree = typeof thread.worktree === "string" ? thread.worktree : "";
-      if (!verdict.ok) {
-        candidates.push({ branch, ok: false, reason: verdict.reason });
-        continue;
-      }
-      // ④ worktree 默认**保留**：git 的 status 干净不代表没有 ignored 文件（.env / 模型缓存），
-      // 删掉是不可逆的。只有调用方显式 removeWorktrees:true 且确认没有 ignored 文件才删。
-      if (worktree !== "") {
-        if (options?.removeWorktrees !== true) {
-          candidates.push({ branch, ok: false, reason: "worktree-kept" });
-          continue;
-        }
-        const status = await runGit(["status", "--porcelain", "--ignored"], worktree);
-        const dirty = status.code !== 0 || String(status.stdout ?? "").trim() !== "";
-        if (dirty) {
-          candidates.push({ branch, ok: false, reason: "worktree-not-empty" });
-          continue;
-        }
-        if (!willDelete) {
-          candidates.push({ branch, ok: false, reason: "confirm-required" });
-          continue;
-        }
-        const removed = await runGit(["worktree", "remove", worktree], repoRoot);
-        if (removed.code !== 0) {
-          candidates.push({ branch, ok: false, reason: "worktree-remove-failed" });
-          continue;
-        }
-        store.setThreadWorktree(thread.sessionId, { worktree: null });
-        store.appendAudit({
-          action: "worktree/removed",
-          projectId,
-          branch,
-          worktree,
-        });
-        store.save();
-      }
-      candidates.push({ branch, ok: verdict.ok, reason: verdict.reason });
-    }
-
-    if (dryRun || options?.confirm !== true) {
-      return { ok: true, dryRun: true, candidates, deleted: [] };
-    }
-
-    /** @type {string[]} */
-    const deleted = [];
-    for (const item of candidates) {
-      if (!item.ok) continue;
-      const removed = await runGit(planDeleteBranch(item.branch), repoRoot);
-      if (removed.code === 0) {
-        deleted.push(item.branch);
-        store.appendAudit({ action: "branch/deleted", projectId, branch: item.branch });
-      } else {
-        store.appendAudit({
-          action: "branch/kept",
-          projectId,
-          branch: item.branch,
-          reason: String(removed.stderr).split("\n")[0].slice(0, 160) || "delete-failed",
-        });
-      }
-    }
-    store.save();
-    return { ok: true, dryRun: false, candidates, deleted };
-  }
-
-  /**
-   * 回收站保留期清理（规格 §7.5 行 4c）。
-   * 三道硬前提：开关 `purgeAfterRetention` 打开、调用方显式确认、只处理**超保留期**的条目。
-   * 默认 dry-run：只报告「会删什么」，不真删。
-   * @param {{ dryRun?: boolean, confirm?: string, retentionDays?: number, projectId?: string }} [options]
-   * @returns {{ ok: boolean, reason?: string, eligible: any[], kept: number, purged: string[], manifestPath: string|null }}
-   */
-  purgeTrash(options) {
-    const store = this.requireStore();
-    const input = options ?? {};
-    const dryRun = input.dryRun !== false; // 省略时按 dry-run 处理，删东西必须是显式选择
-
-    /** @type {any[]} */
-    const entries = [];
-    const onlyProjectId = input.projectId ? String(input.projectId) : "";
-    const dir = this.trashRoot();
-    if (dir) {
-      /** @type {string[]} */
-      let names = [];
-      try {
-        names = readdirSync(dir, { withFileTypes: true })
-          .filter((entry) => entry.isDirectory())
-          .map((entry) => entry.name);
-      } catch {
-        names = [];
-      }
-      for (const name of names) {
-        // 目录名是 `<projectId>-<ISO 时间戳>`；projectId 不含 "-"（prj_xxx）
-        const projectId = trashProjectIdOf(name);
-        if (onlyProjectId !== "" && projectId !== onlyProjectId) continue;
-        const full = join(dir, name);
-        entries.push({ name, projectId, path: full, bytes: this.sizeOf(full) });
-      }
-    }
-    // 开关语义：按项目过滤时看该项目的开关；全局清理时"任一项目打开"即可（旧口径）
-    const projects = onlyProjectId
-      ? [store.getProject(onlyProjectId)].filter(Boolean)
-      : store.listProjects();
-
-    const retentionDays = Number.isFinite(input.retentionDays)
-      ? Number(input.retentionDays)
-      : DEFAULT_RETENTION_DAYS;
-    const { eligible, kept } = selectExpired(entries, { retentionDays });
-
-    if (dryRun) {
-      return { ok: true, eligible, kept, purged: [], manifestPath: null };
-    }
-
-    // 真删：开关 + 显式确认
-    const switchOn = projects.some(
-      (/** @type {any} */ project) => project?.policy?.danger?.purgeAfterRetention === true,
-    );
-    if (!switchOn) {
-      store.appendAudit({ action: "trash/purge-refused", reason: "switch-off" });
-      store.save();
-      return { ok: false, reason: "switch-off", eligible, kept, purged: [], manifestPath: null };
-    }
-    if (String(input.confirm ?? "").trim() !== "purge") {
-      store.appendAudit({ action: "trash/purge-refused", reason: "confirm-required" });
-      store.save();
-      return {
-        ok: false,
-        reason: "confirm-required",
-        eligible,
-        kept,
-        purged: [],
-        manifestPath: null,
-      };
-    }
-
-    // ② 执行前生成可恢复清单
-    const purgedAt = new Date().toISOString();
-    const manifest = buildPurgeManifest({ purgedAt, retentionDays, entries: eligible });
-    const manifestPath = join(
-      this.dataRoot,
-      "trash",
-      `purge-${purgedAt.replace(/[:.]/gu, "-")}.md`,
-    );
-    try {
-      mkdirSync(join(this.dataRoot, "trash"), { recursive: true });
-      writeFileSync(manifestPath, manifest, { mode: 0o600 });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      store.appendAudit({ action: "trash/purge-refused", reason: `manifest-failed: ${message}` });
-      store.save();
-      return {
-        ok: false,
-        reason: "manifest-failed",
-        eligible,
-        kept,
-        purged: [],
-        manifestPath: null,
-      };
-    }
-
-    const purged = [];
-    for (const entry of eligible) {
-      try {
-        rmSync(entry.path, { recursive: true, force: true });
-        purged.push(entry.name);
-      } catch {
-        /* 单个失败不影响其它；下面审计里会体现数量差异 */
-      }
-    }
-    store.appendAudit({
-      action: "trash/purged",
-      count: purged.length,
-      eligible: eligible.length,
-      kept,
-      retentionDays,
-      manifestPath,
-    });
-    store.save();
-    return { ok: true, eligible, kept, purged, manifestPath };
   }
 
   /** 回收站根目录（数据根下）。 @returns {string} */

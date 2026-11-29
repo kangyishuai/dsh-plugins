@@ -13,6 +13,10 @@ const clientSource = readFileSync(join(here, "..", "lib", "client.js"), "utf8");
 const prFlowSource = readFileSync(join(here, "..", "lib", "pr-flow.js"), "utf8");
 // 库视图（libraryView）也在 2026-11-29 抽成独立模块：守卫跟着实现走。
 const libraryViewSource = readFileSync(join(here, "..", "lib", "library-view.js"), "utf8");
+// 分支/worktree 清理也已抽成独立模块（2026-11-29）：守卫跟着实现走。
+const branchCleanupSource = readFileSync(join(here, "..", "lib", "branch-cleanup.js"), "utf8");
+// 项目回收站同样已抽成独立模块（2026-11-29）。
+const projectTrashSource = readFileSync(join(here, "..", "lib", "project-trash.js"), "utf8");
 
 /**
  * 截出某个方法体（从 `async name(` 起，到下一个顶层方法注释/方法定义前）。
@@ -101,9 +105,9 @@ describe("生命周期保护：在跑/等你的线程不许被回收/归档清�
     const reclaim = methodRegion(serviceSource, "reclaimThread");
     assert.match(reclaim, /threadBusy\(/u);
     assert.match(reclaim, /thread-busy/u);
-    const cleanupStart = serviceSource.indexOf("async cleanupBranches(");
-    assert.ok(cleanupStart >= 0);
-    const cleanup = serviceSource.slice(cleanupStart, cleanupStart + 6000);
+    const cleanupStart = branchCleanupSource.indexOf("async function cleanupBranches(");
+    assert.ok(cleanupStart >= 0, "cleanupBranches 现在在 lib/branch-cleanup.js");
+    const cleanup = branchCleanupSource.slice(cleanupStart, cleanupStart + 6000);
     assert.match(cleanup, /thread-busy/u);
   });
 
@@ -115,9 +119,9 @@ describe("生命周期保护：在跑/等你的线程不许被回收/归档清�
   });
 
   it("purgeTrash 枚举整个 trash 根（不是按现存项目过滤）", () => {
-    const start = serviceSource.indexOf("  purgeTrash(");
-    assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 5000);
+    const start = projectTrashSource.indexOf("  function purgeTrash(");
+    assert.ok(start >= 0, "purgeTrash 现在在 lib/project-trash.js");
+    const region = projectTrashSource.slice(start, start + 5000);
     assert.match(region, /trashProjectIdOf\(/u);
     assert.doesNotMatch(region, /names\.startsWith/u);
   });
@@ -408,9 +412,9 @@ describe("第二轮独立复审修复（P0/P1）", () => {
   });
 
   it("回收站条目拒绝 '.'（join 后就是回收站根）", () => {
-    const start = serviceSource.indexOf("  deleteTrashEntry(");
-    assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 900);
+    const start = projectTrashSource.indexOf("  function deleteTrashEntry(");
+    assert.ok(start >= 0, "deleteTrashEntry 现在在 lib/project-trash.js");
+    const region = projectTrashSource.slice(start, start + 900);
     assert.match(region, /entryId === "\."/u);
   });
 
@@ -453,17 +457,18 @@ describe("第 3 轮复审 P0/P1 守卫", () => {
   });
 
   it("restoreTrash 把 workspace 搬回去（不是只恢复 content）", () => {
-    const start = serviceSource.indexOf("  restoreTrash(");
+    const start = projectTrashSource.indexOf("  function restoreTrash(");
     assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 4200);
+    assert.ok(start >= 0, "restoreTrash 现在在 lib/project-trash.js");
+    const region = projectTrashSource.slice(start, start + 4200);
     assert.match(region, /restoreDir\("workspace"/u);
     assert.match(region, /workspaces/u);
   });
 
   it("cleanupBranches 删 worktree 需要 confirm 并写 worktree/removed 审计", () => {
-    const start = serviceSource.indexOf("  async cleanupBranches(");
-    assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 8000);
+    const start = branchCleanupSource.indexOf("  async function cleanupBranches(");
+    assert.ok(start >= 0, "cleanupBranches 现在在 lib/branch-cleanup.js");
+    const region = branchCleanupSource.slice(start, start + 8000);
     assert.match(region, /const willDelete = dryRun === false && options\?\.confirm === true/u);
     assert.match(region, /action: "worktree\/removed"/u);
     assert.doesNotMatch(
@@ -559,7 +564,9 @@ describe("2026-11-28 审计：接线守卫（第二批）", () => {
   });
 
   it("AUD-PROJ-11：restoreTrash 校验 manifest 里的 project.id", () => {
-    const region = methodRegion(serviceSource, "restoreTrash");
+    const startRestore = projectTrashSource.indexOf("  function restoreTrash(");
+    assert.ok(startRestore >= 0, "restoreTrash 现在在 lib/project-trash.js");
+    const region = projectTrashSource.slice(startRestore);
     assert.match(region, /isSafeRecordKey\(/u);
     assert.match(region, /unsafe project id/u);
   });
