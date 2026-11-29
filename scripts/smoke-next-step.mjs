@@ -38,7 +38,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, zstdDecompressSync } from "node:zlib";
-import { NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
+import { NOTICE_DISMISS_SOURCE, PURGE_LOOPBACK_COOKIES_SOURCE } from "./lib/browser-helpers.mjs";
 import {
   reclaimTimedOutTaskSpace,
   reportBrowserFailureHint,
@@ -300,28 +300,7 @@ const describeCards = (cards) => JSON.stringify((cards || []).map((c) => ({ turn
 // ego-browser 的 profile 会跨任务累积每个临时宿主的 dsh-auth cookie；请求头超限会返回 HTTP 431，
 // 而 Chromium 统一报成 net::ERR_HTTP_RESPONSE_CODE_FAILURE（看起来像「页面挂了」）。
 // 绝不能清空整个浏览器（那是用户真实 profile），只删 host 是 loopback 的 cookie。
-const purgeLoopbackCookies = async () => {
-  try {
-    await page.cdp("Network.enable");
-    const all = await page.cdp("Network.getAllCookies");
-    const cookies = Array.isArray(all) ? all : all?.cookies ?? [];
-    const loopback = cookies.filter((c) => {
-      const domain = String(c.domain || "").replace(/^./u, "");
-      return domain === "127.0.0.1" || domain === "localhost" || domain === "[::1]";
-    });
-    for (const cookie of loopback) {
-      await page.cdp("Network.deleteCookies", {
-        name: cookie.name,
-        domain: cookie.domain,
-        path: cookie.path || "/",
-      }).catch(() => {});
-    }
-    return { removed: loopback.length, total: cookies.length };
-  } catch (_error) {
-    return { removed: 0, total: 0 };
-  }
-};
-const cookieScope = await purgeLoopbackCookies();
+${PURGE_LOOPBACK_COOKIES_SOURCE}const cookieScope = await purgeLoopbackCookies();
 console.log("SMOKE_COOKIES " + JSON.stringify(cookieScope));
 await page.goto(${JSON.stringify(url)});
 await page.waitForTimeout(5000);
