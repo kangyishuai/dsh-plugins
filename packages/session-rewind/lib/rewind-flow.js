@@ -214,6 +214,9 @@ export function createRewindFlow(deps) {
       };
       try {
         await store.appendAudit({
+          // `action` 是审计面的**必填**字段：客户端按它给时间线分类，缺了就只能退化成按 mode 猜
+          //（历史上这里漏了，导致「取消中的回溯」在时间线上看起来像一次普通对话回溯）。
+          action: "rewind",
           id: auditId,
           sessionId,
           time: Date.now(),

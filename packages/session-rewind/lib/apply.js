@@ -278,6 +278,8 @@ export function createApply(input) {
     try {
       if (auditRequest !== undefined && auditRequest !== false) {
         await appendAudit({
+          // 与 rewind-flow 同一条动作（`action` 是审计面必填，缺了客户端无法分类）。
+          action: "rewind",
           version: 1,
           id: auditId,
           time: now(),
