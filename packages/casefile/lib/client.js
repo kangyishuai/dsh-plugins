@@ -901,8 +901,8 @@ window.__ModuleLoader__.load({
     /**
      * 等待登录横幅：轮询 host 的 accessState。
      * 只在"正在等"时出现，不阻塞任何操作——这是提醒，不是模态框。
+     * @param {{ api: any, t: any }} props
      */
-    /** @param {{ api: any, t: any }} props */
     function LoginWaitOverlay(props) {
       var ctx = props.api.ctx;
       var t = props.t;
