@@ -1872,3 +1872,50 @@ pnpm verify                                             # 全绿
 - **client 半其它类别扫描**（`data-*` 锚点拼法 / i18n 兜底 / 样式常量）。
 - **casefile 剩余 CRUD**（970 行、34 个薄方法）：按模型对象再拆的意义已不大，除非出现新的跨域依赖。
 - **审计剩余**：N1 的 eligibility 模块合并（需先确认 ADR 0013 的闸门顺序约束）。
+
+## 第 45 轮（2026-11-29）
+
+**目标**：先做一次**否决审计**（N1），再收 T2 的最后一处真重复。
+
+### N1（next-step 的 6 个 eligibility 模块合并）→ **否决**
+
+审计原话是「6 个模块都在做出卡资格判定，应合并」。逐条读代码后的结论：**不该合并**。
+
+- **闸门顺序已经只有一个家**：`lib/gates.js` 的 `cheapSkipReason()` 里就是那 9 条有序判定
+  （disabled / paused / no-context / queued / duplicate / budget / turn-error / short-answer），
+  每条的 reason 都在这里定；阈值则委派给各自的权威（`QUEUED_MESSAGE_LIMIT` 在 `queue-gate.js`、
+  `MIN_CONTEXT_CHARS` 在 `prompt.js`）。**没有分散在各处的顺序需要收拢**。
+- **其余模块不是资格判定**：`scheme.js` 是版本位与档位、`inflight.js` 是**有状态的**在途登记簿、
+  `generation-budget.js` 是 token 预算与恢复摘要、`build-info.js` 是构建身份、`projection.js` 是会话投影。
+  把它们并成一个「eligibility」模块只会得到一个名字好听、内部互不相干的浅模块——
+  正是本轮要消除的东西。
+- 记录为**否决**（与第 20 轮「3 处 timing 构造可合并」同类）：判断标准是「删掉这层抽象，
+  复杂性是会消失还是扩散」，这里是**扩散**。
+
+### T2 收尾：`gate` / `gate-all` 的 `run` 逐字节重复 → 抽
+
+- `scripts/gate.mjs` 与 `scripts/gate-all.mjs` 各有一份**逐字节相同**的 `run(args)`
+  （spawn + 边跑边转发 + `code ?? 1` 归一）。新增 **`scripts/lib/pnpm-run.mjs`（36 行）**，
+  两个脚本改为 `runPnpm(args, { cwd: REPO })`。
+- 注释里写明它决定的其实是两件事：**输出是否实时可见**（长时间构建时用户要看到进度）、
+  **signal 结束时 `code` 为 null 也要算失败**。
+- `publish.mjs` 的同名 `run` 语义不同（`spawnSync` + 失败即抛），**不合并**。
+
+### 验证
+
+```bash
+node --test scripts/test/*.test.js   # 199 pass
+pnpm verify                           # 全绿
+```
+
+### 学到的 / 坑
+
+- **删函数要连它的 JSDoc 一起删**：抽走 `run` 时只删了函数体，`@param args` 的文档留在
+  `connect()` 上方变成孤儿，ARCH015 当场报出——这是这条规则第 N 次抓到同类问题。
+- **否决也是产出**：把「为什么不该合并」写进进度文件，比合并出一个讨好审计的浅模块更有价值；
+  下次有人再提同样建议时，有据可查。
+
+### 下一步
+
+- **client 半其它类别扫描**（`data-*` 锚点拼法 / i18n 兜底 / 样式常量）。
+- **task pool 复核**：40+ 轮的条目状态需要收敛一次（已完成/已否决/待确认）。
