@@ -5045,3 +5045,39 @@ client 行数缓慢下降（−15）全部来自两处删除：样式死键（�
 pnpm report:tests              # 合计 286 文件 / 2,699 用例
 pnpm verify                    # 全绿（架构检查 579 文件）
 ```
+
+## 第 121 轮（2026-11-29）
+
+**目标**：把 `docs/plugin-conventions.md` §7.7.5「跨半手抄的常量必须有对照测试」变成机检。
+
+### 现状：4 处手抄常量，4 个包里都已有 parity 测试
+
+扫「同名全大写常量同时出现在 `lib/client.js` 与该包其它 lib 文件」：
+
+| 包             | 手抄常量                   | 已有对照测试                        |
+| -------------- | -------------------------- | ----------------------------------- |
+| advisor        | `COMMAND_NAME`             | `client-constant-parity.test.js` ✅ |
+| btw            | `TOKEN_UNITS`              | `format-parity.test.js` ✅          |
+| projects       | `DANGER_KEYS` / `PR_TIERS` | `client-constant-parity.test.js` ✅ |
+| session-delete | `BATCH_CHUNK`              | `client-constant-parity.test.js` ✅ |
+
+**当前全部达标**，但这条约定此前只有文档、没有守卫：新增一个手抄常量时没人会记得补测试。
+
+### 新增 `scripts/test/cross-half-constants.test.js`
+
+判定：常量同时出现在 client 与该包 host 侧 = 手抄；该包必须有一个名字含 `parity` 的测试文件，
+且里面**提到这个常量**。负向验证：给 session-delete 两侧各加一个 `ZZZ_PROBE_LIMIT`
+→ 立刻报「是跨半手抄常量，但 test/_parity_ 里没有它的对照断言」。
+
+### 一个操作事故（记录在案）
+
+恢复探针时我写了 `open(p,"w").write(open(p).read()...)` —— Python 先打开 `w` 把文件截断，
+再读就是空串，**直接把 `batch.js` 和 `client.js` 清空了**。靠 `git checkout --` 恢复。
+教训：**「读-改-写」永远不要在同一条表达式里嵌套**，先读入变量再写。
+
+### 验证
+
+```bash
+node --test scripts/test/cross-half-constants.test.js   # 1 pass（负向验证过）
+pnpm verify                                             # 全绿（架构检查 580 文件）
+```
