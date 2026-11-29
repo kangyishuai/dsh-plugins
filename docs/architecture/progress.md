@@ -1031,3 +1031,44 @@ pnpm verify                                     # 全绿
   是下一批；`automation supervisor`（5 条生命周期）需要整块搬。
 - **C7**：清理 ~15 处堆叠 JSDoc。
 - **T12**：~20 处固定 sleep。
+
+## 第 24 轮（2026-11-29）
+
+**目标**：C7 —— 堆叠 JSDoc 清理。这类问题比行数更伤人：**文档说 A、代码是 B**。
+
+### 扫描结果
+
+全仓（lib + scripts，client 半除外）共 **29 处**「一段注释结束紧接另一段注释开始」：
+`projects/service.js` 15 处，其余 7 个文件 14 处（store.js 5、casefile 4、pr-flow 1、session-delete 1、
+session-rewind 1……）。
+
+### 三类成因与处理
+
+| 类型                                    | 例子                                                                                                                | 处理                    |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| **真孤儿**（方法已搬走/改名，doc 留下） | `保存自定义视图` 的文档同时挂在 `setVisibleViews` 与 `addView` 上；`restoredSnapshotOf` 的 doc 在第 10 轮搬走后留下 | 删除（真 doc 在方法处） |
+| **「叙事 + 签名」两段式**               | `runGit` / `runGh` / `declareRemote` / `liveSessionFacts` / `createMarkerMessageInput`                              | 合并成一段              |
+| **params-only 孤儿**                    | 只有 `@param` 没有叙事，且下一个方法已有完整 doc                                                                    | 删除                    |
+
+顺带把两条**真约束**并入正确的 doc：
+- 「不能用 `#` 私有方法」→ 类注释（Cordis 把 service 包成 Proxy，私有方法经代理调用会抛）；
+- 「`gh` 必须能传 cwd」+「argv 里不含 gh 本身」→ `runGh` 的一段文档。
+
+### 结果
+
+- 全仓堆叠 JSDoc：**29 → 0**
+- `projects/service.js` 6793 → 6726 行
+- 相关包测试：projects 848 / casefile 300 / session-delete 154 / session-rewind 319，全绿
+
+### 学到的 / 坑
+
+- **机械剪切方法一定会留下上一个方法的 doc**：第 22/23 轮我把 `openPr`/`mergePr`/`libraryView` 切出去时，
+  就把 `保存自定义视图` 的 doc 带进了 `pr-flow.js`。剪切脚本应该同时检查「剪切点前后是否是 doc 边界」。
+- 「文档说 A、代码是 B」比「没有文档」危害更大——它让读者对代码的信任整体打折。这类清理值得单独一轮，
+  而且可以**机器检测**（`*/` 紧接 `/**`），建议后续把它做成 ARCH 规则。
+
+### 下一步
+
+- **把「堆叠 JSDoc」做成机器检查**（ARCH015）：`*/` 后紧跟 `/**` 即报错，防止再长回来。
+- **projects `service.js` 继续**：`cleanupBranches` / 回收站两方法。
+- **T12**：~20 处固定 sleep。
