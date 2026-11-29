@@ -176,20 +176,29 @@ export class AdvisorService extends TypertRemoteService {
     this.settingsCache = { at: 0, value: null };
     /** 每会话回合序号（工具路径拿不到 turn，自己数）。 @type {Map<string, number>} */
     this.turnOf = new Map();
-    /** 在途征询（cancel 用）。 @type {Map<string, AbortController>} */
-    this.inflight = new Map();
-    /** 去重表（被动投递用：shadow / post-answer）。 @type {Map<string, number>} */
-    this.seen = new Map();
-    /** 每会话最近一次被动投递所在的回合（免疫窗口用）。 @type {Map<string, number>} */
-    this.lastDeliveryTurn = new Map();
-    /** 最近一次结果（status / 工具卡 / 诊断）。 @type {any} */
-    this.lastResult = null;
-    /** 每会话已投递的建议条数（sessionCap 用）。 @type {Map<string, number>} */
-    this.delivered = new Map();
-    /** 每会话最近一次「为什么没征询」。 @type {Map<string, string>} */
-    this.lastSkip = new Map();
-    /** @type {{ calls: number, failures: number, skipped: number, shadow: number }} */
-    this.counters = { calls: 0, failures: 0, skipped: 0, shadow: 0 };
+    /**
+     * 征询流程的**可变状态**（一次征询里被读写的全部字段）。
+     *
+     * 为什么收成一个容器：这些字段原本是 service 的 7 个独立字段，`runAdvisor`（557 行）里
+     * 要读写它们、并且 `lastResult` / `seen` 会被**整体重新赋值**。收成一个对象后，
+     * 征询流程可以整体搬进 host-free 模块（只拿到这一个引用），而不需要 7 个 getter/setter 桥。
+     */
+    this.adviceState = {
+      /** 在途征询（cancel 用）。 @type {Map<string, AbortController>} */
+      inflight: new Map(),
+      /** 去重表（被动投递用：shadow / post-answer）。 @type {Map<string, number>} */
+      seen: /** @type {Map<string, number>} */ (new Map()),
+      /** 每会话最近一次被动投递所在的回合（免疫窗口用）。 @type {Map<string, number>} */
+      lastDeliveryTurn: new Map(),
+      /** 最近一次结果（status / 工具卡 / 诊断）。 @type {any} */
+      lastResult: /** @type {any} */ (null),
+      /** 每会话已投递的建议条数（sessionCap 用）。 @type {Map<string, number>} */
+      delivered: new Map(),
+      /** 每会话最近一次「为什么没征询」。 @type {Map<string, string>} */
+      lastSkip: new Map(),
+      /** @type {{ calls: number, failures: number, skipped: number, shadow: number }} */
+      counters: { calls: 0, failures: 0, skipped: 0, shadow: 0 },
+    };
 
     this.installTool();
     this.installCommand();
@@ -393,8 +402,8 @@ export class AdvisorService extends TypertRemoteService {
      * @param {string} reason @param {string} [code]
      */
     const skip = (reason, code = "skipped") => {
-      if (sessionId !== "") this.lastSkip.set(sessionId, reason);
-      this.counters.skipped += 1;
+      if (sessionId !== "") this.adviceState.lastSkip.set(sessionId, reason);
+      this.adviceState.counters.skipped += 1;
       const exposed = exposeSkip({ trigger, code, reason });
       return {
         status: "skipped",
@@ -487,7 +496,7 @@ export class AdvisorService extends TypertRemoteService {
 
     const budget = checkBudget({ settings, counters, now, estimatedCostUsd: estimatedCost });
     if (!budget.ok) {
-      this.counters.skipped += 1;
+      this.adviceState.counters.skipped += 1;
       // 拒绝可能来自「已花完」也可能是「这一笔会顶到」：后者报 used < limit，不能再说
       // 「今日预算已用完」（复审 F4 —— 否则用户看到 $0.01/$0.10 会以为账本错了）。
       /** @type {string} */
@@ -508,7 +517,7 @@ export class AdvisorService extends TypertRemoteService {
       } else {
         reason = `本小时已达上限（${budget.used}/${budget.limit}）`;
       }
-      if (sessionId !== "") this.lastSkip.set(sessionId, reason);
+      if (sessionId !== "") this.adviceState.lastSkip.set(sessionId, reason);
       return {
         status: "skipped",
         code: "budget_exhausted",
@@ -537,8 +546,8 @@ export class AdvisorService extends TypertRemoteService {
                 poolCheck.estimatedCostUsd,
                 4,
               )}），已取消发送`;
-      if (sessionId !== "") this.lastSkip.set(sessionId, reason);
-      this.counters.skipped += 1;
+      if (sessionId !== "") this.adviceState.lastSkip.set(sessionId, reason);
+      this.adviceState.counters.skipped += 1;
       return {
         status: "skipped",
         code: poolCheck.code,
@@ -555,7 +564,7 @@ export class AdvisorService extends TypertRemoteService {
     const trace = settings.tracePrompt === "preview" ? buildTracePreview(transcript.text) : null;
 
     const controller = new AbortController();
-    if (sessionId !== "") this.inflight.set(sessionId, controller);
+    if (sessionId !== "") this.adviceState.inflight.set(sessionId, controller);
     const signal =
       input.signal === undefined
         ? controller.signal
@@ -579,8 +588,8 @@ export class AdvisorService extends TypertRemoteService {
         logger: this.logger,
       });
     } finally {
-      if (sessionId !== "" && this.inflight.get(sessionId) === controller)
-        this.inflight.delete(sessionId);
+      if (sessionId !== "" && this.adviceState.inflight.get(sessionId) === controller)
+        this.adviceState.inflight.delete(sessionId);
     }
 
     /** @param {any} usage @returns {number} */
@@ -654,8 +663,8 @@ export class AdvisorService extends TypertRemoteService {
     };
 
     if (!call.ok) {
-      this.counters.failures += 1;
-      this.lastResult = baseResult;
+      this.adviceState.counters.failures += 1;
+      this.adviceState.lastResult = baseResult;
       await this.ledger.record({
         at: new Date().toISOString(),
         sessionId,
@@ -684,14 +693,14 @@ export class AdvisorService extends TypertRemoteService {
     const charge = async () => {
       this.ledger.noteCall(sessionId, { turn, costUsd, at: Date.now() });
       await this.pool.add({ calls: 1, costUsd });
-      this.counters.calls += 1;
+      this.adviceState.counters.calls += 1;
     };
 
     if (!parsed.ok) {
       await charge();
       const result = { ...baseResult, status: "unavailable", code: `advice_${parsed.reason}` };
-      this.counters.failures += 1;
-      this.lastResult = result;
+      this.adviceState.counters.failures += 1;
+      this.adviceState.lastResult = result;
       await this.ledger.record({
         at: new Date().toISOString(),
         sessionId,
@@ -769,7 +778,7 @@ export class AdvisorService extends TypertRemoteService {
     const passive = trigger === "shadow" || trigger === "post-answer";
     if (passive && advice.verdict === "reviewed" && !hollow) {
       const fingerprintId = fingerprint(advice.advice);
-      const lastTurn = this.lastDeliveryTurn.get(sessionId);
+      const lastTurn = this.adviceState.lastDeliveryTurn.get(sessionId);
       if (
         lastTurn !== undefined &&
         immuneActive({
@@ -778,8 +787,9 @@ export class AdvisorService extends TypertRemoteService {
           immuneTurns: settings.immuneTurns,
         })
       ) {
-        this.counters.skipped += 1;
-        if (sessionId !== "") this.lastSkip.set(sessionId, "免疫窗口内（上一条建议刚投递过）");
+        this.adviceState.counters.skipped += 1;
+        if (sessionId !== "")
+          this.adviceState.lastSkip.set(sessionId, "免疫窗口内（上一条建议刚投递过）");
         return {
           ...baseResult,
           status: "skipped",
@@ -788,11 +798,11 @@ export class AdvisorService extends TypertRemoteService {
         };
       }
       if (settings.dedupe === true) {
-        const remembered = rememberFingerprint(this.seen, fingerprintId, Date.now());
-        this.seen = remembered.table;
+        const remembered = rememberFingerprint(this.adviceState.seen, fingerprintId, Date.now());
+        this.adviceState.seen = remembered.table;
         if (remembered.duplicate) {
-          this.counters.skipped += 1;
-          if (sessionId !== "") this.lastSkip.set(sessionId, "重复建议（24h 内说过）");
+          this.adviceState.counters.skipped += 1;
+          if (sessionId !== "") this.adviceState.lastSkip.set(sessionId, "重复建议（24h 内说过）");
           return {
             ...baseResult,
             status: "skipped",
@@ -804,7 +814,7 @@ export class AdvisorService extends TypertRemoteService {
     }
 
     // 会话级投递上限：到顶后只放 blocker（长任务真出大事时仍然能说话）。
-    const delivered = this.delivered.get(sessionId) ?? 0;
+    const delivered = this.adviceState.delivered.get(sessionId) ?? 0;
     if (
       advice.verdict === "reviewed" &&
       !hollow &&
@@ -835,9 +845,9 @@ export class AdvisorService extends TypertRemoteService {
         code: "session_cap",
         reason: `本会话已投递 ${delivered} 条建议（上限 ${settings.sessionCap}），仅 blocker 会继续投递`,
       };
-      this.lastResult = capped;
-      if (sessionId !== "") this.lastSkip.set(sessionId, "已达会话投递上限");
-      this.counters.skipped += 1;
+      this.adviceState.lastResult = capped;
+      if (sessionId !== "") this.adviceState.lastSkip.set(sessionId, "已达会话投递上限");
+      this.adviceState.counters.skipped += 1;
       return capped;
     }
     const adviceId = `adv_${randomBytes(4).toString("hex")}`;
@@ -860,10 +870,10 @@ export class AdvisorService extends TypertRemoteService {
       },
       summary: summarizeAdvice(advice),
     };
-    this.lastResult = result;
+    this.adviceState.lastResult = result;
 
     // 决策日志：本回合确实征询了，记下结果（回合结束时消费，用来算征询率与采纳率）。
-    if (this.lastResult === result && result.status === "reviewed") {
+    if (this.adviceState.lastResult === result && result.status === "reviewed") {
       this.decisionTracker.noteAdvice(sessionId, {
         adviceId,
         severity: result.severity,
@@ -930,12 +940,15 @@ export class AdvisorService extends TypertRemoteService {
       ms: Date.now() - started,
     });
     if (result.status === "reviewed" && settings.sessionCap > 0 && sessionId !== "") {
-      this.delivered.set(sessionId, (this.delivered.get(sessionId) ?? 0) + 1);
+      this.adviceState.delivered.set(
+        sessionId,
+        (this.adviceState.delivered.get(sessionId) ?? 0) + 1,
+      );
     }
     if (result.status === "reviewed" && passive && sessionId !== "") {
-      this.lastDeliveryTurn.set(sessionId, turn);
+      this.adviceState.lastDeliveryTurn.set(sessionId, turn);
     }
-    if (trigger === "shadow") this.counters.shadow += 1;
+    if (trigger === "shadow") this.adviceState.counters.shadow += 1;
     return result;
   }
 
@@ -1069,7 +1082,7 @@ export class AdvisorService extends TypertRemoteService {
       return reply(result.status === "reviewed" ? "success" : "error", this.describeResult(result));
     }
     if (raw === "cancel") {
-      const controller = this.inflight.get(sessionId);
+      const controller = this.adviceState.inflight.get(sessionId);
       if (controller === undefined) return reply("error", "没有在途的顾问征询。");
       try {
         controller.abort(new Error("user cancelled"));
@@ -1156,8 +1169,8 @@ export class AdvisorService extends TypertRemoteService {
   async statusText(settings, sessionId) {
     const counters = this.ledger.counters(sessionId || "unknown");
     const totals = this.ledger.totals();
-    const last = this.lastResult;
-    const skip = sessionId === "" ? undefined : this.lastSkip.get(sessionId);
+    const last = this.adviceState.lastResult;
+    const skip = sessionId === "" ? undefined : this.adviceState.lastSkip.get(sessionId);
     // 多行 + 「生效」独立成行：保存的 mode 与真实生效状态分开说（审计 USIM-U2-08）。
     // 文案规则在 lib/command-text.js（纯函数，可单测）。
     return formatStatusText({ settings, counters, totals, last, skip });
@@ -1366,9 +1379,9 @@ export class AdvisorService extends TypertRemoteService {
         });
         if (shadow && result.status === "reviewed") {
           const id = fingerprint(result.advice);
-          const remembered = rememberFingerprint(this.seen, id, Date.now());
-          this.seen = remembered.table;
-          this.counters.skipped += remembered.duplicate ? 1 : 0;
+          const remembered = rememberFingerprint(this.adviceState.seen, id, Date.now());
+          this.adviceState.seen = remembered.table;
+          this.adviceState.counters.skipped += remembered.duplicate ? 1 : 0;
         }
       } catch (error) {
         this.warn("shadow review failed", error);
@@ -1391,7 +1404,7 @@ export class AdvisorService extends TypertRemoteService {
       sessionId,
       turn,
       endKind,
-      skipReason: this.lastSkip.get(sessionId),
+      skipReason: this.adviceState.lastSkip.get(sessionId),
     });
   }
 
@@ -1536,9 +1549,9 @@ export class AdvisorService extends TypertRemoteService {
         settings,
         routes,
         totals,
-        counters: this.counters,
-        last: this.lastResult,
-        lastSkip: sessionId === "" ? null : (this.lastSkip.get(sessionId) ?? null),
+        counters: this.adviceState.counters,
+        last: this.adviceState.lastResult,
+        lastSkip: sessionId === "" ? null : (this.adviceState.lastSkip.get(sessionId) ?? null),
         ledgerPath: this.ledger.path,
         settingsPath: settingsPath(this.dataRoot),
         pool: await this.pool.read(),
@@ -1826,11 +1839,11 @@ export class AdvisorService extends TypertRemoteService {
       message: `账本 ${totals.calls} 次 · ${totals.inputTokens} in / ${totals.outputTokens} out · ${this.ledger.path}`,
     });
 
-    if (this.lastResult?.code && this.lastResult.code !== "ok") {
+    if (this.adviceState.lastResult?.code && this.adviceState.lastResult.code !== "ok") {
       checks.push({
         id: "last",
         status: "warn",
-        message: `最近一次失败：${this.lastResult.code} — ${this.lastResult.reason ?? ""}`,
+        message: `最近一次失败：${this.adviceState.lastResult.code} — ${this.adviceState.lastResult.reason ?? ""}`,
       });
     }
 
