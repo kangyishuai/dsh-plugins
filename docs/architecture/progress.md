@@ -1451,3 +1451,37 @@ pnpm verify                                     # 全绿
 
 - **projects `service.js`（4930 行）**：`previewDeleteProject`（84）、auto-retry/auto-resolve 两个小扫描。
 - **T4**：6 份 `settings-save-status` 的「断言清单」文档。
+
+## 第 35 轮（2026-11-29）
+
+**目标**：`projects/service.js` 第十一刀——**删除项目**（全插件最危险的写入路径）。
+
+### 做了什么
+
+1. **新增 `lib/project-deletion.js`（287 行）**：`previewDeleteProject` + `deleteProject` 整块搬出。
+   正确性全在**顺序**：① 先做所有可能失败的校验（预览、在跑的线程）→ ② 动宿主定时（删不掉就拒绝删除）
+   → ③ 写 manifest（moved:false）→ ④ 搬内容 → ⑤ 改 manifest → ⑥ 删记录；任一步失败回滚已搬内容。
+2. `service.js` **4930 → 4708 行**；两个方法变成转调。
+3. **5 条源码守卫跟着搬家**（在跑线程拒绝、对账宿主定时、事务顺序与回滚、manifest 记录 workspaceDir、
+   预览先于删除），并顺手修掉上一轮全局替换留下的一处重复 `assert.ok`。
+4. 收紧 ARCH006 基线：service.js 4930 → 4708。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 848 pass
+pnpm verify                                     # 全绿
+```
+
+### 学到的 / 坑
+
+- **Remote 方法签名不能带行内类型注释**：我给转调方法写成 `async deleteProject(/** @type {any} */ id)`，
+  `pnpm check` 直接报「SRC 网关会拒绝注册」。规矩是：**参数类型写在方法上方的 JSDoc `@param` 里**。
+  这条是插件规范里已有的硬约定（`scripts/check-plugins.mjs` 拦住），但只有真正被触发时才记得住。
+- 端口类型要与 service 的**既有签名**对齐（`reconcileSchedules` 的 action 是 union、`deleteProject` 的 id 是
+  any）：抽模块时如果照着「理想类型」写，会在调用处产生一堆 `TS2345`。**先按原样搬，再考虑收紧**。
+
+### 下一步
+
+- **`service.js`（4708 行）**：只剩 auto-retry/auto-resolve 两个小扫描（~60 行）与定时器开关（`setPrPolling` 32）。
+- 之后 service.js 将基本只剩「Remote 转发 + 跨领域编排」，可以进入下一阶段（client 半的文件内分层 / 工具链 T2/T3）。
