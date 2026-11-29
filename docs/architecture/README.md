@@ -67,7 +67,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 - **包之间零依赖**：包与包不许互相 import，也不许第三方运行时依赖（`ARCH001`/`ARCH002`）。
   这条不是洁癖：插件从 profile 里单独加载，跨包引用会让「只装一个插件」直接坏掉。
 
-## 2.1 各包的分层模块清单（2026-11-29 第 133 轮校准）
+## 2.1 各包的分层模块清单（2026-11-29 第 142 轮校准）
 
 这一节是给并行 agent 的「新增功能该放哪」速查表：**先找领域模块，找不到再考虑新建**。
 行数是本轮的实测值（会漂移，以代码为准）；`service.js` 只做 Remote 转发与跨领域编排；
@@ -81,11 +81,11 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 `store.js` · `library.js` · `tool.js` · `service.js` · `cover.js` · `route.js` · `audit.js`
 
-### btw（17 个领域模块 / 3259 行）
+### btw（19 个领域模块 / 3301 行）
 
-`markdown.js` · `service.js` · `threads.js` · `subagent.js` · `bounded.js` · `settings.js` · `live.js` · `messages.js` · `notice.js` · `history.js` · `cost-hint.js` · `prompts.js` · `followup-queue.js` · `format.js` · `limits.js` · `badge.js` · `config.js`
+`markdown.js` · `handle.js` · `service.js` · `threads.js` · `subagent.js` · `bounded.js` · `settings.js` · `live.js` · `messages.js` · `notice.js` · `history.js` · `cost-hint.js` · `prompts.js` · `followup-queue.js` · `format.js` · `limits.js` · `badge.js` · `config.js`
 
-### casefile（29 个领域模块 / 8636 行）
+### casefile（29 个领域模块 / 8645 行）
 
 | 行数 | 模块                   | 职责                                                                                   |
 | ---- | ---------------------- | -------------------------------------------------------------------------------------- |
@@ -122,7 +122,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 `service.js` · `reasons.js` · `prompt.js` · `report.js` · `events.js` · `generation-recovery.js` · `settings.js` · `followup.js` · `card-data.js` · `inflight.js` · `build-info.js` · `generate-status.js` · `projection.js` · `gates.js` · `scheme.js` · `generation-budget.js` · `session-records.js` · `turn-dispatch.js` · `abort-reason.js` · `write-plan.js` · `queue-gate.js`
 
-### projects（63 个领域模块 / 18692 行）
+### projects（63 个领域模块 / 18702 行）
 
 | 行数 | 模块                     | 职责                                                                                                    |
 | ---- | ------------------------ | ------------------------------------------------------------------------------------------------------- |

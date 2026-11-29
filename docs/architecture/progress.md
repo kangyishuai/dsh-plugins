@@ -5896,3 +5896,45 @@ node --test scripts/test/test-conventions.test.js   # 9 pass（状态集合校�
 pnpm check:docs                                      # 0 错误
 pnpm verify                                          # 全绿
 ```
+
+## 第 142 轮（2026-11-29）
+
+**目标**：D4 的核心剩余项 —— 把 `btw` 的 `/btw` 命令处理从 `service.js` 搬出去。
+
+### 为什么值得搬
+
+`btw/lib/service.js` 里 `handle()` 一个方法占 **185 行**（参数解析 → 抽屉追问 → 取历史 → 两种模式
+（fork / bounded）→ 记账 → 回执），夹在「构造依赖 + 20 个 RPC 转发」中间：读的人要看某个 RPC，
+得先跳过近 200 行命令逻辑。
+
+### 改法：`handle.js` + 显式依赖注入
+
+- 新增 `btw/lib/handle.js`（208 行）：`createCommandHandler({ deps })` 返回处理函数，
+  依赖**显式传入**（messages / notices / liveTracker / followUps / allowedTools / dataRoot /
+  usageBySession / logger + 4 个方法回调），处理逻辑不再把类的字段当全局变量用；
+- `service.js` 的 `handle()` 变成 3 行委派；**service.js 629 → 442 行**（−187）；
+- 顺手把 `FALLBACK`（默认文案字典）从 `service.js` 搬进 `messages.js` 并导出 ——
+  它本来就和「locale 文案」是同一个概念（此前只有 service 内部能看见）。
+
+### 连带修的三件事
+
+1. **两条「源码文本断言」测试**（historyLimit 死设置、AUD-BTW-07 bounded 取事件）此前只看
+   `service.js`；命令逻辑搬走后它们指向了错误文件。改为**同时读两个文件**再断言同一不变量
+   （不变量是仓库级的，不是文件级的）。
+2. `ARCH016` 立刻抓到我没把 `handle.js` 登记进 §2.1 —— 而且我第一次插到了 **casefile** 小节
+   （btw 的清单是「点号分隔一行」而不是表格，插错位置被 `docs-module-inventory` 守卫抓到）。
+3. `messages.js` 插 `FALLBACK` 时把 `HOST_KEYS` 的 JSDoc 挤开 → `ARCH015` 立刻报堆叠注释。
+
+### 验证
+
+```bash
+node --test packages/btw/test/*.test.js   # 133 pass
+pnpm typecheck                            # 0 error
+pnpm verify                               # 全绿（架构检查 594 文件）
+```
+
+### 学到的 / 坑
+
+- **搬代码时最容易被忽略的是「测试里对文件名的硬编码」**：两条源码断言写死了 `service.js`。
+  这类测试在重构后不是「失败」，而是**指向错误的对象继续绿/红**——所以要么改成读多文件，
+  要么把不变量表达成行为断言。
