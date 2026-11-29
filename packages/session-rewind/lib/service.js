@@ -214,6 +214,8 @@ export class SessionRewindService extends TypertRemoteService {
     try {
       const result = await pruneOrphans({
         dataRoot: this.dataRoot,
+        // 布局由文件引擎（files.js）拥有；orphans 只消费，不再自己拼 session-rewind 路径。
+        paths: this.store.paths,
         onPlan: async (report) => {
           await this.store.appendAudit({
             id: `cleanup-plan-${Date.now()}`,
@@ -1032,7 +1034,8 @@ export class SessionRewindService extends TypertRemoteService {
       dataRoot: this.dataRoot,
       trackingEnabled: this.trackingEnabled(),
       store: this.store,
-      findOrphans,
+      // 绑定 store 的布局：health 只读枚举，但目录名同样不该由调用方猜。
+      findOrphans: (input) => findOrphans({ ...input, paths: this.store.paths }),
       config: this.config,
       readOnlyToolInstalled: this.readOnlyToolInstalled === true,
       ...(sessionId === undefined
