@@ -8000,3 +8000,25 @@ pnpm check:docs    # 0 错误（186 Markdown / 464 链接锚点）
 
 > 为什么要有这条通道：棘轮只许变小是对的，但**新增功能**确实会让超限文件变长。
 > 没有显式通道时，唯一的出路是偷偷改基线数字——那才是规则失效。
+
+### B-3 真机实验（第 199 轮）：**通过**
+
+做法：在 `btw` 的 client 半加临时探针 `require.async("./client.probe.js")` + 一个只导出 `probe()` 的
+chunk，走仓库既有冒烟骨架（临时 DSH_HOME → 复制 desktop profile → `dsh plugin add <tgz>` →
+`dsh --port 0 --no-open` → ego-browser 读 `window.__dshChunkProbe`）。**探针已回滚，不进仓库。**
+
+实测：
+
+```json
+{
+  "probe": { "loaded": true, "value": "chunk-ok:require-present" },
+  "bootGraph": ["rev", "release", "entries", "batches"]
+}
+```
+
+- ✅ `pnpm pack` 带上了 `lib/client.probe.js`，宿主从包目录服务它、页面里加载成功；
+- ✅ chunk 内部 `__ModuleLoader__.load` 注册 + materialize 都成立（`probe()` 拿到 `require`）；
+- ⚠️ **Electron 桌面版缓存语义未测**——本实验跑的是 `dsh` 的 web 运行时（同一个
+  `@deepseek-ai/dsh-client-modules` 包），§8.2 那条「换文件 + 刷新仍跑旧 bundle」对 chunk 的影响仍待确认。
+
+结论：**client 半可以拆**（B-3 从「阻塞/未知」变成「可执行」），记录在 [runtime §24](../runtime/0.2.2-rc.5.md)。
