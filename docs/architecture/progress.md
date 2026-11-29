@@ -6440,3 +6440,45 @@ pnpm verify                                      # 全绿（架构检查 609 文
 node --test scripts/test/adr-index.test.js   # 2 pass（索引与文件一致）
 pnpm check:docs                               # 0 错误（163 Markdown / 450 链接锚点）
 ```
+
+## 第 155 轮（2026-11-29）
+
+**目标**：按 ADR 0028 判据拆 `artifacts/lib/store.js`（1,068 行）—— 纯 meta 助手 vs 有状态工厂。
+
+### 结果：**中途回滚，本轮不改代码**
+
+切割本身是对的（`KIND_INFO` / `normalizeMeta` / `summarizeArtifacts` / `filterArtifacts` 等确实不碰状态），
+但文件里**纯函数与有状态助教是交错的**：
+
+```
+KIND_INFO / META_SCHEMA / normalizeMeta / …    ← 纯
+assertSafeArtifactId / digest / exists / …     ← 只给工厂用
+normalizeSource / resolvePayload / attributionOf ← 纯
+createArtifactStore                            ← 有状态
+```
+
+我第一次按「行号区间」切，结果把 `assertSafeArtifactId`、`digest`、`optionalText` 这些**工厂内部助手**
+也搬进了新模块；补 import 又反过来拉扯，最终出现「函数体留在 store、签名留在 meta」的撕裂
+（`node --check` 立刻报语法错）。
+
+### 为什么选择回滚而不是继续修
+
+修到第三轮时改动已经涉及两个文件的十余处交叉位置，**继续修的风险高于重做**。按 ADR 0028 的判断，
+正确做法是：**整段重写新模块 + 每步跑 typecheck**，而不是从既有文件里「抠」函数。已回滚到干净状态
+（`node --test packages/artifacts/test/*.test.js` 111 pass，工作树无残留），并把这条记进任务池 C6：
+「先抽出纯函数并让 typecheck 绿，再迁 5 处 import」。
+
+### 本轮的实际产出
+
+- 任务池：新增 **C6**（含本轮踩到的「按行号切会撕裂函数体」的教训），T7 / T9 状态写清阻塞原因
+  （T7 需先补 gate 计划输出的测试网；T9 需产品决策是否接受基线登记）；
+- 一条可复用的经验：**整段搬（copy out → 重新组装 → typecheck）比「从原文件里抠」安全**；
+  抠的做法一旦跨过三个函数就必然撕裂。
+
+### 验证
+
+```bash
+node --test packages/artifacts/test/*.test.js   # 111 pass（回滚后与 HEAD 一致）
+node --test scripts/test/test-conventions.test.js  # 9 pass（池状态集合合法）
+git status --short                                 # 干净
+```
