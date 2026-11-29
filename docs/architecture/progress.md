@@ -270,3 +270,46 @@ pnpm verify                              # 全绿
 - **D1 session-delete operations.js 拆模块**（1531 行 → plan-facts / health / batch + 单条生命周期）。
 - **P6 projects store.js 抽 approvals 队列**（~200 行，租约/TTL 状态机可脱库单测）。
 - **T2/T3 工具链收敛**（−2.4k 行）需要一次 GUI 冒烟验证。
+
+## 第 6 轮（2026-11-29）
+
+**目标**：casefile 的两条业务规则/基础设施收敛——证据时效（24h）与内容哈希。
+
+### 做了什么
+
+1. **`core/closure.js`：证据时效的唯一来源**。此前 24 小时这条规则写在三个闸门里，
+   各写一遍「天×时×分×秒」的算术：
+   - `actions.closeObligation`（逐义务关闭，fail-closed）；
+   - `core/report.evaluateClose`（项目级关闭，允许回落到 `at` 字段）；
+   - `core/runs.findStaleObligations`（关闭后的 stale 扫描）。
+     统一的是**常数与算术**（`CHECK_TTL_MS`、`ageOfTimestamp`），**没有**把三处的判定口径合并成
+     一个函数——它们本来就不同（逐义务要求 age≥0、stale 扫描只看是否超时、项目级要回落字段）。
+     顺手修掉一个「读代码看不出意图」的写法：`Date.parse(value ?? 0)` 在 V8 里会把 `"0"` 解析成
+     2000-01-01（不是 NaN），所以「缺失 = 很旧 = stale」只是碰巧成立。现在显式返回 `null`，
+     调用方按「不新鲜」处理。
+2. **哈希全部走 `core/digest.js`**：`checks.js` 自制 `sha256OfFile`、`store.js` 产物去重、
+   `provenance.js` 工具面哈希、`bundle.js` 导出摘要，原来各写一遍 `createHash("sha256")`；
+   `digest.js` 新增 `hashBytes`，`hashFile` 复用它，五个调用点统一。
+3. 新增 `test/core-closure.test.js`（4 条：常数、ISO→年龄、解析失败→null、未来时间戳→负年龄）。
+
+### 验证
+
+```bash
+node --test packages/casefile/test/*.test.js   # 292 pass（含 4 条新用例）
+pnpm verify                                     # 全绿
+```
+
+### 学到的 / 坑
+
+- 「同一个业务规则出现 3 次」不等于「3 份实现应该合并成一个函数」：常数与算术要合一，
+  但**判定口径**的差异是真实的业务差异（一个要 fail-closed、一个要容错回落），硬合并会把
+  语义揉成开关参数，比重复更难读。
+- `Date.parse("0")` 不是 NaN：V8 把它当 2000-01-01。这类「碰巧正确」的写法要靠显式契约
+  （返回 null）而不是隐式巧合。
+
+### 下一步
+
+- **casefile 动作×4 收敛为单表**（actions 53 方法 ↔ 46 Remote ↔ 50 条 1:1 直传 ↔ tools switch，
+  已有两条测试纯为漂移兜底）。
+- **D1 session-delete operations.js 拆模块**。
+- **T2/T3 工具链收敛**（−2.4k 行）需要一次 GUI 冒烟验证。
