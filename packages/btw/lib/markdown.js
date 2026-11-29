@@ -47,15 +47,6 @@ export function parseMarkdown(value) {
 }
 
 /**
- * 解析行内 Markdown（供测试与列表/表格单元格复用）。
- * @param {unknown} value
- * @returns {any[]}
- */
-export function parseInline(value) {
-  return parseInlineRuns(normalize(value).replace(/\n/gu, " "), 0);
-}
-
-/**
  * 把一段行内树拍平成纯文本（测试与兜底展示用）。
  * @param {any[]} runs
  * @returns {string}
