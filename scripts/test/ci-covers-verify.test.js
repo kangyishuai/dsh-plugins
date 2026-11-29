@@ -17,6 +17,38 @@ const root = join(here, "..", "..");
  * `verify` 里的步骤 → CI 里对应的命令片段。
  * 新增 verify 步骤时**必须**同时在这里补映射，否则本测试会红（这是故意的）。
  */
+
+/**
+ * 取 workflow 里**真正会执行**的命令行（`- run: xxx` 与 `run: |` 块），不含注释。
+ *
+ * 为什么不能直接 `ci.includes(...)`：把 `- run: pnpm test` 注释成 `# - run: pnpm test` 之后，
+ * 子串依然在文件里，守卫会误判为「CI 覆盖了」。这是第 172 轮负向验证抓到的**假绿**。
+ * @param {string} text
+ * @returns {string}
+ */
+function executedCommands(text) {
+  /** @type {string[]} */
+  const out = [];
+  let inBlock = false;
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.replace(/\s+$/u, "");
+    if (inBlock) {
+      if (/^\s*\S/u.test(line) && !/^\s*#/u.test(line)) {
+        out.push(line.trim());
+        continue;
+      }
+      inBlock = false;
+    }
+    const single = /^\s*-?\s*run:\s*(\S.*)$/u.exec(line);
+    if (single !== null && !/^\s*#/u.test(line)) {
+      out.push(single[1].trim());
+      continue;
+    }
+    if (/^\s*-?\s*run:\s*[|>]\s*$/u.test(line) && !/^\s*#/u.test(line)) inBlock = true;
+  }
+  return out.join("\n");
+}
+
 const CI_EQUIVALENT = {
   // lint 在 CI 里用 `biome ci --error-on-warnings`：比本地 `biome check` 更严格（会拦 warning）。
   lint: "biome ci --error-on-warnings",
@@ -33,6 +65,7 @@ test("package.json 的 verify 步骤都被 CI 覆盖", () => {
   const steps = [...verify.matchAll(/pnpm ([a-z:]+)/gu)].map((match) => String(match[1]));
   assert.ok(steps.length >= 5, `verify 只有 ${steps.length} 步，解析可能失效`);
   const ci = readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8");
+  const executed = executedCommands(ci);
   /** @type {string[]} */
   const problems = [];
   for (const step of steps) {
@@ -43,7 +76,7 @@ test("package.json 的 verify 步骤都被 CI 覆盖", () => {
       );
       continue;
     }
-    if (!ci.includes(equivalent))
+    if (!executed.includes(equivalent))
       problems.push(`verify 的 ${step} 在 CI 里找不到对应命令「${equivalent}」`);
   }
   assert.deepEqual(problems, [], problems.join("\n"));

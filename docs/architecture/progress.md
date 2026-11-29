@@ -7077,3 +7077,40 @@ pnpm check:docs                       # 0 错误（171 Markdown / 451 链接锚�
 node --test scripts/test/test-conventions.test.js   # 9 pass（池状态集合合法）
 pnpm verify                           # 全绿
 ```
+
+## 第 172 轮（2026-11-30）
+
+**目标**：守卫**负向验证抽查** —— 「没见它红过的规则，与没有规则无法区分」。
+
+### 抽查 4 条关键守卫（各做一次真实违例，跑测、复原）
+
+| 守卫                            | 违例                                          | 结果          |
+| ------------------------------- | --------------------------------------------- | ------------- |
+| `arch-rules-documented`         | 删掉 README §3 里 `ARCH014` 一行              | ✅ 红         |
+| `guards-inventory`              | 删掉一个守卫文件 `adr-index.test.js`          | ✅ 红         |
+| `remote-contract-codes`（§8.4） | 把 `artifacts/invalid` 改成 `artifacts/bogus` | ✅ 红         |
+| `ci-covers-verify`              | 把 CI 里的 `- run: pnpm test` 注释掉          | ❌ **仍然绿** |
+
+### 抓到一条**假绿**并修掉
+
+`ci-covers-verify` 用 `ci.includes("pnpm test")` 判断「CI 覆盖了这个 verify 步骤」——
+而**注释掉的行依然包含这个子串**：`# - run: pnpm test` 让守卫继续绿。也就是说，
+「把 CI 步骤注释掉」这种最常见的误操作，守卫是看不见的。
+
+修法：新增 `executedCommands(text)`，只收集**真正会执行**的命令——`- run: xxx` 单行与
+`run: |` 块内非注释行；判定改为在它里面找。负向验证：再注释掉 `- run: pnpm test` → **立刻红**
+（`verify 的 test 在 CI 里找不到对应命令「pnpm test」`）。
+
+### 学到的 / 坑
+
+- **文本型守卫的通用弱点**：`includes()` 匹配到注释、YAML 示例、文档片段都算命中。
+  负向验证时必须**用真实的误操作去试**（例如「注释掉一行」），而不是「删掉整行」——
+  后者太容易红，反而掩盖了前者。
+- 抽查的 5 条里 4 条本来是好的，1 条有洞。这个比例说明**定期抽查比再写新守卫更划算**。
+
+### 验证
+
+```bash
+node --test scripts/test/*.test.js   # 270 pass（含加固后的 ci-covers-verify）
+pnpm verify                          # 全绿（架构检查 619 文件）
+```
