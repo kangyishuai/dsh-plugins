@@ -7391,3 +7391,42 @@ node --test packages/projects/test/*.test.js   # 865 pass
 node scripts/check-architecture.mjs            # 通过（基线 18606）
 pnpm verify                                    # 全绿（架构检查 619 文件）
 ```
+
+## 第 181 轮（2026-11-30）
+
+**目标**：`projects/lib/client.js` 第六批等价删减 —— 这次从「样式」转向「**重复的调用样板**」。
+
+### 方式：把「4 行对象字面量」收敛成两个语义化 helper
+
+文件里有 33 处 `setThreadAction({…})`，其中 18 处形状相同（`pending: ""` + `ok` + `message`）：
+
+```js
+setThreadAction({ pending: "", ok: false, message: <expr> });
+```
+
+定义两个 helper 后，**能安全转换的 8 处**（`message` 是单行表达式的那些）变成一行：
+
+```js
+const setThreadOk = (message) => setThreadAction({ pending: "", ok: true, message });
+const setThreadFail = (message) => setThreadAction({ pending: "", ok: false, message });
+```
+
+**18,606 → 18,580 行**；**六轮合计 18,765 → 18,580（−185 行）**。
+
+### 一个「及时止损」的记录（比结果更重要）
+
+第一版脚本想一次转换全部 18 处，包括 `message` 跨多行的（`message: text(t, "…", {…})`）。结果：
+提取 message 表达式时缩进与结尾括号错位，`node --check` 报错，**产物有 18 处错误转换**。
+
+处置：**整文件回滚**（`cp` 备份），改成只处理「四行齐整」的形态（8 处），一次通过。
+
+> 判据：**格式不一致的代码不要用「通用解析器」搬**。先按「形态完全一致」的子集做，
+> 收益已经确定（这轮 −26 行），剩下的留给以后有更好的解析手段时再做。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 865 pass
+node scripts/check-architecture.mjs            # 通过（基线 18580）
+pnpm verify                                    # 全绿
+```

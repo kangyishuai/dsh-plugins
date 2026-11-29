@@ -6538,6 +6538,12 @@ window.__ModuleLoader__.load({
         return () => clearInterval(timer);
       }, [load]);
       const [threadAction, setThreadAction] = useState({ pending: "", message: "", ok: null });
+
+      // 线程操作的两种终态（原先每个调用点手写 4 行对象）：只改状态，不改语义。
+      const setThreadOk = (/** @type {string} */ message) =>
+        setThreadAction({ pending: "", ok: true, message });
+      const setThreadFail = (/** @type {string} */ message) =>
+        setThreadAction({ pending: "", ok: false, message });
       const reclaimDir = useCallback(
         (/** @type {string} */ sessionId) => {
           setThreadAction({ pending: sessionId, message: "", ok: null });
@@ -7086,18 +7092,10 @@ window.__ModuleLoader__.load({
             // 前缀一改解析就静默失效，界面会把「任务没送达」误报成「隔离降级」。
             if (created?.promptFailed === true) {
               const why = String(created.promptFailureReason ?? created.warning ?? "");
-              setThreadAction({
-                pending: "",
-                ok: false,
-                message: text(t, "detail.threadPromptFailed", { reason: why.slice(0, 120) }),
-              });
+              setThreadFail(text(t, "detail.threadPromptFailed", { reason: why.slice(0, 120) }));
             } else if (created?.warning) {
               const warning = String(created.warning);
-              setThreadAction({
-                pending: "",
-                ok: true,
-                message: text(t, "detail.threadIsolationHint", { reason: warning }),
-              });
+              setThreadOk(text(t, "detail.threadIsolationHint", { reason: warning }));
               setTimeout(() => {
                 setThreadAction((/** @type {any} */ prev) =>
                   prev?.message === text(t, "detail.threadIsolationHint", { reason: warning })
@@ -7294,11 +7292,7 @@ window.__ModuleLoader__.load({
             },
             (/** @type {any} */ error) => {
               setBusyAction("");
-              setThreadAction({
-                pending: "",
-                ok: false,
-                message: String(error?.message ?? error).slice(0, 200),
-              });
+              setThreadFail(String(error?.message ?? error).slice(0, 200));
             },
           );
         },
@@ -7345,11 +7339,7 @@ window.__ModuleLoader__.load({
             },
             (/** @type {any} */ error) => {
               setBusyAction("");
-              setThreadAction({
-                pending: "",
-                ok: false,
-                message: String(error?.message ?? error).slice(0, 200),
-              });
+              setThreadFail(String(error?.message ?? error).slice(0, 200));
             },
           );
         },
@@ -7389,11 +7379,7 @@ window.__ModuleLoader__.load({
             },
             (/** @type {any} */ error) => {
               setBusyAction("");
-              setThreadAction({
-                pending: "",
-                ok: false,
-                message: String(error?.message ?? error).slice(0, 200),
-              });
+              setThreadFail(String(error?.message ?? error).slice(0, 200));
             },
           );
         },
@@ -7428,11 +7414,7 @@ window.__ModuleLoader__.load({
             },
             (/** @type {any} */ error) => {
               setBusyAction("");
-              setThreadAction({
-                pending: "",
-                ok: false,
-                message: String(error?.message ?? error).slice(0, 200),
-              });
+              setThreadFail(String(error?.message ?? error).slice(0, 200));
             },
           );
         },
@@ -7534,11 +7516,7 @@ window.__ModuleLoader__.load({
           () => {
             setCoordPillOpen(false);
             setCoordPick(null);
-            setThreadAction({
-              pending: "",
-              ok: true,
-              message: text(t, "detail.coordinatorSaved"),
-            });
+            setThreadOk(text(t, "detail.coordinatorSaved"));
             load();
           },
           (/** @type {any} */ error) =>
@@ -9175,11 +9153,7 @@ window.__ModuleLoader__.load({
                                     onClick: () => {
                                       try {
                                         navigator.clipboard?.writeText?.(String(pr.url));
-                                        setThreadAction({
-                                          pending: "",
-                                          ok: true,
-                                          message: text(t, "detail.prCard.copied"),
-                                        });
+                                        setThreadOk(text(t, "detail.prCard.copied"));
                                       } catch {
                                         /* 剪贴板不可用就什么都不承诺 */
                                       }
