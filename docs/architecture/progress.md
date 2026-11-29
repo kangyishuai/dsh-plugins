@@ -1342,3 +1342,43 @@ pnpm verify                                                                     
 - **projects `service.js`（5248 行）**：`applyPresetToSession`（117/5）、`previewDeleteProject`（84/4）、
   `maybeWakeCoordinator`（114/10）。
 - **T4**：6 份 `settings-save-status` 测试本身是同一批断言的 6 份副本（跨包无法共享，但可以抽「断言清单」文档）。
+
+## 第 32 轮（2026-11-29）
+
+**目标**：`projects/service.js` 第九刀（Preset 应用）+ 一次复核扫描。
+
+### 复核扫描（10 轮拆解之后）
+
+| 指标                                       | 结果                                                                                                     |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| 跨文件重复（k=4 shingle，containment≥0.2） | 56 对，**全部是规范副本**（`fs-atomic` / `paths` 逐字节相同）——10 轮拆解没有引入意外重复                 |
+| 导出符号                                   | 1162 个，**全仓零引用 = 0**                                                                              |
+| 体积基线                                   | 11 条中 4 条可收紧（next-step client、projects client、rewind client、smoke-projects），已全部降到当前值 |
+
+### 做了什么
+
+1. **新增 `lib/preset-application.js`（221 行）**：`applyPresetToSession` / `sessionHandleFor` /
+   `sessionOverrideSpec` —— 把「权限/工具/模型」预设真正作用到会话句柄，含**句柄拿不到时的降级**
+   （退回会话级参数）与「读不到 override ≠ 没有 override」的回读纪律。
+2. `service.js` **5248 → 5083 行**；三个方法变成转调；`hostOverride` 本地副本删除（已进模块）。
+3. 收紧 ARCH006 基线：service.js 5248 → 5083。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 848 pass
+pnpm verify                                     # 全绿
+```
+
+### 学到的 / 坑
+
+- **「删除本地 helper 却留下它的 JSDoc」**又一次触发 ARCH015：删函数时只删了函数体，注释留在原地
+  变成孤儿。规则的价值就在这里——它会**立刻**把这类残留指出来（本轮 1 次）。
+- 注释里写错一个字就会让锚点失效：我把「协调者」写成「协调器」，导致 `index()` 找不到插入点。
+  **批量脚本的锚点用代码行而不是注释**更稳。
+
+### 下一步
+
+- **projects `service.js`（5083 行）**：`maybeWakeCoordinator`（114/10）+ `reconcileWakes`（35/4）+
+  `noteWakeSkip`（28/2）= 唤醒生命周期（177 行）；`previewDeleteProject`（84/4）。
+- **T4**：6 份 `settings-save-status` 的「断言清单」文档（跨包无法共享代码，但可共享口径）。
