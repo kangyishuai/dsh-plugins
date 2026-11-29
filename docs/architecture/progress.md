@@ -5225,3 +5225,45 @@ pnpm verify                                             # 全绿（架构检查 
 - **「A → B 有守卫」不代表「B → A 有守卫」**：这已经是本项目第 6 对成对守卫了
   （verify↔CI、workflow↔脚本、文件↔地图、client↔文档锚点、常量↔parity 测试、规则↔规则表）。
   写守卫时先问一句：**这个关系的反方向，有没有人在查？**
+
+## 第 126 轮（2026-11-29）
+
+**目标**：主动枚举「还有哪些关系只有单向守卫」——这次不靠逐轮碰运气，而是一次列全。
+
+### 枚举结果：3 个关系已双向，1 个只有单向
+
+| 关系                     | 正向                           | 反向         |
+| ------------------------ | ------------------------------ | ------------ |
+| `verify` ↔ CI 步骤       | ✅ 第 117 轮                   | ✅ 第 117 轮 |
+| workflow ↔ 脚本/任务     | ✅ test-conventions            | ✅ 第 118 轮 |
+| lib 文件 ↔ §2.1 地图     | ✅ ARCH016                     | ✅ 第 125 轮 |
+| **locale 键 ↔ 代码引用** | 有（zh/en 成对 + parity 测试） | ❌ **缺**    |
+| 模板 ↔ `pnpm check`      | ✅ scaffold-and-check          | —            |
+
+### 反向扫描发现 1 个真死键
+
+`btw.answer.questionHeading`（中英各一行）——代码里只有 `HOST_KEYS` 与 client 的 `t()` 会取键，
+而它两个都不在。它是**重启文案改版后留下的死字符串**：多一个键要双语各维护一遍，且不会报错。
+
+（扫描同时把 `next-step.meta.description` 报成「疑似未用」，实际是**宿主读的插件身份字段**，
+不是我们的代码——这是本轮唯一的假阳性，用 `HOST_CONSUMED = ["meta."]` 白名单区分。）
+
+### 改了什么
+
+1. 删掉 `btw/locale/{zh,en}.json` 的 `answer.questionHeading`（−2 行，行为无变化）；
+2. 新增 `scripts/test/locale-keys-used.test.js`：每个 locale 叶子键必须在该包 `lib`/`test` 里出现过
+   （点号全键或末段均可），`meta.*` 白名单除外。
+3. 负向验证：往 zh.json 塞一个 `deadProbeKey` → 立刻报「locale 键「btw.answer.deadProbeKey」没人引用」。
+
+### 验证
+
+```bash
+node --test packages/btw/test/*.test.js              # 133 pass
+node --test scripts/test/locale-keys-used.test.js   # 1 pass（负向验证过）
+pnpm verify                                          # 全绿（架构检查 584 文件）
+```
+
+### 学到的 / 坑
+
+- **「成对守卫」要主动枚举，不能等人撞上**：前 5 对是靠具体问题发现的，这一轮换成「列出所有
+  X ↔ Y 关系，逐个问反方向有没有人查」，立刻找到了一个真缺口。
