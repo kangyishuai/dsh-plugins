@@ -5081,3 +5081,40 @@ pnpm verify                    # 全绿（架构检查 579 文件）
 node --test scripts/test/cross-half-constants.test.js   # 1 pass（负向验证过）
 pnpm verify                                             # 全绿（架构检查 580 文件）
 ```
+
+## 第 122 轮（2026-11-29）
+
+**目标**：把 §8.4 的「跨插件错误码」与 `artifacts` 实现双向对表（`§8` Remote 契约里唯一对外发布过的一份）。
+
+### 现状：7 个错误码双向一致
+
+实现侧（`packages/artifacts/lib/*.js` 里真正抛出的）：`archived` / `failed` / `invalid` /
+`kind-mismatch` / `not-found` / `too-large` / `unsupported-kind` —— 与 §8.4 表格**完全一致**。
+
+### 新增 `scripts/test/remote-contract-codes.test.js`
+
+双向检查：
+- 实现抛出、但文档没写的 code → 调用方会走进错误分支；
+- 文档写了、但实现从不发 → 调用方准备了永远不会触发的降级路径。
+
+负向验证：从文档删掉 `artifacts/too-large` 那一行 → 立刻报「实现有但文档没写」。
+
+### 两个解析陷阱（都靠负向验证/报错才发现）
+
+1. **文档里还有一张方法名表格**，行格式与错误码表格相同（``| `artifacts/list` | …``）。
+   一开始把 8 个方法名当成「文档写了但实现没发」，报告全是假阳性 →
+   **把提取范围限定到 §8.4 这一节**（用 `### 8.4 … (?=\n## |\n### |$)` 切段）。
+2. 区段正则第一版用 `(?=\n## )` 做结束条件，而 §8.4 后面还有 `### 8.5`（三级标题）→
+   匹配到 0 个码。改成 `(?=\n#{2,3} |$)`。
+
+### 验证
+
+```bash
+node --test scripts/test/remote-contract-codes.test.js   # 1 pass（负向验证过）
+pnpm verify                                              # 全绿（架构检查 581 文件）
+```
+
+### 学到的 / 坑
+
+- **同一个文档里格式相同、语义不同的表格**是最容易把守卫写假的地方：不限定区段就会把方法名
+  当错误码。限定区段本身也要小心——「下一个标题」不等于「下一个二级标题」。
