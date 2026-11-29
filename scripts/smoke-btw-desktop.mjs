@@ -23,17 +23,13 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { fail } from "./lib/smoke-report.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-btw-desktop-shots");
 const PLUGIN = "@kangyishuai/dsh-btw";
 const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** @param {string} message */
-function fail(message) {
-  console.error(`FAIL ${message}`);
-  process.exitCode = 1;
-}
-
 /**
  * @param {number} port
  * @returns {Promise<{ send: (method: string, params?: any) => Promise<any>, evaluate: (expression: string) => Promise<any>, screenshot: (file: string) => Promise<void>, close: () => void }>}

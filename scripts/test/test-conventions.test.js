@@ -7,7 +7,7 @@
 // 2. **7 个包的 settings 测试必须都在**：它们是同一条界面约定的 7 份实现，
 //    对照表见 docs/testing/settings-save-status.md；少一份就没人守那条约定。
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -46,4 +46,12 @@ test("settings 测试里不许出现 ≥100ms 的固定 sleep（计时器要轮�
       );
     }
   }
+});
+
+test("冒烟脚本的失败报告只保留一份实现（scripts/lib/smoke-report.mjs）", () => {
+  const dir = join(root, "scripts");
+  const offenders = readdirSync(dir)
+    .filter((name) => name.startsWith("smoke-") && name.endsWith(".mjs"))
+    .filter((name) => /^function fail\(/mu.test(readFileSync(join(dir, name), "utf8")));
+  assert.deepEqual(offenders, [], "冒烟脚本不该再定义本地 fail：从 ./lib/smoke-report.mjs 引入");
 });

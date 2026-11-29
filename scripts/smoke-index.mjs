@@ -40,6 +40,7 @@ import {
   reportBrowserFailureHint,
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
+import { fail } from "./lib/smoke-report.mjs";
 
 const exec = promisify(execFile);
 const PROFILE = "idx";
@@ -48,11 +49,6 @@ const WORKSPACE_ID = "11111111-2222-4333-8444-555555555555";
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 /** @param {string} message */
-function fail(message) {
-  console.error(`FAIL ${message}`);
-  process.exitCode = 1;
-}
-
 /**
  * @param {string} cmd @param {string[]} args
  * @param {import("node:child_process").SpawnOptions} [opts]

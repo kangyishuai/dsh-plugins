@@ -36,6 +36,7 @@ import {
   reportBrowserFailureHint,
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
+import { fail } from "./lib/smoke-report.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -51,11 +52,6 @@ const NPM_SPEC = `@kangyishuai/dsh-btw@${JSON.parse(await readFile(join(PKG_DIR,
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 /** @param {string} message */
-function fail(message) {
-  console.error(`FAIL ${message}`);
-  process.exitCode = 1;
-}
-
 /** @param {string} cmd @param {string[]} args @param {any} [opts] */
 async function run(cmd, args, opts = {}) {
   try {

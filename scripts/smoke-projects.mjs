@@ -32,6 +32,7 @@ import {
   reportBrowserFailureHint,
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
+import { fail } from "./lib/smoke-report.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -171,11 +172,6 @@ async function localeKeys(lang) {
 }
 
 /** @param {string} message */
-function fail(message) {
-  console.error(`FAIL ${message}`);
-  process.exitCode = 1;
-}
-
 /**
  * @param {string} cmd @param {string[]} args
  * @param {import("node:child_process").SpawnOptions} [opts]
