@@ -17,11 +17,21 @@ import { createHash, randomBytes } from "node:crypto";
 import * as defaultFs from "node:fs/promises";
 import path from "node:path";
 
-import {
-  writeFileAtomic as writeFileAtomicWith,
-  writeJsonAtomic as writeJsonAtomicWith,
-} from "./fs-atomic.js";
 import { pluginDataDir, resolveDataRoot } from "./paths.js";
+import {
+  createStoreIo,
+  errorCode,
+  FILE_ERROR_CODES,
+  FileStoreError,
+  hexOf,
+  safeSegment,
+} from "./store-io.js";
+
+// 失败类型与失败码是**包的公开面**（README 的错误码表 + client 分支），保持从 files.js 可导入。
+export { FILE_ERROR_CODES, FileStoreError } from "./store-io.js";
+
+/** 一条文件改动记录的形状由存储层拥有（entries.jsonl 一行）。 */
+/** @typedef {import("./store-io.js").FileEntry} FileEntry */
 
 /** 单文件大小上限：超过即整条 entry 记为 skipped（设计 §2.2）。 */
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -65,19 +75,6 @@ export const CONFLICT_REASONS = Object.freeze({
   unexpectedFile: "unexpected-file",
 });
 
-/** 失败码（design §3 错误码表；service.js 直接搬上 RemoteError）。 */
-export const FILE_ERROR_CODES = Object.freeze({
-  conflict: "session-rewind/files-conflict",
-  unavailable: "session-rewind/files-unavailable",
-  rescueFailed: "session-rewind/files-rescue-failed",
-  failed: "session-rewind/files-failed",
-  rescueNotFound: "session-rewind/rescue-not-found",
-  // 回收站操作 id 不存在（并发恢复/清理后过期）。单独一个 code，客户端才能显示
-  // 「记录不存在」而不是误导性的「部分文件处理失败」（复审 N4）。
-  trashNotFound: "session-rewind/trash-not-found",
-  storage: "session-rewind/storage-unavailable",
-});
-
 /**
  * 保留/容量参数。
  * @typedef {object} FileStoreOptions
@@ -101,44 +98,6 @@ export const DEFAULT_OPTIONS = Object.freeze({
   softCapBytes: SOFT_CAP_BYTES,
   pruneEvery: 50,
 });
-
-/**
- * 文件引擎的结构化失败。`code` 已经是线上的完整 code（`session-rewind/...`）。
- */
-export class FileStoreError extends Error {
-  /**
-   * @param {string} code 完整失败码
-   * @param {string} message 兜底诊断文本
-   * @param {Record<string, any>} [details] 结构化细节（冲突清单等）
-   */
-  constructor(code, message, details) {
-    super(message);
-    this.name = "FileStoreError";
-    /** @type {string} */
-    this.code = code;
-    /** @type {Record<string, any>} */
-    this.details = details ?? {};
-  }
-}
-
-/**
- * 一条文件改动记录（entries.jsonl 一行）。
- * @typedef {object} FileEntry
- * @property {number} v schema 版本
- * @property {string} sessionId 会话 id
- * @property {number} anchorSeq 最近一条真人 user/message 的 seq（没有则 0）
- * @property {string} path 相对会话 cwd 的 POSIX 路径
- * @property {boolean} existedBefore 改动前文件是否存在
- * @property {string|null} beforeHash 改动前内容的 `sha256:<hex>`；不存在时 null
- * @property {string|null} afterHash 改动后内容的 `sha256:<hex>`；被删除时 null
- * @property {number|null} mode 改动前的权限位（不存在时 null）
- * @property {number} bytes 改动后字节数（删除时为改动前字节数）
- * @property {number} beforeBytes 改动前字节数（内部字段，便于预览统计）
- * @property {string} tool 产生改动的工具名
- * @property {string|null} callId 工具调用 id
- * @property {number} time Unix epoch 毫秒
- * @property {string} [skipped] 若该条只是「跳过的告警记录」，这里是原因
- */
 
 /**
  * 恢复计划里的单个文件动作。
@@ -224,14 +183,6 @@ function isSeq(value) {
  * @param {unknown} error
  * @returns {string}
  */
-function errorCode(error) {
-  return isRecord(error) && typeof error.code === "string" ? error.code : "";
-}
-
-/**
- * @param {unknown} error
- * @returns {string}
- */
 function messageOf(error) {
   if (error instanceof Error) return error.message;
   if (isRecord(error) && typeof error.message === "string") return error.message;
@@ -245,28 +196,6 @@ function messageOf(error) {
  */
 function seqOf(value, fallback = 0) {
   return isSeq(value) ? value : fallback;
-}
-
-/**
- * 把会话 id / 审计 id 变成安全的单层目录名（防 `..` 与分隔符逃逸）。
- * @param {string} value
- * @returns {string}
- */
-function safeSegment(value) {
-  const cleaned = String(value).replace(/[^A-Za-z0-9._-]/g, "_");
-  if (cleaned.length === 0 || cleaned === "." || cleaned === "..") return "_";
-  return cleaned;
-}
-
-/**
- * 把 `sha256:<hex>` 还原成裸 hex（空白/大小写不敏感地取最后一段）。
- * @param {string} hash
- * @returns {string}
- */
-function hexOf(hash) {
-  const value = String(hash);
-  const index = value.indexOf(":");
-  return (index === -1 ? value : value.slice(index + 1)).toLowerCase();
 }
 
 /**
@@ -385,437 +314,40 @@ export function createFileStore(input = {}) {
   const digest = typeof input.hash === "function" ? input.hash : defaultDigest;
   const randomHex = typeof input.randomHex === "function" ? input.randomHex : defaultRandomHex;
 
+  // 存储层：布局 + 原子写 + entries/blob（唯一所有者，见 ./store-io.js）。
+  const io = createStoreIo({ fs, home, now, digest });
+  const {
+    paths,
+    trashDirOf,
+    rescueDirOf,
+    blobPathOf,
+    joinRelative,
+    writeFileAtomic,
+    writeJsonAtomic,
+    readJson,
+    listSubdirs,
+    dirStats,
+    sizeOf,
+    removeTree,
+    moveFile,
+    hashOf,
+    decodeText,
+    bufferOf,
+    ensureReady,
+    ensureSessionMeta,
+    sessionCwdOf,
+    putBlob,
+    readBlob,
+    readEntries,
+    writeEntries,
+    appendEntry,
+    entriesForSession,
+  } = io;
+
   /** 捕获是否因软上限被暂停（prune 后仍然超限时为 true）。 */
   const state = { captureBlocked: false, lastPruneAt: 0, writesSincePrune: 0 };
 
   /** @type {Promise<void> | null} */
-  let readyPromise = null;
-
-  // ---------------------------------------------------------------- 路径
-
-  /**
-   * @param {string} sessionId
-   * @returns {string}
-   */
-  function sessionDirOf(sessionId) {
-    return path.join(home, "sessions", safeSegment(sessionId));
-  }
-
-  /**
-   * @param {string} sessionId
-   * @returns {string}
-   */
-  function entriesFileOf(sessionId) {
-    return path.join(sessionDirOf(sessionId), "entries.jsonl");
-  }
-
-  /**
-   * @param {string} sessionId
-   * @returns {string}
-   */
-  function sessionMetaFileOf(sessionId) {
-    return path.join(sessionDirOf(sessionId), "meta.json");
-  }
-
-  /**
-   * @param {string} sessionId
-   * @param {string} auditId
-   * @returns {string}
-   */
-  function trashDirOf(sessionId, auditId) {
-    return path.join(home, "trash", safeSegment(sessionId), safeSegment(auditId));
-  }
-
-  /**
-   * @param {string} sessionId
-   * @param {string} rescueId
-   * @returns {string}
-   */
-  function rescueDirOf(sessionId, rescueId) {
-    return path.join(home, "rescues", safeSegment(sessionId), safeSegment(rescueId));
-  }
-
-  /**
-   * @param {string} hash
-   * @returns {string}
-   */
-  function blobPathOf(hash) {
-    const hex = hexOf(hash);
-    if (hex.length < 2) {
-      throw new FileStoreError(FILE_ERROR_CODES.storage, `invalid blob hash "${String(hash)}"`);
-    }
-    return path.join(home, "blobs", hex.slice(0, 2), hex);
-  }
-
-  /**
-   * POSIX 相对路径 -> 绝对路径。
-   * @param {string} root
-   * @param {string} relPath
-   * @returns {string}
-   */
-  function joinRelative(root, relPath) {
-    return path.join(root, ...relPath.split("/"));
-  }
-
-  // ---------------------------------------------------------------- 低层 IO
-
-  /**
-   * 原子写：规范原语见 ./fs-atomic.js。这里的薄适配只有一个目的——把**注入的** fs 端口传进去，
-   * 让测试能模拟 ENOSPC / EACCES（本引擎的失败路径都靠这个端口覆盖）。
-   * @param {string} filePath
-   * @param {string | Uint8Array} data
-   * @param {number} [mode]
-   * @returns {Promise<void>}
-   */
-  function writeFileAtomic(filePath, data, mode) {
-    return writeFileAtomicWith(filePath, data, typeof mode === "number" ? { fs, mode } : { fs });
-  }
-
-  /**
-   * @param {string} filePath
-   * @param {unknown} value
-   * @returns {Promise<void>}
-   */
-  function writeJsonAtomic(filePath, value) {
-    return writeJsonAtomicWith(filePath, value, { fs });
-  }
-
-  /**
-   * @param {string} filePath
-   * @returns {Promise<any | null>}
-   */
-  async function readJson(filePath) {
-    let text;
-    try {
-      text = await fs.readFile(filePath, "utf8");
-    } catch (error) {
-      if (errorCode(error) === "ENOENT") return null;
-      throw error;
-    }
-    try {
-      return JSON.parse(text);
-    } catch {
-      return null;
-    }
-  }
-
-  /**
-   * @param {string} dir
-   * @returns {Promise<string[]>} 排序后的直接子目录名
-   */
-  async function listSubdirs(dir) {
-    let items;
-    try {
-      items = await fs.readdir(dir, { withFileTypes: true });
-    } catch (error) {
-      if (errorCode(error) === "ENOENT") return [];
-      throw error;
-    }
-    return items
-      .filter((item) => item.isDirectory())
-      .map((item) => item.name)
-      .sort();
-  }
-
-  /**
-   * 递归统计目录的字节数与文件数（跳过符号链接与非普通文件）。
-   * @param {string} dir
-   * @returns {Promise<{bytes: number, files: number}>}
-   */
-  async function dirStats(dir) {
-    /** @type {string[]} */
-    const stack = [dir];
-    let bytes = 0;
-    let files = 0;
-    while (stack.length > 0) {
-      const current = /** @type {string} */ (stack.pop());
-      let items;
-      try {
-        items = await fs.readdir(current, { withFileTypes: true });
-      } catch (error) {
-        if (errorCode(error) === "ENOENT") continue;
-        throw error;
-      }
-      for (const item of items) {
-        const full = path.join(current, item.name);
-        if (item.isDirectory()) {
-          stack.push(full);
-          continue;
-        }
-        if (!item.isFile()) continue;
-        try {
-          const info = await fs.stat(full);
-          bytes += info.size;
-          files += 1;
-        } catch {
-          // 并发删除等情况忽略
-        }
-      }
-    }
-    return { bytes, files };
-  }
-
-  /**
-   * @param {string} target
-   * @returns {Promise<number>}
-   */
-  async function sizeOf(target) {
-    let info;
-    try {
-      info = await fs.lstat(target);
-    } catch (error) {
-      if (errorCode(error) === "ENOENT") return 0;
-      throw error;
-    }
-    if (info.isFile()) return info.size;
-    if (!info.isDirectory()) return 0;
-    return (await dirStats(target)).bytes;
-  }
-
-  /**
-   * 递归删除（仅用于回收站/救援点里我们自己的副本；调用方保证数据有副本）。
-   * @param {string} target
-   * @returns {Promise<void>}
-   */
-  async function removeTree(target) {
-    await fs.rm(target, { recursive: true, force: true, maxRetries: 2 });
-  }
-
-  /**
-   * 移动文件；跨设备时退化为「读 + 原子写 + 删源」。
-   * @param {string} source
-   * @param {string} destination
-   * @param {number} [mode]
-   * @returns {Promise<void>}
-   */
-  async function moveFile(source, destination, mode) {
-    await fs.mkdir(path.dirname(destination), { recursive: true });
-    try {
-      await fs.rename(source, destination);
-      return;
-    } catch (error) {
-      if (errorCode(error) !== "EXDEV") throw error;
-    }
-    const buffer = await fs.readFile(source);
-    await writeFileAtomic(destination, buffer, mode);
-    await fs.rm(source, { force: true });
-  }
-
-  // ---------------------------------------------------------------- 哈希/文本
-
-  /**
-   * @param {Uint8Array} buffer
-   * @returns {string} `sha256:<hex>`
-   */
-  function hashOf(buffer) {
-    return `sha256:${digest(Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer))}`;
-  }
-
-  /**
-   * 严格解码 UTF-8；含 NUL 或非法编码返回 null（设计 §2.2：二进制不追踪）。
-   * @param {Buffer} buffer
-   * @returns {string | null}
-   */
-  function decodeText(buffer) {
-    if (buffer.includes(0)) return null;
-    const text = buffer.toString("utf8");
-    if (!Buffer.from(text, "utf8").equals(buffer)) return null;
-    return text;
-  }
-
-  /**
-   * @param {string} text
-   * @returns {Buffer}
-   */
-  function bufferOf(text) {
-    return Buffer.from(text, "utf8");
-  }
-
-  // ---------------------------------------------------------------- 初始化
-
-  async function ensureReady() {
-    if (readyPromise === null) {
-      readyPromise = (async () => {
-        await fs.mkdir(home, { recursive: true });
-        if ((await readJson(path.join(home, "meta.json"))) === null) {
-          await writeJsonAtomic(path.join(home, "meta.json"), { version: 1, createdAt: now() });
-        }
-        for (const dir of ["blobs", "sessions", "trash", "rescues"]) {
-          await fs.mkdir(path.join(home, dir), { recursive: true });
-        }
-      })();
-      readyPromise = readyPromise.catch((error) => {
-        readyPromise = null;
-        throw error;
-      });
-    }
-    return readyPromise;
-  }
-
-  /**
-   * 记录/更新会话 meta（cwd 首次写入后不改，避免会话目录被移动时误覆盖）。
-   * @param {string} sessionId
-   * @param {string | undefined} cwd
-   * @returns {Promise<void>}
-   */
-  async function ensureSessionMeta(sessionId, cwd) {
-    const file = sessionMetaFileOf(sessionId);
-    const existing = await readJson(file);
-    if (isRecord(existing)) {
-      if (cwd !== undefined && typeof existing.cwd !== "string") {
-        await writeJsonAtomic(file, { ...existing, cwd });
-      }
-      return;
-    }
-    await writeJsonAtomic(file, {
-      version: 1,
-      sessionId,
-      ...(cwd === undefined ? {} : { cwd }),
-      createdAt: now(),
-    });
-  }
-
-  /**
-   * @param {string} sessionId
-   * @returns {Promise<string | null>}
-   */
-  async function sessionCwdOf(sessionId) {
-    const meta = await readJson(sessionMetaFileOf(sessionId));
-    return isRecord(meta) && typeof meta.cwd === "string" && meta.cwd.length > 0 ? meta.cwd : null;
-  }
-
-  // ---------------------------------------------------------------- blob
-
-  /**
-   * @param {Buffer} buffer
-   * @returns {Promise<{hash: string, bytes: number}>}
-   */
-  async function putBlob(buffer) {
-    await ensureReady();
-    const hash = hashOf(buffer);
-    const file = blobPathOf(hash);
-    let exists = true;
-    try {
-      await fs.stat(file);
-    } catch (error) {
-      if (errorCode(error) !== "ENOENT") throw error;
-      exists = false;
-    }
-    if (!exists) await writeFileAtomic(file, buffer);
-    return { hash, bytes: buffer.length };
-  }
-
-  /**
-   * @param {string | null} hash
-   * @returns {Promise<Buffer | null>}
-   */
-  async function readBlob(hash) {
-    if (typeof hash !== "string" || hash.length === 0) return null;
-    try {
-      return await fs.readFile(blobPathOf(hash));
-    } catch (error) {
-      if (errorCode(error) === "ENOENT") return null;
-      throw error;
-    }
-  }
-
-  // ---------------------------------------------------------------- entry 日志
-
-  /** @type {Map<string, {size: number, entries: FileEntry[]}>} */
-  const entryCache = new Map();
-
-  /**
-   * @param {unknown} value
-   * @returns {value is FileEntry}
-   */
-  function isFileEntry(value) {
-    return (
-      isRecord(value) &&
-      isSeq(value.anchorSeq) &&
-      typeof value.path === "string" &&
-      value.path.length > 0
-    );
-  }
-
-  /**
-   * 读取并解析会话 entries（带按文件大小的增量缓存）。
-   * 坏行跳过但保留原文件内容（下次重写时才丢弃）。
-   * @param {string} sessionId
-   * @returns {Promise<FileEntry[]>}
-   */
-  async function readEntries(sessionId) {
-    const file = entriesFileOf(sessionId);
-    let size;
-    try {
-      const info = await fs.stat(file);
-      size = info.size;
-    } catch (error) {
-      if (errorCode(error) === "ENOENT") {
-        entryCache.delete(sessionId);
-        return [];
-      }
-      throw error;
-    }
-    const cached = entryCache.get(sessionId);
-    if (cached !== undefined && cached.size === size) return cached.entries;
-    const text = await fs.readFile(file, "utf8");
-    /** @type {FileEntry[]} */
-    const entries = [];
-    for (const line of text.split("\n")) {
-      const trimmed = line.trim();
-      if (trimmed.length === 0) continue;
-      let parsed;
-      try {
-        parsed = JSON.parse(trimmed);
-      } catch {
-        continue;
-      }
-      if (isFileEntry(parsed)) entries.push(parsed);
-    }
-    entryCache.set(sessionId, { size, entries });
-    return entries;
-  }
-
-  /**
-   * 原子重写会话 entries。
-   * @param {string} sessionId
-   * @param {FileEntry[]} entries
-   * @returns {Promise<void>}
-   */
-  async function writeEntries(sessionId, entries) {
-    const file = entriesFileOf(sessionId);
-    const body = entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");
-    await writeFileAtomic(file, body);
-    const info = await fs.stat(file);
-    entryCache.set(sessionId, { size: info.size, entries: [...entries] });
-  }
-
-  /**
-   * 追加一条 entry（O_APPEND，单行 JSON）。
-   * @param {string} sessionId
-   * @param {FileEntry} entry
-   * @returns {Promise<void>}
-   */
-  async function appendEntry(sessionId, entry) {
-    await ensureReady();
-    await fs.mkdir(sessionDirOf(sessionId), { recursive: true });
-    const file = entriesFileOf(sessionId);
-    await fs.appendFile(file, `${JSON.stringify(entry)}\n`);
-    const info = await fs.stat(file);
-    const cached = entryCache.get(sessionId);
-    if (cached !== undefined)
-      entryCache.set(sessionId, { size: info.size, entries: [...cached.entries, entry] });
-  }
-
-  /**
-   * `entriesForSession`：解析后的 entry 数组（含 skipped 告警记录），供 service 层复用。
-   * @param {string} sessionId
-   * @returns {Promise<FileEntry[]>}
-   */
-  async function entriesForSession(sessionId) {
-    if (typeof sessionId !== "string" || sessionId.length === 0) return [];
-    return [...(await readEntries(sessionId))];
-  }
 
   /**
    * 归一化「对象或位置参数」两种调用形式。
@@ -2687,15 +2219,8 @@ export function createFileStore(input = {}) {
     /** 可观察的运行时状态；`captureBlocked` 为 true 时新捕获会返回 storage-full。 */
     state,
     /** 固定路径。 */
-    paths: {
-      home,
-      meta: path.join(home, "meta.json"),
-      audit: path.join(home, "audit.jsonl"),
-      blobs: path.join(home, "blobs"),
-      sessions: path.join(home, "sessions"),
-      trash: path.join(home, "trash"),
-      rescues: path.join(home, "rescues"),
-    },
+    /** 固定路径（存储层拥有；见 ./store-io.js）。 */
+    paths,
     init: ensureReady,
     safeRelativePath,
     resolveWorkspacePath,
