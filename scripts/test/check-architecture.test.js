@@ -301,6 +301,38 @@ test("ARCH010 临时文件名只许出现在 fs-atomic.js（注释不算）", ()
   }
 });
 
+test("ARCH015 堆叠 JSDoc 报错（相邻 @typedef 声明例外）", () => {
+  const fx = fixture({
+    "scripts/lib/docs.mjs": [
+      "/**",
+      " * 叙事：这段注释描述的东西已经不在它下面。",
+      " */",
+      "/** @param {string} value */",
+      "export function take(value) {",
+      "  return value;",
+      "}",
+      "",
+      "/**",
+      " * @typedef {object} A",
+      " * @property {string} a",
+      " */",
+      "/**",
+      " * @typedef {object} B",
+      " * @property {string} b",
+      " */",
+      "export const docs = 1;",
+      "",
+    ].join("\n"),
+  });
+  try {
+    const issues = rules(fx, "ARCH015");
+    assert.equal(issues.length, 1, JSON.stringify(issues));
+    assert.match(issues[0].message, /堆叠 JSDoc/u);
+  } finally {
+    fx.cleanup();
+  }
+});
+
 test("ARCH014 脚本只经由 lib/ 共享（CLI→CLI 与 lib→CLI 都报错）", () => {
   const fx = fixture({
     "scripts/lib/shared.mjs": "export const x = 1;\n",

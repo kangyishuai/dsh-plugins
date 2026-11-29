@@ -268,6 +268,30 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
     }
   }
 
+  // ---- ARCH015 堆叠 JSDoc：一段多行注释结束紧接另一段注释开始 ----
+  // 两个来源：① 「叙事 + 签名/类型」两段本该合并；② 方法被搬走后留下的孤儿文档
+  // （文档描述的东西已经不在原处）。两者都让读者对注释失去信任，所以禁止。
+  // 注意规则只覆盖「前一段是多行块（以 `*/` 收尾）」的形态；单行 `/** … */` 注释后面
+  // 紧跟 `/** @type … */` 是既有写法（TypeScript 需要独立的类型注解），不在本条范围内。
+  // 例外：独立的 `@typedef` 声明块可以相邻（类型别名本身是声明）。
+  for (const [rel, source] of sources) {
+    if (!rel.startsWith("packages/") && !rel.startsWith("scripts/")) continue;
+    const lines = source.split("\n");
+    for (let index = 0; index + 1 < lines.length; index += 1) {
+      if (lines[index].trim() !== "*/") continue;
+      const next = lines[index + 1].trim();
+      if (!next.startsWith("/**")) continue;
+      if (/^\/\*\*\s*@typedef\b/u.test(next)) continue;
+      const firstLine = lines[index + 2]?.trim() ?? "";
+      if (firstLine.startsWith("* @typedef")) continue;
+      report(
+        "error",
+        "ARCH015",
+        `${rel}:${index + 2} 堆叠 JSDoc：上一段注释没有对应声明（或应与下一段合并）`,
+      );
+    }
+  }
+
   for (const plugin of plugins) {
     const base = posix.join("packages", plugin);
     const libFiles = listSourceFiles(root, posix.join(base, "lib"));

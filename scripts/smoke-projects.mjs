@@ -41,19 +41,18 @@ const PACKAGE = "@kangyishuai/dsh-projects";
 const PROFILE = "proj";
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
-/**
- * INFRA：基础设施自检失败。**不要**把它混进断言计数——端口没起来、projects.json 没落盘
- * 这类问题会让后面几十条断言连锁变红，看起来像代码坏了，实际是环境没就绪。
- * 打印 `INFRA` 并 fail-fast（非零退出），门禁只认 PASS/FAIL 计数行。
- * @param {string} message @param {unknown} [detail]
- * @returns {never}
- */
 /** 宿主句柄：INFRA 早退时也要先杀掉，否则每轮失败都会留一个 150–280MB 的孤儿宿主。
  * @type {import("node:child_process").ChildProcess | undefined}
  */
 let activeHost;
 
-/** @param {string} message @param {any} [detail] @returns {never} */
+/**
+ * INFRA：基础设施自检失败。**不要**把它混进断言计数——端口没起来、projects.json 没落盘
+ * 这类问题会让后面几十条断言连锁变红，看起来像代码坏了，实际是环境没就绪。
+ * 打印 `INFRA` 并 fail-fast（非零退出），门禁只认 PASS/FAIL 计数行。
+ * @param {string} message @param {any} [detail]
+ * @returns {never}
+ */
 function infraFail(message, detail) {
   console.error(`INFRA ${message}`);
   if (detail !== undefined && String(detail) !== "") console.error(String(detail).slice(-2000));

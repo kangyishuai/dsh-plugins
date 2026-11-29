@@ -79,10 +79,6 @@ async function waitForBoot(logPath, timeoutMs) {
 }
 
 /**
- * ego-browser 里跑的脚本：返回 { ok, checks }。
- * @param {string} url
- */
-/**
  * ego-browser 里跑的脚本：返回 { ok, checks }，并把关键状态截图存到 SHOTS。
  * @param {string} url
  * @param {string} shots

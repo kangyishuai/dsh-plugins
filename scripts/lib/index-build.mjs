@@ -135,8 +135,8 @@ function looksLikeSvg(bytes) {
  * 宿主接受的四种图标 MIME；键是文件扩展名，与 `scripts/check-plugins.mjs` 的白名单一致。
  * 发现页与「已安装」页要显示同一个图标，所以文件从 `package.json#icon` 推导（默认
  * `icon.svg`），而不是写死 svg——将来某插件换成 png，两边才不会漂移。
+ * @type {Record<string, string>}
  */
-/** @type {Record<string, string>} */
 const ICON_MIME_BY_EXT = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
@@ -781,10 +781,6 @@ export function localIconAudit(manifests) {
   };
 }
 
-/**
- * 拉一个包的 packument。
- * @param {string} name @param {{ registry?: string, attempts?: number, fetchImpl?: typeof fetch }} [options]
- */
 /**
  * 重试节奏：**404 与其它错误分开**。
  *
