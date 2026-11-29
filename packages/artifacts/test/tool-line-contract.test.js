@@ -96,3 +96,26 @@ test("list 结果与失败结果不劫持 id 认领（负向）", () => {
   const failedText = renderedText({ ok: false, error: "boom" });
   assert.equal(pickIdFromText(failedText), undefined);
 });
+
+test("失败行与列表行：客户端 infoRow 也能认（两端同一个格式约定）", () => {
+  const { infoRowOf } = /** @type {any} */ (clientHelpers());
+  // 失败：宿主渲染 `artifact failed: <原因>`；客户端要把它认成错误行并取到原因。
+  const failed = renderedText({ ok: false, error: "disk full" });
+  const row = infoRowOf({ block: { content: [{ type: "text", text: failed }] } }, "publish");
+  assert.equal(row.error.startsWith("失败"), true, `失败行要显示错误（渲染为：${failed}）`);
+  assert.match(row.error, /disk full/u, "原因要原样带出来");
+
+  // 列表：宿主渲染 `<N> artifact(s)...` / `No artifacts yet.`；客户端据此显示条数。
+  const listText = renderedText({
+    ok: true,
+    action: "list",
+    artifacts: [{ id: "a-1", title: "t", kind: "html", latest: 1, bytes: 10 }],
+    summary: { count: 1, bytes: 10 },
+  });
+  const listRow = infoRowOf({ block: { content: [{ type: "text", text: listText }] } }, "list");
+  assert.match(listRow.detail, /1 项/u, `列表行要显示条数（渲染为：${listText}）`);
+
+  const emptyText = renderedText({ ok: true, action: "list", artifacts: [], summary: undefined });
+  const emptyRow = infoRowOf({ block: { content: [{ type: "text", text: emptyText }] } }, "list");
+  assert.match(emptyRow.detail, /0 项/u, `空列表要显示 0 项（渲染为：${emptyText}）`);
+});
