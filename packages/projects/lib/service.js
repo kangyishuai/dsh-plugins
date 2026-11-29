@@ -166,15 +166,11 @@ import {
 export const COORDINATOR_MESSAGE_CAP = 40;
 
 /**
- * 运行时不支持装饰器语法，用命令式方式登记 Remote（与 advisor / next-step 同法）。
- * @param {any} Proto
- * @param {string} method
- * @returns {void}
- */
-
-/**
  * 声明一个 Remote 方法（网关只认这个被导出类自身原型上的声明）。
+ *
+ * 运行时不支持装饰器语法，所以用命令式方式登记（与 advisor / next-step 同法）。
  * @param {any} Proto @param {string} method
+ * @returns {void}
  */
 function declareRemote(Proto, method) {
   /** @type {Function[]} */
@@ -199,24 +195,17 @@ function declareRemote(Proto, method) {
  * 返回的是带采集上限的句柄），而这里只需要一次短命令的 stdout/exit code。
  * 插件本身就跑在宿主 Node 进程里，node:child_process 总是可用；git 的失败一律由调用方降级。
  * @param {string[]} args
- * @param {string} cwd
- * @returns {Promise<{ code: number, stdout: string, stderr: string }>}
- */
-/**
- * @param {string[]} args
  * @param {string} [cwd]
+ * @returns {Promise<{ code: number; stdout: string; stderr: string }>}
  */
 async function runGit(args, cwd) {
   return runCommand("git", args, { cwd });
 }
 
 /**
- * 跑一次 gh。argv 里不含 "gh" 本身（由这里补）。
- * @param {string[]} args
- * @returns {Promise<{ code: number, stdout: string, stderr: string }>}
- */
-/**
- * 跑 gh。**必须能传 cwd**：`gh pr create` 会在 cwd 里解析 git 上下文，
+ * 跑 gh。argv 里不含 "gh" 本身（由这里补）。
+ *
+ * **必须能传 cwd**：`gh pr create` 会在 cwd 里解析 git 上下文，
  * 从宿主进程 cwd（不是仓库）调用会直接报 "fatal: not a git repository"——
  * 真实仓库端到端验证时踩到（桩 gh 不关心 cwd，所以单测/冒烟都发现不了）。
  * @param {string[]} args
@@ -275,6 +264,12 @@ function dirSize(dir) {
   return total;
 }
 
+/**
+ * 项目面板的 host 半 service。
+ *
+ * 约束：**不能用 `#` 私有方法**——Cordis 把 service 实例包成 Proxy，私有方法经代理调用会抛
+ * `Receiver must be an instance of class ProjectsService`（0.2.2-rc.3 实测）。
+ */
 export class ProjectsService extends TypertRemoteService {
   /**
    * @param {any} ctx
@@ -775,11 +770,6 @@ export class ProjectsService extends TypertRemoteService {
   }
 
   /**
-   * 不能用 `#` 私有方法：Cordis 把 service 实例包成 Proxy，私有方法经代理调用会抛
-   * `Receiver must be an instance of class ProjectsService`（0.2.2-rc.3 实测）。
-   * @param {any} agent
-   */
-  /**
    * token 到线就暂停项目（只暂停一次，避免每轮重复写审计）。
    * 「暂停」是保守且可逆的处置：不删数据、不打断正在跑的线程。
    * @param {string} projectId
@@ -912,11 +902,6 @@ export class ProjectsService extends TypertRemoteService {
   }
 
   /**
-   * 往项目记忆里追加一条（幂等、有上限；写盘后写审计）。
-   * @param {string} projectId
-   * @param {string} text
-   */
-  /**
    * 探一下目录能不能当项目目录用（规格 §3.x）：是不是 git 仓库决定线程能不能隔离。
    * 走查发现"绑了非 git 目录 → 线程静默降级成共享目录"，界面必须能如实告知。
    * @param {{ path?: string }} [options]
@@ -970,6 +955,7 @@ export class ProjectsService extends TypertRemoteService {
   }
 
   /**
+   * 往项目记忆里追加一条（幂等、有上限；写盘后写审计）。
    * @param {string} projectId
    * @param {string} text
    */
@@ -999,11 +985,6 @@ export class ProjectsService extends TypertRemoteService {
   }
 
   /**
-   * 给一个线程会话投递一条消息。
-   * @param {string} sessionId
-   * @param {string} text
-   */
-  /**
    * AUD-PROJ-26：只往**本项目的**会话投递（线程或本项目协调器）。
    * @param {string} projectId @param {string} sessionId @param {string} text
    * @returns {Promise<{ ok: boolean }>}
@@ -1031,6 +1012,7 @@ export class ProjectsService extends TypertRemoteService {
   }
 
   /**
+   * 给一个线程会话投递一条消息。
    * @param {string} sessionId
    * @param {string} text
    * @returns {Promise<{ ok: boolean }>}
@@ -1254,17 +1236,14 @@ export class ProjectsService extends TypertRemoteService {
   }
 
   /**
-   * 读所有线程会话的实时状态（`state()` 的 pendingInput/running 是「等你」的权威源）
-   * 与会话摘要（`list()` 的 title/updatedAt，行标题与时长用）。
+   * 取宿主侧的实时 state()/list()：读所有线程会话的实时状态（`state()` 的 pendingInput/running
+   * 是「等你」的权威源）与会话摘要（`list()` 的 title/updatedAt，行标题与时长用）。
+   *
    * 缓存 2.5s：面板与通知器会重复问，别每次都把 N 个会话打一遍。
    * 任何一步失败都只是**没有那个事实**（调用方退回事件推导），绝不编造 running/pendingInput。
    * @param {boolean} [force]
-   * @returns {Promise<{ states: Map<string, any>, summaries: Map<string, any> }>}
-   */
-  /**
-   * 取宿主侧的实时 state()/list()。
-   * @param {boolean} [force]
    * @param {string[]|null} [sessionIds] 只取这些会话（progress 传本项目线程，避免"全库 120 次 state()"）
+   * @returns {Promise<{ states: Map<string, any>, summaries: Map<string, any>, partial: boolean }>}
    */
   async liveSessionFacts(force = false, sessionIds = null) {
     const now = Date.now();
@@ -1945,21 +1924,6 @@ export class ProjectsService extends TypertRemoteService {
   }
 
   /**
-   * F29：设置「N 天无活动自动 resolve」（null = 关）。返回回读值，UI 不自己猜。
-   * 设置页可能被宿主禁用，所以项目详情右栏也能改（同一个 RPC）。
-   * Remote 的位置参数按**形参名**传（Typert 网关口径），所以签名保持扁平：
-   * `{ projectId, days }`，不要包一层 `input`（包了 RPC 会拿不到实参）。
-   * @param {string} projectId
-   * @param {number|null} days
-   */
-  /**
-   * 保存自定义视图（面板「+ 新增视图」）。参数是位置参数，客户端用同名键传（Typert 网关约定）。
-   * @param {string} projectId
-   * @param {string} name
-   * @param {string} [filter]
-   * @param {string} [query]
-   */
-  /**
    * 写右栏可见视图（D1）。`viewsText` = 逗号分隔的 id（标量参数，避免网关收窄嵌套对象）。
    * @param {string} projectId
    * @param {string} viewsText
@@ -1982,10 +1946,6 @@ export class ProjectsService extends TypertRemoteService {
     return { ok: true, visibleViews: result.visibleViews };
   }
 
-  /**
-   * 保存自定义视图。
-   * @param {string} projectId @param {string} name @param {string} [filter] @param {string} [query]
-   */
   /**
    * PR 概览（三卡数据源）：只读 `gh pr view --json`，不打开浏览器、不合并。
    * 合并/审阅动作需要新的宿主 seam（见 README 的已知限制），这里只给事实。
@@ -2039,10 +1999,6 @@ export class ProjectsService extends TypertRemoteService {
     return this.library.libraryView(projectId);
   }
 
-  /**
-   * 保存自定义视图。
-   * @param {string} projectId @param {string} name @param {string} [filter] @param {string} [query]
-   */
   /**
    * 编辑一条 routine（指令/频率/时间）：先同步宿主定时，再改本地记录——
    * 宿主改失败就整体失败，绝不出现「本地说 10:00、宿主还按 09:00 投递」的漂移。
@@ -2232,7 +2188,10 @@ export class ProjectsService extends TypertRemoteService {
   }
 
   /**
-   * 自动 resolve 天数（null = 关）。
+   * F29：设置「N 天无活动自动 resolve」（null = 关）。返回回读值，UI 不自己猜。
+   * 设置页可能被宿主禁用，所以项目详情右栏也能改（同一个 RPC）。
+   * Remote 的位置参数按**形参名**传（Typert 网关口径），所以签名保持扁平：
+   * `{ projectId, days }`，不要包一层 `input`（包了 RPC 会拿不到实参）。
    * @param {string} projectId
    * @param {number|null} days
    */
@@ -3858,21 +3817,6 @@ export class ProjectsService extends TypertRemoteService {
   }
 
   /**
-   * 组装一行 Overview 数据（F25/F26/F27）。
-   * 六态 = 宿主实时事实（archived/pendingInput/running）+ 事件归约 + 持久记录；
-   * 步进 = todo/write 快照（没有就是 null，UI 显示「—」）；副标题 = 最近 tool/call（没有留空）。
-   * @param {any} thread
-   * @param {{ states: Map<string, any>, summaries: Map<string, any> }} facts
-   * @param {Set<string>} archivedIds
-   * @param {number} now
-   * @returns {any}
-   */
-  /**
-   * M6：失败自动重试（诚实语义：失败结束后重发「继续」，最多 2 次，60 秒后执行）。
-   * 具体定时/单例/重查/上限由 lib `createAutoRetryScheduler` 负责（有单测）。
-   * @param {string} _projectId @param {string} sessionId
-   */
-  /**
    * 后台扫描：对「当前视图判定为 failed 且重试未超限」的线程挂重试定时器。
    * 调度器内部会再单例/重查/限次，所以这里重复调用是安全的。
    */
@@ -4045,13 +3989,6 @@ export class ProjectsService extends TypertRemoteService {
     return dirty;
   }
 
-  /**
-   * 线程进度（面板用）：六态由宿主实时事实 + 持久事件共同结算，按「需要我」优先排序；
-   * 同时给出分组（F25）与药丸条计数（F26）。异步：要读宿主 `state()/list()`，
-   * 两者任一不可用都退回事件推导（降级，不报错）。
-   * @param {string} projectId
-   * @returns {Promise<any>}
-   */
   /**
    * 轻量线程状态（给全局通知轮询用）：只回 sessionId + 六态 + 项目通知开关，
    * 不做 git / 不读文件 / 不组装行。全局 notifier 以前每 5s 对每个活跃项目调 `progress()`，
@@ -5295,10 +5232,6 @@ export class ProjectsService extends TypertRemoteService {
     };
   }
 
-  /**
-   * F42：写项目级线程默认模型 / effort，返回回读值（空串 = 继承宿主默认）。
-   * @param {string} projectId @param {string} [provider] @param {string} [model] @param {string} [reasoningEffort]
-   */
   /**
    * 写项目级**协调者**默认模型 / effort（与线程默认独立）。
    * @param {string} projectId @param {string} [provider] @param {string} [model] @param {string} [reasoningEffort]

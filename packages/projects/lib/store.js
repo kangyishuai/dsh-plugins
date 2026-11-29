@@ -462,12 +462,7 @@ export function normalizeNotifyPrefs(value) {
 }
 
 /**
- * 把任意输入收敛成合法状态；不认识的字段保留（前向兼容），缺失的补齐。
- * @param {any} raw
- * @param {string} root
- */
-/**
- * F42：线程默认模型/effort 归一：只认字符串；effort 非空即收（部署枚举，不写死档位）。
+ * 线程默认模型/effort 归一：只认字符串；effort 非空即收（部署枚举，不写死档位）。
  * @param {unknown} value
  * @returns {{ provider: string, model: string, reasoningEffort: string }}
  */
@@ -814,10 +809,6 @@ export class ProjectStore {
   }
 
   /**
-   * @param {string} id
-   * @param {Partial<{name: string, goal: string, icon: string, state: string, dirs: string[], repos: string[], autoResolveDays: number|null, coordinatorSessionId: string|null, pinned: boolean, policy: any, persona: string, budget: any}>} patch
-   */
-  /**
    * 保存一个自定义视图（最多 MAX_VIEWS 个，超出报错而不是静默丢弃）。
    * @param {string} projectId
    * @param {{ name: unknown, filter?: unknown, query?: unknown }} input
@@ -843,12 +834,6 @@ export class ProjectStore {
     return view;
   }
 
-  /**
-   * 删除一个视图（不存在就报错，便于 UI 如实回执）。
-   * @param {string} projectId
-   * @param {string} viewId
-   * @returns {Array<{ id: string, name: string, filter: string, query: string }>}
-   */
   /**
    * 写右栏可见视图（只影响 library/routines；threads 常驻）。
    * @param {string} projectId @param {unknown} views
@@ -1123,13 +1108,6 @@ export class ProjectStore {
   }
 
   /**
-   * 累加今天的 token 花费（按项目 + 本地日期分桶，跨重启保留）。
-   * @param {string} projectId
-   * @param {number} tokens
-   * @param {number} [now]
-   * @returns {{ date: string, tokens: number }}
-   */
-  /**
    * 把回收站里的项目放回仓储（规格 §7.5 行 4a 的可恢复性）。
    * 同 id 已存在时拒绝，不覆盖当前项目。
    * @param {{ project: any, threads: any[], usage?: any }} input
@@ -1335,11 +1313,6 @@ export class ProjectStore {
     );
   }
 
-  /**
-   * F42：写线程默认模型 / effort；空串表示「继承宿主默认」。
-   * @param {string} projectId @param {unknown} patch
-   * @returns {{ defaults: { provider: string, model: string, reasoningEffort: string } }}
-   */
   /**
    * 协调者默认模型 / effort（与线程默认分开存）。空串 = 继承宿主默认。
    * @param {string} projectId @param {unknown} patch

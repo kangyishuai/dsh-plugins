@@ -272,10 +272,6 @@ export function createPrFlow(input) {
   }
 
   /**
-   * 保存自定义视图。
-   * @param {string} projectId @param {string} name @param {string} [filter] @param {string} [query]
-   */
-  /**
    * 合并 PR（不可逆动作，门禁三重：PR 存在 + 二次确认 + 危险开关 autoMerge）。
    * `gh pr merge --squash --delete-branch` 在项目目录跑；成功记 mergedAt 与审计。
    * @param {string} projectId @param {string} sessionId @param {boolean} [confirm]
