@@ -678,3 +678,44 @@ pnpm verify                                    # 全绿（含 build-index --chec
 - **projects `service.js`（7407 行）**：automation supervisor / host-schedule 适配器（审计 P2/P3）。
 - **rewind `files.js`（2731 行）**：store 的 35 项 API 收敛为 4 组窄接口（W1）。
 - **T12 剩余**：测试里的固定 sleep（已修 1 处，还有 ~22 处）。
+
+## 第 16 轮（2026-11-29）
+
+**目标**：projects 的「安全面常量」——host 与 client 各手抄一份，且 host 侧自己还有两份。
+
+### 做了什么
+
+1. **危险开关键收敛到唯一权威**：`executor.js` 新增 `DANGER_KEYS`（六个键）。此前这张表在
+   三处各写一次——executor 的 `switchForAction` switch、`service.js` 的审计面数组、`client.js` 的
+   `DANGER_KEYS`。现在 service 直接 filter `DANGER_KEYS`（顺带保持原有顺序与语义）。
+2. **补 4 条 parity 契约测试**（`test/client-constant-parity.test.js`）：
+   - client 的 `DANGER_KEYS` ≡ lib `DANGER_KEYS`
+   - client 的 `PR_TIERS` ≡ lib `PR_TIERS`
+   - client 的 `PREAPPROVE_ACTIONS` ≡ lib `POLICY_GRANT_ACTIONS`
+   - 每个危险动作映射到的开关都在 `DANGER_KEYS` 里，且每个键都有动作在用（死开关/漏映射都会被抓住）
+     为什么重要：client 是 classic script 不能 import，这三张表只能手抄，而它们是**安全面**
+     （界面少列一个键 → 用户永远打不开那个开关；多列一个 → 点了没用）。
+3. **复核并否掉一条审计结论**：审计 P3 说「host timing 构造有三处可合并」——实测三者语义不同
+   （routines 是频率→周期 cron/daily；reminders 是一次性 after_seconds/at；schedules 是 patch 分类），
+   合并会违反「不为形式统一合并语义不同的概念」。在任务池里写明理由并改为「15 处裸 `schedule.*`
+   的 guard+classify 包装」这个更准确的目标。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 848 pass（844 + 4 条 parity）
+pnpm verify                                     # 全绿
+```
+
+### 学到的 / 坑
+
+- **「手抄常量」的价值排序**：安全面常量（开关/授权）必须 parity 测试；纯展示常量不值得。
+  此前只有产物解析有一张 parity 测试，恰好不是最危险的那张。
+- 审计结论也要复核：「三处 timing 构造」听起来像重复，实际是三种不同输入域。**宁可记录
+  「不做」的理由，也不要做形式统一**——这是任务池里第一条被明确否掉的建议。
+
+### 下一步
+
+- **projects service.js（7407 行）**：15 处裸 `schedule.*` 的 guard+classify 包装（P3 修订版）。
+- **rewind files.js（2731 行）**：W1 四模块拆分。
+- **T12**：测试里 ~22 处固定 sleep。
