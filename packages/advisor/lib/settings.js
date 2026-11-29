@@ -23,10 +23,10 @@ export const SETTINGS_SCHEMA_VERSION = 1;
  */
 
 /** 三种模式：关闭 / 影子（只记账不回灌）/ 顾问（正常征询）。 */
-export const MODES = Object.freeze(/** @type {const} */ (["off", "shadow", "advisory"]));
+const MODES = Object.freeze(/** @type {const} */ (["off", "shadow", "advisory"]));
 
 /** 「记录发送内容」的取值：首尾预览 / 不记录。 */
-export const TRACE_PROMPT_MODES = Object.freeze(/** @type {const} */ (["preview", "off"]));
+const TRACE_PROMPT_MODES = Object.freeze(/** @type {const} */ (["preview", "off"]));
 
 /**
  * 默认设置：**默认关闭**。一个会花钱、会把会话内容发出去的插件必须显式 opt-in。
@@ -180,7 +180,7 @@ export function normalizeTiers(raw) {
  * @param {number} [max]
  * @returns {string[]}
  */
-export function normalizeStringList(raw, max = 50) {
+function normalizeStringList(raw, max = 50) {
   if (!Array.isArray(raw)) return [];
   /** @type {string[]} */
   const out = [];

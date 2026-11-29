@@ -16,9 +16,9 @@ import { pluginDataDir } from "./paths.js";
 import { isInjectedContext, textOf, toolCallsOf } from "./transcript.js";
 
 /** 决策日志文件名（与 usage.jsonl / advice.jsonl 同目录）。 */
-export const DECISIONS_FILE = "decisions.jsonl";
+const DECISIONS_FILE = "decisions.jsonl";
 /** 滚动阈值：与账本一致，超过就改名保留一份。 */
-export const DECISIONS_MAX_BYTES = 2 * 1024 * 1024;
+const DECISIONS_MAX_BYTES = 2 * 1024 * 1024;
 
 /**
  * 没征询时的原因码。**从主模型视角分类**，而不是按内部函数名：

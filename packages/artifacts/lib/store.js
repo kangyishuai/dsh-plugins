@@ -168,7 +168,7 @@ export function isSafeArtifactId(id) {
  * @param {string} [base]
  * @returns {string}
  */
-export function assertSafeArtifactId(id, base) {
+function assertSafeArtifactId(id, base) {
   const text = typeof id === "string" ? id : "";
   if (!isSafeArtifactId(text))
     throw new ArtifactError(

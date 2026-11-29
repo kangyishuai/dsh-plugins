@@ -15,7 +15,7 @@ import { pluginDataDir } from "./paths.js";
 /** 账本文件名。 */
 export const LEDGER_FILE = "usage.jsonl";
 /** 建议账本（跨会话汇总用，一行一条建议）。 */
-export const ADVICE_FILE = "advice.jsonl";
+const ADVICE_FILE = "advice.jsonl";
 /** 滚动阈值：超过这个字节数就把旧文件改名（保留一份历史，不做无界增长）。 */
 export const LEDGER_MAX_BYTES = 2 * 1024 * 1024;
 
