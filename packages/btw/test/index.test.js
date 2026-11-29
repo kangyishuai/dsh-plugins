@@ -1306,3 +1306,21 @@ test("saveSettings: 并发保存不同字段不会互相吞掉（读-改-写串�
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("allowedTools 只有两个来源：配置（静态默认）+ 设置（动态覆盖）", async () => {
+  // 以前还有第三份可变副本 `this.allowedTools`：构造函数里 = 配置，updateSettings 里再改成设置值。
+  // 于是「配置 vs 设置 vs 缓存字段」三方可能各自不同，而 /btw 究竟用哪份取决于它读到哪一刻。
+  const service = await readFile(join(import.meta.dirname, "..", "lib", "service.js"), "utf8");
+  const handle = await readFile(join(import.meta.dirname, "..", "lib", "handle.js"), "utf8");
+  assert.equal(
+    (service.match(/this\.allowedTools/g) ?? []).length,
+    0,
+    "service 不该再缓存一份可变的 allowedTools（第三份）",
+  );
+  assert.match(service, /this\.configAllowedTools = parseAllowedTools/u, "配置值要保留为静态默认");
+  assert.match(
+    handle,
+    /stored === undefined \? deps\.configAllowedTools/u,
+    "没有设置文件时回落到配置值",
+  );
+});

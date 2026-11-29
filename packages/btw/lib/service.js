@@ -70,9 +70,9 @@ export class BtwService extends TypertRemoteService {
     this.config = config ?? {};
     this.logger = ctx?.logger ?? console;
     this.dataRoot = resolveDataRoot(this.config);
-    // 配置里的白名单是静态的；设置文件里的会动态覆盖（每次使用前重读）。
+    // 白名单有且只有两个来源：**配置**（静态默认）与**设置文件**（动态覆盖，每次使用前重读）。
+    // 于是这里只保存静态值；多缓存一份可变副本会让三者可能各自不同。
     this.configAllowedTools = parseAllowedTools(this.config);
-    this.allowedTools = this.configAllowedTools;
     this.language = pickLanguage(this.config?.language);
     this.usageBySession = observeUsage(ctx);
     // 面板流式：按 childSessionId 旁听 text-delta，`btw/live` 轮询取快照。
@@ -125,7 +125,7 @@ export class BtwService extends TypertRemoteService {
       handler: (invocation) => this.handle(invocation),
     });
     this.logger.info(
-      `[btw] /btw registered (read-only, ${this.allowedTools.size} allowed tool(s))`,
+      `[btw] /btw registered (read-only, ${this.configAllowedTools.size} configured tool(s))`,
     );
 
     // `/btw` 的命令流程搬进 handle.js（约 180 行分支逻辑与 RPC 转发分开）。
@@ -137,7 +137,7 @@ export class BtwService extends TypertRemoteService {
         notices: this.notices,
         liveTracker: this.liveTracker,
         followUps: this.followUps,
-        allowedTools: this.allowedTools,
+        configAllowedTools: this.configAllowedTools,
         scoped: this.scoped,
         dataRoot: this.dataRoot,
         usageBySession: this.usageBySession,
@@ -339,7 +339,6 @@ export class BtwService extends TypertRemoteService {
   async updateSettings(request) {
     const input = request ?? {};
     const saved = await saveSettings(this.dataRoot, buildSettingsPatch(input));
-    this.allowedTools = new Set(saved.allowedTools);
     return { ...saved, readOnly: saved.allowedTools.length === 0 };
   }
 

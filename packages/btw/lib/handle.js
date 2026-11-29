@@ -61,7 +61,9 @@ export function createCommandHandler(input) {
     const stored = await loadSettings(deps.dataRoot).catch(() => undefined);
     // 设置页的「每会话保留条数」在这里生效（1–200，默认 50）：落盘裁剪与读侧上限同源。
     const historyLimit = historyLimitOf(stored);
-    const allowedTools = stored === undefined ? deps.allowedTools : new Set(stored.allowedTools);
+    // 没有设置文件时用**配置**里的静态白名单；有设置时以设置为准（唯一动态来源）。
+    const allowedTools =
+      stored === undefined ? deps.configAllowedTools : new Set(stored.allowedTools);
     // 回放给模型的历史也不超过保留上限（降低上限后不必等下一次落盘就一致）。
     const replayLimit = Math.min(LIMITS.replayRecords, historyLimit);
     const sessionHistory = await listRecent(file, replayLimit).catch(() => []);
