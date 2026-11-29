@@ -49,7 +49,7 @@ export class CaseStoreError extends Error {
 }
 
 /** 每个项目的 JSONL 文件表。 */
-export const RECORD_FILES = /** @type {const} */ ({
+const RECORD_FILES = /** @type {const} */ ({
   evidence: "evidence.jsonl",
   claims: "claims.jsonl",
   features: "features.jsonl",
@@ -66,7 +66,7 @@ const TRASH_ENTRY_RE =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z-([a-z0-9][a-z0-9-]{0,63})$/u;
 
 /** 归档单个产物的默认体积上限（64 MiB）：避免把整段录屏/大 HAR 读进主进程内存。 */
-export const DEFAULT_MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
+const DEFAULT_MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
 
 /**
  * 递归统计目录的文件数与字节数（读不了的文件跳过，不猜）。

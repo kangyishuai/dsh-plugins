@@ -11,7 +11,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 /** 默认跳过：版本库、依赖、缓存、日志。 */
-export const DEFAULT_IGNORES = /** @type {const} */ ([
+const DEFAULT_IGNORES = /** @type {const} */ ([
   ".git",
   "node_modules",
   ".pnpm-store",

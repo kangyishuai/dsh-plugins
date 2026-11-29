@@ -13,13 +13,13 @@ import { randomBytes } from "node:crypto";
 export const SCHEMA_VERSION = 1;
 
 /** 授权档：决定 builder 能否看原件、导出是否强制脱敏。 */
-export const AUTH_TIERS = /** @type {const} */ (["owned", "authorized", "research"]);
+const AUTH_TIERS = /** @type {const} */ (["owned", "authorized", "research"]);
 
 /** REA 的 confidence 三档（原样保留，不重新定义）。 */
-export const CONFIDENCE = /** @type {const} */ (["observed", "derived", "inferred"]);
+const CONFIDENCE = /** @type {const} */ (["observed", "derived", "inferred"]);
 
 /** REA 的 authority 四档（关闭义务时要求「权威性相当」）。 */
-export const AUTHORITY = /** @type {const} */ ([
+const AUTHORITY = /** @type {const} */ ([
   "shipped-artifact",
   "controlled-replay",
   "live-observation",
@@ -27,7 +27,7 @@ export const AUTHORITY = /** @type {const} */ ([
 ]);
 
 /** 义务种类（spec/03-acceptance.md §1.2）。 */
-export const OBLIGATION_KINDS = /** @type {const} */ ([
+const OBLIGATION_KINDS = /** @type {const} */ ([
   "existence",
   "structure",
   "behavior",
@@ -203,7 +203,7 @@ export function normalizeProjectInput(input) {
  * @param {any} raw
  * @returns {Record<string, any> | null}
  */
-export function normalizeProducer(raw) {
+function normalizeProducer(raw) {
   if (raw == null) return null;
   if (typeof raw !== "object" || Array.isArray(raw)) {
     throw new CasefileInputError("invalid-input", "producer 必须是对象");
@@ -236,7 +236,7 @@ export function normalizeProducer(raw) {
  * @param {any} raw
  * @returns {Record<string, any> | null}
  */
-export function normalizeArtifact(raw) {
+function normalizeArtifact(raw) {
   if (raw == null) return null;
   if (typeof raw !== "object" || Array.isArray(raw)) {
     throw new CasefileInputError("invalid-input", "artifact 必须是对象");

@@ -25,7 +25,7 @@ const execFileAsync = promisify(execFile);
  * @param {{ cwd?: string, timeoutMs?: number }} [options]
  * @returns {Promise<{ exitCode: number | null, stdout: string, stderr: string, killed?: boolean }>}
  */
-export const defaultRunner = async (command, options = {}) => {
+const defaultRunner = async (command, options = {}) => {
   const cwd = options.cwd ?? process.cwd();
   const timeout = options.timeoutMs ?? 10 * 60 * 1000;
   try {

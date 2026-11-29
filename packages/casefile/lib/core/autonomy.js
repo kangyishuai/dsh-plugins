@@ -11,15 +11,10 @@
 //   3. 每条义务必须有**可执行的检查配方**（`check`），否则"没人验"会被自动跑成绿灯；
 //   4. 必须有预算上限；预算耗尽或任一轮 fail/unknown 立即停。
 
-export const AUTONOMY_LEVELS = /** @type {const} */ (["L0", "L1", "L2", "L3"]);
+const AUTONOMY_LEVELS = /** @type {const} */ (["L0", "L1", "L2", "L3"]);
 
 /** L3 允许自动关闭的义务种类。 */
-export const L3_ALLOWED_KINDS = /** @type {const} */ ([
-  "existence",
-  "structure",
-  "behavior",
-  "visual",
-]);
+const L3_ALLOWED_KINDS = /** @type {const} */ (["existence", "structure", "behavior", "visual"]);
 
 export const AUTONOMY_DEFAULT_BUDGET = {
   maxRounds: 5,

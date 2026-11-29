@@ -11,16 +11,10 @@ import { shortDigest } from "./digest.js";
 import { newId, nowIso } from "./model.js";
 
 /** 构建状态。 */
-export const BUILD_STATUSES = /** @type {const} */ ([
-  "running",
-  "pass",
-  "fail",
-  "error",
-  "stopped",
-]);
+const BUILD_STATUSES = /** @type {const} */ (["running", "pass", "fail", "error", "stopped"]);
 
 /** 默认停止条件。 */
-export const DEFAULT_STOP = {
+const DEFAULT_STOP = {
   maxRounds: 5,
   maxFailures: 3,
   noProgressRounds: 2,
