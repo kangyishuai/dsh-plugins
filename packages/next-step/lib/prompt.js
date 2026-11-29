@@ -368,21 +368,6 @@ export function hasContext(transcript) {
 }
 
 /**
- * 解析失败后走哪条恢复路径：
- * - `retry`：首次输出**是空的**。空输出不是格式问题，拿它去「修格式」只会让模型对着
- *   「（空）」编一张卡片（历史上 95 条垃圾卡就是这么来的）；正确做法是把**同一个请求**
- *   原样再发一次。
- * - `repair`：有内容但格式不对（不是 JSON / 缺字段 / 按钮文案超长）。这时确实该修格式，
- *   且修复请求必须带上同一段对话。
- * @param {{ raw?: unknown, problem?: unknown }} input
- * @returns {"retry" | "repair"}
- */
-export function recoveryPlan(input = {}) {
-  const raw = typeof input.raw === "string" ? input.raw.trim() : "";
-  return raw === "" ? "retry" : "repair";
-}
-
-/**
  * 系统提示词：判断这一轮是否值得继续（三档），并把对话压成一张决策卡，严格 JSON。
  *
  * v3 的关键改动是**判定语言**：boolean → 三档，并明写「拿不准一律判 could」。

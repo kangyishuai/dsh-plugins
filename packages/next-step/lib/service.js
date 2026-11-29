@@ -1534,5 +1534,3 @@ declareRemote(NextStepService, "report");
 declareRemote(NextStepService, "settings");
 declareRemote(NextStepService, "updateSettings");
 declareRemote(NextStepService, "diagnostics");
-
-export { DEFAULT_SETTINGS };
