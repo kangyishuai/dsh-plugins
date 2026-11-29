@@ -594,12 +594,6 @@ export function createOperations({ ctx, dataRoot, logger }) {
   }
 
   /**
-   * 恢复删除前的引用快照（只含有恢复动作的引用）。
-   * 条目 meta 在最终化时随条目一起删除，所以重检要用回执里留存的那一份。
-   * @param {import("./trash.js").TrashMeta} meta
-   * @returns {{ workspaceIds: string[], pinned: boolean | null }}
-   */
-  /**
    * @param {string} entryId
    * @param {{ operator?: string }} [request]
    */
