@@ -6482,3 +6482,41 @@ node --test packages/artifacts/test/*.test.js   # 111 pass（回滚后与 HEAD �
 node --test scripts/test/test-conventions.test.js  # 9 pass（池状态集合合法）
 git status --short                                 # 干净
 ```
+
+## 第 156 轮（2026-11-29）
+
+**目标**：按 C6 重做 `artifacts/lib/store.js` 拆分（整段重写 + 每步 typecheck）。
+
+### 结果：**第二次回滚**，但这次拿到了明确的边界
+
+第一版（上一轮）是「按行号抠」，撕裂了函数体；这一版改成「按分类整段搬」，
+扫描出 29 个顶层声明并逐一分类——**仍然失败**，原因更具体：
+
+1. **JSDoc 与声明分离**：`resolvePayload` 的注释 5 行、函数 40 行，按「注释起止」判断边界时
+   注释被重复收进 meta、函数体留在 store，出现「注释在 A、实现在 B」；
+2. **typedef 是共享的**：`ArtifactMeta`/`ArtifactVersion`/`ArtifactSource` 被两边的函数同时引用，
+   搬哪边都要互相 import 类型；
+3. **常量与它的用途分居**：`VERSION_CLAIM_ATTEMPTS` 的注释跟着 `KIND_INFO` 跑，常量留在原处。
+
+三次修复后改动已扩散到 8 处交叉位置，**再次回滚**（artifacts 111 pass，工作树干净）。
+
+### 本轮的实际产出：ADR 质量守卫
+
+把这一轮的时间换成一条**真守卫**（`scripts/test/adr-index.test.js` 第 3 条）：每个 ADR 必须写明
+`状态`（取值限于 已接受/已被替代/已被否决/讨论中）与 `日期：YYYY-MM-DD`。
+为什么值得：ADR 的价值一半在结论、另一半在**它是否仍然有效**；缺状态时读者无法判断这条决策还算不算数
+（此前已出现过「索引里有、正文没说状态」）。负向验证：删掉 0028 的状态行 → 立刻红。
+
+### C6 的下一步（已写进任务池）
+
+**不再尝试从既有文件里抠**。正确做法是**读完整文件后整文件重写**：
+`artifact-meta.js` 一次写全（含 typedef），`store.js` 一次写全（只留状态），中间不做增量切割。
+代价是要在上下文里装下 1,068 行；收益是只有一次「写」、没有 N 次「抠」。
+
+### 验证
+
+```bash
+node --test scripts/test/adr-index.test.js     # 3 pass（新增状态/日期守卫）
+node --test packages/artifacts/test/*.test.js   # 111 pass（回滚后与 HEAD 一致）
+pnpm verify                                     # 全绿
+```
