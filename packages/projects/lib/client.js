@@ -2070,19 +2070,6 @@ window.__ModuleLoader__.load({
         minWidth: 0,
         cursor: "pointer",
       },
-      threadChip: {
-        display: "inline-flex",
-        alignItems: "center",
-        gap: "6px",
-        maxWidth: "220px",
-        padding: "2px 8px 2px 6px",
-        borderRadius: "999px",
-        border: `1px solid ${T.border}`,
-        background: "transparent",
-        color: T.text,
-        fontSize: "11.5px",
-        minWidth: 0,
-      },
       chipDot: {
         display: "inline-block",
         width: "6px",
@@ -2090,7 +2077,6 @@ window.__ModuleLoader__.load({
         borderRadius: "999px",
         flex: "none",
       },
-      chipMeta: { color: T.dim, fontVariantNumeric: "tabular-nums", flex: "none" },
       threadDetail: {
         display: "flex",
         flexDirection: "column",
@@ -2420,7 +2406,6 @@ window.__ModuleLoader__.load({
       error: { color: T.danger, fontSize: "12px", marginTop: "6px" },
       bar: { display: "flex", gap: "8px", marginTop: "12px", marginBottom: "12px" },
       // —— 详情页（两列：主列 + 右栏）——
-      detailHead: { display: "flex", alignItems: "center", gap: "6px", minWidth: 0 },
       detailTitle: {
         flex: "1 1 auto",
         minWidth: 0,
