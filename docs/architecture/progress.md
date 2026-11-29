@@ -7351,3 +7351,43 @@ node --test packages/projects/test/*.test.js   # 865 pass
 node scripts/check-architecture.mjs            # 通过（基线 18621）
 pnpm verify                                    # 全绿
 ```
+
+## 第 180 轮（2026-11-30）—— 第八个十年节点
+
+**目标**：`projects/lib/client.js` 第五批等价删减 + 指标快照。
+
+### 本轮删减：2 个常量（10 处）
+
+| 常量              | 内容                                                                        | 处数 |
+| ----------------- | --------------------------------------------------------------------------- | ---- |
+| `minWidthStack`   | `minWidth:0` + `display:flex` + `flexDirection:column`                      | 6    |
+| `ghostButtonBase` | `border:none` + `background:transparent` + `color:T.text` + `fontSize:13px` | 4    |
+
+**18,621 → 18,606 行**；**五轮合计 18,765 → 18,606（−159 行）**。
+
+### 本轮踩了两个「声明位置」的坑（同一个根因）
+
+1. `ghostButtonBase` / `minWidthStack` 被插到 `menuItemStyle` 附近（3,300+ 行），
+   但它们在 `styles = {…}`（2,004 行）里就被用到了 → Biome 报 `noInvalidUseBeforeDeclaration`
+   （这次是**静态检查**抓住的，比上一轮的 `var` 提升静默失效好得多）；
+2. 移动声明时按「找行 + 删行」处理，**留下了一段孤立的属性体**（`border/background/color/fontSize };`），
+   `node --check` 立刻报 `Unexpected token ':'`。
+
+**结论**：常量要放在**第一个使用点之前**；移动时用「整块（注释 + 声明）搬」而不是「删一行再插一行」。
+
+### 指标快照（150 / 170 / **180** 轮）
+
+| 指标                             | 150 轮        | 170 轮        | **180 轮**         |
+| -------------------------------- | ------------- | ------------- | ------------------ |
+| lib 文件 / 行数                  | 244 / 100,879 | 252 / 101,367 | **252 / 101,208**  |
+| 包内 + scripts 用例              | 2,744         | 2,764         | **2,764**          |
+| `projects/client.js`（棘轮最紧） | 18,765        | 18,765        | **18,606（−159）** |
+| 分支累计提交                     | 348           | 368           | **378**            |
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 865 pass
+node scripts/check-architecture.mjs            # 通过（基线 18606）
+pnpm verify                                    # 全绿（架构检查 619 文件）
+```

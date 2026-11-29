@@ -2003,6 +2003,15 @@ window.__ModuleLoader__.load({
 
     // 单行省略：`minWidth: 0` + overflow/textOverflow/whiteSpace 四行在渲染点重复出现，
     // 抽成一份并保持同样的属性（顺序也一致，避免 diff 噪音）。见 ADR 0026 的「等价删减」。
+    // 无边框图标按钮的基础四行（border/background/color/fontSize）重复 4 次。
+    var ghostButtonBase = {
+      border: "none",
+      background: "transparent",
+      color: T.text,
+      fontSize: "13px",
+    };
+    // 左列文本块：既要不被挤（minWidth:0），又要纵向堆叠（6 处）。
+    var minWidthStack = { minWidth: 0, display: "flex", flexDirection: "column" };
     var oneLineEllipsis = {
       minWidth: 0,
       overflow: "hidden",
@@ -2419,9 +2428,7 @@ window.__ModuleLoader__.load({
       },
       detailGridNarrow: { display: "flex", flexDirection: "column", gap: "24px" },
       mainCol: {
-        minWidth: 0,
-        display: "flex",
-        flexDirection: "column",
+        ...minWidthStack,
         gap: "12px",
       },
       // 浅色：面板是"白色圆角卡片 + 阴影"浮在页面上（Claude 浅色帧的结构）
@@ -2432,9 +2439,7 @@ window.__ModuleLoader__.load({
         paddingRight: "6px",
       },
       panelColLight: {
-        minWidth: 0,
-        display: "flex",
-        flexDirection: "column",
+        ...minWidthStack,
         gap: "12px",
         // 与深色 panelCol 同一盒模型（此前 padding/border 不同导致切主题整体位移 18px）
         padding: "0 16px 12px",
@@ -2444,18 +2449,14 @@ window.__ModuleLoader__.load({
         background: "#FAFAFB",
       },
       panelColNarrow: {
-        minWidth: 0,
-        display: "flex",
-        flexDirection: "column",
+        ...minWidthStack,
         gap: "10px",
         paddingTop: "16px",
         borderTop: `1px solid ${T.borderSoft}`,
       },
       // 右列：Threads 面板（Claude 结构）——与左列用 1px 分割线隔开，不铺卡片
       panelCol: {
-        minWidth: 0,
-        display: "flex",
-        flexDirection: "column",
+        ...minWidthStack,
         gap: "12px",
         // 右栏铺满视口高度（参考图面板是全高，不是一小条）
         minHeight: "calc(100vh - 170px)",
@@ -2530,10 +2531,7 @@ window.__ModuleLoader__.load({
         flex: "1 1 auto",
         minWidth: 0,
         padding: 0,
-        border: "none",
-        background: "transparent",
-        color: T.text,
-        fontSize: "13px",
+        ...ghostButtonBase,
         fontWeight: 500,
         textAlign: "left",
         cursor: "pointer",
@@ -2651,10 +2649,7 @@ window.__ModuleLoader__.load({
         display: "inline-flex",
         alignItems: "center",
         gap: "6px",
-        border: "none",
-        background: "transparent",
-        color: T.text,
-        fontSize: "13px",
+        ...ghostButtonBase,
         fontWeight: 600,
         padding: "2px 4px",
         borderRadius: "6px",
@@ -2702,10 +2697,7 @@ window.__ModuleLoader__.load({
         ...rowGap8,
         padding: "6px 8px",
         borderRadius: "6px",
-        border: "none",
-        background: "transparent",
-        color: T.text,
-        fontSize: "13px",
+        ...ghostButtonBase,
         cursor: "pointer",
         textAlign: "left",
         minWidth: 0,
@@ -3370,10 +3362,7 @@ window.__ModuleLoader__.load({
       width: "100%",
       padding: "8px 10px",
       borderRadius: "6px",
-      border: "none",
-      background: "transparent",
-      color: T.text,
-      fontSize: "13px",
+      ...ghostButtonBase,
       textAlign: "left",
       cursor: "pointer",
     };
@@ -8589,9 +8578,7 @@ window.__ModuleLoader__.load({
                       "div",
                       {
                         style: {
-                          minWidth: 0,
-                          display: "flex",
-                          flexDirection: "column",
+                          ...minWidthStack,
                           gap: "1px",
                         },
                       },
@@ -11575,9 +11562,7 @@ window.__ModuleLoader__.load({
                       style: {
                         ...styles.meta,
                         flex: 1,
-                        minWidth: 0,
-                        display: "flex",
-                        flexDirection: "column",
+                        ...minWidthStack,
                         gap: "1px",
                       },
                     },
