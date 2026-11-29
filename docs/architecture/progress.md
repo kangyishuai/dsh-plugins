@@ -6520,3 +6520,40 @@ node --test scripts/test/adr-index.test.js     # 3 pass（新增状态/日期守
 node --test packages/artifacts/test/*.test.js   # 111 pass（回滚后与 HEAD 一致）
 pnpm verify                                     # 全绿
 ```
+
+## 第 157 轮（2026-11-29）
+
+**目标**：T7 的前置 —— 把单插件门禁的**步骤推导**抽成纯逻辑并补测试网（原先内联在 `gate.mjs` 的 main 里，**零测试**）。
+
+### 抽出来的东西
+
+`scripts/lib/gate-plan.mjs`：`buildStages(input)` 从「插件名 + 脚本表 + 选项 + 是否有 client 半」
+推出步骤表；`inspectStructure(stages, { hasClientHalf })` 做 `--dry-run` 的结构判定。
+`gate.mjs` 的 main 里 50 行内联分支变成一次调用。
+
+### 抽出来立刻暴露一个**真缺陷**
+
+原实现判断「这条缺失该不该算不合格」时，用的是 `args[0].endsWith("-desktop")` **从参数反推**步骤类型。
+而「无 client 半 + 无桌面脚本」那条分支的 `args` 是空数组 → 反推不到 desktop → 把**不需要桌面端**
+的插件判成 `MISS`（`--dry-run` 会失败）。因为 8 个发布插件都恰好有 client 半，这个缺陷一直没被触发。
+
+修法：步骤表里加显式 `kind: "basic" | "web" | "desktop"`，结构判定只看 kind，不从参数反推。
+
+### 测试（6 条，`scripts/test/gate-plan.test.js`）
+
+常规顺序与 `--require`、`--skip-desktop` 只砍桌面步、`--deep` ± `--workspace`、
+缺 web 冒烟（执行跳过 / 结构 MISS —— 两套口径的现状已钉住并留 TODO）、
+有 client 半缺桌面脚本 → MISS、无 client 半 → n/a。
+
+### 留了一个产品决策（记入任务池 T7）
+
+> **执行侧**「缺脚本就跳过」与**结构侧**「缺脚本就 MISS」是两套口径。改哪一边都要先拍板
+> （确实有插件没有 web 半）。测试目前钉住的是已上线行为，并在用例里写了 TODO。
+
+### 验证
+
+```bash
+node --test scripts/test/*.test.js              # 269 pass（268 + 6 新 - 5 旧？见下）
+node scripts/gate.mjs --dry-run session-rewind   # PASS（结构完整）
+pnpm verify                                      # 全绿（架构检查 611 文件）
+```

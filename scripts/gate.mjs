@@ -24,19 +24,14 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { buildStages, inspectStructure } from "./lib/gate-plan.mjs";
 import { countedStageVerdict, parseCounts } from "./lib/gate-verdict.mjs";
 import { runPnpm } from "./lib/pnpm-run.mjs";
 import { isMain } from "./lib/repo.mjs";
 
 const REPO = resolve(import.meta.dirname, "..");
 
-/**
- * @typedef {object} Stage
- * @property {string} title
- * @property {string[]} args
- * @property {boolean} [optional] 没有对应脚本时跳过而不是失败
- * @property {boolean} [missing] 本应有脚本却缺失（跳过也算失败）
- */
+/** @typedef {import("./lib/gate-plan.mjs").Stage} Stage */
 
 /**
  * 读取根 package.json 的 scripts（用于判断某个插件有没有对应冒烟/桌面脚本）。
@@ -79,66 +74,25 @@ const main = async () => {
     return;
   }
   const scripts = await readScripts();
-  const webSmoke = `smoke:${plugin}`;
-  const desktopSmoke = `smoke:${plugin}-desktop`;
-
+  const client = await hasClientHalf(plugin);
+  // 步骤推导是纯逻辑（规则见 scripts/lib/gate-plan.mjs，测试见 scripts/test/gate-plan.test.js）。
   /** @type {Stage[]} */
-  const stages = [
-    { title: "单测 + lint + 类型 + 规范（pnpm verify）", args: ["verify"] },
-    { title: "宿主能力体检（pnpm probe:runtime）", args: ["probe:runtime"] },
-  ];
-  if (scripts[webSmoke] !== undefined) {
-    stages.push({ title: `web 端到端冒烟（pnpm ${webSmoke}）`, args: [webSmoke] });
-  } else {
-    stages.push({
-      title: `web 端到端冒烟（pnpm ${webSmoke}）—— 未定义，跳过`,
-      args: [],
-      optional: true,
-    });
-  }
-  const hasDesktop = scripts[desktopSmoke] !== undefined;
-  if (values["skip-desktop"] !== true) {
-    if (hasDesktop) {
-      stages.push({
-        title: "桌面只读回归（需要调试端口）",
-        args: [desktopSmoke, "--require"],
-      });
-      if (values.deep === true) {
-        /** @type {string[]} */
-        const extra = [desktopSmoke, "--require", "--deep"];
-        if (typeof values.workspace === "string") extra.push("--workspace", values.workspace);
-        stages.push({ title: "桌面 --deep 端到端", args: extra });
-      }
-    } else if (await hasClientHalf(plugin)) {
-      stages.push({
-        title: `桌面回归（pnpm ${desktopSmoke}）—— 有 client 半但脚本缺失`,
-        args: [],
-        optional: true,
-        missing: true,
-      });
-    } else {
-      stages.push({
-        title: `桌面回归（pnpm ${desktopSmoke}）—— 无 client 半，跳过`,
-        args: [],
-        optional: true,
-      });
-    }
-  }
+  const stages = buildStages({
+    plugin,
+    scripts,
+    skipDesktop: values["skip-desktop"] === true,
+    deep: values.deep === true,
+    workspace: typeof values.workspace === "string" ? values.workspace : null,
+    hasClientHalf: client,
+  });
 
   if (values["dry-run"] === true) {
     // 结构校验：必需步骤没有对应脚本就算失败。
     // 桌面端对「有 client 半」的插件是必需的（见 docs/plugin-conventions.md §6）。
-    const client = await hasClientHalf(plugin);
-    let missing = 0;
-    let index = 0;
-    for (const stage of stages) {
-      index += 1;
-      const hasScript = stage.args.length > 0;
-      const isDesktop = String(stage.args[0] ?? "").endsWith("-desktop");
-      const mark = hasScript ? "ok  " : isDesktop && !client ? "n/a " : "MISS";
-      if (!hasScript && !(isDesktop && !client)) missing += 1;
-      console.log(`${mark} [${index}/${stages.length}] ${stage.title}`);
-    }
+    const { missing, rows } = inspectStructure(stages, { hasClientHalf: client });
+    console.log(
+      rows.map((row, index) => `${row.mark} [${index + 1}/${rows.length}] ${row.title}`).join("\n"),
+    );
     if (missing > 0) {
       console.error(`FAIL ${plugin}: 有 ${missing} 个必需门禁步骤没有对应脚本（见 MISS）`);
       if (client) {
@@ -295,7 +249,8 @@ const main = async () => {
   if (skipped > 0) {
     console.log(`注意：有 ${skipped} 步因为脚本未定义被跳过（见上面的 "- " 行）。`);
   }
-  if (values.deep !== true && hasDesktop) {
+  // 桌面脚本定义了才算「能跑 deep」：这一判断原先内联在步骤推导里，现在由步骤表推出来。
+  if (values.deep !== true && stages.some((stage) => stage.args[0] === `smoke:${plugin}-desktop`)) {
     console.log("提示：没跑 --deep 就不包含桌面写文件类 e2e（需要 --workspace 指定测试目录）。");
   }
 };
