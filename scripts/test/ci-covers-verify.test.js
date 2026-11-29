@@ -5,7 +5,7 @@
 // 于是一旦有人在 `verify` 里加一步（比如新的守卫脚本），CI **不会自动跟着跑**——
 // 本地全绿、远端也全绿，但远端其实没检查那件事。这类漂移只有对表才能发现。
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -55,4 +55,39 @@ test("CI_EQUIVALENT 的键不能比 verify 多（防止映射表腐烂）", () =
   const steps = new Set([...verify.matchAll(/pnpm ([a-z:]+)/gu)].map((match) => String(match[1])));
   const stale = Object.keys(CI_EQUIVALENT).filter((key) => !steps.has(key));
   assert.deepEqual(stale, [], `这些映射已无用（verify 里没有对应步骤）：${stale.join(", ")}`);
+});
+
+test("workflow 里调用的脚本与 pnpm 任务都真实存在", () => {
+  // 反向漏检：`每个脚本都被引用` 已由 test-conventions 守住，但「workflow 引用了不存在的脚本」
+  // 没人查。它平时不会红——直到 nightly / index / release 那个作业真的跑起来（那些不是每个 PR 都跑）。
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const scripts = new Set(Object.keys(pkg.scripts ?? {}));
+  const builtinTasks = new Set([
+    "install",
+    "exec",
+    "run",
+    "dlx",
+    "why",
+    "list",
+    "outdated",
+    "pack",
+    "publish",
+  ]);
+  const workflowsDir = join(root, ".github", "workflows");
+  /** @type {string[]} */
+  const problems = [];
+  for (const name of readdirSync(workflowsDir)) {
+    if (!name.endsWith(".yml") && !name.endsWith(".yaml")) continue;
+    const text = readFileSync(join(workflowsDir, name), "utf8");
+    for (const match of text.matchAll(/node (scripts\/[\w./-]+\.mjs)/gu)) {
+      const rel = String(match[1]);
+      if (!existsSync(join(root, rel))) problems.push(`${name}: 引用了不存在的脚本 ${rel}`);
+    }
+    for (const match of text.matchAll(/pnpm ([\w:-]+)/gu)) {
+      const task = String(match[1]);
+      if (builtinTasks.has(task) || scripts.has(task)) continue;
+      problems.push(`${name}: pnpm ${task} 不是 package.json 里的任务`);
+    }
+  }
+  assert.deepEqual(problems, [], problems.join("\n"));
 });
