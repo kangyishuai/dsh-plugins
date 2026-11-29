@@ -6,7 +6,7 @@
     "packages/btw/lib/client.js": 2623,
     "packages/casefile/lib/client.js": 2191,
     "packages/next-step/lib/client.js": 2692,
-    "packages/projects/lib/client.js": 18791,
+    "packages/projects/lib/client.js": 18785,
     "packages/projects/lib/service.js": 4623,
     "packages/session-delete/lib/client.js": 3443,
     "packages/session-rewind/lib/client.js": 6416,
