@@ -4231,3 +4231,34 @@ pnpm verify   # 全绿（架构检查 567 文件；562 → 567 是新增测试�
   只看文件名判断职责，就会去给一个纯函数加文件上限。
 - 十年节点的对照让我确认了一件事：**这 20 轮的净效果不是「代码变少」，而是「重复与静默失败变少」**
   （行数几乎持平，但规范副本 5→6、测试 +28、重复函数体清零）。
+
+## 第 101 轮（2026-11-29）
+
+**目标**：把「日志必须有上限」这条从「这轮补过了」变成**机器可查**。
+
+### 新增 `scripts/test/log-writers-bounded.test.js`
+
+判定：模块名匹配 `audit|events|ledger|decisions` **且源码真的写文件**（出现 `appendFile` /
+`appendJsonLine` / `writeFile` / `writeJson`）时，必须同时具备 ① `*MAX_BYTES*` 常量、② 滚动（`rename(` 或 `.1`）。
+不写盘的同类模块不受约束——但另有一条用例盯着 `artifacts/lib/audit.js`：**它一旦开始写盘就必须补上限**，
+防止「以为它写盘」的误报变成真问题。
+
+当前 5 个落盘模块（advisor 的 decisions/ledger、next-step 的 events、session-delete 的 audit、
+session-rewind 的 audit）全部达标。
+
+负向验证踩了一次：第一次只改了**声明**没改用法，`AUDIT_MAX_BYTES` 仍出现在源码里 → 规则照样绿。
+把标识符**全量改名**后才真正报红，恢复后变绿。
+
+### 验证
+
+```bash
+node --test scripts/test/log-writers-bounded.test.js   # 2 pass（负向验证过）
+pnpm verify                                             # 全绿（架构检查 568 文件）
+```
+
+### 学到的 / 坑
+
+- **静态守卫的负向验证要改「全量」而不是「一处」**：只改声明时，另一处引用仍满足正则——
+  这类假绿和「词表为空」是同一类失败（规则匹配到了残留痕迹，不代表约束还在）。
+- 「会落盘」这个前提本身要**用代码判断**（有没有写操作），不能靠文件名或印象：
+  `artifacts/audit.js` 就是纯函数模块，按名字归类会强行给纯函数加一个没有意义的上限。
