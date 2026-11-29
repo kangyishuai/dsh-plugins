@@ -3403,3 +3403,39 @@ pnpm verify                                          # 全绿
   最危险，因为它给的是**虚假的安全感**。
 - 十年节点最有价值的不是数字，而是**对照**：client 半占比 42%、规范副本 5 个、
   导出面清零——这三条决定了后面还能往哪里降熵。
+
+## 第 81 轮（2026-11-29）
+
+**目标**：C-6 —— 插件目录名的**单源**从 advisor 推广到 btw。
+
+### 问题
+
+`btw` 的目录名 `"btw"` 写在两处：`paths.js` 的 `btwRoot()` 与 `settings.js` 的 `settingsPath()`。
+改目录名时漏改一处**不会报错**，只会让「设置写进 A 目录、历史读 B 目录」——数据看起来「丢了」，
+其实是写歪了。这与第 59 轮修过的 advisor 是同一个模式。
+
+### 做了什么
+
+1. `btw/lib/paths.js` 新增 **`PLUGIN_DIR = "btw"`** 作为唯一权威，`btwRoot()` 由它推导；
+2. `settingsPath()` 改为 `join(btwRoot(dataRoot), SETTINGS_FILE)`（不再自己拼目录名）；
+3. 新增 `test/paths-single-source.test.js`（2 条）：路径助手都由 `PLUGIN_DIR` 推导 +
+   **其它 lib 文件不许再出现当作路径片段用的 `"btw"` 字面量**。
+   负向验证：把 `settingsPath` 改回手拼，测试立刻点名 `settings.js`。
+
+### 顺带校准 `cross-cutting.md` 的「待规范化」表
+
+- C-5（设置持久化）：标为**已完成**（第 69 轮的 `schemaVersion` 契约 + 写串行化并入 `atomic-write`）；
+- C-6（目录布局）：改为「部分完成」，登记剩余范围（每个包的 `paths.js` 拥有自己的目录名，
+  advisor / btw 已做，其余待推）。
+
+### 验证
+
+```bash
+node --test packages/btw/test/*.test.js   # 133 pass（131 + 2 条新契约）
+pnpm verify                                # 全绿（架构检查 553 文件）
+```
+
+### 学到的 / 坑
+
+- **同一个模式会在不同包里复发**：advisor 第 59 轮修过的「插件目录名三处写死」，btw 这里又来了一遍
+  （两处）。这类问题值得做成**每包一条通用契约**，而不是发现一处修一处。
