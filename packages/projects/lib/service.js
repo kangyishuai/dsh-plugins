@@ -91,14 +91,13 @@ import { nextPollDelay, realtimeCiSpec } from "./pr-poll.js";
 import { createPrPollRunner } from "./pr-poll-runner.js";
 import { INSTRUCTION_CHAR_LIMIT, listMemoryFiles, readProjectFiles } from "./project-files.js";
 import { createProjectTrash } from "./project-trash.js";
+import { createReminderTimers } from "./reminder-timers.js";
 import {
   DEFAULT_REMINDER_MODE,
   markCancelled,
   markDone,
-  markFired,
   newReminderId,
   normalizeReminderMode,
-  planReminderRecovery,
   purgeExpiredReminders,
   REMINDER_MODE_OPTIONS,
   remainingTime,
@@ -395,13 +394,11 @@ export class ProjectsService extends TypertRemoteService {
      * @type {Map<string, any>}
      */
     this.presetApplied = new Map();
-    /**
-     * F30：本机计时器的句柄（reminderId → Timeout）。重启后由 armReminders 按盘上记录重建。
-     * @type {Map<string, any>}
-     */
-    this.reminderTimers = new Map();
-    /** @type {{ at: number, armed: number, overdue: number }} */
-    this.reminderArming = { at: 0, armed: 0, overdue: 0 };
+    // 提醒的定时器生命周期（arm/fire/dispose）在 lib/reminder-timers.js；这里只保留引用。
+    this.reminderTimers = createReminderTimers({
+      getStore: () => this.store,
+      logger: this.logger,
+    });
     /** F29：每日自动 resolve 的 timer 句柄（dispose 时清掉）。 @type {any} */
     this.autoResolveTimer = null;
     /** P0-3：线程 diff 摘要缓存（sessionId → {key, at, diff}）。progress 每 5s 轮询，
@@ -560,7 +557,7 @@ export class ProjectsService extends TypertRemoteService {
         /* 收不回占位不影响启动：执行时还有一次同样的接管判定 */
       }
       // F30：启动即恢复计时（关机期间到点的提醒在这里补触发；随后 armReminders 再排其余）。
-      this.armReminders();
+      this.reminderTimers.armReminders();
       // P0-2：用持久事件重建 Overview（重启后视图不再归零）。
       this.hydrateViews();
       // F29：启动先检查一次自动 resolve，之后每日一次（timer 在 dispose 时清掉）。
@@ -751,14 +748,7 @@ export class ProjectsService extends TypertRemoteService {
         this.autoResolveTimer = null;
       }
       // F30：本机提醒的计时器也要随插件卸载清掉（之前只 unref，卸载后仍可能触发）
-      for (const timer of this.reminderTimers.values()) {
-        try {
-          clearTimeout(timer);
-        } catch {
-          /* ignore */
-        }
-      }
-      this.reminderTimers.clear();
+      this.reminderTimers.dispose();
       // F21：应用关闭即停（不留定时器，也不让 gh 子进程继续跑）
       this.prPoll.running = false;
       if (this.prPoll.timer !== null) {
@@ -5837,7 +5827,7 @@ export class ProjectsService extends TypertRemoteService {
       pendingCount: list.filter((/** @type {any} */ item) => item.state === "pending").length,
       unreadCount: list.filter((/** @type {any} */ item) => item.state === "fired" && item.unread)
         .length,
-      armed: this.reminderArming,
+      armed: this.reminderTimers.state(),
       scheduleAvailable: Boolean(schedule && typeof schedule.create === "function"),
     };
   }
@@ -5930,7 +5920,7 @@ export class ProjectsService extends TypertRemoteService {
       at: value.at,
     });
     store.save();
-    if (value.mode === "timer") this.armReminders();
+    if (value.mode === "timer") this.reminderTimers.armReminders();
     return {
       ok: true,
       reminder: { ...added.reminder, remaining: remainingTime(value.at, Date.now()) },
@@ -5968,7 +5958,7 @@ export class ProjectsService extends TypertRemoteService {
     const patched = store.patchReminder(projectId, reminderId, markCancelled(reminder, Date.now()));
     store.appendAudit({ action: "reminder/cancelled", projectId, reminderId });
     store.save();
-    if (reminder.mode === "timer") this.armReminders();
+    if (reminder.mode === "timer") this.reminderTimers.armReminders();
     return { ok: true, reminder: patched.reminder };
   }
 
@@ -5999,7 +5989,7 @@ export class ProjectsService extends TypertRemoteService {
     const patched = store.patchReminder(projectId, reminderId, markDone(reminder, Date.now()));
     store.appendAudit({ action: "reminder/completed", projectId, reminderId });
     store.save();
-    if (reminder.mode === "timer") this.armReminders();
+    if (reminder.mode === "timer") this.reminderTimers.armReminders();
     return { ok: true, reminder: patched.reminder };
   }
 
@@ -6018,7 +6008,7 @@ export class ProjectsService extends TypertRemoteService {
       projectId,
       todo: unread.filter((/** @type {any} */ item) => item.notified !== true),
       unreadCount: unread.length,
-      armed: this.reminderArming,
+      armed: this.reminderTimers.state(),
     };
   }
 
@@ -6027,7 +6017,7 @@ export class ProjectsService extends TypertRemoteService {
    * @returns {any}
    */
   allDueReminders() {
-    if (!this.store) return { projects: [], todo: [], armed: this.reminderArming };
+    if (!this.store) return { projects: [], todo: [], armed: this.reminderTimers.state() };
     /** @type {any[]} */
     const todo = [];
     /** @type {any[]} */
@@ -6041,7 +6031,7 @@ export class ProjectsService extends TypertRemoteService {
         );
       }
     }
-    return { projects, todo, armed: this.reminderArming };
+    return { projects, todo, armed: this.reminderTimers.state() };
   }
 
   /**
@@ -6056,84 +6046,6 @@ export class ProjectsService extends TypertRemoteService {
       .find((/** @type {any} */ item) => item.id === reminderId);
     if (!reminder) return { ok: false, reason: "reminder/not-found" };
     const patched = store.patchReminder(projectId, reminderId, { notified: true, unread: false });
-    store.save();
-    return { ok: true, reminder: patched.reminder };
-  }
-
-  /**
-   * F30：按盘上记录重建本机计时器。启动、创建/取消/完成之后都调一次（幂等）。
-   * 返回的 `armed/overdue` 是「现在有几条真的在等」的证据，UI 直接显示。
-   * @returns {{ at: number, armed: number, overdue: number }}
-   */
-  armReminders() {
-    for (const timer of this.reminderTimers.values()) {
-      try {
-        clearTimeout(timer);
-      } catch {
-        /* ignore */
-      }
-    }
-    this.reminderTimers.clear();
-    if (!this.store) {
-      this.reminderArming = { at: Date.now(), armed: 0, overdue: 0 };
-      return this.reminderArming;
-    }
-    const timers = this.store
-      .listAllReminders()
-      .filter(
-        (/** @type {any} */ reminder) => reminder.mode === "timer" && reminder.state === "pending",
-      );
-    const now = Date.now();
-    const plan = planReminderRecovery(timers, now);
-    for (const item of plan.arm) {
-      const reminder = timers.find((/** @type {any} */ record) => record.id === item.id);
-      if (!reminder) continue;
-      const projectId = String(reminder.projectId ?? "");
-      // setTimeout 的上限是 2^31-1 ms（约 24.8 天）；更远的先挂一段，到点再判断。
-      const delay = Math.min(item.delayMs, 2_000_000_000);
-      const timer = setTimeout(() => {
-        this.reminderTimers.delete(item.id);
-        this.fireReminder(projectId, item.id);
-      }, delay);
-      timer?.unref?.();
-      this.reminderTimers.set(item.id, timer);
-    }
-    this.reminderArming = { at: now, armed: plan.arm.length, overdue: plan.overdue.length };
-    this.logger?.info?.(
-      `[projects] reminders armed: ${plan.arm.length} (overdue ${plan.overdue.length})`,
-    );
-    return this.reminderArming;
-  }
-
-  /**
-   * F30：一条提醒到点。到期就写回盘（state=fired + unread），没到期就再排一次
-   * （`>>>` 上限导致的提前唤醒会走到这里；重启恢复的「关机期间到点」也是这条路径）。
-   * @param {string} projectId @param {string} reminderId
-   * @returns {any}
-   */
-  fireReminder(projectId, reminderId) {
-    const store = this.store;
-    if (!store) return { ok: false, reason: "store-unavailable" };
-    const reminder = store
-      .listReminders(projectId)
-      .find((/** @type {any} */ item) => item.id === reminderId);
-    if (reminder?.state !== "pending") return { ok: false, reason: "reminder/not-pending" };
-    const dueAt = Date.parse(String(reminder.at));
-    const now = Date.now();
-    if (Number.isFinite(dueAt) && dueAt > now) {
-      const timer = setTimeout(
-        () => {
-          this.reminderTimers.delete(reminderId);
-          this.fireReminder(projectId, reminderId);
-        },
-        Math.min(dueAt - now, 2_000_000_000),
-      );
-      timer?.unref?.();
-      this.reminderTimers.set(reminderId, timer);
-      return { ok: false, reason: "reminder/not-due-yet" };
-    }
-    const patched = store.patchReminder(projectId, reminderId, markFired(reminder, now));
-    store.appendAudit({ action: "reminder/fired", projectId, reminderId });
     store.save();
     return { ok: true, reminder: patched.reminder };
   }
