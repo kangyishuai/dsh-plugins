@@ -4694,3 +4694,41 @@ node --test scripts/test/test-conventions.test.js   # 9 pass
 pnpm check:docs                                       # 146 Markdown、442 条链接/锚点，0 错误
 pnpm verify                                           # 全绿（架构检查 573 文件）
 ```
+
+## 第 112 轮（2026-11-29）
+
+**目标**：`docs/testing/*.md` 里的「N pass / 0 fail」数字与现状对表。
+
+### 发现：历史数字必然腐烂
+
+`docs/testing/advisor.md` 写着「232 → 233 pass」，第 111 轮实测是 **260**（差 27）。
+类似地：next-step 写「12 项断言」而脚本里 `check()` 调用已 64 次；session-rewind 写「约 62 项断言」。
+这些数字记的是**当批实测**，随批次增长一定与现状不符——问题不是「谁写错了」，而是**没有权威口径**。
+
+### 修法：不改历史，而是给一条能重算的权威口径
+
+1. 新增 **`pnpm report:tests`**（`scripts/test-counts-report.mjs`，只读）：逐包输出「测试文件数 / 用例数」，
+   当前结果 artisans 107 / btw 133 / casefile 305 / next-step 297 / projects 858 / session-delete 163 /
+   session-rewind 333 / advisor 260 / scripts 231，**合计 281 文件 / 2,687 用例**。
+2. `docs/testing/index.md` 新增 §0.0「数字口径」：文档里的数字**当历史看**，现状以
+   `pnpm report:tests` / `pnpm verify` 输出为准；新文档不要写死数字。
+3. 三处最离谱的写死数字改成「以输出为准」的写法（advisor 那处直接更新为 260 并注明口径）。
+
+### 一处判定的取舍
+
+没有给「文档不许写死数字」加机器规则：`docs/testing/` 里大量数字是**批次记录**（「2026-11-28 复跑 100」
+这类），它们**本来就该反映当时**，机器无法区分「历史记录」与「现状声明」。
+强行加规则只会让人把所有历史数字删掉，损失比收益大——所以用「权威口径 + 文档约定」处理。
+
+### 验证
+
+```bash
+pnpm report:tests                       # 只读快照，合计 281 文件 / 2,687 用例
+node --test scripts/test/*.test.js      # 238 pass
+pnpm verify                             # 全绿（架构检查 574 文件）
+```
+
+### 学到的 / 坑
+
+- **数字腐烂不是写作失误，是缺少重算入口**：只要有一条命令能随时算出真值，文档里的数字就降级为
+  「历史注脚」，冲突自然消失。
