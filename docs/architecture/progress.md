@@ -6027,3 +6027,46 @@ pnpm verify                                      # 全绿（架构检查 594 文
 - **「字段只该被一个语义使用」**：`lastError` 同时承担「诊断快照」与「失败原因传递」两个职责，
   前者是合法的进程级状态、后者必须是调用局部值。拆开之后并发串号就消失了。
 - 顺带又踩到 ARCH015（插注释把 `inflight` 的 JSDoc 挤开）——这条规则已经救场 5 次以上了。
+
+## 第 145 轮（2026-11-29）
+
+**目标**：N3 的第一步 —— 把 `next-step` 的**纯宿主适配**从 service 类里剥出来。
+
+### 挑的边界：只搬「不碰本类状态」的两个函数
+
+`routeFor`（模型路由：设置 → 会话当前模型 → 宿主默认）与 `localeName`（界面语言）原先是 service 的
+方法，却**不读本类任何字段**——只依赖宿主能力与配置。它们被搬进新模块 `session-view.js`（35 行），
+接口改成**能力注入**：
+
+```js
+routeFor(services, session, settings); // services = { agents, agentDefaultModel }
+localeName(config);
+```
+
+于是这个模块 **不 import 任何东西**（连协议包都不需要），可以脱离宿主实例单测。
+
+### 一个当场推翻的设计
+
+第一版我把 `sessionOf` 也搬了进去 —— 但它是**RPC 界面的一部分**（要抛 `RemoteError`，来自宿主协议包），
+搬进去会让新模块 import 宿主包，首测就红（`Cannot find package '@deepseek-ai/dsh-typert-protocol'`）。
+所以它留在 service 里；新模块的定位收敛成「纯适配」。**「能不能搬」的判据不是行数，而是依赖方向。**
+
+### 守卫
+
+`packages/next-step/test/session-view.test.js`（3 条）：三条回退顺序、`localeName` 的 auto 回退、
+以及「本模块没有任何 import」这条结构性断言。
+
+### 验证
+
+```bash
+node --test packages/next-step/test/*.test.js   # 301 pass（298 + 3）
+pnpm typecheck                                   # 0 error
+pnpm verify                                      # 全绿（架构检查 596 文件）
+```
+
+### 学到的 / 坑
+
+- **N3 的完整拆分（service → session-view + card-pipeline）需要多轮**：`generateCardFor`(183) +
+  `generate`(134) 有几十个 `this` 依赖，一次搬完风险太高。本轮先把「无状态适配」摘出来，
+  剩下的按「先无状态、后有状态」的顺序继续。
+- 「能力注入」比「传 ctx」更严格：它逼你把**实际用到的东西**写成参数，顺手暴露了隐藏依赖。
