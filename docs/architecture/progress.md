@@ -2614,3 +2614,43 @@ pnpm verify                                    # 全绿（架构检查 537 文�
 - **A1**：现在可以把 `runAdvisor` 整体搬进 `lib/run-advisor.js`（依赖 = 1 个 state 容器 + 10 个端口）。
 - **A6**：client 的 `SETTINGS_DEFAULTS`/`LIMITS` 副本与 host 漂移（27 vs 32 键）。
 - **T3**：宿主 boot 引导（8 份 ~1,156 行）。
+
+## 第 62 轮（2026-11-29）
+
+**目标**：**A1 落地** —— `runAdvisor`（557 行）搬进 host-free 的 `lib/run-advisor.js`。
+
+### 做了什么
+
+1. **新增 `lib/run-advisor.js`（667 行）**：一次征询的完整编排（判定 → 调用 → 校验 → 回灌 → 记账）。
+   依赖面 = **1 个状态容器**（`adviceState`）+ **12 个端口**（`currentSettings` / `mainModelOf` /
+   `sessionCwd` / `llm` / `localeName` / `logger` / `warn` / `pool` / `ledger` / `decisionTracker` /
+   `turnOf` / `recordAdvice`）。
+2. **`advisor/service.js` 1885 → 1336 行（−549，−29%）**，`runAdvisor` 变成 3 行转调。
+3. 顺手把 `ADVICE_RECORD`、`formatMs`、`formatTokens` 跟着搬走（只在这段逻辑里用）；
+   `service` 反向从 `run-advisor` 取 `ADVICE_RECORD`（方向正确：service → run-advisor，无环）。
+4. **`recordAdvice` 是必填端口**：`appendPluginRecord` 来自宿主包，不能出现在 host-free 模块里。
+5. 新增 `test/run-advisor-host-free.test.js`：**禁止** `run-advisor.js` import 任何 `@deepseek-ai/*`，
+   并要求宿主交互走端口——这条守卫保住了「抽它出来的唯一理由」。
+
+### 验证
+
+```bash
+node --test packages/advisor/test/*.test.js   # 256 pass（254 + 2 条 host-free 守卫）
+pnpm verify                                    # 全绿（架构检查 540 文件）
+```
+
+### 学到的 / 坑
+
+- **「抽出来」和「抽得对」是两件事**：第一版 `run-advisor.js` 直接 import 了宿主包
+  `appendPluginRecord`（为了少写一个端口）——那样抽完仍然进不了单测，等于白抽。
+  改成必填端口后才真正 host-free，并加了一条守卫防止回潮。
+- **`async` 方法的隐含契约**：advisor 有「service 上每个 async 方法都必须是 Remote」的契约测试，
+  所以 `runAdvisor` 转调必须写成**非 async**（返回 promise 链）——上一轮 artifacts 的 `audited`
+  也是同一个坑，这已经是第二次。
+- 变量遮蔽踩了一次：`const pool = await pool.read()`（端口名与局部变量同名），改名为 `poolState`。
+
+### 下一步
+
+- **A6**：client 的 `SETTINGS_DEFAULTS`/`LIMITS` 副本与 host 漂移（27 vs 32 键）。
+- **A7**：i18n 三存储合一（locale JSON + inline dict 104 键 + LOCALE_EXTRA 307 键）。
+- **T3**：宿主 boot 引导（8 份 ~1,156 行）。
