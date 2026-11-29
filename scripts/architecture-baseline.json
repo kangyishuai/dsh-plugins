@@ -7,7 +7,7 @@
     "packages/casefile/lib/client.js": 2191,
     "packages/next-step/lib/client.js": 2698,
     "packages/projects/lib/client.js": 18818,
-    "packages/projects/lib/service.js": 6371,
+    "packages/projects/lib/service.js": 6241,
     "packages/session-delete/lib/client.js": 3443,
     "packages/session-rewind/lib/client.js": 6420,
     "packages/session-rewind/test/client.test.js": 3018,

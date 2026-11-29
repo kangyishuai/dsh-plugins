@@ -1152,3 +1152,39 @@ pnpm verify                                     # 全绿
 - **projects `service.js`（6371 行）**：`pollPrs`（142/2）、`previewDeleteProject`（84/4）、
   `runRoutineNow`（108/4）、`fireReminder`（126/3）是按依赖面筛出的下一批。
 - **T12**：~20 处固定 sleep。
+
+## 第 27 轮（2026-11-29）
+
+**目标**：`projects/service.js` 第五刀——PR 轮询的一次性遍历。
+
+### 做了什么
+
+1. **新增 `lib/pr-poll-runner.js`（171 行）**：`createPrPollRunner({ getStore, pollState, runGh })`
+   拥有 `pollPrs()`（140 行 / 2 个 this 依赖）：按项目 → 按**仓库**分组跑 `gh pr list` →
+   解析 → 计算线程 patch → 写回 CI 状态。
+   **轮询节奏不在这里**：定时器、开关、失败退避仍在 service（`this.prPoll` 状态对象注入进来）。
+2. `service.js` **6371 → 6241 行**；`pollPrs` 变成 3 行转调。
+3. **3 条源码守卫跟着搬家**（按仓库分组、只在有变化时写审计、PR 命令的 cwd 口径）。
+4. 收紧 ARCH006 基线：service.js 6371 → 6241。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 848 pass
+pnpm verify                                     # 全绿
+```
+
+### 学到的 / 坑
+
+- **批量 sed/python 替换守卫字符串时要小心误伤**：我把「`serviceSource.slice` → `prPollRunnerSource.slice`」
+  做成全局替换，顺带改掉了 `deleteProject` 那条守卫的切片来源（它本该继续读 service），
+  于是「manifest 先写」的断言拿错文件内容而失败。教训：**守卫改文件来源时要按用例定位**，
+  不要按字符串全局替换。
+- 抽轮询时把「一次遍历」与「节奏控制」分开是对的：前者可以被假 store/假 gh 直接驱动，
+  后者留在 service 与定时器生命周期一起读。
+
+### 下一步
+
+- **projects `service.js`（6241 行）**：`fireReminder`（126/3）、`runRoutineNow`（108/4）、
+  `previewDeleteProject`（84/4）、`createThread`（137/6）是按依赖面筛出的下一批。
+- **T12**：~20 处固定 sleep。
