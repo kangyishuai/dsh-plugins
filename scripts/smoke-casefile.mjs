@@ -20,6 +20,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { sleep } from "./lib/async-utils.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -29,7 +30,6 @@ const PACKAGE = "@kangyishuai/dsh-casefile";
 const PROFILE = "web";
 const DEBUG = process.env.SMOKE_DEBUG === "1";
 const KEEP = process.env.SMOKE_KEEP === "1";
-const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let passed = 0;
 let failed = 0;

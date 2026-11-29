@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { zstdDecompressSync } from "node:zlib";
+import { sleep } from "./lib/async-utils.mjs";
 import { NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
 import {
   isFailedRun,
@@ -36,7 +37,6 @@ const PACKAGE = "@kangyishuai/dsh-advisor";
 const PROFILE = "adv";
 const WORKSPACE_TITLE = "advisor-smoke";
 const WORKSPACE_ID = "11111111-2222-4333-8444-555555555555";
-const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 /** @param {string} message */
 /**

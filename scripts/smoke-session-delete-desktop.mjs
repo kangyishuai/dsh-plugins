@@ -26,9 +26,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { sleep } from "./lib/async-utils.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-session-delete-desktop-shots");
-const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * @param {number} port

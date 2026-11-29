@@ -13,6 +13,7 @@
 // 前提：这个包**已经装进 desktop profile**（否则指南里不会有 Artifacts 入口，属预期 FAIL 而非脚本故障）。
 // 依赖 `pnpm smoke:artifacts`（web、临时 DSH_HOME）覆盖数据面；这里只保证真实桌面 profile 里插件可用。
 import { parseArgs } from "node:util";
+import { sleep } from "./lib/async-utils.mjs";
 
 /** @param {number} port */
 async function connect(port) {
@@ -59,7 +60,6 @@ async function connect(port) {
 const results = [];
 /** @param {string} name @param {boolean} ok @param {string} [detail] */
 const record = (name, ok, detail = "") => results.push({ name, ok, detail });
-const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
   const { values } = parseArgs({

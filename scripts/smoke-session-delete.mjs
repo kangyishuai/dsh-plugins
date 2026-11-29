@@ -9,6 +9,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/pr
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { sleep } from "./lib/async-utils.mjs";
 import { NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
 import {
   isFailedRun,
@@ -41,7 +42,6 @@ async function hasCommand(cmd) {
 }
 
 /** @param {number} ms */
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** @param {string} file @returns {Promise<string>} */
 async function readIfExists(file) {

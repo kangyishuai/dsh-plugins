@@ -47,7 +47,7 @@ import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
-
+import { sleep } from "./lib/async-utils.mjs";
 import { desktopGateVerdict, gateVerdict, parseCounts } from "./lib/gate-verdict.mjs";
 import { runPnpm } from "./lib/pnpm-run.mjs";
 import { isMain } from "./lib/repo.mjs";
@@ -104,8 +104,6 @@ export const DEEP_MANUAL_ONLY = Object.freeze({
 /** `--repeat` 的取值范围（深链只跑一次，不随它重复）。 */
 const MIN_REPEAT = 1;
 const MAX_REPEAT = 3;
-
-const sleep = (/** @type {number} */ ms) => new Promise((done) => setTimeout(done, ms));
 
 /**
  * 参数/前置用法错误（退出码 2）：与「门禁跑红」（退出码 1）区分开。

@@ -18,13 +18,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { zstdCompressSync } from "node:zlib";
+import { sleep } from "./lib/async-utils.mjs";
 import { NOTICE_DISMISS_SOURCE, PURGE_LOOPBACK_COOKIES_SOURCE } from "./lib/browser-helpers.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
 const PKG = join(REPO, "packages/session-rewind");
 const OUT = join(REPO, "packages/session-rewind/assets");
-const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const WORKSPACE_PATH = "/tmp/atlas-shots-workspace";
 const SESSION_ID = "session-6f1b0c3a-2c4d-4f0e-9a11-7b2c5d8e4a10";

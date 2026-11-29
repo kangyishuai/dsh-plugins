@@ -24,6 +24,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { sleep } from "./lib/async-utils.mjs";
 import {
   reclaimTimedOutTaskSpace,
   reportBrowserFailureHint,
@@ -35,7 +36,6 @@ const PKG_DIR = join(REPO, "packages", "artifacts");
 const PROFILE = "web";
 /** 需求 10 冒烟用的固定项目 id：浏览器脚本按它断言「按项目过滤的库视图」。 */
 const SMOKE_PROJECT = "smoke-project-2026";
-const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 /** @param {string} cmd */
 async function hasCommand(cmd) {

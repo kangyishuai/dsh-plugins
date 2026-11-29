@@ -143,3 +143,16 @@ test("顶层 scripts/*.mjs 不许互相 import（共享逻辑放 scripts/lib/）
   }
   assert.deepEqual(offenders, [], "顶层脚本之间的依赖必须走 scripts/lib/，否则 lib 就成了摆设");
 });
+
+test("冒烟脚本不许再定义本地 sleep（统一走 scripts/lib/async-utils.mjs）", () => {
+  const dir = join(root, "scripts");
+  const offenders = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".mjs") || name.startsWith(".")) continue;
+    const source = readFileSync(join(dir, name), "utf8");
+    // 只查「Promise + setTimeout」那种通用 sleep；模板字符串里的 `page.waitForTimeout` 形态
+    // 是浏览器上下文的等待，必须保留（它和 Node 侧的 sleep 不是一回事）。
+    if (/^const sleep = \(.*\) => new Promise\(/mu.test(source)) offenders.push(name);
+  }
+  assert.deepEqual(offenders, [], "顶层 sleep 定义要从 ./lib/async-utils.mjs 引入");
+});

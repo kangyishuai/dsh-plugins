@@ -51,11 +51,11 @@ import { mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
+import { sleep } from "./lib/async-utils.mjs";
 import { deepDeleteVerdict } from "./lib/deep-delete-gate.mjs";
 import { unregisteredWorkspaceHint } from "./lib/workspace-register.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-session-rewind-desktop-shots");
-const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * @param {number} port

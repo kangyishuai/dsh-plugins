@@ -26,6 +26,7 @@ import {
   THREAD_STATES,
 } from "../packages/projects/lib/overview.js";
 import { ProjectStore } from "../packages/projects/lib/store.js";
+import { sleep } from "./lib/async-utils.mjs";
 import {
   isFailedRun,
   reclaimTimedOutTaskSpace,
@@ -40,7 +41,6 @@ const SHOTS_OUT = join(tmpdir(), "dsh-smoke-projects-shots");
 const PKG_DIR = join(REPO, "packages", "projects");
 const PACKAGE = "@kangyishuai/dsh-projects";
 const PROFILE = "proj";
-const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 /** 宿主句柄：INFRA 早退时也要先杀掉，否则每轮失败都会留一个 150–280MB 的孤儿宿主。
  * @type {import("node:child_process").ChildProcess | undefined}

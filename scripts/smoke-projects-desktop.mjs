@@ -29,10 +29,10 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { sleep } from "./lib/async-utils.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-projects-desktop-shots");
 const PLUGIN = "@kangyishuai/dsh-projects";
-const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * @param {number} port

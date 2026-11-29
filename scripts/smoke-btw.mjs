@@ -30,6 +30,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { sleep } from "./lib/async-utils.mjs";
 import { NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
 import {
   reclaimTimedOutTaskSpace,
@@ -49,7 +50,6 @@ const DEEP = process.argv.includes("--deep");
 const FROM_NPM = process.argv.includes("--npm");
 /** npm 安装时的版本范围；默认取本地 package.json 的版本，锁定到已发布的那个。 */
 const NPM_SPEC = `@kangyishuai/dsh-btw@${JSON.parse(await readFile(join(PKG_DIR, "package.json"), "utf8")).version}`;
-const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 /** @param {string} message */
 /** @param {string} cmd @param {string[]} args @param {any} [opts] */

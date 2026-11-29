@@ -23,11 +23,11 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { sleep } from "./lib/async-utils.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-btw-desktop-shots");
 const PLUGIN = "@kangyishuai/dsh-btw";
-const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** @param {string} message */
 /**

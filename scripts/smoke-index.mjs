@@ -32,6 +32,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { sleep } from "./lib/async-utils.mjs";
 import { buildIndex, collectPackages, fetchPackument } from "./lib/index-build.mjs";
 import { REPO_ROOT } from "./lib/repo.mjs";
 import {
@@ -46,7 +47,6 @@ const exec = promisify(execFile);
 const PROFILE = "idx";
 const WORKSPACE_TITLE = "index-smoke";
 const WORKSPACE_ID = "11111111-2222-4333-8444-555555555555";
-const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 /** @param {string} message */
 /**
