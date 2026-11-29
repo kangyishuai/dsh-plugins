@@ -5153,3 +5153,43 @@ pnpm verify                                              # 全绿（架构检查
 node --test scripts/test/gate-coverage.test.js   # 4 pass（负向验证过）
 pnpm verify                                      # 全绿（架构检查 581 文件）
 ```
+
+## 第 124 轮（2026-11-29）
+
+**目标**：把 §7.4.2「破坏性操作确认框的焦点契约」变成机检。
+
+### 先发现一处**有意的规范偏离**（不是 bug）
+
+`casefile` 的破坏性操作（移入回收站 / 清空回收站）**没有** `data-modal-autofocus`，而是自己做焦点管理：
+展开「危险操作」时焦点进入口按钮，预览卡出现时**焦点移到「取消」（安全项）**，取消后焦点还回入口。
+代码注释里明确写着「复审 A3 / plugin-conventions §7.4.2」，这是**故意比规范更保守**：
+规范说「主按钮默认聚焦、回车即执行」，它选择让焦点落在取消上，避免误按回车即删。
+
+→ 如果按规范字面写守卫（「必须有 data-modal-autofocus」），会把一个**更好的实现判成违规**。
+
+### 守卫改成「两种合规实现」
+
+`scripts/test/destructive-ui-autofocus.test.js`：
+- 有 `data-modal-autofocus`（走宿主 modal 主按钮）；
+- **或** 显式焦点管理（`ref.focus()` ≥2 处 + 注释引用 §7.4.2）。
+
+再排除「破坏性动作只在 agent 工具侧、client 半只读」的插件（当前只有 `artifacts`，理由写在测试里，
+并配一条「允许清单不许腐烂」的用例：它一旦出现确认界面就从清单删掉）。
+
+现状：`projects` / `session-delete` / `session-rewind` 走宿主锚点；`casefile` 走显式焦点管理；
+`artifacts` 只读。全部合规。
+
+负向验证：把 `projects` 的 `data-modal-autofocus` 与 `7.4.2` 字样都改掉 → 立刻报
+「既没有 data-modal-autofocus 也没有显式焦点管理」。
+
+### 验证
+
+```bash
+node --test scripts/test/destructive-ui-autofocus.test.js   # 2 pass（负向验证过）
+pnpm verify                                                  # 全绿（架构检查 582 文件）
+```
+
+### 学到的 / 坑
+
+- **规范的「字面实现」不一定是最优实现**：写守卫前必须先在代码里找「有意的偏离」，否则守卫会逼着
+  人把更好的做法改回去。这一轮如果直接按规范写，casefile 会成为唯一的「违规」，而它其实是对的。
