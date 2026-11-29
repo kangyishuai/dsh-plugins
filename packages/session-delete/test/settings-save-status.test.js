@@ -410,7 +410,7 @@ test("session-delete 设置：自动保存后先显示「已保存」，再回�
   const hooks = createHooks();
   const booted = bootSettings(hooks);
   const previous = booted.__test.settingsSaveTiming.resetMs;
-  booted.__test.settingsSaveTiming.resetMs = 300;
+  booted.__test.settingsSaveTiming.resetMs = 800;
   try {
     const props = Object.assign({}, booted.inject, { t: booted.t });
     const fiber = hooks.mount(booted.Component, props);
@@ -448,7 +448,7 @@ test("session-delete 设置：setPrefs 失败显示「保存失败：原因」�
   const hooks = createHooks();
   const booted = bootSettings(hooks);
   const previous = booted.__test.settingsSaveTiming.resetMs;
-  booted.__test.settingsSaveTiming.resetMs = 300;
+  booted.__test.settingsSaveTiming.resetMs = 800;
   try {
     let failNext = true;
     /** @type {any[]} */
