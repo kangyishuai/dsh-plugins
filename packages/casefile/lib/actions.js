@@ -74,7 +74,7 @@ export class CasefileActionError extends Error {
  * @param {{ actor?: unknown, sessionId?: unknown } | null | undefined} [options]
  * @returns {{ actor: "user" | "agent" | "unknown", sessionId: string | null }}
  */
-export function auditOriginOf(options) {
+function auditOriginOf(options) {
   const actor = options?.actor === "agent" || options?.actor === "user" ? options.actor : "unknown";
   const raw = options?.sessionId;
   const sessionId = typeof raw === "string" && raw.trim() !== "" ? raw.trim().slice(0, 200) : null;
