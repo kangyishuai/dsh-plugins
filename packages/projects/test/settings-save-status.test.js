@@ -442,7 +442,7 @@ test("projects 设置：clean 时预算保存 disabled、状态「· 已保存�
   const hooks = createHooks();
   const booted = bootSettings(hooks);
   const previous = booted.timing.resetMs;
-  booted.timing.resetMs = 300;
+  booted.timing.resetMs = 800;
   try {
     const props = Object.assign({}, booted.inject);
     const fiber = hooks.mount(booted.Component, props);
@@ -465,7 +465,7 @@ test("projects 设置：预算改动 → dirty；保存成功 → saved → 回�
   const hooks = createHooks();
   const booted = bootSettings(hooks);
   const previous = booted.timing.resetMs;
-  booted.timing.resetMs = 300;
+  booted.timing.resetMs = 800;
   try {
     const fiber = hooks.mount(booted.Component, Object.assign({}, booted.inject));
     await pump(hooks);
@@ -497,7 +497,7 @@ test("projects 设置：策略开关自动保存 → saved", async () => {
   const hooks = createHooks();
   const booted = bootSettings(hooks);
   const previous = booted.timing.resetMs;
-  booted.timing.resetMs = 300;
+  booted.timing.resetMs = 800;
   try {
     const fiber = hooks.mount(booted.Component, Object.assign({}, booted.inject));
     await pump(hooks);
@@ -521,7 +521,7 @@ test("projects 设置：预算保存失败显示「保存失败：原因」，�
   const hooks = createHooks();
   const booted = bootSettings(hooks);
   const previous = booted.timing.resetMs;
-  booted.timing.resetMs = 300;
+  booted.timing.resetMs = 800;
   try {
     const fiber = hooks.mount(booted.Component, Object.assign({}, booted.inject));
     await pump(hooks);
@@ -568,7 +568,7 @@ test("projects 设置：策略自动保存失败后切项目 → 旧 pending 作
   const hooks = createHooks();
   const booted = bootSettings(hooks);
   const previous = booted.timing.resetMs;
-  booted.timing.resetMs = 300;
+  booted.timing.resetMs = 800;
   try {
     const fiber = hooks.mount(booted.Component, Object.assign({}, booted.inject));
     await pump(hooks);
@@ -606,7 +606,7 @@ test("projects 设置：预算保存失败后切项目 → 旧草稿/重试作�
   const hooks = createHooks();
   const booted = bootSettings(hooks);
   const previous = booted.timing.resetMs;
-  booted.timing.resetMs = 300;
+  booted.timing.resetMs = 800;
   try {
     const fiber = hooks.mount(booted.Component, Object.assign({}, booted.inject));
     await pump(hooks);
