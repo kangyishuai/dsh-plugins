@@ -1651,3 +1651,52 @@ pnpm verify                                          # 全绿
 - **T2/T3 工具链残余**：`scripts/lib/` 的 smoke 共享逻辑。
 - **client 半其它类别**：重复的 `data-*` 锚点拼法 / i18n 兜底 / 样式常量（先扫描分类再决定）。
 - **审计剩余项**：C2 的 Remote 声明对照测试、N1 的 6 个 eligibility 模块合并（需先确认顺序约束）。
+
+## 第 40 轮（2026-11-29）
+
+**目标**：T2/T3 —— `scripts/` 里冒烟脚本的**失败报告**收成一份实现。
+
+### 扫描（怎么找出真重复）
+
+对 38 个 `scripts/*.mjs` 统计「同名顶层函数」：
+
+| 函数                    | 份数  | 判定                                                                                    |
+| ----------------------- | ----- | --------------------------------------------------------------------------------------- |
+| `fail`                  | **8** | 逐字节相同 → **抽**                                                                     |
+| `browserScript`         | 7     | 每个插件的场景脚本本体（断言各不相同）→ **不抽**                                        |
+| `run`                   | 3     | gate/publish 的语义不同 → 不抽                                                          |
+| `check`                 | 2     | 已分叉（缩进/计数不同）→ 不抽                                                           |
+| `decodeZstdFrames`      | 2     | 有一份是 `.toString()` 注入浏览器脚本的（自由变量靠注入提供）→ **不抽**，抽走会破坏注入 |
+| `commandLogDiagnostics` | 2     | 两份已不同 → 不抽                                                                       |
+
+### 做了什么
+
+1. **新增 `scripts/lib/smoke-report.mjs`**：只有 `fail(message)` 一个函数，但它是**CI 判失败**与
+   **失败日志形态**的唯一实现。注释里写明为什么「只置退出码、不 `process.exit()`」——
+   脚本要继续跑完后面的断言并留下现场（临时 DSH_HOME、宿主日志尾巴）。
+2. **8 个冒烟脚本改为引入**（`smoke-advisor` / `smoke-btw` / `smoke-btw-desktop` / `smoke-index` /
+   `smoke-next-step` / `smoke-projects` / `smoke-session-delete` / `smoke-session-rewind`）。
+3. **新增一条机器约束**（`scripts/test/test-conventions.test.js`）：冒烟脚本不许再定义本地 `fail`。
+
+### 验证
+
+```bash
+node --test scripts/test/test-conventions.test.js      # 3 pass
+node --check scripts/smoke-*.mjs                       # 全部通过
+pnpm verify                                            # 全绿
+```
+
+### 学到的 / 坑
+
+- **「同名函数」不等于「同一职责」**：6 组里只有 1 组（`fail`）该合并。判断口径是
+  **逐字节相同 + 语义单一**；`browserScript` 名字相同但每份是不同插件的场景脚本，
+  `decodeZstdFrames` 有一份要被 `.toString()` 注入浏览器上下文（抽走会改变自由变量的来源）。
+- **脚本插入位置是易错点**：我第一次按「最后一个以 `import ` 开头的行」插入，结果切开了多行
+  import（`import {` 换行写的那种）。改用「前 80 行里最后一个 import 语句（单行或 `} from "…";`）」
+  才稳。教训：**多行 import 的收尾行才是安全插入点**。
+
+### 下一步
+
+- **client 半其它类别**：重复 `data-*` 锚点拼法 / i18n 兜底 / 样式常量（先扫描分类再决定）。
+- **审计剩余**：C2 的 Remote 声明对照测试、N1 的 6 个 eligibility 模块合并（需先确认顺序约束）。
+- **casefile `actions.js`（1981 行）**：按领域拆分成模块（最大剩余 host 文件）。
