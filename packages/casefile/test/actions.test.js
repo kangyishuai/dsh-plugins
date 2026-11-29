@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
-import { CasefileActionError, createActions } from "../lib/actions.js";
+import { createActions } from "../lib/actions.js";
+import { CasefileActionError } from "../lib/core/errors.js";
 import { diffCapabilities } from "../lib/core/manifest.js";
 import { CaseStore } from "../lib/core/store.js";
 

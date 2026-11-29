@@ -4,7 +4,7 @@
 // 分工：service.js 只做「数据根解析 + Remote 声明 + 会话记忆」；本文件承载
 // 项目/证据/结论/功能/未知项/规格包的实际逻辑，tools.js 与 Remote 共用同一份实现。
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArchitectures, summarizeAppBundle } from "./core/app-bundle.js";
 import { buildAttestation } from "./core/attestation.js";
@@ -14,13 +14,11 @@ import {
   normalizeAutonomy,
   normalizeBudget,
 } from "./core/autonomy.js";
-import { buildSpecPack, redactPack, renderSpecMarkdown, writeSpecPack } from "./core/brief.js";
-import { buildBundle } from "./core/bundle.js";
+import { buildSpecPack, redactPack, renderSpecMarkdown } from "./core/brief.js";
 import { createCheckers } from "./core/checks.js";
 import { evaluateObligationClosure } from "./core/closure.js";
 import { hashTree, shortDigest } from "./core/digest.js";
-import { validateIngestPayload } from "./core/ingest.js";
-import { looksLikeCraftReport, mapCraftReport } from "./core/ingest-craft.js";
+import { CasefileActionError } from "./core/errors.js";
 import { awaitLogin } from "./core/login-wait.js";
 import { gradeCapabilities } from "./core/manifest.js";
 import {
@@ -35,13 +33,7 @@ import {
   projectStats,
 } from "./core/model.js";
 import { buildOverview, summarizeOverview } from "./core/overview.js";
-import {
-  buildReport,
-  computeCoverage,
-  evaluateClose,
-  renderReportHtml,
-  renderReportMarkdown,
-} from "./core/report.js";
+import { evaluateClose } from "./core/report.js";
 import {
   evaluateStop,
   findStaleObligations,
@@ -51,19 +43,7 @@ import {
   summarizeRuns,
 } from "./core/runs.js";
 import { CaseStoreError } from "./core/store.js";
-
-/** 业务错误：带稳定 code（由 service 映射成 RemoteError / 工具错误）。 */
-export class CasefileActionError extends Error {
-  /**
-   * @param {string} code
-   * @param {string} message
-   */
-  constructor(code, message) {
-    super(message);
-    this.name = "CasefileActionError";
-    this.code = code;
-  }
-}
+import { createSpecActions } from "./spec-actions.js";
 
 /**
  * 危险操作审计里的「谁发起的」（复审 A2 / docs N8）。
@@ -83,7 +63,10 @@ function auditOriginOf(options) {
 }
 
 /**
- * 造一组动作。
+ * 造一组动作（项目/证据/结论/功能/未知项/义务 + 规格包导出与摄入）。
+ *
+ * 动作集合由 `baseActions`（本文件）与 `specActions`（lib/spec-actions.js）合并而成；
+ * 后者有显式返回类型，所以合并后的类型仍然逐个方法可见。
  * @param {{
  *   store: import("./core/store.js").CaseStore,
  *   currentProject?: Map<string, string>,
@@ -210,7 +193,7 @@ export function createActions(options) {
     return typeof id === "string" && id !== "" ? id : undefined;
   };
 
-  return {
+  const baseActions = {
     // ---------- 会话记忆 ----------
 
     /**
@@ -1299,116 +1282,6 @@ export function createActions(options) {
 
     // ---------- 外部报告摄入 ----------
 
-    /**
-     * 摄入外部 agent 的产出（通用契约）。只记录、不背书：authority=external。
-     * @param {string} projectId
-     * @param {any} payload
-     * @param {{ dryRun?: boolean }} [options]
-     * @returns {Promise<Record<string, any>>}
-     */
-    async ingestReport(projectId, payload, options = {}) {
-      const project = requireProject(projectId);
-      // 别的 agent 的报告常是「证据账本」形状（subject/operation/result…）。
-      // Craft 的公开字段可自动映射；其余形状要求调用方先自己转成契约。
-      const shaped = looksLikeCraftReport(payload) ? mapCraftReport(payload) : payload;
-      const normalized = validateIngestPayload(shaped);
-      const dryRun = options?.dryRun === true;
-
-      // 报告本体若有路径，归档进项目目录（/tmp 会过期，过期就没法复算）
-      const archived =
-        normalized.source.reportPath == null
-          ? null
-          : store.archiveArtifact(project.id, normalized.source.reportPath);
-
-      if (dryRun) {
-        return {
-          dryRun: true,
-          source: normalized.source,
-          wouldCreate: {
-            evidence: normalized.evidence.length,
-            claims: normalized.claims.length,
-            unknowns: normalized.unknowns.length,
-            artifact: archived,
-          },
-          summary: `预演：将写入 ${normalized.evidence.length} 证据 / ${normalized.claims.length} 结论 / ${normalized.unknowns.length} 未知项`,
-        };
-      }
-
-      const producer = {
-        tool: normalized.source.tool,
-        version: normalized.source.version,
-        mode: normalized.source.mode,
-        outputKind: "external-report",
-        accessConfirmedByUser: true,
-        confirmationNote: "外部 agent 产出，casefile 只记录与引用；其判断归原工具，casefile 不背书",
-      };
-
-      /** @type {string[]} */
-      const evidenceIds = [];
-      for (const item of normalized.evidence) {
-        const record = await this.addEvidence(project.id, {
-          summary: item.summary,
-          kind: item.kind,
-          authority: item.authority,
-          confidence: "observed",
-          limitations: item.limitations,
-          refs: item.refs,
-          ...(item.artifactPath == null ? {} : { artifactPath: item.artifactPath }),
-          ...(archived == null ? {} : { artifact: archived }),
-          producer,
-        });
-        evidenceIds.push(record.id);
-      }
-
-      /** @type {string[]} */
-      const claimIds = [];
-      for (const item of normalized.claims) {
-        const record = await this.addClaim(project.id, {
-          text: item.text,
-          kind: item.kind,
-          status: item.status,
-          limitations: item.limitations,
-          evidenceIds: item.evidenceIndexes.map(
-            (/** @type {number} */ index) => evidenceIds[index],
-          ),
-        });
-        claimIds.push(record.id);
-      }
-
-      /** @type {string[]} */
-      const unknownIds = [];
-      for (const item of normalized.unknowns) {
-        const record = await this.addUnknown(project.id, {
-          text: item.text,
-          severity: item.severity,
-        });
-        unknownIds.push(record.id);
-      }
-
-      store.audit(project.id, {
-        actor: "agent",
-        action: "ingest/external-report",
-        target: project.id,
-        detail: {
-          tool: producer.tool,
-          version: producer.version,
-          evidence: evidenceIds.length,
-          claims: claimIds.length,
-          unknowns: unknownIds.length,
-          artifactDigest: archived?.sha256 ?? null,
-        },
-      });
-
-      return {
-        source: normalized.source,
-        evidenceIds,
-        claimIds,
-        unknownIds: unknownIds.filter((item) => item !== ""),
-        artifact: archived,
-        summary: `已摄入 ${evidenceIds.length} 证据 / ${claimIds.length} 结论 / ${unknownIds.length} 未知项（来源 ${producer.tool}）`,
-      };
-    },
-
     // ---------- 自主性阶梯 ----------
 
     /**
@@ -1803,177 +1676,21 @@ export function createActions(options) {
       return { project: next, coverage: preview.coverage };
     },
 
-    /**
-     * 导出报告。
-     * 与 brief/bundle 共用脱敏（redactPack），默认 true：报告自称"可外发归档"，
-     * 就不能把本机绝对路径与目标标识原样带出去（AUD-CASEFILE-04）。
-     * @param {string} projectId
-     * @param {{ format?: "md" | "html" | "both", redact?: boolean, redactOptions?: Record<string, any> }} [options]
-     * @returns {Promise<Record<string, any>>}
-     */
-    async exportReport(projectId, options = {}) {
-      const format = options?.format ?? "md";
-      if (!["md", "html", "both"].includes(format)) {
-        throw new CasefileInputError("invalid-input", `format 只能是 md / html / both：${format}`);
-      }
-      const redacted = options?.redact !== false;
-      const project = requireProject(projectId);
-      const data = store.readAll(project.id);
-      const current = latestBuild(data.builds);
-      const coverage = computeCoverage(data.obligations);
-      const stop = evaluateStop({
-        builds: data.builds,
-        checks: data.checks,
-        openObligations: coverage.open,
-      });
-      const built = buildReport({
-        project,
-        data,
-        coverage,
-        stop,
-        redaction: { redacted },
-      });
-      const report = redacted
-        ? redactPack(built, {
-            home: process.env.HOME ?? process.env.USERPROFILE,
-            cwd: process.cwd(),
-            extraPaths: [dataRoot],
-            ...(options?.redactOptions ?? {}),
-          })
-        : built;
-      const stamp = String(report.generatedAt).replace(/[:.]/g, "-");
-      const dir = join(store.projectDir(project.id), "reports", stamp);
-      mkdirSync(dir, { recursive: true });
-      /** @type {string[]} */
-      const files = [];
-      if (format === "md" || format === "both") {
-        writeFileSync(join(dir, "report.md"), `${renderReportMarkdown(report)}\n`, "utf8");
-        files.push("report.md");
-      }
-      if (format === "html" || format === "both") {
-        writeFileSync(join(dir, "report.html"), `${renderReportHtml(report)}\n`, "utf8");
-        files.push("report.html");
-      } else {
-        // md 模式保持旧行为：仍然写 report.json 供程序消费
-      }
-      writeFileSync(join(dir, "report.json"), `${JSON.stringify(report, null, 2)}\n`, "utf8");
-      files.push("report.json");
-      store.audit(project.id, {
-        actor: "agent",
-        action: "report/export",
-        target: dir,
-        detail: {
-          coverage: coverage.ratio.toFixed(2),
-          digest: shortDigest(current?.implementationDigest),
-          redacted,
-        },
-      });
-      return {
-        path: dir,
-        files,
-        coverage,
-        redacted,
-        summary: `报告已写入 ${dir}（覆盖率 ${(coverage.ratio * 100).toFixed(0)}%，${redacted ? "已脱敏" : "未脱敏"}）`,
-      };
-    },
-
-    /**
-     * 导出机器可读证据包（全量账本，确定性、可校验）。
-     * @param {string} projectId
-     * @param {{ redact?: boolean }} [options]
-     * @returns {Promise<Record<string, any>>}
-     */
-    async exportBundle(projectId, options = {}) {
-      const project = requireProject(projectId);
-      const data = store.readAll(project.id);
-      const coverage = computeCoverage(data.obligations);
-      const build = buildBundle({
-        project,
-        evidence: data.evidence,
-        claims: data.claims,
-        obligations: data.obligations,
-        checks: data.checks,
-        unknowns: data.unknowns,
-        coverage,
-        counts: {
-          evidence: data.evidence.length,
-          claims: data.claims.length,
-          obligations: data.obligations.length,
-          checks: data.checks.length,
-          unknowns: data.unknowns.length,
-        },
-        redact: options?.redact !== false,
-      });
-      const stamp = String(build.generatedAt).replace(/[:.]/g, "-");
-      const dir = join(store.projectDir(project.id), "bundles", stamp);
-      mkdirSync(dir, { recursive: true });
-      const file = join(dir, "bundle.json");
-      writeFileSync(file, `${JSON.stringify(build, null, 2)}\n`, "utf8");
-      store.audit(project.id, {
-        actor: "agent",
-        action: "bundle/export",
-        target: dir,
-        detail: {
-          digest: build.integrity.digest.slice(0, 16),
-          redacted: options?.redact !== false,
-        },
-      });
-      return {
-        path: dir,
-        files: ["bundle.json"],
-        integrity: build.integrity.digest,
-        generatedAt: build.generatedAt,
-        summary: `证据包已写入 ${dir}（integrity ${build.integrity.digest.slice(0, 16)}）`,
-      };
-    },
-
     // ---------- 规格包 ----------
+  };
 
-    /**
-     * @param {string} projectId
-     * @param {{ redact?: boolean, redactOptions?: Record<string, any> }} [options]
-     * @returns {Promise<Record<string, any>>}
-     */
-    async exportSpecPack(projectId, options = {}) {
-      const project = requireProject(projectId);
-      const data = store.readAll(project.id);
-      const pack = buildSpecPack({ project, ...data });
-      if (pack.claims.length === 0) {
-        throw new CasefileActionError(
-          "nothing-selected",
-          "没有选中的结论：先勾选要导出的结论（case_claim select）",
-        );
-      }
-      const written = writeSpecPack({
-        projectDir: store.projectDir(project.id),
-        pack,
-        redact: options?.redact !== false,
-        redactOptions: {
-          home: process.env.HOME ?? process.env.USERPROFILE,
-          cwd: process.cwd(),
-          extraPaths: [dataRoot],
-          ...(options?.redactOptions ?? {}),
-        },
-      });
-      store.audit(project.id, {
-        actor: "agent",
-        action: "spec/export",
-        target: written.dir,
-        detail: { claims: pack.claims.length, redact: options?.redact !== false },
-      });
-      return {
-        data: {
-          path: written.dir,
-          files: written.files.map((file) => file.split("/").slice(-1)[0]),
-          claims: pack.claims.length,
-          evidence: pack.evidence.length,
-          features: pack.features.length,
-          openUnknowns: pack.unknowns.length,
-          integrity: shortDigest(pack.integrity),
-        },
-        summary: `规格包已写入 ${written.dir}（${pack.claims.length} 条结论 / ${pack.unknowns.length} 个未知项）`,
-      };
-    },
+  // 规格包 / 报告 / 打包 / 摄入另立模块（见 lib/spec-actions.js）：它们要调用证据/结论/未知项的
+  // 写入动作，所以这里把已建好的动作作为端口传进去，避免两个模块各自实现一遍。
+  return {
+    ...baseActions,
+    ...createSpecActions({
+      store,
+      dataRoot,
+      requireProject,
+      addEvidence: baseActions.addEvidence,
+      addClaim: baseActions.addClaim,
+      addUnknown: baseActions.addUnknown,
+    }),
   };
 }
 
