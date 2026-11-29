@@ -500,9 +500,15 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
     /**
      * 需要「发现式」检查的概念：不是每个包都有副本，硬编码文件清单会让 fixture 里的
      * 最小仓库误报。做法是**扫描所有包内文件**里带同名标记的副本并逐个比对文档
-     * （副本被删不会报错，但留在仓库里的副本一旦漂移立刻红——这是本轮能接受的口径）。
+     * （副本被删不会报错，但留在仓库里的副本一旦漂移立刻红——这是能接受的口径）。
+     *
+     * 清单**从文档推导**：文档里写了 `canonical:start <id>` 且不在上面的显式映射里，
+     * 就走发现式检查。这样新增概念只要「文档有块 + 文件有标记」就自动受锁，
+     * 不必再改检查器（第 67 轮手工登记过一次，第 79 轮又忘了登记两个，教训足够）。
      */
-    const discoveredConcepts = ["local-date-key"];
+    const discoveredConcepts = [...doc.matchAll(/<!-- canonical:start ([a-z0-9-]+) -->/gu)]
+      .map((match) => String(match[1]))
+      .filter((id) => !(id in canonicalTargets));
     for (const [id, files] of Object.entries(canonicalTargets)) {
       const expected = canonicalFromDoc(doc, id);
       if (expected === null) {

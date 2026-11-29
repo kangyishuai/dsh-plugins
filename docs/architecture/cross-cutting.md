@@ -268,6 +268,68 @@ export function localDateKey(value = Date.now()) {
 
 <!-- canonical:end local-date-key -->
 
+## locale-flatten：把嵌套文案表拍平成点号键
+
+i18n 文案表在 JSON 里是嵌套的（`{"settings": {"budget": {"hint": "…"}}}`），而注册与查找都用点号键
+（`settings.budget.hint`）。拍平规则必须完全一致，否则「某个键查不到、界面显示原始 key」。
+
+不变量：
+
+- 只收**字符串叶子**；`null` / 数字 / 布尔**丢弃**（文案表里出现非字符串是数据错误，不是值透传）；
+- 对象递归下钻，路径用 `.` 连接；空 key 也照拼（不去重、不特殊处理）；
+- 输入不是对象时返回空表（不抛）。
+
+副本位置：`packages/advisor/lib/messages.js`、`packages/btw/lib/messages.js`。
+
+<!-- canonical:start locale-flatten -->
+
+```js
+export function flattenMessages(table, prefix = "") {
+  /** @type {Record<string, string>} */
+  const out = {};
+  if (table === null || typeof table !== "object") return out;
+  for (const [key, value] of Object.entries(table)) {
+    const path = prefix === "" ? key : `${prefix}.${key}`;
+    if (typeof value === "string") out[path] = value;
+    else if (value !== null && typeof value === "object") {
+      Object.assign(out, flattenMessages(value, path));
+    }
+  }
+  return out;
+}
+```
+
+<!-- canonical:end locale-flatten -->
+
+## message-text：取一条消息里的纯文本
+
+同一条 `message` 里可能混着 text / reasoning / image / file 等块，而提示词、转写、阈值判断
+都只要**文本块拼起来的纯文本**。这条规则一旦两处不一致，就会出现「同一个回答，面板显示 300 字、
+阈值判断算成 0 字」。
+
+不变量：
+
+- 只收 `type === "text"` 且 `text` 是字符串的块；其它块一律忽略（不报错）；
+- 拼接后 `trim()`（首尾空白不进提示词，也不参与长度阈值）；
+- 输入没有 `content` 数组时返回空串。
+
+副本位置：`packages/advisor/lib/transcript.js`、`packages/next-step/lib/prompt.js`。
+
+<!-- canonical:start message-text -->
+
+```js
+export function textOf(message) {
+  if (!message || !Array.isArray(message.content)) return "";
+  let out = "";
+  for (const block of message.content) {
+    if (block && block.type === "text" && typeof block.text === "string") out += block.text;
+  }
+  return out.trim();
+}
+```
+
+<!-- canonical:end message-text -->
+
 ## 待规范化（已知缺口）
 
 2026-11-29 审计的结论（三个包 + rewind 的 trash/audit/原子写逐项对比）：
