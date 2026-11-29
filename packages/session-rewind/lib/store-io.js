@@ -74,8 +74,23 @@ function isRecord(value) {
   return typeof value === "object" && value !== null;
 }
 
-/** @param {unknown} value @returns {value is number} */
-function isSeq(value) {
+/**
+ * 错误 → 可展示消息（非 Error 也归一成字符串，日志里不出现 `[object Object]`）。
+ * @param {unknown} error
+ * @returns {string}
+ */
+export function messageOf(error) {
+  if (error instanceof Error) return error.message;
+  if (isRecord(error) && typeof error.message === "string") return String(error.message);
+  return String(error);
+}
+
+/**
+ * 非负安全整数（seq 的合法范围）。
+ * @param {unknown} value
+ * @returns {value is number}
+ */
+export function isSeq(value) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
