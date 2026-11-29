@@ -2209,8 +2209,8 @@ window.__ModuleLoader__.load({
     /**
      * 设置卡折叠/帮助的 UI 状态。放在组件外：宿主重渲染设置槽位时组件可能重挂，
      * 但用户已经展开的高级区不应该被悄悄收起；页面刷新才复位。
+     * @type {Record<string, any>}
      */
-    /** @type {Record<string, any>} */
     let settingsUiState = { advanced: false, status: false, off: false, help: "" };
 
     /**
@@ -5097,8 +5097,8 @@ window.__ModuleLoader__.load({
        * 失败/畸形一律退化成空数组并清掉缓存（下次挂载可重试），绝不弹错。
        * @param {string} sessionId
        * @returns {Promise<any[]>}
+       * @param {string} sessionId @param {boolean} [force]
        */
-      /** @param {string} sessionId @param {boolean} [force] */
       function loadAdvice(sessionId, force) {
         if (typeof sessionId !== "string" || sessionId === "") return Promise.resolve([]);
         if (force === true) adviceCache.delete(sessionId);
