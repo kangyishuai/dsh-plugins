@@ -34,3 +34,4 @@
 | [0027](0027-audit-record-envelope.md)                     | 审计记录的最小信封：不改名迁移，新记录带同一组字段    | 已接受 |
 
 新建：复制 [0000-template.md](0000-template.md)。
+| [0028](0028-module-extraction-criteria.md) | 拆壳的三条判据与两个坑（依赖方向 / 门面是否契约 / 状态与写入者一起搬） | 已接受 |

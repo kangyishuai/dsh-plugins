@@ -290,3 +290,5 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
   「改了就没人能验证」。只抽了真正逐字相同的启动地址正则。
 - **`projects` 的 `sessionHandles` 淘汰**（第 106 轮）：它存的是**宿主活句柄**，淘汰仍在使用的句柄
   会打断协调者流程，比内存增长严重。需要的是「会话真正结束」的生命周期 seam，宿主目前没有。
+
+> 拆壳类任务（N3 / D4 / C4）已于第 142–153 轮完成，判据沉淀在 [ADR 0028](../adr/0028-module-extraction-criteria.md)。
