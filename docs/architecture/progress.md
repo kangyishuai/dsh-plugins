@@ -1225,3 +1225,46 @@ pnpm verify                                     # 全绿
 - **projects `service.js`（6151 行）**：`createThread`（137/6）、`runRoutineNow`（108/4）、
   `previewDeleteProject`（84/4）是按依赖面筛出的下一批；`automation supervisor` 需要整块搬。
 - **T12**：~20 处固定 sleep。
+
+## 第 29 轮（2026-11-29）
+
+**目标**：`projects/service.js` 第七刀——**Routine 引擎**（全仓库唯一大量直连宿主 `schedule.*` 的地方）。
+
+### 做了什么
+
+1. **新增 `lib/routine-engine.js`（766 行）**：11 个方法与 3 个契约助手整块搬出 ——
+   `scheduleHost` / `scheduleEntry` / `holdSchedulePaused` / `routinesView` / `createRoutine` /
+   `updateRoutine` / `setRoutineEnabled` / `deleteRoutine` / `runRoutineNow` / `routineHistory` /
+   `reconcileSchedules`。依赖面显式注入（取 store、数据根、宿主时区、schedule 服务、协调者、线程投递）。
+   宿主的可用性与契约判定（`classifyHostScheduleResult` / `hostActivePatch` / 建后回读）现在只有一处。
+2. `service.js` **6241 → 5494 行**（−747，本轮降幅最大的一刀）；11 个方法变成转调。
+3. **8 条源码守卫跟着搬家**（cwd 同源、pause/archive 对账、建但按住、F1 patch.status 反向契约、
+   runRoutineNow 的 code 判定等），新增 `routineRegion()` 截取器。
+4. 收紧 ARCH006 基线：service.js 6241 → 5494。
+5. **顺手清掉三处 lint 告警**（`biome ci --error-on-warnings` 在本轮开始报红）：
+   casefile 两处 `useTemplate`（`formatBytes` / `vocab`）、`useLiteralKeys`（`MMKit_sandboxed`）、
+   projects 一处空 import（我的提取残留）。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 848 pass
+node --test packages/casefile/test/*.test.js   # 300 pass
+pnpm verify                                     # 全绿
+```
+
+### 学到的 / 坑
+
+- **「插入位置切碎文档」第三次踩**：`scheduleHost` 插在 `prOverview` 与其文档之间，ARCH015 立刻报出；
+  修的时候又把 `prOverview` 的文档留在原地变成孤儿（第二层错误）。最终按行号精确删除才干净。
+  **结论：改类内方法顺序后必须跑一次 `check-architecture`**（它会抓堆叠文档）。
+- 抽大块代码时，**守卫是最容易被忽略的迁移项**：本轮 8 条断言分散在 4 个 describe 里，
+  逐条改到新文件比全局替换安全（第 27 轮全局替换误伤过一次）。
+- `biome ci --error-on-warnings` 的告警会在文件被改动后才出现在 `ci` 输出里（缓存行为），
+  所以**每轮 verify 都要看完整输出**，别只看退出码。
+
+### 下一步
+
+- **projects `service.js`（5494 行）**：`createThread`（137/6）、`createCoordinator`（121/6）、
+  `applyPresetToSession`（117/5）、`previewDeleteProject`（84/4）是按依赖面筛出的下一批。
+- **T12**：~20 处固定 sleep。
