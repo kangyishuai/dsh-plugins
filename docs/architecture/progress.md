@@ -588,3 +588,49 @@ pnpm verify                                           # 全绿
 - **D1 收尾**：`makePlan` 事实收集段。
 - **casefile 动作×4 收敛为单表**。
 - **T2/T3 工具链收敛**（−2.4k 行）需要一次 GUI 冒烟验证。
+
+## 第 14 轮（2026-11-29）—— 复核轮（扫描 → 删残留 → 收紧基线）
+
+**目标**：13 轮重构之后做一次**重新扫描**，确认没有引入新的熵，并把棘轮收紧到当前状态。
+
+### 扫描结果（可复算）
+
+- **跨文件重复**（lib，k=4 shingle，containment≥0.2）：56 对，**全部是「规范副本」对**
+  （`fs-atomic.js` / `paths.js` 在不同包之间的 containment = 1.00，即逐字节相同）。
+  这是 ADR 0025 的设计：**没有发现意外重复**。
+- **导出面**：1138 个导出符号，**全仓零引用的 = 0**（上一轮扫描还有 8 个，本轮删完）。
+- **文件体积棘轮**：12 条基线里 2 条可以收紧（projects/service.js 7467→7407、rewind/files.js 2741→2731），
+  其余与基线持平。
+
+### 做了什么
+
+1. **删掉最后 8 个零引用导出**（14 轮累计最后一批「死公共面」）：
+   advisor `CURRENCIES`；casefile `findPageTarget`、`OBLIGATION_STATUSES`、`CHECK_VERDICTS`、
+   `PROJECT_STATES`；projects `FORGET_KINDS`、`FREQUENCY_LABELS`、`SCHEDULE_ACTIONS`。
+   删前确认这些常量声称的**规则仍然存在**（由内联字面量实现，例如 memory-store 的 forget kind 校验、
+   schedules 的 op→patch 映射），所以删的是「文档化的旧脚手架」，不是规则。
+2. **收紧 ARCH006 基线**：projects/service.js、rewind/files.js 两条降到当前值。
+3. 任务池 D1 标注「基本完成」：`makePlan` 的事实收集**不再抽** —— 应用 Deletion Test，
+   它是一次性的「读事实 → 判 blockers → 建 plan」内聚流程，抽成 plan-facts 只会得到一层
+   转发，复杂性不会消失只会扩散到调用方。记录理由，避免下一轮又把它当待办。
+
+### 验证
+
+```bash
+pnpm verify            # 全绿
+node scripts/check-architecture.mjs   # 481 文件
+```
+
+### 学到的 / 坑
+
+- 定期「重扫」比继续埋头改更有价值：本轮花了不到一轮的时间，确认了 13 轮重构**没有引入新的意外重复**，
+  并把两个棘轮收紧——这是后续轮次的起点。
+- 「文档化的常量」是隐蔽的死代码：`FORGET_KINDS`、`SCHEDULE_ACTIONS` 这类常量看起来在表达规则，
+  实际规则写在内联字面量里，常量只剩注释价值。删它们之前要**确认规则真的存在**，否则删掉的是唯一的说明。
+
+### 下一轮
+
+- **projects `service.js`（7407 行）**：按审计 P2/P3/P4，先抽 automation supervisor（5 条生命周期）
+  或 host-schedule 适配器（15 处裸 `schedule.*`）。
+- **reward `files.js`（2731 行）**：store 的 35 项 API 收敛为 4 组窄接口（审计 W1）。
+- **工具链 T2/T3**（−2.4k 行）需要一次 GUI 冒烟验证。
