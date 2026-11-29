@@ -9,12 +9,12 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { dayKey } from "./day.js";
+import { localDateKey } from "./day.js";
 import { serializeByPath, writeFileAtomic } from "./fs-atomic.js";
 import { toUsd } from "./money.js";
 import { pluginDataDir } from "./paths.js";
 
-export { dayKey };
+export { localDateKey };
 
 /** 预算池文件名（位于数据根下的 advisor/ 目录）。 */
 export const BUDGET_FILE = "budget.json";
@@ -78,7 +78,7 @@ export function createBudgetPool(options) {
 
   /** @returns {Promise<{ day: string, calls: number, costUsd: number }>} */
   const read = async () => {
-    const today = dayKey();
+    const today = localDateKey();
     try {
       const text = await readFile(path, "utf8");
       return normalizePool(JSON.parse(text), today);

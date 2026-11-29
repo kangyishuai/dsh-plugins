@@ -6,7 +6,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 
-import { checkPool, createBudgetPool, dayKey, normalizePool } from "../lib/budget.js";
+import { checkPool, createBudgetPool, localDateKey, normalizePool } from "../lib/budget.js";
 
 import { cleanupTempDirs, tempDir } from "./temp.js";
 
@@ -82,7 +82,7 @@ describe("createBudgetPool", () => {
     const pool = createBudgetPool({ home });
     await pool.add({ calls: 1, costUsd: 0.02 });
     await pool.add({ calls: 2, costUsd: 0.03 });
-    assert.deepEqual(await pool.read(), { day: dayKey(), calls: 3, costUsd: 0.05 });
+    assert.deepEqual(await pool.read(), { day: localDateKey(), calls: 3, costUsd: 0.05 });
   });
 
   it("并发 add 不丢更新（旧实现读同一份基线互相覆盖）", async () => {
@@ -105,9 +105,9 @@ describe("createBudgetPool", () => {
       "utf8",
     );
     const pool = createBudgetPool({ home });
-    assert.deepEqual(await pool.read(), { day: dayKey(), calls: 0, costUsd: 0 });
+    assert.deepEqual(await pool.read(), { day: localDateKey(), calls: 0, costUsd: 0 });
     assert.deepEqual(await pool.add({ calls: 1, costUsd: 0.01 }), {
-      day: dayKey(),
+      day: localDateKey(),
       calls: 1,
       costUsd: 0.01,
     });
@@ -122,10 +122,10 @@ describe("createBudgetPool", () => {
         warn: (/** @type {unknown} */ message) => warnings.push(message),
       }),
     });
-    assert.deepEqual(await pool.read(), { day: dayKey(), calls: 0, costUsd: 0 });
+    assert.deepEqual(await pool.read(), { day: localDateKey(), calls: 0, costUsd: 0 });
     await mkdir(join(home, "advisor"), { recursive: true });
     await writeFile(join(home, "advisor", "budget.json"), "{not json", "utf8");
-    assert.deepEqual(await pool.read(), { day: dayKey(), calls: 0, costUsd: 0 });
+    assert.deepEqual(await pool.read(), { day: localDateKey(), calls: 0, costUsd: 0 });
     assert.ok(warnings.length > 0);
     assert.equal((await readFile(join(home, "advisor", "budget.json"), "utf8")).length > 0, true);
   });

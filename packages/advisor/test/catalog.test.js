@@ -1,7 +1,7 @@
 // @ts-check
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkPool, dayKey, normalizePool } from "../lib/budget.js";
+import { checkPool, localDateKey, normalizePool } from "../lib/budget.js";
 import {
   builtinPrice,
   builtinRank,
@@ -145,5 +145,5 @@ test("预算池：跨日清零，按调用数与金额双闸", () => {
     usdToCny: 7.2,
   };
   assert.equal(codeOf(checkPool({ calls: 0, costUsd: 1 }, cny)), "workspace_budget");
-  assert.equal(dayKey(new Date("2026-11-11T12:00:00Z")).length, 10);
+  assert.equal(localDateKey(new Date("2026-11-11T12:00:00Z")).length, 10);
 });

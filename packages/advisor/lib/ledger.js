@@ -8,7 +8,7 @@
 import { mkdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
-import { dayKey, dayOfEntry } from "./day.js";
+import { dayOfEntry, localDateKey } from "./day.js";
 import { appendJsonLine } from "./fs-atomic.js";
 import { pluginDataDir } from "./paths.js";
 
@@ -55,7 +55,7 @@ export const LEDGER_MAX_BYTES = 2 * 1024 * 1024;
  * @returns {LedgerEntry}
  */
 function withDay(entry) {
-  const day = dayOfEntry(entry) || dayKey();
+  const day = dayOfEntry(entry) || localDateKey();
   return day === entry.day ? entry : { ...entry, day };
 }
 
@@ -102,7 +102,7 @@ export function createLedger(options) {
    * @returns {SessionCounters}
    */
   const counters = (sessionId, now = clock()) => {
-    const today = dayKey(new Date(now));
+    const today = localDateKey(new Date(now));
     let current = countersBySession.get(sessionId);
     if (current === undefined) {
       current = {
@@ -138,7 +138,7 @@ export function createLedger(options) {
       const text = await readFile(path, "utf8");
       const tail = start > 0 ? text.slice(text.lastIndexOf("\n", start) + 1) : text;
       const restoredAt = clock();
-      const today = dayKey(new Date(restoredAt));
+      const today = localDateKey(new Date(restoredAt));
       const hourAgo = restoredAt - 60 * 60 * 1000;
       for (const line of tail.split("\n")) {
         if (line.trim() === "") continue;

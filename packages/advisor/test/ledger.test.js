@@ -6,7 +6,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 
-import { dayKey } from "../lib/day.js";
+import { localDateKey } from "../lib/day.js";
 import { createLedger, LEDGER_MAX_BYTES } from "../lib/ledger.js";
 
 import { cleanupTempDirs, tempDir } from "./temp.js";
@@ -71,7 +71,7 @@ describe("usage 账本：追加写", () => {
     const ledger = createLedger({ home });
     await ledger.record(entry());
     const [row] = await readJsonLines(ledger.path);
-    assert.equal(row.day, dayKey());
+    assert.equal(row.day, localDateKey());
   });
 
   it("超过滚动阈值后改名为 .1，新文件从一行开始", async () => {
@@ -121,7 +121,7 @@ describe("usage 账本：启动恢复（AUD-ADV-04 / 05）", () => {
     // `at` 用**远古固定日期**：旧实现把 at 的 UTC 日期切片当「今天」，
     // 在任何时区、任何运行日都算不出今天 → 这条用例在 UTC CI 上也必红（复审 F2）。
     await seed(home, [
-      entry({ at: "2020-01-01T00:00:00.000Z", day: dayKey(), costUsd: 0.5, sessionId: "s1" }),
+      entry({ at: "2020-01-01T00:00:00.000Z", day: localDateKey(), costUsd: 0.5, sessionId: "s1" }),
     ]);
     const ledger = createLedger({ home });
     await ledger.ready();
@@ -186,7 +186,7 @@ describe("建议账本（advice.jsonl）", () => {
     );
     const rows = await readJsonLines(ledger.advicePath);
     assert.equal(rows.length, 6);
-    assert.equal(rows[0].day, dayKey());
+    assert.equal(rows[0].day, localDateKey());
   });
 
   it("adviceTotals 按本地日键分桶（day 字段优先）", async () => {

@@ -325,20 +325,20 @@ function iso(now = Date.now()) {
   return new Date(now).toISOString();
 }
 
+// >>> canonical:start local-date-key
 /**
- * 用量桶的日期键：**本地时区**的 `YYYY-MM-DD`（AUD-PROJ-17）。
- *
- * 以前桶键用 UTC 日期，而线程日限/周起点用本地时区：UTC+8 下 token 日线在当地 08:00 才重置、
- * 周窗口多算约一天。统一成本地口径（文档 §14 一直宣称的是「本地时区」）。
- * @param {number} now
+ * 本地时区的 `YYYY-MM-DD` 日键（**唯一权威**：日桶、日限、周起点都按本地日算）。
+ * 不要用 `toISOString().slice(0, 10)`——那是 UTC，UTC+8 下每天 0–8 点会被算到前一天。
+ * @param {Date | number} [value]
  * @returns {string}
  */
-export function localDateKey(now) {
-  const date = new Date(now);
+export function localDateKey(value = Date.now()) {
+  const date = value instanceof Date ? value : new Date(value);
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${date.getFullYear()}-${month}-${day}`;
 }
+// <<< canonical:end local-date-key
 
 /**
  * 旧版桶键（UTC 日期）：**只用于读旧数据**，新写入一律用 `localDateKey`。
