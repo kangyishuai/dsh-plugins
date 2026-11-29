@@ -18,6 +18,33 @@ window.__ModuleLoader__.load({
     var useCallback = React.useCallback;
     var useRef = React.useRef;
 
+    // 交互期辅助住在 chunk 里（ADR 0030）：只搬「用户交互之后才用到」的纯函数，首帧不依赖它。
+    // `interactionReady` 为 false 时调用点降级（焦点陷阱不装 / 影响面文案留空），不影响功能。
+    var interaction = /** @type {any} */ ({});
+    var interactionReady = false;
+    try {
+      if (typeof require.async === "function") {
+        require.async("./client.interaction.js").then(
+          (mod) => {
+            interaction = mod || {};
+            interactionReady = true;
+            /** @type {any} */ (window).__dshClientChunks = Object.assign(
+              /** @type {any} */ (window).__dshClientChunks || {},
+              { interaction: true },
+            );
+          },
+          (error) => {
+            /** @type {any} */ (window).__dshClientChunks = Object.assign(
+              /** @type {any} */ (window).__dshClientChunks || {},
+              { interaction: String(error?.message || error).slice(0, 200) },
+            );
+          },
+        );
+      }
+    } catch (error) {
+      /** @type {any} */ (window).__dshClientChunks = { interaction: String(error) };
+    }
+
     var NS = "projects";
     // 运行时字典：无构建插件没有 typert 产物，必须在代码里注册（locale/*.json 只供插件管理器显示）。
     var ZH = {
@@ -3271,25 +3298,7 @@ window.__ModuleLoader__.load({
       };
     }
 
-    /**
-     * 弹层里的可聚焦元素（DOM 顺序；过滤 disabled 与 tabindex=-1）。
-     * @param {any} root
-     * @returns {any[]}
-     */
-    function modalFocusables(root) {
-      if (!root || typeof root.querySelectorAll !== "function") return [];
-      return Array.prototype.slice
-        .call(
-          root.querySelectorAll(
-            'button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])',
-          ),
-        )
-        .filter((node) => {
-          var element = /** @type {any} */ (node);
-          return element.disabled !== true && element.tabIndex !== -1;
-        });
-    }
-
+    // 弹层里的可聚焦元素查询已搬到 lib/client.interaction.js（ADR 0030）；调用点用 interaction.modalFocusables。
     /**
      * 弹层焦点契约（AUD-projects-ui-04/05/16/19）：打开时把初始焦点移进弹层、
      * Esc 关闭、Tab 在弹层内循环；关闭后把焦点还给打开前的元素（或指定触发器）。
@@ -3314,7 +3323,8 @@ window.__ModuleLoader__.load({
         if (!root) return undefined;
         previousRef.current = doc.activeElement || null;
         var marked = /** @type {any} */ (root.querySelector("[data-modal-autofocus]"));
-        var initial = marked || modalFocusables(root)[0] || root;
+        if (!interactionReady) return undefined; // chunk 未到：不装焦点陷阱（不影响弹层本身）
+        var initial = marked || interaction.modalFocusables(root)[0] || root;
         if (initial && typeof initial.focus === "function") initial.focus();
         var onKeyDown = (/** @type {any} */ event) => {
           if (!event) return;
@@ -3325,7 +3335,7 @@ window.__ModuleLoader__.load({
             return;
           }
           if (event.key !== "Tab") return;
-          var items = modalFocusables(root);
+          var items = interaction.modalFocusables(root);
           if (items.length === 0) {
             event.preventDefault();
             return;
@@ -13708,35 +13718,6 @@ window.__ModuleLoader__.load({
      * @param {any} routine @param {any} t
      * @returns {string}
      */
-    function routineDeleteImpact(routine, t) {
-      const item = routine && typeof routine === "object" ? routine : {};
-      const parts = [];
-      const name = String(item.name || item.id || "");
-      if (name !== "") parts.push(name);
-      const frequency = String(item.frequency || "");
-      parts.push(
-        frequency === "" ? text(t, "routines.freqUnknown") : text(t, `routines.freq.${frequency}`),
-      );
-      const scheduleId = String(item.scheduleId || "");
-      parts.push(
-        scheduleId === ""
-          ? text(t, "routines.deleteNoSchedule")
-          : text(t, "routines.deleteSchedule", { scheduleId: scheduleId }),
-      );
-      const status = String(item.status?.status || item.hostStatus || "");
-      parts.push(
-        status === "active"
-          ? text(t, "routines.deleteDelivering")
-          : text(t, "routines.deleteNotDelivering"),
-      );
-      // 手动档没有宿主定时任务：措辞不能再写「宿主任务与历史一起移除」。
-      parts.push(
-        scheduleId === ""
-          ? text(t, "routines.deleteRecoveryManual")
-          : text(t, "routines.deleteRecovery"),
-      );
-      return parts.join(" · ");
-    }
 
     /**
      * O3：确认框能否关闭。
@@ -13788,7 +13769,7 @@ window.__ModuleLoader__.load({
               style: { fontSize: "13px", color: T.text, wordBreak: "break-word" },
               "data-projects-routine-delete-impact": "",
             },
-            routineDeleteImpact(routine, t),
+            interactionReady ? interaction.routineDeleteImpact(routine, t) : "",
           ),
           props.error
             ? h(
@@ -18597,12 +18578,12 @@ window.__ModuleLoader__.load({
       isImeConfirmKey,
       isSafeDirPath,
       libraryFilesPartialNote,
-      modalFocusables,
+      modalFocusables: interaction.modalFocusables,
       parseArtifactBlocks,
       // O3/O4：Routine 删除确认框与新建表单的纯逻辑
       defaultRoutineDraft,
       routineDraftAfterCreate,
-      routineDeleteImpact,
+      routineDeleteImpact: interaction.routineDeleteImpact,
       routineDeleteCloseAllowed,
       RoutineDeleteDialog,
       // B1 行为测试要驱动真实 RoutinesView（创建中按钮文案）
