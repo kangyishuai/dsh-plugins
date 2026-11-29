@@ -155,7 +155,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | T9  | `checkRepo` 单函数 478 行、`smoke-projects` 单块 4,914 行、`build-index` icon 流水线 → 按规则/阶段拆函数，为「函数级体积棘轮」铺路                                                                                                                                | 待开始（需产品决策：是否接受基线登记） |
 | T10 | 补机器检查：① 禁止冒烟脚本重新定义 `connect`/`waitForBoot`/`check`/`skip`（防第 9 份复制）；② 每个 `scripts/*.mjs` 必须可从 package.json / workflow / import 图到达；③ 禁止 `scripts/*` 互相 import 私有函数（只许走 `scripts/lib/`）                             | 待开始                                 |
 | T11 | `automerge-guard.mjs` 头注释说「什么都不改」，实际会武装 auto-merge（与 ADR 0014 增补矛盾）——文档-代码漂移，`check-docs` 抓不到                                                                                                                                   | 待开始（1 行注释修复）                 |
-| T12 | 测试里的固定 sleep：**session-delete 设置保存提示的 300ms 回落**改成轮询等待（`waitUntil`），消除满负载下「定时器晚到」的偶发红。剩余：~20 处 `setTimeout(resolve, N)`（多数是真实定时器语义，需逐个判断）                                                        | 进行中                                 |
+| T12 | 测试里的固定 sleep：**已收口** —— 6 份 settings-save-status 统一用 `waitUntil` 轮询、btw 面板降级定时器、projects b4-store 两处改轮询。口径：只有「等异步效果发生」的才改，真实超时语义（`deadline.test.js`）与微任务让出（`sleep(5)`）保留                       | 已完成                                 |
 | T13 | 死 Remote 端点清理：**30 → 3**。casefile 删 13 个（actions 都能经 12 个工具触达）、projects 删 3 个真死方法 + 11 条无人调的声明（方法保留，内部仍在用）。剩 3 个是 casefile 的 L3 入口（setAutonomy / autonomyStatus / loopStatus），等 L3 接线后基线条目自动清空 | 已完成（L3 三个待接线）                |
 
 

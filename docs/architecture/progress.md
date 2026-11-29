@@ -1303,3 +1303,42 @@ pnpm verify                                     # 全绿
 - **projects `service.js`（5248 行）**：`applyPresetToSession`（117/5）、`previewDeleteProject`（84/4）、
   `warmUpCoordinator`（51/5）、`maybeWakeCoordinator`（114/10）是按依赖面筛出的下一批。
 - **T12**：~20 处固定 sleep。
+
+## 第 31 轮（2026-11-29）
+
+**目标**：T12 —— 测试里的**固定 sleep**。这是唯一反复制造「verify 偶发红」的类别（第 22、25 轮各命中一次）。
+
+### 做了什么
+
+1. **6 份 `settings-save-status` 测试统一成轮询**：`resetMs = 300` 之后用 `sleep(360)` 断言「已保存」已回落，
+   满载时定时器晚到就假失败。现在 advisor / projects / session-rewind / session-delete 四个包都用同一个
+   `waitUntil(predicate, { timeoutMs = 3000 })` 助手（btw 本来就有轮询、casefile 无此模式）。
+2. **btw 面板降级定时器**：`setTimeout(done, 900)` 等 700ms 降级 → 改轮询 `open === true`（上限 3s）。
+3. **projects b4-store 两处**：等合并写落盘（120ms → 轮询文件存在）、等写失败上报（80ms → 轮询 `lastSaveError`）。
+4. 顺手修掉 session-delete 里一处错位文档（`pump` 的 params 注释压在 `waitUntil` 上方）。
+
+### 判断口径（写进任务池，供后续复用）
+
+**只有「等一个异步效果发生」的 sleep 需要改成轮询**；以下两类保留：
+- 真实超时语义（`deadline.test.js` 在测超时边界本身）；
+- 微任务让出（`setTimeout(resolve, 5)` 让微任务/IO 跑一轮）。
+
+### 验证
+
+```bash
+node --test packages/{btw,projects,advisor,session-rewind,session-delete}/test/*.test.js  # 1693 pass
+pnpm verify                                                                                # 全绿
+```
+
+### 学到的 / 坑
+
+- **固定 sleep 的失败永远不会稳定复现**，只能靠「偶发红」发现——所以修它要在它出现的那一轮立刻做
+  （这条已经写进过两次，本轮把它做完并收口）。
+- 轮询助手在每个包各写一份是**可接受**的（测试文件不能跨包 import）；关键是**口径一致**：
+  默认 3s 上限、20ms 步长、`onTick` 让 UI 桩 flush。
+
+### 下一步
+
+- **projects `service.js`（5248 行）**：`applyPresetToSession`（117/5）、`previewDeleteProject`（84/4）、
+  `maybeWakeCoordinator`（114/10）。
+- **T4**：6 份 `settings-save-status` 测试本身是同一批断言的 6 份副本（跨包无法共享，但可以抽「断言清单」文档）。
