@@ -196,24 +196,6 @@ export class CasefileService extends TypertRemoteService {
     return null;
   }
 
-  /** @returns {Promise<Record<string, any>>} */
-  async provenanceInfo() {
-    return this.provenance();
-  }
-
-  /**
-   * 应用包摘要（勘察第一跳）。
-   * @param {{ path: string }} input
-   * @returns {Promise<Record<string, any>>}
-   */
-  async inspectApp(input) {
-    try {
-      return await this.actions.inspectAppBundle(input);
-    } catch (error) {
-      fail(error);
-    }
-  }
-
   /**
    * 拿到会话服务后重建 actions（builder 需要 create/prompt/wait）。
    */
@@ -393,19 +375,6 @@ export class CasefileService extends TypertRemoteService {
     }
   }
 
-  /**
-   * @param {string} projectId
-   * @param {Record<string, any>} patch
-   * @returns {Promise<Record<string, any>>}
-   */
-  async updateProject(projectId, patch) {
-    try {
-      return await this.actions.updateProject(projectId, patch);
-    } catch (error) {
-      fail(error);
-    }
-  }
-
   /** @returns {Promise<Record<string, any>>} */
   async diagnose() {
     return this.actions.diagnose(this.capabilities()).catch(fail);
@@ -419,19 +388,6 @@ export class CasefileService extends TypertRemoteService {
   async addEvidence(projectId, input) {
     try {
       return await this.actions.addEvidence(projectId, input);
-    } catch (error) {
-      fail(error);
-    }
-  }
-
-  /**
-   * @param {string} projectId
-   * @param {Record<string, any>} [filter]
-   * @returns {Promise<any[]>}
-   */
-  async listEvidence(projectId, filter) {
-    try {
-      return await this.actions.listEvidence(projectId, filter);
     } catch (error) {
       fail(error);
     }
@@ -458,19 +414,6 @@ export class CasefileService extends TypertRemoteService {
   async listClaims(projectId, filter) {
     try {
       return await this.actions.listClaims(projectId, filter);
-    } catch (error) {
-      fail(error);
-    }
-  }
-
-  /**
-   * @param {string} projectId
-   * @param {string} query
-   * @returns {Promise<any[]>}
-   */
-  async searchClaims(projectId, query) {
-    try {
-      return await this.actions.searchClaims(projectId, query);
     } catch (error) {
       fail(error);
     }
@@ -505,50 +448,12 @@ export class CasefileService extends TypertRemoteService {
 
   /**
    * @param {string} projectId
-   * @returns {Promise<any[]>}
-   */
-  async listFeatures(projectId) {
-    try {
-      return await this.actions.listFeatures(projectId);
-    } catch (error) {
-      fail(error);
-    }
-  }
-
-  /**
-   * @param {string} projectId
    * @param {Record<string, any>} input
    * @returns {Promise<Record<string, any>>}
    */
   async addUnknown(projectId, input) {
     try {
       return await this.actions.addUnknown(projectId, input);
-    } catch (error) {
-      fail(error);
-    }
-  }
-
-  /**
-   * @param {string} projectId
-   * @returns {Promise<any[]>}
-   */
-  async listUnknowns(projectId) {
-    try {
-      return await this.actions.listUnknowns(projectId);
-    } catch (error) {
-      fail(error);
-    }
-  }
-
-  /**
-   * @param {string} projectId
-   * @param {string} unknownId
-   * @param {string} [note]
-   * @returns {Promise<Record<string, any>>}
-   */
-  async resolveUnknown(projectId, unknownId, note) {
-    try {
-      return await this.actions.resolveUnknown(projectId, unknownId, note);
     } catch (error) {
       fail(error);
     }
@@ -592,19 +497,6 @@ export class CasefileService extends TypertRemoteService {
   /** @returns {Promise<Record<string, any>>} */
   async accessState() {
     return this.accessWait == null ? { active: false } : { ...this.accessWait };
-  }
-
-  /**
-   * @param {string} projectId
-   * @param {Record<string, any>} [options]
-   * @returns {Promise<Record<string, any>>}
-   */
-  async archiveProject(projectId, options) {
-    try {
-      return await this.actions.archiveProject(projectId, options ?? {});
-    } catch (error) {
-      fail(error);
-    }
   }
 
   /**
@@ -664,19 +556,6 @@ export class CasefileService extends TypertRemoteService {
    * @param {Record<string, any>} input
    * @returns {Promise<Record<string, any>>}
    */
-  async awaitLogin(projectId, input) {
-    try {
-      return await this.actions.awaitLogin(projectId, /** @type {any} */ (input));
-    } catch (error) {
-      fail(error);
-    }
-  }
-
-  /**
-   * @param {string} projectId
-   * @param {Record<string, any>} input
-   * @returns {Promise<Record<string, any>>}
-   */
   async runCycle(projectId, input) {
     try {
       return await this.actions.runCycle(projectId, /** @type {any} */ (input));
@@ -717,6 +596,14 @@ export class CasefileService extends TypertRemoteService {
    * @param {{ level?: string, budget?: Record<string, any> | null }} input
    * @returns {Promise<Record<string, any>>}
    */
+  /**
+   * L3 无人值守的三个入口（setAutonomy / autonomyStatus / loopStatus）暂时保留 Remote 暴露：
+   * 工作台还没接这三条线（ADR 0024 把 L3 定为「有边界、暂不无人值守」），但它们是 L3 唯一的
+   * 入口，删掉等于把未来的接线点也删了。已登记在 ARCH012 基线里，接线后基线自动清空。
+   * @param {string} projectId
+   * @param {any} input
+   * @returns {Promise<any>}
+   */
   async setAutonomy(projectId, input) {
     try {
       return await this.actions.setAutonomy(projectId, input ?? {});
@@ -732,19 +619,6 @@ export class CasefileService extends TypertRemoteService {
   async autonomyStatus(projectId) {
     try {
       return await this.actions.autonomyStatus(projectId);
-    } catch (error) {
-      fail(error);
-    }
-  }
-
-  /**
-   * @param {string} projectId
-   * @param {{ redact?: boolean }} [options]
-   * @returns {Promise<Record<string, any>>}
-   */
-  async exportBundle(projectId, options) {
-    try {
-      return await this.actions.exportBundle(projectId, options ?? {});
     } catch (error) {
       fail(error);
     }
@@ -868,19 +742,6 @@ export class CasefileService extends TypertRemoteService {
 
   /**
    * @param {string} projectId
-   * @param {string} [obligationId]
-   * @returns {Promise<any[]>}
-   */
-  async listChecks(projectId, obligationId) {
-    try {
-      return await this.actions.listChecks(projectId, obligationId);
-    } catch (error) {
-      fail(error);
-    }
-  }
-
-  /**
-   * @param {string} projectId
    * @param {string} obligationId
    * @param {{ checkId?: string, note?: string }} [input]
    * @returns {Promise<Record<string, any>>}
@@ -892,58 +753,31 @@ export class CasefileService extends TypertRemoteService {
       fail(error);
     }
   }
-
-  /**
-   * @param {string} projectId
-   * @param {string} obligationId
-   * @param {string} [note]
-   * @returns {Promise<Record<string, any>>}
-   */
-  async reopenObligation(projectId, obligationId, note) {
-    try {
-      return await this.actions.reopenObligation(projectId, obligationId, note);
-    } catch (error) {
-      fail(error);
-    }
-  }
 }
 
 declareRemote(CasefileService, "listProjects");
 declareRemote(CasefileService, "createProject");
 declareRemote(CasefileService, "projectDetail");
-declareRemote(CasefileService, "updateProject");
 declareRemote(CasefileService, "diagnose");
 declareRemote(CasefileService, "addEvidence");
-declareRemote(CasefileService, "listEvidence");
 declareRemote(CasefileService, "addClaim");
 declareRemote(CasefileService, "listClaims");
-declareRemote(CasefileService, "searchClaims");
 declareRemote(CasefileService, "selectClaims");
 declareRemote(CasefileService, "addFeature");
-declareRemote(CasefileService, "listFeatures");
 declareRemote(CasefileService, "addUnknown");
-declareRemote(CasefileService, "listUnknowns");
-declareRemote(CasefileService, "resolveUnknown");
 declareRemote(CasefileService, "addObligation");
 declareRemote(CasefileService, "listObligations");
 declareRemote(CasefileService, "addCheck");
-declareRemote(CasefileService, "listChecks");
 declareRemote(CasefileService, "closeObligation");
-declareRemote(CasefileService, "reopenObligation");
 declareRemote(CasefileService, "overview");
 declareRemote(CasefileService, "accessState");
-declareRemote(CasefileService, "inspectApp");
-declareRemote(CasefileService, "provenanceInfo");
-declareRemote(CasefileService, "archiveProject");
 declareRemote(CasefileService, "dropProject");
 declareRemote(CasefileService, "listTrash");
 declareRemote(CasefileService, "restoreTrashEntry");
 declareRemote(CasefileService, "purgeTrash");
-declareRemote(CasefileService, "awaitLogin");
 declareRemote(CasefileService, "runCycle");
 declareRemote(CasefileService, "closeProject");
 declareRemote(CasefileService, "exportReport");
-declareRemote(CasefileService, "exportBundle");
 declareRemote(CasefileService, "ingestReport");
 declareRemote(CasefileService, "setAutonomy");
 declareRemote(CasefileService, "autonomyStatus");
