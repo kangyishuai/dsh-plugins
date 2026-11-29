@@ -220,11 +220,8 @@ export function resolveSession(deps, sessionId, options = {}) {
 /**
  * 构造 marker 的消息输入（交给 `createUserMessage` 的入参）。
  * @param {number} targetSeq
- * @returns {{content: Array<{type: string, text: string}>, source: {kind: string, targetSeq: number}}}
- */
-/**
- * @param {number} targetSeq
  * @param {{mode?: string, auditId?: string}} [extra]
+ * @returns {{content: Array<{type: string, text: string}>, source: {kind: string, targetSeq: number}}}
  */
 export function createMarkerMessageInput(targetSeq, extra = {}) {
   return {
