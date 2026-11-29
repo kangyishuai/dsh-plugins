@@ -9,6 +9,7 @@ import {
   canonicalFromDoc,
   canonicalFromFile,
   countLines,
+  DEFAULT_BASELINE,
   findArchitectureIssues,
   listSpecifiers,
   normalizeBlock,
@@ -295,6 +296,57 @@ test("ARCH010 临时文件名只许出现在 fs-atomic.js（注释不算）", ()
     const issues = rules(fx, "ARCH010");
     assert.equal(issues.length, 1);
     assert.match(issues[0].message, /a\.js/u);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test("ARCH012 声明了但没人调的 Remote 端点报错（基线内的放行）", () => {
+  const fx = fixture({
+    "packages/one/lib/paths.js": pathsFile(),
+    "packages/one/lib/fs-atomic.js": fsAtomicFile(),
+    "packages/one/lib/index.js": 'import "./service.js";\n',
+    "packages/one/lib/service.js": [
+      'declareRemote(OneService, "usedByClient");',
+      'declareRemote(OneService, "deadEndpoint");',
+      'declareRemote(OneService, "baselinedDead");',
+      "",
+    ].join("\n"),
+    "packages/one/lib/client.js": 'callRemote("usedByClient");\n',
+  });
+  try {
+    const withBaseline = findArchitectureIssues({
+      root: fx.root,
+      baseline: {
+        ...DEFAULT_BASELINE,
+        legacy: { dataRootSites: {}, unusedRemotes: { one: ["baselinedDead"] } },
+      },
+    }).filter((issue) => issue.rule === "ARCH012");
+    // deadEndpoint 没被基线放行 → error；baselinedDead 在基线里 → 不报
+    assert.equal(withBaseline.length, 1);
+    assert.match(withBaseline[0].message, /deadEndpoint/u);
+    assert.equal(withBaseline[0].level, "error");
+    // 基线放行的端点已经有人调用了 → warn 提醒清理基线
+    const fx2 = fixture({
+      "packages/one/lib/paths.js": pathsFile(),
+      "packages/one/lib/fs-atomic.js": fsAtomicFile(),
+      "packages/one/lib/index.js": 'import "./service.js";\n',
+      "packages/one/lib/service.js": 'declareRemote(OneService, "nowUsed");\n',
+      "packages/one/lib/client.js": 'callRemote("nowUsed");\n',
+    });
+    try {
+      const stale = findArchitectureIssues({
+        root: fx2.root,
+        baseline: {
+          ...DEFAULT_BASELINE,
+          legacy: { dataRootSites: {}, unusedRemotes: { one: ["nowUsed"] } },
+        },
+      }).filter((issue) => issue.rule === "ARCH012");
+      assert.equal(stale.length, 1);
+      assert.equal(stale[0].level, "warn");
+    } finally {
+      fx2.cleanup();
+    }
   } finally {
     fx.cleanup();
   }

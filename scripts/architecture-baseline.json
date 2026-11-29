@@ -1,5 +1,5 @@
 {
-  "$comment": "架构检查基线（scripts/check-architecture.mjs 读）。规则：超过 fileLineCeiling 的文件只能变小；新增条目必须在 PR 里显式说明理由（这行注释和每一条都会出现在 diff 里）。降到上限以内后请删掉对应条目。",
+  "$comment": "架构检查基线（scripts/check-architecture.mjs 读）。规则：超过 fileLineCeiling 的文件只能变小；新增条目必须在 PR 里显式说明理由（这行注释和每一条都会出现在 diff 里）。降到上限以内后请删掉对应条目。 legacy.unusedRemotes 是 ARCH012 的死端点基线（只许变短）。",
   "fileLineCeiling": 2000,
   "oversize": {
     "packages/advisor/lib/client.js": 5286,
@@ -16,6 +16,42 @@
     "scripts/smoke-projects.mjs": 6505
   },
   "legacy": {
-    "dataRootSites": {}
+    "dataRootSites": {},
+    "unusedRemotes": {
+      "casefile": [
+        "updateProject",
+        "listEvidence",
+        "searchClaims",
+        "listFeatures",
+        "listUnknowns",
+        "resolveUnknown",
+        "listChecks",
+        "reopenObligation",
+        "inspectApp",
+        "provenanceInfo",
+        "archiveProject",
+        "awaitLogin",
+        "exportBundle",
+        "setAutonomy",
+        "autonomyStatus",
+        "loopStatus"
+      ],
+      "projects": [
+        "listThreads",
+        "projectOfSession",
+        "reconcileWakes",
+        "cleanupBranches",
+        "threadStats",
+        "previewRoute",
+        "debugAttached",
+        "detachSession",
+        "pollPrs",
+        "setPrPolling",
+        "setRealtimeCi",
+        "consumeFolderGrant",
+        "permissionCatalog",
+        "dueReminders"
+      ]
+    }
   }
 }

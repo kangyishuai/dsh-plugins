@@ -23,11 +23,17 @@ const SEAM_PREFIX = "@deepseek-ai/";
 /** host 半里不该出现的宿主包前缀（那是给 client 半的）。 */
 const CLIENT_ONLY_PREFIX = "@deepseek-ai/dsh-client-";
 
-/** @type {{ fileLineCeiling: number, oversize: Record<string, number>, legacy: { dataRootSites: Record<string, number> } }} */
+/**
+ * @type {{
+ *   fileLineCeiling: number,
+ *   oversize: Record<string, number>,
+ *   legacy: { dataRootSites: Record<string, number>, unusedRemotes: Record<string, string[]> },
+ * }}
+ */
 export const DEFAULT_BASELINE = {
   fileLineCeiling: 2000,
   oversize: {},
-  legacy: { dataRootSites: {} },
+  legacy: { dataRootSites: {}, unusedRemotes: {} },
 };
 
 /**
@@ -300,6 +306,34 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
       }
     }
 
+    // ---- ARCH012 Remote 端点必须真的有人调：client 半或冒烟脚本里出现不到的名字 = 死线缆面 ----
+    if (sources.has(serviceRel)) {
+      const serviceSource = sources.get(serviceRel) ?? "";
+      const clientSource = sources.get(clientRel) ?? "";
+      const smokeSources = [`scripts/smoke-${plugin}.mjs`, `scripts/smoke-${plugin}-desktop.mjs`]
+        .map((rel) => sources.get(rel) ?? "")
+        .join("\n");
+      const declared = [...serviceSource.matchAll(/declareRemote\(\w+,\s*"([\w$]+)"\)/gu)].map(
+        (match) => match[1],
+      );
+      const reachable = `${clientSource}\n${smokeSources}`;
+      const unused = declared.filter((name) => !reachable.includes(name));
+      const baselined = baseline.legacy?.unusedRemotes?.[plugin] ?? [];
+      for (const name of unused) {
+        if (baselined.includes(name)) continue;
+        report(
+          "error",
+          "ARCH012",
+          `${serviceRel} 声明的 Remote「${name}」在 client 半与冒烟脚本里都没有引用（死端点）`,
+        );
+      }
+      for (const name of baselined) {
+        if (!unused.includes(name)) {
+          report("warn", "ARCH012", `${plugin} 的 Remote「${name}」已有人调用，把基线里这条删掉`);
+        }
+      }
+    }
+
     // ---- ARCH011 client 半是浏览器 classic script：不许用 node 内置 / process ----
     if (sources.has(clientRel)) {
       const source = sources.get(clientRel) ?? "";
@@ -458,7 +492,10 @@ export function readBaseline(root) {
   return {
     fileLineCeiling: parsed.fileLineCeiling ?? DEFAULT_BASELINE.fileLineCeiling,
     oversize: parsed.oversize ?? {},
-    legacy: { dataRootSites: parsed.legacy?.dataRootSites ?? {} },
+    legacy: {
+      dataRootSites: parsed.legacy?.dataRootSites ?? {},
+      unusedRemotes: parsed.legacy?.unusedRemotes ?? {},
+    },
   };
 }
 

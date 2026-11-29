@@ -172,3 +172,54 @@ pnpm verify                                                 # 全绿
   rewind `discardRescue`/`paths`/`init` 等死接口、btw `parseInline`/`NOTICE_STATES`。
 - **C-4 审计记录**仍阻塞于 B-5（落盘 vs 仅 logger 的产品决策）。
 - **T2/T3 工具链收敛**需要一次 GUI 冒烟验证。
+
+## 第 4 轮（2026-11-29）
+
+**目标**：删除已完成使命的旧实现 + 把「死线缆面」变成可执行约束。
+
+### 做了什么
+
+1. **删掉被取代的旧实现**（Deletion over Accumulation）：
+   - next-step `prompt.recoveryPlan`（retry/repair 词表）只被测试用，生产走
+     `generation-budget.recoveryFor`（escalate/repair）。删函数，把「空输出重发 / 有内容才修格式」
+     两条断言改为驱动 `recoveryFor`——不变量保留，第二套词表消失。
+   - projects worktree **V1 判据**（`parseMergedBranches` + `shouldDeleteBranch`，@deprecated、
+     生产零调用、两向误判的已知错误判据）删除；`shouldDeleteBranchV2` 去掉 V2 后缀。
+   - projects `lib/artifact-render.js`：生产零 importer（客户端自带副本），只有 parity 测试当参照实现
+     → 移到 `test/artifact-render-oracle.js`，`lib/` 只留会发布的代码。
+2. **advisor 删掉 4 个零调用 Remote**（state / settings / routes / report）：删除后声明与调用严格 1:1
+   （9 = 9），少一层没人用的线缆契约（−96 行）。
+3. **新增 ARCH012（死端点棘轮）**：声明的 Remote 必须在 client 半或冒烟脚本里出现，否则报错；
+   已知的 30 个（casefile 16 / projects 14）进基线，只许变短。这条规则当场把「端点声明了但没人调」
+   从人评审变成机器检查。
+4. 顺手删掉 btw 两个零调用导出（`markdown.parseInline`、`notice.NOTICE_STATES`）、
+   session-delete 的 `describeTrashRoot`（函数体只有 `void entries`）、next-step 零 importer 的
+   `DEFAULT_SETTINGS` re-export；两个只在本文件用的函数收回 export。
+
+### 验证
+
+```bash
+node scripts/check-architecture.mjs            # 468 文件，含 ARCH012
+node --test scripts/test/check-architecture.test.js   # 16 pass（ARCH012 有正反两面用例）
+pnpm verify                                    # 全绿
+```
+
+单测计数：btw 126 / session-delete 141 / advisor 246 / artifacts 103 / next-step 282 /
+casefile 288 / session-rewind 303 / projects 835（删了 V1 的 5 条过时用例）。
+
+### 学到的 / 坑
+
+- **行号手术要小心**：用「正则定位 + 括号配平」批量删方法时，JSDoc 的 `/** ... */` 贪婪匹配
+  把大段代码吞掉（文件从 1980 行变 265 行）。靠 `git checkout` 恢复后改成「按行定位 + 只向前吃掉
+  紧邻的连续注释行」才安全。教训：批量删代码前后都要 `node --check` + 行数对比。
+- **「客户端没调」不等于「死」**：casefile 有 19 个端点客户端不调，但冒烟脚本直接打
+  `POST /api/casefile/<method>` 覆盖它们。判断死线缆面必须把冒烟脚本算进可达性，否则会误删。
+- 死端点的两种成因要分开处理：真没人调（删声明）vs 本该有人调但漏接线（补 client）——
+  后者不能删，`setAutonomy`/`loopStatus` 这类可能就是 L3 流程没接完的痕迹（任务池 T13）。
+
+### 下一步
+
+- **T13 清理 30 个死端点**：逐个判定「真死 / 漏接线」，前者删声明，后者补调用。
+- **D1 / P4 上帝模块拆解**（session-delete operations.js 1531、projects service.js 7467）——
+  高价值但要成批做，先补「行为基线」再加测试。
+- **T2/T3 工具链收敛**（−2.4k 行）需要一次 GUI 冒烟验证。

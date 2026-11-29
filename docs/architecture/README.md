@@ -83,6 +83,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | ARCH008 | `paths.js` 里的 `canonical:data-root` 块与 [cross-cutting.md](cross-cutting.md) **逐字节相同** | 同一概念在不同包里悄悄分叉                         |
 | ARCH009 | `paths.js` 之外不许出现 `DSH_HOME`（棘轮，基线只减不增）                                       | 新代码继续自算数据根                               |
 | ARCH010 | 临时文件名（`.tmp`）的知识只属于 `lib/fs-atomic.js`                                            | 固定临时名 → 并发写互相截断（已发生过 3 次）       |
+| ARCH012 | 声明的 Remote 端点必须被 client 半或冒烟脚本引用（棘轮）                                       | 死线缆面：端点声明了但没人调，改线缆契约时跟着漂   |
 | ARCH011 | client 半不许用 `node:` 内置模块或 `process.*`                                                 | 浏览器里直接抛 `process is not defined`            |
 
 **棘轮（ratchet）怎么用**：已知的超限文件登记在
