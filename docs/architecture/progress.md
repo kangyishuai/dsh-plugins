@@ -2787,3 +2787,46 @@ pnpm verify                                       # 全绿（架构检查 542 �
 - **T3**：宿主 boot 引导（8 份 ~1,156 行）—— 工具链最大的共享块。
 - **P7 / B-3**：`ProjectDetail` 7,234 行组件化（绑定 client 拆分决策）。
 - **W2/W4/W6**：rewind 的 preview/execute 合流、审计 schema 收敛、投影单一入口。
+
+## 第 66 轮（2026-11-29）
+
+**目标**：W4 —— rewind 审计记录的**信封字段**归一（`action` / `id` / `sessionId` / `time`）。
+
+### 先复核：漂移是真的，但只缺一个字段
+
+审计说「5 处构造，字段已漂移（flow 版缺 `action`）」。实测 8 个 `appendAudit({…})` 调用点：
+- 6 个有完整信封；
+- **2 个缺 `action`**（`rewind-flow.js` 的主回溯记录、`apply.js` 的可选审计）——
+  而客户端正是按 `action` 给时间线分类的，缺了只能退化成按 `mode` 猜：
+  「被取消的回溯」在界面上看起来像一次普通对话回溯。
+
+### 做了什么
+
+1. **补 `action: "rewind"`**（两处，注释写明为什么必填）。
+2. **新增 `test/audit-envelope.test.js`（2 条）**：
+   - 每个 `appendAudit({…})` 调用点都必须写全 4 个信封字段；
+   - `action` 取值必须在已知清单里（新动作要显式登记，否则客户端不认得）。
+     负向验证：删掉 `apply.js` 的 `action`，测试立刻点名 `apply.js:280 缺 action`。
+3. 没有引入 `buildAuditRecord()` 这个「构造器」抽象：Deletion Test 下它只是个转发层
+   （审计记录本来就是各自的字段集合），**守不变式用测试比加一层函数便宜**。
+
+### 验证
+
+```bash
+node --test packages/session-rewind/test/*.test.js   # 324 pass（322 + 2 条新契约）
+pnpm verify                                           # 全绿（架构检查 543 文件）
+```
+
+### 学到的 / 坑
+
+- **写「源码扫描」类守卫时，正则的尾随 `\s*` 会吃掉换行**：`^\s+key\s*[:,]\s*` 里的末尾 `\s*`
+  吃掉了换行与下一行缩进，而 `^` 要求行首——于是**下一行的字段被静默跳过**，测试反而漏判
+  （我第一版就这样漏了 `time`，靠负向验证之外的人工核对才发现）。
+- **「字段漂移」的检查要同时认 ES6 简写**（`sessionId,`）与完整写法（`sessionId: x,`），
+  只认冒号会把一半调用点判成缺字段。
+
+### 下一步
+
+- **T3**：宿主 boot 引导（8 份 ~1,156 行）。
+- **W2 / W6**：rewind 的 preview/execute 合流、会话投影单一入口。
+- **P7 / B-3**：`ProjectDetail` 7,234 行组件化（绑定 client 拆分决策）。
