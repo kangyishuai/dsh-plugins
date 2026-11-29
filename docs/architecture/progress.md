@@ -2011,3 +2011,43 @@ pnpm verify   # 全绿
 - **D5 剩余**：btw / artifacts 的 client 词典与 `locale/*.json` 缺键集对账；artifacts 的 `client.js`
   注入 `locale` 却 0 次使用。
 - **T3/T5/T6**：scripts 的宿主 boot / browser-helpers / workspace seed 共享。
+
+## 第 48 轮（2026-11-29）
+
+**目标**：D5 剩余项 —— i18n 对账与 artifacts 的「声明了却不用」的 locale。
+
+### 先核实（两条审计说法都过时了）
+
+1. **「btw / artifacts 缺 client 词典与 locale JSON 的键集对账」→ 已经存在，只是不在测试里**：
+   `scripts/check-plugins.mjs:432-443` 就在做 `locale/zh.json` 与 `locale/en.json` 的键集对账，
+   并接入 `pnpm check`。实测 8 个包**全部零差异**（advisor 256/256、projects 840/840、artifacts 3/3…）。
+   → 这条不新增测试，改为在任务池里记明「机器已覆盖，位置在 check-plugins」。
+2. **「artifacts 的 client 注入 locale 却 0 次使用」→ 属实**：`grep props.locale|locale(` 零命中，
+   而界面文案是 108 行硬编码中文。
+
+### 做了什么（真删除）
+
+**摘掉 artifacts 的虚假依赖**：客户端 `exports.inject` 去掉 `locale`、`package.json` 的
+`dsh.client.inject` 去掉 `@deepseek-ai/dsh-client-locale`。这个插件声明了对 locale 客户端面的依赖，
+却一次都没用过——声明虚假依赖会让加载图与「我能提供什么」的判断失真。
+客户端那行加了注释说明「文案目前全内联，迁移后再加回来（B-6）」。
+
+- `pnpm check`：8 个插件 0 错误 0 警告；artifacts 103 测试全绿。
+
+### 记入阻塞（B-6）
+
+**artifacts 的界面要不要中英双语**是产品/范围决策，不是纯重构：迁移要把 108 处中文文案搬进
+`locale/*.json` 并让界面走 `t()`，还要重拍桌面截图、跑桌面回归。先挂 B-6，不挡其它任务。
+
+### 学到的 / 坑
+
+- **审计结论要复核**：本轮两条 i18n 说法里，一条早已被 `check-plugins.mjs` 机器覆盖（只是不在
+  `test/` 目录，所以按「测试文件」找会漏），一条属实。**「在哪里找」会决定「看起来有没有」**。
+- 「声明了却不用」比「没声明」更糟：它让依赖图和能力清单说谎。删掉一行 inject 比补 108 处
+  i18n 小得多，但先做能立刻做对的那一半。
+
+### 下一步
+
+- **T16**：源码文本断言 → 行为断言（4 个测试文件约 40 处）。
+- **B-6**：artifacts 界面双语（等决策）。
+- **T3/T5/T6**：scripts 的宿主 boot / browser-helpers / workspace seed 共享。
