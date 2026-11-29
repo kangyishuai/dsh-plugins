@@ -140,7 +140,8 @@ const main = async () => {
   for (const stage of stages) {
     index += 1;
     if (stage.args.length === 0) {
-      if (stage.missing === true) {
+      // 执行侧口径与结构侧一致：**必需步骤**缺脚本就是失败（required 由推导侧决定）。
+      if (stage.required) {
         records.push({
           title: stage.title,
           status: "missing",
@@ -151,7 +152,7 @@ const main = async () => {
         await finish("fail");
         console.error(`\nFAIL ${plugin}: ${stage.title}`);
         console.error(
-          "      有 client 半的插件必须提供桌面端自动化测试（docs/plugin-conventions.md §6）。",
+          "      必需门禁步骤没有对应脚本：web 冒烟见 plugin-conventions §6.1；有 client 半的插件还必须提供桌面端自动化测试。",
         );
         process.exitCode = 1;
         return;

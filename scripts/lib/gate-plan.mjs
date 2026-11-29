@@ -12,9 +12,8 @@
  * @typedef {object} Stage
  * @property {string} title
  * @property {string[]} args
- * @property {"basic" | "web" | "desktop"} kind 步骤类别（**结构检查只看它**，不看标题/参数）
- * @property {boolean} [optional] 没有对应脚本时跳过而不是失败
- * @property {boolean} [missing] 本应有脚本却缺失（跳过也算失败）
+ * @property {"basic" | "web" | "desktop"} kind 步骤类别（**结构检查只看它**，不看标题/参数/标题文字）
+ * @property {boolean} required 缺脚本时**是否算结构不合格**（由推导侧一次定好，判定侧不再猜）
  */
 
 /**
@@ -37,18 +36,33 @@ export function buildStages({ plugin, scripts, skipDesktop, deep, workspace, has
   const desktopSmoke = `smoke:${plugin}-desktop`;
   /** @type {Stage[]} */
   const stages = [
-    { title: "单测 + lint + 类型 + 规范（pnpm verify）", args: ["verify"], kind: "basic" },
-    { title: "宿主能力体检（pnpm probe:runtime）", args: ["probe:runtime"], kind: "basic" },
+    {
+      title: "单测 + lint + 类型 + 规范（pnpm verify）",
+      args: ["verify"],
+      kind: "basic",
+      required: true,
+    },
+    {
+      title: "宿主能力体检（pnpm probe:runtime）",
+      args: ["probe:runtime"],
+      kind: "basic",
+      required: true,
+    },
   ];
   if (scripts[webSmoke] !== undefined) {
-    stages.push({ title: `web 端到端冒烟（pnpm ${webSmoke}）`, args: [webSmoke], kind: "web" });
-  } else {
-    // web 冒烟缺失**不算失败**：有的插件没有 web 半（见 §6.1 的适用面）。
+    // web 冒烟是**必需**的（§6.1 的门禁链路依赖它）；缺脚本就是结构不合格。
     stages.push({
-      title: `web 端到端冒烟（pnpm ${webSmoke}）—— 未定义，跳过`,
+      title: `web 端到端冒烟（pnpm ${webSmoke}）`,
+      args: [webSmoke],
+      kind: "web",
+      required: true,
+    });
+  } else {
+    stages.push({
+      title: `web 端到端冒烟（pnpm ${webSmoke}）—— 未定义（结构不合格）`,
       args: [],
       kind: "web",
-      optional: true,
+      required: true,
     });
   }
   if (skipDesktop) return stages;
@@ -58,12 +72,13 @@ export function buildStages({ plugin, scripts, skipDesktop, deep, workspace, has
       title: "桌面只读回归（需要调试端口）",
       args: [desktopSmoke, "--require"],
       kind: "desktop",
+      required: true,
     });
     if (deep) {
       /** @type {string[]} */
       const extra = [desktopSmoke, "--require", "--deep"];
       if (typeof workspace === "string") extra.push("--workspace", workspace);
-      stages.push({ title: "桌面 --deep 端到端", args: extra, kind: "desktop" });
+      stages.push({ title: "桌面 --deep 端到端", args: extra, kind: "desktop", required: true });
     }
   } else if (hasClientHalf) {
     // 有 client 半却没有桌面脚本 → 结构不合格（`MISS`，见 docs/plugin-conventions.md §6）。
@@ -71,15 +86,14 @@ export function buildStages({ plugin, scripts, skipDesktop, deep, workspace, has
       title: `桌面回归（pnpm ${desktopSmoke}）—— 有 client 半但脚本缺失`,
       args: [],
       kind: "desktop",
-      optional: true,
-      missing: true,
+      required: true,
     });
   } else {
     stages.push({
-      title: `桌面回归（pnpm ${desktopSmoke}）—— 无 client 半，跳过`,
+      title: `桌面回归（pnpm ${desktopSmoke}）—— 无 client 半，不适用`,
       args: [],
       kind: "desktop",
-      optional: true,
+      required: false,
     });
   }
   return stages;
@@ -94,14 +108,13 @@ export function buildStages({ plugin, scripts, skipDesktop, deep, workspace, has
  * @returns {{ missing: number, rows: Array<{ mark: "ok" | "n/a" | "MISS", title: string }> }}
  */
 export function inspectStructure(stages, { hasClientHalf }) {
+  void hasClientHalf; // 判定只读步骤表里的 required：推导侧已经决定了「缺了算不算不合格」
   let missing = 0;
   const rows = stages.map((stage) => {
     const hasScript = stage.args.length > 0;
-    // 判「这条缺失该不该算不合格」只按 kind，**不从 args 反推**：
-    // 原先 `args[0].endsWith("-desktop")` 在「无 client 半 + 无桌面脚本」时 args 为空、
-    // 反推不到 desktop，于是把不需要桌面端的插件判成 MISS（真实缺陷，抽模块时才暴露）。
-    const notApplicable = stage.kind === "desktop" && !hasClientHalf;
-    const mark = hasScript ? "ok" : notApplicable ? "n/a" : "MISS";
+    // **只看 required**：不从 args 反推步骤类型（那会在「无 client 半 + 无桌面脚本」时误判 MISS），
+    // 也不在这里重新解释「有没有 client 半」——同一个判断只做一次。
+    const mark = hasScript ? "ok" : stage.required ? "MISS" : "n/a";
     if (mark === "MISS") missing += 1;
     return { mark, title: stage.title };
   });

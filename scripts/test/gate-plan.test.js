@@ -54,14 +54,13 @@ test("--deep 追加 --deep 步；给 --workspace 就带上，不给就用调用�
   assert.deepEqual(withoutWorkspace.at(-1)?.args, ["smoke:demo-desktop", "--require", "--deep"]);
 });
 
-test("缺 web 冒烟脚本：执行时跳过，但 --dry-run 判 MISS（**现状**，见 TODO）", () => {
+test("缺 web 冒烟脚本：结构不合格（T7 已统一口径：必需步骤缺脚本就是 MISS）", () => {
   const stages = plan({ scripts: { "smoke:demo-desktop": "node y" } });
-  const web = stages.find((stage) => stage.title.includes("web 端到端"));
-  assert.equal(web?.optional, true, "执行阶段：缺脚本按跳过处理，不中断");
-  // TODO（产品决策，任务池 T7）：执行侧「缺脚本就跳过」与结构检查侧「缺脚本就 MISS」是两套口径。
-  // 现状钉住的是**已上线行为**，改哪一边都要先拍板（有插件确实没有 web 半）。
-  const { missing } = inspectStructure(stages, { hasClientHalf: true });
-  assert.equal(missing, 1, "结构检查：缺任何非桌面脚本都算 MISS");
+  const web = stages.find((stage) => stage.kind === "web");
+  assert.equal(web?.required, true, "web 冒烟是必需步骤（§6.1 的门禁链路依赖它）");
+  const { missing, rows } = inspectStructure(stages, { hasClientHalf: true });
+  assert.equal(missing, 1, "必需步骤缺脚本 → 结构不合格");
+  assert.equal(rows.find((row) => row.title.includes("web 端到端"))?.mark, "MISS");
 });
 
 test("有 client 半但缺桌面脚本：结构不合格（MISS）", () => {
@@ -71,9 +70,21 @@ test("有 client 半但缺桌面脚本：结构不合格（MISS）", () => {
   assert.equal(rows.at(-1)?.mark, "MISS");
 });
 
-test("无 client 半且无桌面脚本：桌面步判 n/a，不算不合格（web 冒烟在，故整体合格）", () => {
+test("无 client 半且无桌面脚本：桌面步判 n/a（required=false），整体仍合格", () => {
   const stages = plan({ scripts: { "smoke:demo": "node x" }, hasClientHalf: false });
+  const desktop = stages.at(-1);
+  assert.equal(desktop?.kind, "desktop");
+  assert.equal(desktop?.required, false, "无 client 半时桌面步不适用：由推导侧标 required=false");
   const { missing, rows } = inspectStructure(stages, { hasClientHalf: false });
-  assert.equal(missing, 0, "桌面步对无 client 半的插件不适用，不该算 MISS");
+  assert.equal(missing, 0);
   assert.equal(rows.at(-1)?.mark, "n/a");
+});
+
+test("判定只读 required：同一份步骤表换个 hasClientHalf 也不改结论", () => {
+  const stages = plan({ scripts: { "smoke:demo": "node x" }, hasClientHalf: false });
+  // 推导侧已经把「无 client 半 → 桌面步 required=false」定好；判定侧不该再解释一遍。
+  assert.deepEqual(
+    inspectStructure(stages, { hasClientHalf: false }),
+    inspectStructure(stages, { hasClientHalf: true }),
+  );
 });
