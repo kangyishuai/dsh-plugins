@@ -5118,3 +5118,38 @@ pnpm verify                                              # 全绿（架构检查
 
 - **同一个文档里格式相同、语义不同的表格**是最容易把守卫写假的地方：不限定区段就会把方法名
   当错误码。限定区段本身也要小心——「下一个标题」不等于「下一个二级标题」。
+
+## 第 123 轮（2026-11-29）
+
+**目标**：核对 §3 命名与 §6.1 桌面测试硬性要求里**可机检**的部分。
+
+### §3 命名：8 个包全部符合（已有的检查覆盖了大半）
+
+| 规则                                        | 现状                                                    | 已有守卫                                          |
+| ------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------- |
+| npm 包 `@kangyishuai/dsh-<dir>`             | 8/8 ✓                                                   | `check-plugins`                                   |
+| cordis 行 id kebab-case、与 name 对应       | 8/8 ✓                                                   | `check-plugins`（id 合法 + 唯一 + name 匹配包名） |
+| locale 命名空间 camelCase（= 目录名转驼峰） | 8/8 ✓（`sessionDelete` / `nextStep` / `sessionRewind`） | 无                                                |
+| 目录 kebab-case                             | 8/8 ✓                                                   | `check-plugins`                                   |
+
+§3 写「cordis id **一般**与目录名相同」——「一般」不构成硬规则，所以不加守卫（加了会把有意为之的差异判死）。
+
+### §6.1：新增「桌面冒烟必须支持 `--require`」守卫
+
+`gate-coverage.test.js` 追加用例：
+- 每个 `scripts/smoke-<plugin>-desktop.mjs` 必须支持 `--require`（CI 里没有能人眼确认的窗口）；
+- 有 `--deep` 写路径时，必须有「默认只读」的门控说明。
+
+当前 8 个桌面脚本全部支持 `--require`（`btw`/`next-step`/`session-rewind` 另有 `--deep`）。
+
+### 负向验证踩到的坑（第二次同类）
+
+第一次把脚本里的 `--require` 改成 `--requires-probe` → **测试仍然绿**：因为 `includes("--require")`
+对前缀匹配为真。改成词边界 `--require(?![\w-])` 后才真正报红。**「字符串包含」是最容易写出假绿的判断**。
+
+### 验证
+
+```bash
+node --test scripts/test/gate-coverage.test.js   # 4 pass（负向验证过）
+pnpm verify                                      # 全绿（架构检查 581 文件）
+```
