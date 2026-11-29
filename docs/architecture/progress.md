@@ -5592,3 +5592,48 @@ pnpm verify                                        # 全绿
 - **「同集合、两语义」最该做的是共享值、分开命名**：把两个概念合并成一个名字会丢语义，各写一份会漂移；
   正确解法是「一个值 + 两个带语义注释的出口」。
 - ARCH016 立刻抓到我没有先把 `actions.js` 登记进 §2.1——地图守卫第一次在**加模块的当轮**就生效。
+
+## 第 134 轮（2026-11-29）
+
+**目标**：C5 —— blocker 不该以「中文句子」当传输格式。
+
+### 问题：客户端在解析人类可读文案
+
+关闭义务/项目被硬门拒绝时，宿主把 blocker 令牌 join 成一句话：`项目还不能关闭：open-obligations、stale-check:2`；
+客户端 `humanizeError` 再按「：」「、」「:」把 token **切回来**，翻成文案。等于是**把文案当协议**：
+标点、措辞、翻译一改，解析静默失效，界面回退成内部令牌（`no-fresh-check`），而没有任何测试会红。
+
+### 改法：结构化通道过线
+
+1. **宿主**：`casefile/lib/service.js` 的 `fail()` 现在把 `blockers` 放进 `RemoteError.details`
+   （宿主支持 `details`，session-rewind 已这么用），并保留原有 `details` 字段不覆盖；
+2. **客户端**：`humanizeError` 优先读 `err.details.blockers`，**删掉按标点解析消息的旧路径**；
+   中文句子仍然保留——那是给 **agent 工具**读的，不是给界面解析的；
+3. **生产侧**：`actions.js` / `autonomy-actions.js` / `tools.js` 抛错时本来就带 `blockers` 数组，未改。
+
+### 守卫
+
+`packages/casefile/test/blocker-channel.test.js`（2 条）：由于两半都拿不到可直接调用的对象
+（`service.js` import 宿主包、`client.js` 封在模块加载闭包里），这里守**耦合方向**：
+① 宿主必须把 `blockers` 转发进 `details`；② 客户端必须读 `details.blockers`、且**不再**按标点解析消息。
+
+负向验证：去掉宿主侧转发 → 立刻报「fail() 必须把 blockers 转发进 details」。
+另在 `report-close.test.js` 里把拒绝用例加强为「错误上必须有 blockers 数组」（生产侧断言）。
+
+### 踩到 ARCH006（第二次同款）
+
+客户端改写后多 3 行 → `ARCH006` 报「从基线 2191 涨到 2193/2194」。压缩一次、`pnpm format` 又展开回 2194；
+最终把函数重排到 2191 行内才过。**结论再次确认：格式化会把压缩展开，行数预算只能靠真实结构控制**。
+
+### 验证
+
+```bash
+node --test packages/casefile/test/*.test.js   # 307 pass（305 + 2）
+node scripts/check-architecture.mjs           # 591 文件，casefile client 仍 2191
+pnpm verify                                    # 全绿
+```
+
+### 学到的 / 坑
+
+- **「文案当协议」是最隐蔽的一类耦合**：它不违反任何类型，本地也全绿——只有改文案的人才会踩。
+  凡是「客户端正则解析宿主消息」的地方都该换成结构化字段。
