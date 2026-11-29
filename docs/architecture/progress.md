@@ -7950,3 +7950,17 @@ node scripts/gate.mjs --dry-run <8 个插件>   # 8/8 PASS（门禁结构完整�
 pnpm verify        # 全绿（架构检查 629 文件 / 316 文件 2,778 用例）
 pnpm check:docs    # 0 错误（186 Markdown / 464 链接锚点）
 ```
+
+### 四、B-3 宿主题目已解答（读安装包源码）
+
+审计文档里「client 半能否拆」长期是最大未知。第 197 轮直接读目标运行时的安装包
+（`app.asar` → `@deepseek-ai/dsh-client-modules`，含 `lib/index.js` 与 `src/client/system.ts`）：
+
+- 宿主有完整的 client 模块系统（`window.__DSH_BOOT__` 图 + `__ModuleLoader__.load` + `modules.import`）；
+- **支持包内动态 chunk**：`require.async("./client.<name>.js")` → `CLIENT_CHUNK` 正则校验文件名 →
+  按请求方所属包算 revisioned URL → chunk 自身也必须 `__ModuleLoader__.load` 注册；
+- chunk 只允许同包（`chunkUrl` 用请求方 ownerId），非相对 specifier 走模块图。
+
+结论：**client 半在目标运行时上是可以拆的**（B-3 / B-7 / P7 的关键解锁）。
+但三件事必须先真机验证：`pnpm pack` 是否带上 chunk、首帧前能否完成注册、桌面版缓存失效语义。
+证据与验证方法写进 [runtime §24](../runtime/0.2.2-rc.5.md)；B-3 状态从「阻塞」改成「待开始（已解锁）」。
