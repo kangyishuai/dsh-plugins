@@ -114,7 +114,11 @@ test("每个 scripts/*.mjs 都必须被引用（package.json / workflow / import
         if (entry.isDirectory()) {
           if (["node_modules", ".git", "notes", "build"].includes(entry.name)) continue;
           walk(childRel);
-        } else if (SCRIPT_REFERENCE_GLOBS.some((ext) => entry.name.endsWith(ext))) {
+        } else if (
+          SCRIPT_REFERENCE_GLOBS.some((ext) => entry.name.endsWith(ext)) &&
+          // 跳过 `.` 开头的临时探针：并发测试会创建/删除它们（见下面 sources 的 ENOENT 兜底）。
+          !entry.name.startsWith(".")
+        ) {
           corpus.push(childRel);
         }
       }
@@ -124,7 +128,15 @@ test("每个 scripts/*.mjs 都必须被引用（package.json / workflow / import
     if (existsSync(join(root, rel))) corpus.push(rel);
   }
   for (const rel of ["scripts", "docs", "packages", "templates", ".github"]) walk(rel);
-  const sources = corpus.map((rel) => [rel, readFileSync(join(root, rel), "utf8")]);
+  /** 读不到就跳过：并发测试可能在我们列举之后删掉临时文件（ENOENT 不该让检查失败）。 */
+  const sources = [];
+  for (const rel of corpus) {
+    try {
+      sources.push([rel, readFileSync(join(root, rel), "utf8")]);
+    } catch {
+      /* 文件在扫描期间消失：忽略 */
+    }
+  }
   const unresolved = [];
   for (const script of scripts) {
     const referenced = sources.some(
