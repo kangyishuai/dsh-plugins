@@ -2014,6 +2014,11 @@ window.__ModuleLoader__.load({
     // 抽一份，后面的属性（padding/marginTop/border…）各点保留。
     var stackColumn6 = { display: "flex", flexDirection: "column", gap: "6px" };
 
+    // 横向 flex 行的三种固定组合（gap/对齐方式不同，语义不同，各抽一份）。
+    var rowGap6 = { display: "flex", gap: "6px", alignItems: "center" };
+    var rowGap8 = { display: "flex", alignItems: "center", gap: "8px" };
+    var inlineRowGap4 = { display: "inline-flex", alignItems: "center", gap: "4px" };
+
     var styles = {
       // —— B2：协调者区 / thread chip / 展开面板 ——
       // Claude 的左列是"对话"，不是卡片：协调者区不铺边框/底色
@@ -2112,9 +2117,7 @@ window.__ModuleLoader__.load({
         minWidth: 0,
       },
       inlineChip: {
-        display: "inline-flex",
-        alignItems: "center",
-        gap: "4px",
+        ...inlineRowGap4,
         padding: "1px 8px",
         borderRadius: "6px",
         border: `1px solid ${T.border}`,
@@ -2260,9 +2263,7 @@ window.__ModuleLoader__.load({
         ...oneLineEllipsis,
       },
       dirBadge: {
-        display: "inline-flex",
-        alignItems: "center",
-        gap: "4px",
+        ...inlineRowGap4,
         maxWidth: "200px",
         minWidth: 0,
         color: T.faint,
@@ -2350,9 +2351,7 @@ window.__ModuleLoader__.load({
         pointerEvents: "auto",
       },
       toast: {
-        display: "flex",
-        alignItems: "center",
-        gap: "8px",
+        ...rowGap8,
         padding: "10px 12px",
         borderRadius: "10px",
         background: T.card,
@@ -2709,9 +2708,7 @@ window.__ModuleLoader__.load({
       stepRing: { flex: "none", display: "inline-block" },
       switchList: { display: "flex", flexDirection: "column", gap: "2px", minWidth: "220px" },
       switchRow: {
-        display: "flex",
-        alignItems: "center",
-        gap: "8px",
+        ...rowGap8,
         padding: "6px 8px",
         borderRadius: "6px",
         border: "none",
@@ -3378,9 +3375,7 @@ window.__ModuleLoader__.load({
     }
 
     var menuItemStyle = {
-      display: "flex",
-      alignItems: "center",
-      gap: "8px",
+      ...rowGap8,
       width: "100%",
       padding: "8px 10px",
       borderRadius: "6px",
@@ -3391,6 +3386,9 @@ window.__ModuleLoader__.load({
       textAlign: "left",
       cursor: "pointer",
     };
+
+    // 菜单项按钮属性（type/role/style 三行）重复 13 次：抽一份（必须声明在 menuItemStyle 之后）。
+    var menuItemProps = { type: "button", role: "menuitem", style: menuItemStyle };
 
     /**
      * toast 栈：面板内自绘（右下角），3.5s 自动消失、可点 × 关、最多 3 条。
@@ -4479,9 +4477,7 @@ window.__ModuleLoader__.load({
           h(
             "button",
             {
-              type: "button",
-              role: "menuitem",
-              style: menuItemStyle,
+              ...menuItemProps,
               "data-projects-row-menu-edit": project.id,
               onClick: () => {
                 setOpenMenu("");
@@ -4499,9 +4495,7 @@ window.__ModuleLoader__.load({
           h(
             "button",
             {
-              type: "button",
-              role: "menuitem",
-              style: menuItemStyle,
+              ...menuItemProps,
               "data-projects-row-menu-archive": project.id,
               onClick: () => setArchived(project, project.state !== "archived"),
             },
@@ -4865,9 +4859,7 @@ window.__ModuleLoader__.load({
                 {
                   style: {
                     ...styles.error,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
+                    ...rowGap8,
                   },
                   "data-projects-error": "",
                 },
@@ -5859,9 +5851,7 @@ window.__ModuleLoader__.load({
               "span",
               {
                 style: {
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "4px",
+                  ...inlineRowGap4,
                   color: T.faint,
                   fontSize: "11px",
                   flex: "none",
@@ -8445,9 +8435,7 @@ window.__ModuleLoader__.load({
                   "span",
                   {
                     style: {
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "4px",
+                      ...inlineRowGap4,
                       color: T.text,
                       fontSize: "12px",
                       paddingLeft: "10px",
@@ -8781,9 +8769,7 @@ window.__ModuleLoader__.load({
                               key: String(item?.id ?? ""),
                               style: {
                                 ...styles.inlineChip,
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "4px",
+                                ...inlineRowGap4,
                                 maxWidth: "160px",
                               },
                               "data-projects-thread-artifact-chip": String(item?.id ?? ""),
@@ -8909,9 +8895,7 @@ window.__ModuleLoader__.load({
                     {
                       // 右栏只有 400px：模型/档位/应用一行放不下时要能换行，不能把「模型」裁成「模…」
                       style: {
-                        display: "flex",
-                        gap: "6px",
-                        alignItems: "center",
+                        ...rowGap6,
                         flexWrap: "wrap",
                       },
                       "data-projects-thread-model-row": row.sessionId,
@@ -9062,9 +9046,7 @@ window.__ModuleLoader__.load({
                           "div",
                           {
                             style: {
-                              display: "flex",
-                              gap: "6px",
-                              alignItems: "center",
+                              ...rowGap6,
                               border: `1px solid ${T.borderSoft}`,
                               borderRadius: "10px",
                               padding: "3px 6px 3px 10px",
@@ -9174,9 +9156,7 @@ window.__ModuleLoader__.load({
                             "div",
                             {
                               style: {
-                                display: "flex",
-                                alignItems: "center",
-                                gap: "8px",
+                                ...rowGap8,
                                 minWidth: 0,
                               },
                             },
@@ -9200,9 +9180,7 @@ window.__ModuleLoader__.load({
                             "div",
                             {
                               style: {
-                                display: "flex",
-                                gap: "6px",
-                                alignItems: "center",
+                                ...rowGap6,
                                 flexWrap: "wrap",
                               },
                             },
@@ -9447,9 +9425,7 @@ window.__ModuleLoader__.load({
               "span",
               {
                 style: {
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "4px",
+                  ...inlineRowGap4,
                   border: `1px solid ${steps === null ? "transparent" : T.borderSoft}`,
                   borderRadius: "999px",
                   padding: steps === null ? "0" : "1px 7px 1px 5px",
@@ -9661,9 +9637,7 @@ window.__ModuleLoader__.load({
                 h(
                   "button",
                   {
-                    type: "button",
-                    role: "menuitem",
-                    style: menuItemStyle,
+                    ...menuItemProps,
                     "data-projects-thread-resolve": row.sessionId,
                     "data-projects-thread-resolve-target":
                       state === "resolved" ? "reopen" : "resolve",
@@ -9675,9 +9649,7 @@ window.__ModuleLoader__.load({
                 h(
                   "button",
                   {
-                    type: "button",
-                    role: "menuitem",
-                    style: menuItemStyle,
+                    ...menuItemProps,
                     "data-projects-thread-remind": row.sessionId,
                     onClick: () => {
                       setThreadMenu("");
@@ -9721,9 +9693,7 @@ window.__ModuleLoader__.load({
                 h(
                   "button",
                   {
-                    type: "button",
-                    role: "menuitem",
-                    style: menuItemStyle,
+                    ...menuItemProps,
                     "data-projects-thread-unread-toggle": row.sessionId,
                     onClick: () => markUnread(row.sessionId, row.manualUnread !== true),
                   },
@@ -9747,9 +9717,7 @@ window.__ModuleLoader__.load({
                   ? h(
                       "button",
                       {
-                        type: "button",
-                        role: "menuitem",
-                        style: menuItemStyle,
+                        ...menuItemProps,
                         "data-projects-thread-reclaim": row.sessionId,
                         onClick: () => {
                           setThreadMenu("");
@@ -9771,9 +9739,7 @@ window.__ModuleLoader__.load({
                 h(
                   "button",
                   {
-                    type: "button",
-                    role: "menuitem",
-                    style: menuItemStyle,
+                    ...menuItemProps,
                     "data-projects-thread-copy": row.sessionId,
                     onClick: () => {
                       try {
@@ -10086,9 +10052,7 @@ window.__ModuleLoader__.load({
                       {
                         key: view.id,
                         style: {
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "8px",
+                          ...rowGap8,
                           fontSize: "12.5px",
                         },
                         "data-projects-saved-view": view.id,
@@ -10393,9 +10357,7 @@ window.__ModuleLoader__.load({
                       h(
                         "button",
                         {
-                          type: "button",
-                          role: "menuitem",
-                          style: menuItemStyle,
+                          ...menuItemProps,
                           "data-projects-group-collapse-all": "",
                           onClick: () => {
                             setGroupMenu("");
@@ -10407,9 +10369,7 @@ window.__ModuleLoader__.load({
                       h(
                         "button",
                         {
-                          type: "button",
-                          role: "menuitem",
-                          style: menuItemStyle,
+                          ...menuItemProps,
                           "data-projects-group-expand-all": "",
                           onClick: () => {
                             setGroupMenu("");
@@ -10421,9 +10381,7 @@ window.__ModuleLoader__.load({
                       h(
                         "button",
                         {
-                          type: "button",
-                          role: "menuitem",
-                          style: menuItemStyle,
+                          ...menuItemProps,
                           "data-projects-group-only": group.id,
                           onClick: () => {
                             setGroupMenu("");
@@ -10712,9 +10670,7 @@ window.__ModuleLoader__.load({
                 h(
                   "button",
                   {
-                    type: "button",
-                    role: "menuitem",
-                    style: menuItemStyle,
+                    ...menuItemProps,
                     "data-projects-row-menu-edit": "",
                     onClick: () => {
                       setMenuOpen(false);
@@ -10726,9 +10682,7 @@ window.__ModuleLoader__.load({
                 h(
                   "button",
                   {
-                    type: "button",
-                    role: "menuitem",
-                    style: menuItemStyle,
+                    ...menuItemProps,
                     "data-projects-toggle-archive": "",
                     onClick: toggleArchive,
                   },
@@ -11334,9 +11288,7 @@ window.__ModuleLoader__.load({
                     "label",
                     {
                       style: {
-                        display: "flex",
-                        gap: "6px",
-                        alignItems: "center",
+                        ...rowGap6,
                         fontSize: "11.5px",
                         color: T.dim,
                         marginLeft: "auto",
@@ -11757,9 +11709,7 @@ window.__ModuleLoader__.load({
                           "data-panel-slash-active":
                             slashMatches[slashIndex]?.key === command.key ? "true" : "false",
                           style: {
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "8px",
+                            ...rowGap8,
                             border: "none",
                             background:
                               slashMatches[slashIndex]?.key === command.key
@@ -12009,9 +11959,7 @@ window.__ModuleLoader__.load({
                       padding: "1px 8px",
                       fontSize: "11.5px",
                       minHeight: "24px",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "4px",
+                      ...inlineRowGap4,
                     },
                     "data-composer-model": "",
                     "data-composer-model-label": composerModelLabel,
@@ -12210,9 +12158,7 @@ window.__ModuleLoader__.load({
                 "label",
                 {
                   style: {
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "4px",
+                    ...inlineRowGap4,
                     border:
                       colorScheme === "light"
                         ? "1px solid rgba(0,0,0,0.12)"
@@ -12514,9 +12460,7 @@ window.__ModuleLoader__.load({
               "div",
               {
                 style: {
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
+                  ...rowGap8,
                   paddingBottom: "8px",
                 },
               },
@@ -13138,9 +13082,7 @@ window.__ModuleLoader__.load({
                                 key: entry.entryId,
                                 "data-projects-trash-row": entry.entryId,
                                 style: {
-                                  display: "flex",
-                                  gap: "6px",
-                                  alignItems: "center",
+                                  ...rowGap6,
                                   justifyContent: "space-between",
                                   flexWrap: "wrap",
                                 },
@@ -16757,9 +16699,7 @@ window.__ModuleLoader__.load({
                       "label",
                       {
                         style: {
-                          display: "flex",
-                          gap: "6px",
-                          alignItems: "center",
+                          ...rowGap6,
                           color: T.dim,
                         },
                       },
@@ -17497,9 +17437,7 @@ window.__ModuleLoader__.load({
             "span",
             {
               style: {
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
+                ...rowGap8,
                 justifyContent: "space-between",
               },
             },
@@ -17668,9 +17606,7 @@ window.__ModuleLoader__.load({
             "label",
             {
               style: {
-                display: "flex",
-                gap: "6px",
-                alignItems: "center",
+                ...rowGap6,
                 fontSize: "12px",
                 color: T.dim,
               },
@@ -17705,9 +17641,7 @@ window.__ModuleLoader__.load({
             "label",
             {
               style: {
-                display: "flex",
-                gap: "6px",
-                alignItems: "center",
+                ...rowGap6,
                 fontSize: "12px",
                 color: T.dim,
               },
@@ -17809,9 +17743,7 @@ window.__ModuleLoader__.load({
             "label",
             {
               style: {
-                display: "flex",
-                gap: "6px",
-                alignItems: "center",
+                ...rowGap6,
                 fontSize: "12px",
                 color: T.dim,
               },
@@ -17843,9 +17775,7 @@ window.__ModuleLoader__.load({
             "label",
             {
               style: {
-                display: "flex",
-                gap: "6px",
-                alignItems: "center",
+                ...rowGap6,
                 fontSize: "12px",
                 color: T.dim,
               },
@@ -18114,9 +18044,7 @@ window.__ModuleLoader__.load({
                 {
                   key: fragment.slug,
                   style: {
-                    display: "flex",
-                    gap: "6px",
-                    alignItems: "center",
+                    ...rowGap6,
                     minWidth: 0,
                     flexWrap: "wrap",
                   },
@@ -18276,9 +18204,7 @@ window.__ModuleLoader__.load({
           : h(
               "button",
               {
-                type: "button",
-                role: "menuitem",
-                style: menuItemStyle,
+                ...menuItemProps,
                 "data-projects-thread-rename": sessionId,
                 onClick: () => patch({ renaming: true }),
               },

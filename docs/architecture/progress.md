@@ -7285,3 +7285,38 @@ node --test packages/projects/test/*.test.js   # 865 pass
 node scripts/check-architecture.mjs            # 通过（基线已收紧到 18721）
 pnpm verify                                    # 全绿
 ```
+
+## 第 178 轮（2026-11-30）
+
+**目标**：`projects/lib/client.js` 第三批等价删减（前两轮 −44 行）。
+
+### 本轮删减：4 个公共组合常量（41 处）
+
+| 常量            | 内容                                                           | 处数 |
+| --------------- | -------------------------------------------------------------- | ---- |
+| `menuItemProps` | `type: "button"` + `role: "menuitem"` + `style: menuItemStyle` | 13   |
+| `rowGap6`       | `display:flex` + `gap:6px` + `alignItems:center`               | 11   |
+| `rowGap8`       | `display:flex` + `alignItems:center` + `gap:8px`               | 9    |
+| `inlineRowGap4` | `display:inline-flex` + `alignItems:center` + `gap:4px`        | 8    |
+
+- **18,721 → 18,647 行（−74）**；基线再收紧；
+- 三轮合计：**18,765 → 18,647（−118 行）**，全部等价删减（属性、顺序、语义都不变）。
+
+### 一个真实的顺序依赖（差点变成运行时 bug）
+
+`menuItemProps` 引用了 `menuItemStyle`。我第一版把它和别的常量一起插在文件前部（约 2,000 行），
+而 `menuItemStyle` 在 3,388 行才定义——`var` 提升让 `style` 变成 `undefined`，**类型检查与单测都不会报**，
+只有真机渲染才会露馅。
+
+修法：把 `menuItemProps` 的声明挪到 `menuItemStyle` **之后**，并在注释里写明「必须声明在 menuItemStyle 之后」。
+
+> 判据：抽常量时不只看「这段是否相同」，还要看**它依赖的符号在哪个位置定义**。
+> `var` 的函数作用域提升让这类错误静默通过静态检查。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 865 pass
+node scripts/check-architecture.mjs            # 通过（基线 18647）
+pnpm verify                                    # 全绿
+```
