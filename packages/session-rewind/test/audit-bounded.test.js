@@ -24,7 +24,7 @@ test("超过上限后滚动到 audit.jsonl.1，且读侧能读到历史", async 
   const fs = await import("node:fs/promises");
   const log = createAuditLog({ fs, home, io });
   await mkdir(home, { recursive: true });
-  await writeFile(log.auditPath, "x".repeat(AUDIT_MAX_BYTES - 8) + "\n");
+  await writeFile(log.auditPath, `${"x".repeat(AUDIT_MAX_BYTES - 8)}\n`);
 
   await log.appendAudit({ id: "a2", sessionId: "s1", at: 2 });
   const rolled = await stat(`${log.auditPath}.1`).then(

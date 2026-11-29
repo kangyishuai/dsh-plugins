@@ -6,6 +6,7 @@
 // `/workspaces/<id>/u.test(...)` 少了一层 `\/`，生成脚本直接 "Invalid regular expression flags"。
 
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -79,4 +80,25 @@ test("ENTRIES 覆盖所有使用 ego taskSpace 的冒烟脚本", async () => {
 
 test("toRenderModule 认不出入口形态时直接失败（不静默跳过）", () => {
   assert.throws(() => toRenderModule("const x = 1;\n", "browserScript"), /await main/u);
+});
+
+test("冒烟脚本不自己准备临时 profile（统一走 scripts/lib/smoke-profile.mjs）", () => {
+  // 这段（mkdir → cp 真实 profile → 删 node_modules/lockfile → 改名 + 只留 @deepseek-ai/* bundle）
+  // 有 5 个脚本各抄过一遍，里面两个**静默失败点**（pnpm store 不匹配、第三方 bundle 被继承）
+  // 抄写时最容易漏。第 131 轮抽成共享模块后，这里守住「不许再抄回去」。
+  /** @type {string[]} */
+  const problems = [];
+  for (const name of readdirSync(SCRIPTS_DIR).filter((item) =>
+    /^smoke-.*\.mjs$/u.test(String(item)),
+  )) {
+    const source = readFileSync(join(SCRIPTS_DIR, name), "utf8");
+    const preparesProfile =
+      /cp\((?:join\(realHome[^)]*\)|realProfile)[^\n]*profiles/u.test(source) ||
+      /await rm\(join\(profile, "pnpm-lock\.yaml"/u.test(source);
+    if (!preparesProfile) continue;
+    if (!source.includes("prepareSmokeProfile")) {
+      problems.push(`${name}: 自己准备临时 profile（改用 scripts/lib/smoke-profile.mjs）`);
+    }
+  }
+  assert.deepEqual(problems, [], problems.join("\n"));
 });
