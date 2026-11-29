@@ -182,14 +182,16 @@ describe("真实 store 的自动 resolve 闭环（服务层同一套写入）", 
 describe("service 接线契约（源码断言：测试进程不能 import 宿主包）", () => {
   it("启动路径调用自动 resolve，且审计动作名/RPC 都在", async () => {
     const source = await readFileSafe(join(PKG_DIR, "lib", "service.js"));
+    // 自动 resolve 的实现 2026-11-29 抽到 lib/automation.js：启动路径仍在 service。
+    const automation = await readFileSafe(join(PKG_DIR, "lib", "automation.js"));
     assert.match(source, /this\.runAutoResolve\(Date\.now\(\)\)/u, "启动路径必须跑一次");
     assert.match(source, /this\.startAutoResolveTimer\(\)/u, "必须有每日一次的 timer");
-    assert.match(source, /action: "thread\/auto-resolved"/u, "必须写审计");
+    assert.match(automation, /action: "thread\/auto-resolved"/u, "必须写审计");
     assert.match(source, /declareRemote\(ProjectsService, "checkAutoResolve"\)/u);
     assert.match(source, /declareRemote\(ProjectsService, "setAutoResolveDays"\)/u);
-    assert.match(source, /24 \* 60 \* 60 \* 1000/u, "每日一次的间隔");
+    assert.match(automation, /24 \* 60 \* 60 \* 1000/u, "每日一次的间隔");
     // 关闭时必须零动作（默认 null=关）：服务层把挑选交给纯函数 planAutoResolve
-    assert.match(source, /planAutoResolve\(projects, store\.state\?\.threads/u);
+    assert.match(automation, /planAutoResolve\(/u);
     assert.match(source, /if \(!project\) throw new Error\(`projects: unknown project/u);
   });
 });

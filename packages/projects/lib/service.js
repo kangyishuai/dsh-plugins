@@ -22,8 +22,9 @@ import { artifactRefFromToolResult } from "./artifact-ref.js";
 import { registerProjectContext } from "./attach.js";
 import { createAutoRetryScheduler, shouldAutoRetry } from "./auto-retry.js";
 import { buildFixTask, errorSignature, shouldContinueFix } from "./autofix.js";
+import { createAutomation } from "./automation.js";
 import { pickRepoRoot } from "./autopr.js";
-import { autoResolveDaysOf, planAutoResolve } from "./autoresolve.js";
+import { autoResolveDaysOf } from "./autoresolve.js";
 import { createBranchCleanup } from "./branch-cleanup.js";
 import {
   checkStepBudget,
@@ -395,7 +396,6 @@ export class ProjectsService extends TypertRemoteService {
       permissionPresets: () => this.permissionPresets(),
     });
     /** F29：每日自动 resolve 的 timer 句柄（dispose 时清掉）。 @type {any} */
-    this.autoResolveTimer = null;
     /** P0-3：线程 diff 摘要缓存（sessionId → {key, at, diff}）。progress 每 5s 轮询，
      * 不缓存的话每行每 5s 都 spawn 一次 git。 @type {Map<string, {key: string, at: number, diff: any}>} */
     this.diffCache = new Map();
@@ -445,6 +445,21 @@ export class ProjectsService extends TypertRemoteService {
         }
       },
     });
+    /** 定时器句柄容器：automation 模块与 dispose 共享（模块写、service 读）。 */
+    this.timers = { autoResolveTimer: null };
+    // 后台自动化（auto-resolve / auto-retry / PR 轮询 / 提醒 arm；见 lib/automation.js）。
+    this.automation = createAutomation({
+      getStore: () => this.store,
+      logger: this.logger,
+      markViewResolved: (sessionId) => this.markViewResolved(sessionId),
+      autoRetryScheduler: this.autoRetryScheduler,
+      views: this.views,
+      prPoll: this.prPoll,
+      prPollState: () => this.prPollState(),
+      pollPrs: () => this.pollPrRunner.pollPrs(),
+      timerSlot: this.timers,
+    });
+
     /** M3：每会话最近一次 tool/call 的工具名（生成态 `✓✓✓ Using X` 用）。 @type {Map<string, string>} */
     this.currentTools = new Map();
     /** @type {any} */
@@ -738,9 +753,9 @@ export class ProjectsService extends TypertRemoteService {
     });
     ctx.effect?.(() => () => {
       // F29：自动 resolve 的每日检查随应用关闭即停（不留悬挂 timer）
-      if (this.autoResolveTimer !== null && this.autoResolveTimer !== undefined) {
-        clearInterval(this.autoResolveTimer);
-        this.autoResolveTimer = null;
+      if (this.timers.autoResolveTimer !== null && this.timers.autoResolveTimer !== undefined) {
+        clearInterval(this.timers.autoResolveTimer);
+        this.timers.autoResolveTimer = null;
       }
       // F30：本机提醒的计时器也要随插件卸载清掉（之前只 unref，卸载后仍可能触发）
       this.reminderTimers.dispose();
@@ -1819,69 +1834,6 @@ export class ProjectsService extends TypertRemoteService {
   }
 
   /**
-   * F29：每日一次的自动 resolve 检查（启动时也跑一次）。
-   * 只改「无活动 ≥ N 天」的线程；写审计 `thread/auto-resolved` 并同步内存视图
-   * （否则下一次 progress 会拿旧的失败视图把状态推回去）。
-   * @param {number} [now]
-   * @returns {{ ok: true, checked: number, resolved: { projectId: string, sessionId: string, days: number, idleDays: number }[] }}
-   */
-  runAutoResolve(now = Date.now()) {
-    const store = this.requireStore();
-    const projects = store.listProjects();
-    const plan = planAutoResolve(projects, store.state?.threads ?? {}, now);
-    if (plan.targets.length === 0) return { ok: true, checked: plan.checked, resolved: [] };
-    /** @type {{ projectId: string, sessionId: string, days: number, idleDays: number }[]} */
-    const done = [];
-    for (const target of plan.targets) {
-      try {
-        store.setThreadResolved(target.sessionId, true);
-        store.appendAudit({
-          action: "thread/auto-resolved",
-          projectId: target.projectId,
-          sessionId: target.sessionId,
-          days: target.days,
-          idleDays: target.idleDays,
-        });
-        this.markViewResolved(target.sessionId);
-        done.push(target);
-      } catch (error) {
-        this.logger?.warn?.(
-          `[projects] auto resolve failed for ${target.sessionId.slice(0, 18)}: ${String(/** @type {any} */ (error)?.message ?? error).slice(0, 120)}`,
-        );
-      }
-    }
-    if (done.length > 0) store.save();
-    return { ok: true, checked: plan.checked, resolved: done };
-  }
-
-  /**
-   * RPC 入口：手动跑一次自动 resolve 检查（设置页/排障/冒烟用；与每日 timer 同一份逻辑）。
-   */
-  checkAutoResolve() {
-    return this.runAutoResolve(Date.now());
-  }
-
-  /** F29：每日一次的 timer（幂等；dispose 时清掉）。 */
-  startAutoResolveTimer() {
-    if (this.autoResolveTimer !== null && this.autoResolveTimer !== undefined) return;
-    const timer = setInterval(
-      () => {
-        try {
-          this.runAutoResolve(Date.now());
-        } catch (error) {
-          this.logger?.warn?.(
-            `[projects] auto resolve timer failed: ${String(/** @type {any} */ (error)?.message ?? error).slice(0, 160)}`,
-          );
-        }
-      },
-      24 * 60 * 60 * 1000,
-    );
-    // Node 里 unref 让测试/CLI 进程能退出；宿主进程不靠这个 timer 存活。
-    timer?.unref?.();
-    this.autoResolveTimer = timer;
-  }
-
-  /**
    * 写右栏可见视图（D1）。`viewsText` = 逗号分隔的 id（标量参数，避免网关收窄嵌套对象）。
    * @param {string} projectId
    * @param {string} viewsText
@@ -2116,6 +2068,35 @@ export class ProjectsService extends TypertRemoteService {
    */
   async deleteProject(id) {
     return this.projectDeletion.deleteProject(id);
+  }
+
+  /** @param {number} [now] */
+  runAutoResolve(now = Date.now()) {
+    return this.automation.runAutoResolve(now);
+  }
+
+  async checkAutoResolve() {
+    return this.automation.checkAutoResolve();
+  }
+
+  /** 启动每日 auto-resolve 定时器（幂等）。 */
+  startAutoResolveTimer() {
+    return this.automation.startAutoResolveTimer();
+  }
+
+  /** 后台扫描：给失败的线程挂重试定时器。 */
+  scanAutoRetry() {
+    return this.automation.scanAutoRetry();
+  }
+
+  /** @param {string} _projectId @param {string} sessionId */
+  scheduleAutoRetry(_projectId, sessionId) {
+    return this.automation.scheduleAutoRetry(_projectId, sessionId);
+  }
+
+  /** @param {boolean} [enabled] */
+  setPrPolling(enabled) {
+    return this.automation.setPrPolling(enabled);
   }
 
   /**
@@ -2853,40 +2834,6 @@ export class ProjectsService extends TypertRemoteService {
   }
 
   /**
-   * 后台扫描：对「当前视图判定为 failed 且重试未超限」的线程挂重试定时器。
-   * 调度器内部会再单例/重查/限次，所以这里重复调用是安全的。
-   */
-  scanAutoRetry() {
-    const store = this.store;
-    if (!store) return;
-    for (const project of store.listProjects()) {
-      if (project.state !== "active") continue;
-      if (project.policy?.autoRetry !== true) continue;
-      for (const thread of store.listThreads(project.id)) {
-        const sessionId = String(thread?.sessionId ?? "");
-        if (sessionId === "") continue;
-        if (Number(thread?.autoRetryCount ?? 0) >= 2) continue;
-        const view = mergeRecord(this.views.get(sessionId), thread);
-        const state = deriveState(view);
-        if (state !== "failed") continue;
-        // 新鲜度窗口：只对「最近 15 分钟内失败」的线程重试。
-        // 否则冷启动会把几天前的陈旧失败也自动「继续」，白烧 token。
-        const lastActivity = Number(view.lastActivityAt ?? 0);
-        if (lastActivity > 0 && Date.now() - lastActivity > 15 * 60_000) continue;
-        this.autoRetryScheduler.schedule(sessionId);
-      }
-    }
-  }
-
-  /**
-   * 给某个线程挂失败自动重试（调度器负责单例/重查/上限）。
-   * @param {string} _projectId @param {string} sessionId
-   */
-  scheduleAutoRetry(_projectId, sessionId) {
-    this.autoRetryScheduler.schedule(String(sessionId));
-  }
-
-  /**
    * 组装一行 Overview 数据（F25/F26/F27）。
    * @param {any} thread
    * @param {{ states: Map<string, any>, summaries: Map<string, any> }} facts
@@ -3594,38 +3541,6 @@ export class ProjectsService extends TypertRemoteService {
       nextDelayMs: nextPollDelay({ failures: this.prPoll.failures }),
       projects,
     };
-  }
-
-  /**
-   * F21：起/停轮询定时器（幂等）。由宿主 `start()` 与设置开关驱动；dispose 时清掉。
-   * @param {boolean} [enabled]
-   */
-  setPrPolling(enabled) {
-    const on = enabled !== false;
-    if (this.prPoll.timer !== null) {
-      clearTimeout(this.prPoll.timer);
-      this.prPoll.timer = null;
-    }
-    this.prPoll.running = on;
-    if (!on) return this.prPollState();
-    const tick = async () => {
-      if (!this.prPoll.running) return;
-      try {
-        await this.pollPrs();
-      } catch (error) {
-        this.prPoll.failures += 1;
-        this.logger?.warn?.(
-          `[projects] pr poll failed: ${String(/** @type {any} */ (error)?.message ?? error).slice(0, 160)}`,
-        );
-      }
-      if (!this.prPoll.running) return;
-      const delay = nextPollDelay({ failures: this.prPoll.failures });
-      this.prPoll.timer = setTimeout(() => void tick(), delay);
-      if (typeof this.prPoll.timer?.unref === "function") this.prPoll.timer.unref();
-    };
-    this.prPoll.timer = setTimeout(() => void tick(), nextPollDelay({ failures: 0 }));
-    if (typeof this.prPoll.timer?.unref === "function") this.prPoll.timer.unref();
-    return this.prPollState();
   }
 
   /**
