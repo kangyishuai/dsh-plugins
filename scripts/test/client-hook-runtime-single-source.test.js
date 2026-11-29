@@ -15,16 +15,8 @@ const root = join(here, "..", "..");
 
 /** 还没迁移的副本（只许从这里删，不许新增）。 */
 const PENDING = new Set([
-  "advisor/test/settings-save-status.test.js",
-  "btw/test/settings-save-status.test.js",
-  "casefile/test/settings-save-status.test.js",
-  "next-step/test/settings-save-status.test.js",
-  "next-step/test/client-card-collapse.test.js",
+  // 最后一份：它的结构与其他不同（没有 installGlobals 段，直接内联设全局），下一轮手工迁移。
   "next-step/test/client-card-shortcut.test.js",
-  "next-step/test/client-retry-feedback.test.js",
-  "projects/test/settings-save-status.test.js",
-  "session-delete/test/settings-save-status.test.js",
-  "session-rewind/test/settings-save-status.test.js",
 ]);
 
 test("除白名单外，测试里不许再自带迷你 hooks 运行时", () => {

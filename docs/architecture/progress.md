@@ -3658,3 +3658,53 @@ pnpm verify                                             # 全绿（架构检查 
   让所有对比失去意义。
 - **同一轮里第二次失败说明方法本身不对**：第 85 轮是 `try/finally`，这轮是「小块工具混排」——
   共同点是「文件内部结构不可预测」。脚本迁移该退场，手工逐文件才是这里的正确代价。
+
+## 第 87 轮（2026-11-29）
+
+**目标**：P7 前置续 —— 逐文件手工迁移 hooks 运行时（上轮定了「不能脚本化」）。
+
+### 结果：9/10 迁移完成，白名单从 10 条收到 **1 条**
+
+改法是「只删函数本身、不碰前面的常量与小工具」（上两轮失败的原因正是按空行切块）：
+
+| 文件                                                   | 额外做的事                                               |
+| ------------------------------------------------------ | -------------------------------------------------------- |
+| btw / session-rewind settings                          | `requires` 桩（`@deepseek-ai/dsh-client-ui-primitives`） |
+| advisor / casefile / next-step / projects settings     | 无需额外桩                                               |
+| next-step client-card-collapse / client-retry-feedback | 无需额外桩                                               |
+| session-rewind settings                                | 需要 **localStorage 落盘断言 + 写失败注入**              |
+| session-delete settings                                | 需要 `document.createElement().setAttribute` 桩          |
+
+### 共享运行时被这些迁移「补全」了（这正是漂移的代价）
+
+迁移过程中补了 5 个能力，每一个都是**某个包的本地副本独有**的：
+1. `expandTree(element)` —— 把无 hooks 的子组件就地展开，否则断言找不到嵌套锚点（session-rewind 有）；
+2. `installBrowserGlobals` 的 **localStorage 内存实现 + `storage` 视图 + `storageState.fail`**
+   —— 让「真的写进去了」「写失败怎么显示」都能测；
+3. `document` 桩补 `setAttribute` / `body`（样式注入路径，session-delete 有）；
+4. `useSyncExternalStore`（订阅 store 变化），且**每次渲染重读快照**（缓存会读到旧值）；
+5. `mount(Component, props, { expand })` 开关（默认展开，与最复杂的那份历史副本一致）。
+
+> 换句话说：**这 10 份副本各自长出了别人没有的能力**，谁都没坏，但「hooks 运行时的语义」
+> 已经变成了 10 个略有差异的版本。这就是重复实现最典型的腐烂方式。
+
+### 剩下 1 份
+
+`next-step/test/client-card-shortcut.test.js` 结构不同（没有 `installGlobals` 段，直接内联设全局），
+下一轮手工迁移；白名单里只剩它，且守卫要求「迁移完必须从清单删掉」。
+
+### 验证
+
+```bash
+node --test scripts/test/client-hook-runtime-single-source.test.js   # 2 pass（白名单 1 条）
+advisor 260 / btw 133 / casefile 303 / next-step 297 / projects 856 /
+session-delete 161 / session-rewind 328                             # 全绿
+pnpm verify                                                          # 全绿（架构检查 559 文件）
+```
+
+### 学到的 / 坑
+
+- **迁移重复实现的正确顺序是「先补能力，再切换调用方」**：这次是切一个、跑一个、发现缺什么就补进共享层，
+  而不是先写一个「看起来完整」的共享层再一次性切换（上两轮就是这么失败的）。
+- 每份副本独有的那点能力，恰恰是**它承载的真实需求**——所以重复实现的清理不能只看「代码一样」，
+  要看「行为覆盖」。

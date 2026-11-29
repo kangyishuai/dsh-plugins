@@ -10,6 +10,26 @@ import { readFileSync } from "node:fs";
 // 不支持的（context、reducer、并发特性）会在用到时直接报错，而不是静默给出错误结果。
 
 /**
+ * 把「无 hooks 的子组件」就地展开成元素树，方便断言嵌套结构。
+ *
+ * 为什么需要：不少 client 的页面拆成了「外层组件 + 一堆纯渲染子组件」，断言往往要看子组件渲染出的
+ * 锚点。真实 React 会继续渲染它们，而这个迷你运行时不会——所以要显式展开。只展开 `function`
+ * 类型的 type（宿主标签字符串保持原样），并用深度上限兜底（组件互相引用时不至于栈溢出）。
+ * @param {any} element
+ * @param {number} [depth]
+ * @returns {any}
+ */
+export function expandTree(element, depth = 0) {
+  if (depth > 8 || element === null || element === undefined) return element;
+  if (Array.isArray(element)) return element.map((child) => expandTree(child, depth));
+  if (typeof element !== "object") return element;
+  if (typeof element.type === "function") return expandTree(element.type(element.props), depth + 1);
+  const children = element.props?.children;
+  if (children === undefined) return element;
+  return { ...element, props: { ...element.props, children: expandTree(children, depth) } };
+}
+
+/**
  * 建一套 hooks 运行时。
  * @returns {any} 含 `React` / `mount` / `update` / `unmount` / `flush`。
  */
@@ -34,7 +54,8 @@ export function createHooks() {
     current = fiber;
     index = 0;
     queued = [];
-    fiber.element = fiber.Component(fiber.props);
+    const rendered = fiber.Component(fiber.props);
+    fiber.element = fiber.expand === false ? rendered : expandTree(rendered);
     const effects = queued;
     queued = [];
     for (const run of effects) run();
@@ -115,6 +136,38 @@ export function createHooks() {
     useLayoutEffect(fn, deps) {
       scheduleEffect(fn, deps);
     },
+    /**
+     * 订阅一个外部 store（client 半用它读插件 store）。
+     *
+     * 语义对齐 React：挂载时订阅、变更时把值写进 hook 并标脏等待重渲染、卸载时退订。
+     * 只比较快照的引用（`Object.is`），与 React 一致 —— 返回新对象就会重渲染，这是调用方要负责的。
+     * @param {(onChange: () => void) => (() => void)} subscribe
+     * @param {() => any} getSnapshot
+     */
+    useSyncExternalStore(subscribe, getSnapshot) {
+      const fiber = current;
+      const slot = index++;
+      // 每次渲染都重新读快照：测试里 props 变化会带来新的 store 视图，缓存住会读到旧值。
+      const snapshot = getSnapshot();
+      if (!(slot in fiber.hooks)) {
+        /** @type {any} */
+        const hook = { kind: "external", value: getSnapshot(), deps: undefined };
+        fiber.hooks[slot] = hook;
+        // 不占 index（订阅不是 hook 槽位）：直接排进本次渲染后的 effect 队列。
+        queued.push(() => {
+          const onChange = () => {
+            const next = getSnapshot();
+            if (Object.is(next, hook.value)) return;
+            hook.value = next;
+            dirty.add(fiber);
+          };
+          const unsubscribe = subscribe(onChange);
+          hook.deps = typeof unsubscribe === "function" ? unsubscribe : undefined;
+        });
+      }
+      fiber.hooks[slot].value = snapshot;
+      return snapshot;
+    },
     /** @param {Function} fn @param {any[]} [deps] */
     useCallback(fn, deps) {
       const fiber = current;
@@ -140,8 +193,16 @@ export function createHooks() {
   return {
     React,
     /** @param {Function} Component @param {any} props */
-    mount(Component, props) {
-      const fiber = { Component, props, hooks: [], mounted: true, element: null };
+    /** @param {Function} Component @param {any} props @param {{ expand?: boolean }} [options] */
+    mount(Component, props, options = {}) {
+      const fiber = {
+        Component,
+        props,
+        hooks: [],
+        mounted: true,
+        element: null,
+        expand: options.expand !== false,
+      };
       render(fiber);
       flush();
       return fiber;
@@ -157,6 +218,13 @@ export function createHooks() {
       fiber.mounted = false;
       dirty.delete(fiber);
       for (const hook of fiber.hooks) {
+        if (hook && hook.kind === "external" && typeof hook.deps === "function") {
+          try {
+            hook.deps();
+          } catch {
+            /* 退订失败不影响断言 */
+          }
+        }
         if (hook && hook.kind === "effect" && typeof hook.cleanup === "function") {
           try {
             hook.cleanup();
@@ -173,11 +241,29 @@ export function createHooks() {
 /**
  * 装一套极简浏览器全局（组件渲染期不读真实 DOM）。
  * @param {Record<string, any>} [overrides] 额外/覆盖的 window 字段（如 location.search）
- * @returns {{ definition: () => any, restore: () => void }}
+ * @returns {{ definition: () => any, storage: { get: (key: string) => string | undefined }, storageState: { fail: boolean }, restore: () => void }}
  */
 export function installBrowserGlobals(overrides = {}) {
   /** @type {any} */
   let loaded = null;
+  /** localStorage 的内存实现（`storageState.fail = true` 可模拟隐私模式 / 配额满）。 */
+  const values = new Map();
+  const storageState = { fail: false };
+  const localStorage = {
+    /** @param {string} key */
+    getItem(key) {
+      return values.has(key) ? values.get(key) : null;
+    },
+    /** @param {string} key @param {unknown} value */
+    setItem(key, value) {
+      if (storageState.fail) throw new Error("QuotaExceededError");
+      values.set(key, String(value));
+    },
+    /** @param {string} key */
+    removeItem(key) {
+      values.delete(key);
+    },
+  };
   Object.defineProperty(globalThis, "window", {
     configurable: true,
     writable: true,
@@ -193,7 +279,7 @@ export function installBrowserGlobals(overrides = {}) {
       setTimeout,
       clearTimeout,
       location: { search: "" },
-      localStorage: { getItem: () => null, setItem: () => {} },
+      localStorage,
       ...overrides,
     },
   });
@@ -204,6 +290,7 @@ export function installBrowserGlobals(overrides = {}) {
       documentElement: { dataset: {} },
       visibilityState: "visible",
       head: { appendChild() {} },
+      body: { appendChild() {}, removeChild() {} },
       addEventListener() {},
       removeEventListener() {},
       querySelector() {
@@ -212,13 +299,26 @@ export function installBrowserGlobals(overrides = {}) {
       querySelectorAll() {
         return [];
       },
+      /** 创建元素桩：client 会 setAttribute / appendChild / 读 sheet（样式注入路径）。 */
       createElement() {
-        return { dataset: {}, textContent: "", remove() {} };
+        return {
+          dataset: {},
+          textContent: "",
+          style: {},
+          sheet: null,
+          setAttribute() {},
+          appendChild() {},
+          remove() {},
+        };
       },
     },
   });
   return {
     definition: () => loaded,
+    /** localStorage 落盘内容的只读视图（断言「真的写进去了」）。 */
+    storage: { get: (/** @type {string} */ key) => values.get(key) },
+    /** localStorage 的失败开关（`fail = true` 让 setItem 抛错）。 */
+    storageState,
     restore() {
       Reflect.deleteProperty(globalThis, "window");
       Reflect.deleteProperty(globalThis, "document");
@@ -232,7 +332,7 @@ export function installBrowserGlobals(overrides = {}) {
  * @param {any} hooks `createHooks()` 的返回值
  * @param {{ source?: string, windowOverrides?: Record<string, any>, requires?: Record<string, any> }} [options]
  *   `requires`：除 `react` 之外，client 源码可能 require 的宿主模块桩（对象）。
- * @returns {{ api: any, module: any, browser: { definition: () => any, restore: () => void } }}
+ * @returns {{ api: any, module: any, browser: { definition: () => any, storage: { get: (key: string) => string | undefined }, storageState: { fail: boolean }, restore: () => void } }}
  */
 export function loadClientModule(clientPath, hooks, options = {}) {
   const browser = installBrowserGlobals(options.windowOverrides);

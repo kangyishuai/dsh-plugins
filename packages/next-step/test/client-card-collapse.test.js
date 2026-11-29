@@ -8,208 +8,21 @@
 // 这里不引入 DOM/React：用迷你 hooks 运行时驱动**真实 client 源码**，断言组件返回的元素树
 // （桌面只读回归 `scripts/smoke-next-step-desktop.mjs` 负责真机 DOM 那一层）。
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { createHooks, loadClientModule } from "../../../scripts/lib/client-test-runtime.mjs";
 
 const CLIENT = join(dirname(fileURLToPath(import.meta.url)), "..", "lib", "client.js");
 const SESSION = "session-1";
 const TURN = 3;
 
 /** 迷你 hooks 运行时：一个组件实例 + 重渲染，并保留最近一次渲染的元素树。 @returns {any} */
-function createHooks() {
-  /** @type {any} */
-  let current = null;
-  let index = 0;
-  /** @type {(() => void)[]} */
-  let queued = [];
-  /** @type {Set<any>} */
-  const dirty = new Set();
-
-  /** @param {any} a @param {any} b */
-  const sameDeps = (a, b) =>
-    Array.isArray(a) &&
-    Array.isArray(b) &&
-    a.length === b.length &&
-    a.every((value, at) => Object.is(value, b[at]));
-
-  /** @param {any} fiber */
-  function render(fiber) {
-    current = fiber;
-    index = 0;
-    queued = [];
-    fiber.element = fiber.Component(fiber.props);
-    const effects = queued;
-    queued = [];
-    for (const run of effects) run();
-  }
-
-  function flush() {
-    let guard = 0;
-    while (dirty.size > 0 && guard < 100) {
-      guard += 1;
-      const list = [...dirty];
-      dirty.clear();
-      for (const fiber of list) if (fiber.mounted) render(fiber);
-    }
-  }
-
-  /**
-   * @param {Function} fn
-   * @param {any[] | undefined} deps
-   */
-  function scheduleEffect(fn, deps) {
-    const fiber = current;
-    const slot = index++;
-    const previous = fiber.hooks[slot];
-    if (previous !== undefined && previous.kind === "effect" && sameDeps(previous.deps, deps))
-      return;
-    queued.push(() => {
-      if (previous !== undefined && typeof previous.cleanup === "function") previous.cleanup();
-      const cleanup = fn();
-      fiber.hooks[slot] = {
-        kind: "effect",
-        deps: deps === undefined ? undefined : [...deps],
-        cleanup: typeof cleanup === "function" ? cleanup : undefined,
-      };
-    });
-  }
-
-  const React = {
-    /**
-     * @param {any} type
-     * @param {any} props
-     * @param {...any} children
-     */
-    createElement(type, props, ...children) {
-      return { type, props: { ...(props || {}), children } };
-    },
-    /** @param {any} initial */
-    useState(initial) {
-      const fiber = current;
-      const slot = index++;
-      if (!(slot in fiber.hooks)) {
-        fiber.hooks[slot] = {
-          kind: "state",
-          value: typeof initial === "function" ? initial() : initial,
-        };
-      }
-      const hook = fiber.hooks[slot];
-      /** @param {any} next */
-      const set = (next) => {
-        const value = typeof next === "function" ? next(hook.value) : next;
-        if (Object.is(value, hook.value)) return;
-        hook.value = value;
-        dirty.add(fiber);
-      };
-      return [hook.value, set];
-    },
-    /** @param {any} value */
-    useRef(value) {
-      const fiber = current;
-      const slot = index++;
-      if (!(slot in fiber.hooks)) fiber.hooks[slot] = { kind: "ref", ref: { current: value } };
-      return fiber.hooks[slot].ref;
-    },
-    /** @param {Function} fn @param {any[]} [deps] */
-    useEffect(fn, deps) {
-      scheduleEffect(fn, deps);
-    },
-    /** @param {Function} fn @param {any[]} [deps] */
-    useLayoutEffect(fn, deps) {
-      scheduleEffect(fn, deps);
-    },
-    /** @param {Function} fn @param {any[]} [deps] */
-    useCallback(fn, deps) {
-      const fiber = current;
-      const slot = index++;
-      const previous = fiber.hooks[slot];
-      if (previous === undefined || !sameDeps(previous.deps, deps)) {
-        fiber.hooks[slot] = { kind: "callback", deps: deps ? [...deps] : undefined, fn };
-      }
-      return fiber.hooks[slot].fn;
-    },
-  };
-
-  return {
-    React,
-    /**
-     * @param {Function} Component
-     * @param {any} props
-     */
-    mount(Component, props) {
-      const fiber = { Component, props, hooks: [], mounted: true, element: null };
-      render(fiber);
-      flush();
-      return fiber;
-    },
-    /** @param {any} fiber @param {any} props */
-    update(fiber, props) {
-      fiber.props = props;
-      render(fiber);
-      flush();
-    },
-    /** @param {any} fiber */
-    unmount(fiber) {
-      fiber.mounted = false;
-      for (const hook of fiber.hooks) {
-        if (hook && hook.kind === "effect" && typeof hook.cleanup === "function") hook.cleanup();
-      }
-    },
-  };
-}
-
 /** 极简浏览器全局：client 半只在两处碰它们（样式注入、键帽探测）。 */
-function installGlobals() {
-  /** @type {any} */
-  let loaded = null;
-  Object.defineProperty(globalThis, "window", {
-    configurable: true,
-    writable: true,
-    value: {
-      __ModuleLoader__: {
-        /** @param {any} definition */
-        load(definition) {
-          loaded = definition;
-        },
-      },
-    },
-  });
-  Object.defineProperty(globalThis, "document", {
-    configurable: true,
-    writable: true,
-    value: {
-      documentElement: { dataset: {} },
-      head: { appendChild() {} },
-      querySelector() {
-        return null;
-      },
-      createElement() {
-        return { dataset: {}, textContent: "", remove() {} };
-      },
-    },
-  });
-  return {
-    definition: () => loaded,
-    restore() {
-      Reflect.deleteProperty(globalThis, "window");
-      Reflect.deleteProperty(globalThis, "document");
-    },
-  };
-}
-
 /** 载入真实 client 源码 → 跑 apply() → 拿到决策卡组件。 @param {any} hooks */
 function bootPlugin(hooks) {
-  const browser = installGlobals();
+  const { module, browser } = loadClientModule(CLIENT, hooks);
   try {
-    new Function(readFileSync(CLIENT, "utf8"))();
-    const definition = browser.definition();
-    assert.ok(definition !== null, "client.js 没有向 window.__ModuleLoader__ 注册");
-    const module = definition.factory((/** @type {string} */ name) => {
-      if (name === "react") return hooks.React;
-      throw new Error(`未预期的 require：${name}`);
-    });
     /** @type {{descriptor: any, Component: any}[]} */
     const slots = [];
     const connection = { rpc: { call: () => Promise.resolve(undefined) } };

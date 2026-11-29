@@ -6,256 +6,30 @@
 // `data-session-delete-settings-status` 的 clean → saved → clean 与 error → retry 两条路径。
 // 失败注入方式：`setPrefs` RPC reject（宿主写盘失败/连不上）。
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { createHooks, loadClientModule } from "../../../scripts/lib/client-test-runtime.mjs";
 
 const CLIENT = join(dirname(fileURLToPath(import.meta.url)), "..", "lib", "client.js");
 const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** 迷你 hooks 运行时（含 useSyncExternalStore / useMemo）。 */
-function createHooks() {
-  /** @type {any} */
-  let current = null;
-  let index = 0;
-  /** @type {(() => void)[]} */
-  let queued = [];
-  /** @type {Set<any>} */
-  const dirty = new Set();
-
-  /** @param {any} a @param {any} b */
-  const sameDeps = (a, b) =>
-    Array.isArray(a) &&
-    Array.isArray(b) &&
-    a.length === b.length &&
-    a.every((value, at) => Object.is(value, b[at]));
-
-  /**
-   * 无 hooks 的纯渲染子组件就地展开（便于断言），深度上限兜底。
-   * @param {any} element @param {number} [depth] @returns {any}
-   */
-  function expandTree(element, depth = 0) {
-    if (depth > 8 || element === null || element === undefined) return element;
-    if (Array.isArray(element)) return element.map((child) => expandTree(child, depth));
-    if (typeof element !== "object") return element;
-    if (typeof element.type === "function")
-      return expandTree(element.type(element.props), depth + 1);
-    const children = element.props?.children;
-    if (children === undefined) return element;
-    return { ...element, props: { ...element.props, children: expandTree(children, depth) } };
-  }
-
-  /** @param {any} fiber */
-  function render(fiber) {
-    current = fiber;
-    index = 0;
-    queued = [];
-    fiber.element = expandTree(fiber.Component(fiber.props));
-    const effects = queued;
-    queued = [];
-    for (const run of effects) run();
-  }
-
-  function flush() {
-    let guard = 0;
-    while (dirty.size > 0 && guard < 100) {
-      guard += 1;
-      const list = [...dirty];
-      dirty.clear();
-      for (const fiber of list) if (fiber.mounted) render(fiber);
-    }
-  }
-
-  /** @param {Function} fn @param {any[] | undefined} deps */
-  function scheduleEffect(fn, deps) {
-    const fiber = current;
-    const slot = index++;
-    const previous = fiber.hooks[slot];
-    if (previous !== undefined && previous.kind === "effect" && sameDeps(previous.deps, deps)) {
-      return;
-    }
-    queued.push(() => {
-      if (
-        previous !== undefined &&
-        previous.kind === "effect" &&
-        typeof previous.cleanup === "function"
-      ) {
-        previous.cleanup();
-      }
-      const cleanup = fn();
-      fiber.hooks[slot] = {
-        kind: "effect",
-        deps: deps === undefined ? undefined : [...deps],
-        cleanup: typeof cleanup === "function" ? cleanup : undefined,
-      };
-    });
-  }
-
-  const React = {
-    /**
-     * @param {any} type
-     * @param {any} props
-     * @param {...any} children
-     */
-    createElement(type, props, ...children) {
-      return { type, props: { ...(props || {}), children } };
-    },
-    Fragment: "Fragment",
-    /** @param {any} initial */
-    useState(initial) {
-      const fiber = current;
-      const slot = index++;
-      if (!(slot in fiber.hooks)) {
-        fiber.hooks[slot] = {
-          kind: "state",
-          value: typeof initial === "function" ? initial() : initial,
-        };
-      }
-      const hook = fiber.hooks[slot];
-      /** @param {any} next */
-      const set = (next) => {
-        const value = typeof next === "function" ? next(hook.value) : next;
-        if (Object.is(value, hook.value)) return;
-        hook.value = value;
-        dirty.add(fiber);
-      };
-      return [hook.value, set];
-    },
-    /** @param {any} value */
-    useRef(value) {
-      const fiber = current;
-      const slot = index++;
-      if (!(slot in fiber.hooks)) fiber.hooks[slot] = { kind: "ref", ref: { current: value } };
-      return fiber.hooks[slot].ref;
-    },
-    /** @param {Function} fn @param {any[]} [deps] */
-    useEffect(fn, deps) {
-      scheduleEffect(fn, deps);
-    },
-    /** @param {Function} fn @param {any[]} [deps] */
-    useLayoutEffect(fn, deps) {
-      scheduleEffect(fn, deps);
-    },
-    /** @param {Function} fn @param {any[]} [deps] */
-    useCallback(fn, deps) {
-      const fiber = current;
-      const slot = index++;
-      const previous = fiber.hooks[slot];
-      if (previous === undefined || !sameDeps(previous.deps, deps)) {
-        fiber.hooks[slot] = { kind: "callback", deps: deps ? [...deps] : undefined, fn };
-      }
-      return fiber.hooks[slot].fn;
-    },
-    /** @param {Function} fn @param {any[]} [deps] */
-    useMemo(fn, deps) {
-      const fiber = current;
-      const slot = index++;
-      const previous = fiber.hooks[slot];
-      if (previous === undefined || !sameDeps(previous.deps, deps)) {
-        fiber.hooks[slot] = { kind: "memo", deps: deps ? [...deps] : undefined, value: fn() };
-      }
-      return fiber.hooks[slot].value;
-    },
-    /**
-     * @param {(listener: () => void) => () => void} subscribe
-     * @param {() => any} getSnapshot
-     */
-    useSyncExternalStore(subscribe, getSnapshot) {
-      const fiber = current;
-      scheduleEffect(() => {
-        const unsubscribe = subscribe(() => dirty.add(fiber));
-        return typeof unsubscribe === "function" ? unsubscribe : () => {};
-      }, []);
-      return getSnapshot();
-    },
-  };
-
-  return {
-    React,
-    /** @param {Function} Component @param {any} props */
-    mount(Component, props) {
-      const fiber = { Component, props, hooks: [], mounted: true, element: null };
-      render(fiber);
-      flush();
-      return fiber;
-    },
-    flush,
-  };
-}
-
 /** 极简浏览器全局（样式注入 + localStorage 不需要）。 */
-function installGlobals() {
-  /** @type {any} */
-  let loaded = null;
-  Object.defineProperty(globalThis, "window", {
-    configurable: true,
-    writable: true,
-    value: {
-      __ModuleLoader__: {
-        /** @param {any} definition */
-        load(definition) {
-          loaded = definition;
-        },
-      },
-      addEventListener() {},
-      removeEventListener() {},
-      setTimeout,
-      clearTimeout,
-      localStorage: { getItem: () => null, setItem: () => {} },
-    },
-  });
-  Object.defineProperty(globalThis, "document", {
-    configurable: true,
-    writable: true,
-    value: {
-      documentElement: { dataset: {} },
-      visibilityState: "visible",
-      head: { appendChild() {} },
-      addEventListener() {},
-      removeEventListener() {},
-      querySelector() {
-        return null;
-      },
-      createElement() {
-        return {
-          dataset: {},
-          setAttribute() {},
-          textContent: "",
-          remove() {},
-        };
-      },
-    },
-  });
-  return {
-    definition: () => loaded,
-    restore() {
-      Reflect.deleteProperty(globalThis, "window");
-      Reflect.deleteProperty(globalThis, "document");
-    },
-  };
-}
-
 /**
  * 载入真实 client 源码 → 跑 apply() → 拿到 settings.section 组件与注入 props。
  * @param {any} hooks
  */
 function bootSettings(hooks) {
-  const browser = installGlobals();
   // apply() 会起一个 10s 的外部变更轮询；单测不需要它，换成空实现（否则测试进程不退出）。
   const realSetInterval = globalThis.setInterval;
   const realClearInterval = globalThis.clearInterval;
   globalThis.setInterval = /** @type {any} */ (() => 0);
   globalThis.clearInterval = /** @type {any} */ (() => {});
+  const { module, browser } = loadClientModule(CLIENT, hooks, {
+    requires: { "@deepseek-ai/dsh-client-ui-primitives": {} },
+  });
   try {
-    new Function(readFileSync(CLIENT, "utf8"))();
-    const definition = browser.definition();
-    assert.ok(definition !== null, "client.js 没有向 window.__ModuleLoader__ 注册");
-    const module = definition.factory((/** @type {string} */ name) => {
-      if (name === "react") return hooks.React;
-      if (name === "@deepseek-ai/dsh-client-ui-primitives") return {};
-      throw new Error(`未预期的 require：${name}`);
-    });
     /** @type {{descriptor: any, Component: any}[]} */
     const slots = [];
     /** @param {string} key @param {any} [params] */
