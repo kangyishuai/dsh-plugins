@@ -5791,3 +5791,46 @@ pnpm verify                                    # 全绿（架构检查 593 文�
 - 这是第 3 轮连续做同一件事（C5 的三种形态：**错误消息** → **warning 前缀** → **渲染格式**）。
   规律越来越清楚：**凡是一端拼字符串、另一端再解析的地方，都缺一条「真实生成 → 真实消费」的测试**；
   手写样例只能证明「解析器能处理我以为的格式」。
+
+## 第 139 轮（2026-11-29）
+
+**目标**：把 C5 的清扫收口 —— 检查「同一份错误，是否所有渲染入口都用了同一套处理」。
+
+### 发现：`casefile` 有 4 处错误渲染绕过了 `humanizeError`
+
+`humanizeError` 会做两件事：去掉 `[code]` 前缀、把结构化 blockers 翻成文案。但面板里有 **4 个**
+`setError(err?.message ? err.message : String(err))` 直接渲染原始 message——那几条路径会把
+内部令牌（`open-obligations`）和 `[code]` 前缀**原样甩给用户**。
+
+同一份错误，一处好看、一处难看 —— 这是「统一实现」的反例：没有把所有调用方迁移过去。
+
+### 改法
+
+4 处改为 `setError(humanizeError(err, t))`（`t` 在作用域内，两处分别在 `CasefilePanel` 与
+`CasefileSettings`）。现在 **10 处**错误渲染全部走同一函数。
+
+### 守卫
+
+`blocker-channel.test.js` 增加一条：client 里不许再出现 `setError(err?.message`。
+负向验证：临时恢复一处 raw → 立刻红。
+
+### 顺带确认：其它包的同类扫描
+
+- `next-step`：`{ ok, text }` 的 `text` 是**数据**（要发送的消息），不是格式；`errorKeyOf` 用
+  **结构化 `reason`** 映射文案 —— 已经是正确形态；
+- `session-rewind`：`summary.text || target.text` 也是数据；
+- 各处 `join("、")` 只用于**给人/给 agent 读的句子**，消费方（客户端）不再解析它。
+
+**结论**：C5 这一类（「文案当协议」）在这 5 个包里已收敛，只剩 `casefile` 这类「实现统一但调用方没跟全」的收尾。
+
+### 验证
+
+```bash
+node --test packages/casefile/test/*.test.js   # 308 pass（307 + 1 守卫）
+pnpm verify                                    # 全绿（架构检查 593 文件）
+```
+
+### 学到的 / 坑
+
+- **「有正确的实现」不等于「所有调用方都用了它」**：`humanizeError` 一直是正确的，但有 4 处没接。
+  写守卫时要盯「有没有绕过去的路」，而不只是「实现对不对」。
