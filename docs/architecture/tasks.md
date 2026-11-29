@@ -100,20 +100,23 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 所以 client 半的「变小」只有两条路：**删掉重复**（例如客户端自留的默认值/校验/状态机副本，改由 host 回传）
 和**文件内分层**（让读的人能按段跳读，行数不降）。
 
-| #    | 文件                                          | 行数  | 方向                                                                                                                                | 状态   |
-| ---- | --------------------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| R-1  | `packages/projects/lib/client.js`             | 18818 | 文件内分层 + 删除与 host 重复的默认值/映射（拆文件不可行）                                                                          | 待开始 |
-| R-2  | `packages/projects/lib/service.js`            | 4623  | 已完成（由 §3-P3 落地：7404 → 4623，抽出 13 个领域模块）                                                                            | 已完成 |
-| R-3  | `packages/session-rewind/lib/client.js`       | 6420  | 文件内分层：viewModel 单一命名空间 + 按 tab 分块                                                                                    | 待开始 |
-| R-4  | `packages/session-rewind/lib/files.js`        | 355   | 已完成（由 §3-W1 落地：2731 → 355，拆成 9 个层模块）                                                                                | 已完成 |
-| R-5  | `packages/advisor/lib/client.js`              | 5278  | 进行中：`t` 兜底已收敛（第 38 轮）；剩余 = 删客户端副本（`SETTINGS_DEFAULTS`/`LIMITS`/clamp*，与 host 已漂移，见 A6）+ 设置卡分组件 | 进行中 |
-| R-6  | `packages/session-delete/lib/client.js`       | 3443  | 文件内分层（面板 / 确认框 / 列表行）                                                                                                | 待开始 |
-| R-7  | `packages/next-step/lib/client.js`            | 2698  | 文件内分层 + `phaseOf` 收敛到 host 状态机                                                                                           | 待开始 |
-| R-8  | `packages/btw/lib/client.js`                  | 2623  | 文件内分层                                                                                                                          | 待开始 |
-| R-9  | `packages/casefile/lib/client.js`             | 2191  | 文件内分层：locale 表 / rpc / 面板子组件 / 设置                                                                                     | 待开始 |
-| R-10 | `scripts/smoke-projects.mjs`                  | 6505  | 抽公共冒烟 harness（§4-T2）                                                                                                         | 待开始 |
-| R-11 | `scripts/smoke-next-step.mjs`                 | 2004  | 同 R-10                                                                                                                             | 待开始 |
-| R-12 | `packages/session-rewind/test/client.test.js` | 3031  | 按行为分组拆测试文件（测试可以随便拆）                                                                                              | 待开始 |
+| #    | 文件                                          | 行数（第 111 轮实测） | 方向与现状                                                                                                                                       | 状态             |
+| ---- | --------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- |
+| R-1  | `packages/projects/lib/client.js`             | 18,781                | 拆文件不可行（见上）。**文件内提取已冻结**：提取会让文件净涨、被 ARCH006 挡（[ADR 0026](../adr/0026-oversize-file-ratchet-vs-decomposition.md)） | 阻塞（ADR 0026） |
+| R-2  | `packages/projects/lib/service.js`            | 4,616                 | 已完成（§3-P3：7,404 → 4,616，抽出 13 个领域模块；第 106 轮删死方法后再降 33 行）                                                                | 已完成           |
+| R-3  | `packages/session-rewind/lib/client.js`       | 6,416                 | 文件内分层（viewModel 单一命名空间 + 按 tab 分块），行数不降                                                                                     | 待开始           |
+| R-4  | `packages/session-rewind/lib/files.js`        | 355                   | 已完成（§3-W1：2,731 → 355，拆成 9 个层模块）                                                                                                    | 已完成           |
+| R-5  | `packages/advisor/lib/client.js`              | 5,267                 | `t` 兜底已收敛（第 38 轮）；客户端设置默认值副本已对账（A6 完成，有 parity 测试）；剩余 = 设置卡分组件（受 ADR 0026 约束，需先有等价删减）       | 进行中           |
+| R-6  | `packages/session-delete/lib/client.js`       | 3,443                 | 文件内分层（面板 / 确认框 / 列表行），行数不降                                                                                                   | 待开始           |
+| R-7  | `packages/next-step/lib/client.js`            | 2,692                 | 文件内分层 + `phaseOf` 收敛到 host 状态机                                                                                                        | 待开始           |
+| R-8  | `packages/btw/lib/client.js`                  | 2,623                 | 文件内分层                                                                                                                                       | 待开始           |
+| R-9  | `packages/casefile/lib/client.js`             | 2,191                 | 文件内分层（locale 表 / rpc / 面板子组件 / 设置）                                                                                                | 待开始           |
+| R-10 | `scripts/smoke-projects.mjs`                  | 6,476                 | 抽公共冒烟 harness（§4-T2）；受 ARCH006 约束，每次必须先删后加                                                                                   | 待开始           |
+| R-11 | `scripts/smoke-next-step.mjs`                 | 1,948                 | 同 R-10                                                                                                                                          | 待开始           |
+| R-12 | `packages/session-rewind/test/client.test.js` | 3,018                 | 按行为分组拆测试文件（测试不受棘轮约束）                                                                                                         | 待开始           |
+
+> 「行数不降」的条目（R-3/R-6–R-9）做的是**让读的人能按段跳读**（加分区注释、把散落的同主题代码聚到一起），
+> 不是为了减少行数。任何需要**新增**包装层的拆分都会踩 ARCH006，见 ADR 0026。
 
 ## 3. 包内模块边界
 
