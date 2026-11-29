@@ -62,7 +62,7 @@ export const MANAGED_BEGIN =
 export const MANAGED_END = "<!-- dsh-projects:end -->";
 
 /** 模板默认值：分支前缀 / 巡检节奏（预算默认值来自 budget.js 的 DEFAULT_BUDGET）。 */
-export const TEMPLATE_DEFAULTS = Object.freeze({
+const TEMPLATE_DEFAULTS = Object.freeze({
   branchPrefix: "feat/",
   inspectCadence: "daily",
 });

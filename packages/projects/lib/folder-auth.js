@@ -9,10 +9,10 @@
 // 纯函数，写盘在 service。
 
 /** 三键的决策词表。 */
-export const FOLDER_DECISIONS = Object.freeze(["deny", "default", "once"]);
+const FOLDER_DECISIONS = Object.freeze(["deny", "default", "once"]);
 
 /** 三键的中文标签（UI 与审计共用一份）。 */
-export const FOLDER_DECISION_LABELS = Object.freeze({
+const FOLDER_DECISION_LABELS = Object.freeze({
   deny: "不给权限",
   default: "设为默认目录",
   once: "只允许一次",

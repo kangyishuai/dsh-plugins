@@ -31,7 +31,7 @@ function readCapped(file) {
  * @param {string} file
  * @returns {{bytes: number, updatedAt: string} | null}
  */
-export function statSafe(file) {
+function statSafe(file) {
   try {
     if (!existsSync(file)) return null;
     const stat = statSync(file);

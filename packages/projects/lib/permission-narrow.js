@@ -50,13 +50,13 @@ export const PRESET_SAFETY_NOTES = Object.freeze([
  */
 
 /** @param {unknown} value @returns {string} */
-export function normalizeSandbox(value) {
+function normalizeSandbox(value) {
   const text = String(value ?? "").trim();
   return Object.hasOwn(SANDBOX_LABELS, text) ? text : "";
 }
 
 /** @param {unknown} value @returns {string} */
-export function normalizeApproval(value) {
+function normalizeApproval(value) {
   const text = String(value ?? "").trim();
   return Object.hasOwn(APPROVAL_LABELS, text) ? text : "";
 }

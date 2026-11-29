@@ -130,7 +130,7 @@ import {
 } from "./write-paths.js";
 
 /** 协调器发言在内存里最多留多少条（F11 汇报渲染；只影响面板，不影响宿主持久化）。 */
-export const COORDINATOR_MESSAGE_CAP = 40;
+const COORDINATOR_MESSAGE_CAP = 40;
 
 /**
  * 声明一个 Remote 方法（网关只认这个被导出类自身原型上的声明）。

@@ -37,7 +37,7 @@ const BLOCK_ID_PATTERN = /^[0-9a-f]{8}$/u;
  * @param {unknown} slug
  * @returns {string} 合法返回原值（trim 后），非法返回空串
  */
-export function normalizeFragmentSlug(slug) {
+function normalizeFragmentSlug(slug) {
   const value = String(slug ?? "").trim();
   if (value === "" || value === "." || value === "..") return "";
   if (value.includes("..") || value.includes("/") || value.includes("\\")) return "";

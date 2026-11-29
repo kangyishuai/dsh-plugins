@@ -4,7 +4,7 @@
 // 设计原则：宿主没给的数据一律显示 n/a，不猜、不用估算值冒充测量值。
 
 /** 最近保留多少条命令明细（详情页只展示尾部，太多没意义）。 */
-export const RECENT_COMMANDS = 12;
+const RECENT_COMMANDS = 12;
 
 /** @returns {{steps: number, toolCalls: number, commands: {name: string, ok: boolean|null}[], tokens: number, usageSeen: boolean, lastActivityAt: number}} */
 export function initialStats() {

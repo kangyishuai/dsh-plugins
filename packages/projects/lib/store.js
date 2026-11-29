@@ -89,7 +89,7 @@ export function isSafeRecordKey(id) {
 /** 项目可关联的 GitHub 仓库上限（F2 的 Context 多选里的「仓库」维度）。 */
 export const MAX_REPOS = 10;
 /** 图标是短标记（emoji 或一两个字符），不是图片路径。 */
-export const MAX_ICON_LENGTH = 8;
+const MAX_ICON_LENGTH = 8;
 
 /** F39：goal 上限（对齐 Claude Projects 的 8,000 字符）。 */
 export const MAX_GOAL_CHARS = 8_000;
@@ -113,7 +113,7 @@ export function normalizeVisibleViews(value) {
 }
 
 /** F23：线程标题上限（右键重命名）。 */
-export const MAX_THREAD_TITLE_CHARS = 120;
+const MAX_THREAD_TITLE_CHARS = 120;
 
 /**
  * F42：线程默认 effort 的**上限**（只防超长垃圾，不做枚举白名单）。
@@ -123,7 +123,7 @@ export const MAX_THREAD_TITLE_CHARS = 120;
  * 会把这些值**静默清空**（normalizeThreadDefaults 丢值），而 UI 还提示「已保存」。
  * 合法性由写路径对照 modelCatalog.reasoning.efforts 校验（拿不到目录时按非空即收）。
  */
-export const MAX_EFFORT_LENGTH = 40;
+const MAX_EFFORT_LENGTH = 40;
 
 /**
  * 线程记录里允许持久化的 state 词表。
@@ -134,10 +134,10 @@ export const MAX_EFFORT_LENGTH = 40;
  * B1 审查 P0-2：以前白名单写的是 `waiting`，而 `deriveState()` 产出 `waiting-user`，
  * 于是「等你」永远写不进去；两端统一到这份词表后，写→回读才闭环。
  */
-export const THREAD_STATE_VALUES = Object.freeze([...THREAD_STATES, "waiting", "done"]);
+const THREAD_STATE_VALUES = Object.freeze([...THREAD_STATES, "waiting", "done"]);
 
 /** @param {unknown} value @returns {boolean} */
-export function isThreadState(value) {
+function isThreadState(value) {
   return typeof value === "string" && THREAD_STATE_VALUES.includes(value);
 }
 
@@ -390,7 +390,7 @@ export function normalizeDirs(value) {
  * @param {unknown} value
  * @returns {string[]}
  */
-export function filterRepos(value) {
+function filterRepos(value) {
   if (!Array.isArray(value)) return [];
   /** @type {string[]} */
   const out = [];
@@ -451,7 +451,7 @@ function emptyState(path) {
  * @param {unknown} value
  * @returns {Record<string, boolean>}
  */
-export function normalizeNotifyPrefs(value) {
+function normalizeNotifyPrefs(value) {
   const source = value && typeof value === "object" ? /** @type {any} */ (value) : {};
   /** @type {Record<string, boolean>} */
   const out = { ...DEFAULT_NOTIFY_PREFS };

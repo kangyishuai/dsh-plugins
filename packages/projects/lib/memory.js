@@ -71,10 +71,10 @@ export const MEMORY_FRAGMENT_MAX_CHARS = 8_000;
 export const MEMORY_FRAGMENT_MAX_COUNT = 100;
 
 /** 碎片预览长度（UI 列表里显示前 N 个字符）。 */
-export const MEMORY_FRAGMENT_PREVIEW_CHARS = 320;
+const MEMORY_FRAGMENT_PREVIEW_CHARS = 320;
 
 /** 碎片标题上限。 */
-export const MEMORY_FRAGMENT_TITLE_MAX_CHARS = 120;
+const MEMORY_FRAGMENT_TITLE_MAX_CHARS = 120;
 
 // 碎片目录由 memory-layout.js 拥有（布局是数据契约），这里 re-export 保持既有导入面。
 import { FRAGMENT_DIR } from "./memory-layout.js";
@@ -86,7 +86,7 @@ export { FRAGMENT_DIR };
  * @param {unknown} title
  * @returns {string}
  */
-export function fragmentSlug(title) {
+function fragmentSlug(title) {
   const base = String(title ?? "")
     .trim()
     .toLowerCase()

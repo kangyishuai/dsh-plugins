@@ -30,16 +30,16 @@ export const REPORT_MAX_CHARS = 800;
 export const CONTEXT_MAX_CHARS = 2000;
 
 /** 人格段落上限（人格本应短小；过长会挤占任务信息）。 */
-export const PERSONA_MAX_CHARS = 1200;
+const PERSONA_MAX_CHARS = 1200;
 
 /**
  * 「最近线程」段落上限（F10：协调者上下文 = 最近消息 + 最近 thread + 项目记忆索引）。
  * 为什么需要：协调器看不到线程之间的横向关系，只看到单条信封时会把同一件事说三遍。
  */
-export const RECENT_THREAD_MAX_CHARS = 1200;
+const RECENT_THREAD_MAX_CHARS = 1200;
 
 /** 「记忆索引」段落上限（F10；完整 MEMORY.md 由文件工具按需读取）。 */
-export const MEMORY_INDEX_MAX_CHARS = 1200;
+const MEMORY_INDEX_MAX_CHARS = 1200;
 
 /**
  * 信任级别是否构成授权。

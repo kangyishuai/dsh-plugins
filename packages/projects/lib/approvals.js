@@ -10,9 +10,9 @@
 // 所有变更都原地改这两个数组，由 store 负责落盘。
 
 /** 审批 args 序列化上限（500k 的 args 会把 projects.json 撑爆）。 */
-export const MAX_APPROVAL_ARGS_CHARS = 8192;
+const MAX_APPROVAL_ARGS_CHARS = 8192;
 /** 审批 reason 上限。 */
-export const MAX_APPROVAL_REASON_CHARS = 2000;
+const MAX_APPROVAL_REASON_CHARS = 2000;
 /**
  * 待审批队列上限（AUD-PROJ-09）：协调器工具 `project_request_action` 可以让模型直接写入，
  * 以前无上限、无分页，`projects.json` 会被刷大，每次 RPC 还要全量序列化。

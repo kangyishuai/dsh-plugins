@@ -3,7 +3,7 @@
 // 不碰 I/O：gh/git 的查询结果由调用方拿到后传进来，便于单测。
 
 /** 插件自建分支的前缀（与 worktree.js 的 BRANCH_PREFIX 保持一致）。 */
-export const OWN_BRANCH_PREFIX = "dsh/";
+const OWN_BRANCH_PREFIX = "dsh/";
 
 /**
  * 强推自己分支的命令：**必须**用 `--force-with-lease` 并绑定期望的旧 SHA。

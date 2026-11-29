@@ -32,7 +32,7 @@ export function shouldRecordCoordinatorMessage(list, role, text, at, windowMs = 
  * @param {string} sessionId @param {string} text @param {number} at
  * @returns {{ requestId: string, sessionId: string, mode: "queue", content: Array<{ type: "text", text: string }> }}
  */
-export function coordinatorPromptParams(sessionId, text, at) {
+function coordinatorPromptParams(sessionId, text, at) {
   return {
     requestId: `projects-coordinator-msg-${at}`,
     sessionId,

@@ -41,11 +41,7 @@ import { WORKTREE_DIR } from "./worktree.js";
  */
 
 /** F55：会**在项目目录里跑命令**的危险动作（gh/git 的 cwd 就是项目目录）。 */
-export const FOLDER_GATED_ACTIONS = Object.freeze([
-  "merge",
-  "push-branch",
-  "push-protected-branch",
-]);
+const FOLDER_GATED_ACTIONS = Object.freeze(["merge", "push-branch", "push-protected-branch"]);
 
 /**
  * F55：动作**实际在哪个目录里跑**——闸门按它求 mode，而不是一律按 `dirs[0]`。
