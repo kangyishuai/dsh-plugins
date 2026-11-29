@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const serviceSource = readFileSync(join(here, "..", "lib", "service.js"), "utf8");
 const clientSource = readFileSync(join(here, "..", "lib", "client.js"), "utf8");
+// PR 生命周期（openPr / mergePr）在 2026-11-29 抽到独立模块：守卫跟着实现走。
+const prFlowSource = readFileSync(join(here, "..", "lib", "pr-flow.js"), "utf8");
 
 /**
  * 截出某个方法体（从 `async name(` 起，到下一个顶层方法注释/方法定义前）。
@@ -33,10 +35,30 @@ function methodRegion(source, name) {
   return rest.slice(0, end);
 }
 
+/**
+ * 截出 lib/pr-flow.js 里的一个函数体（`async function name(` 起，到下一个函数/结尾）。
+ * @param {string} name
+ * @returns {string}
+ */
+function prFlowRegion(name) {
+  const start = prFlowSource.indexOf(`async function ${name}(`);
+  assert.ok(start >= 0, `找不到 pr-flow 函数 ${name}`);
+  const rest = prFlowSource.slice(start + 1);
+  const nextCandidates = [
+    rest.indexOf("\n  async function ", 1),
+    rest.indexOf("\n  return {", 1),
+  ].filter((index) => index > 0);
+  const end = nextCandidates.length > 0 ? Math.min(...nextCandidates) : rest.length;
+  return rest.slice(0, end);
+}
+
 describe("PR 命令的工作目录：必须走 pickRepoRoot（不能再用 dirs[0]）", () => {
-  for (const method of ["prOverview", "mergePr"]) {
+  for (const [method, source] of [
+    ["prOverview", serviceSource],
+    ["mergePr", prFlowSource],
+  ]) {
     it(`${method} 使用 pickRepoRoot 而不是 project.dirs[0]`, () => {
-      const region = methodRegion(serviceSource, method);
+      const region = source === prFlowSource ? prFlowRegion(method) : methodRegion(source, method);
       assert.match(region, /pickRepoRoot\(/u);
       assert.doesNotMatch(region, /project\.dirs\[0\]/u);
     });
@@ -259,9 +281,9 @@ describe("审查 P2 回归防线（第三批）", () => {
 
 describe("审查 P2（第四批）回归防线", () => {
   it("PR 失败次数真的落盘（give-up 上限才会触发）", () => {
-    const start = serviceSource.indexOf("const tryCount = Number(thread.prAttempts ?? 0) + 1;");
+    const start = prFlowSource.indexOf("const tryCount = Number(thread.prAttempts ?? 0) + 1;");
     assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 400);
+    const region = prFlowSource.slice(start, start + 400);
     assert.match(region, /prAttempts: tryCount/u);
   });
 
@@ -293,9 +315,9 @@ describe("审查 P2（第五批）：删除项目的事务顺序", () => {
 
 describe("最终自查补漏", () => {
   it("openPr 数提交也用线程 worktree（多目录不再误报 no-commits）", () => {
-    const start = serviceSource.indexOf("async openPr(");
-    assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 1500);
+    const start = prFlowSource.indexOf("async function openPr(");
+    assert.ok(start >= 0, "openPr 现在在 lib/pr-flow.js");
+    const region = prFlowSource.slice(start, start + 1500);
     assert.match(region, /pickRepoRoot\(/u);
     assert.doesNotMatch(region, /project\.dirs\[0\]/u);
   });
@@ -391,7 +413,7 @@ describe("第二轮独立复审修复（P0/P1）", () => {
   });
 
   it("mergePr 先判全部门禁再 pr ready（草稿转正不再是失败前的副作用）", () => {
-    const region = methodRegion(serviceSource, "mergePr");
+    const region = prFlowRegion("mergePr");
     const preAt = region.indexOf("preDraft = assessMergePr(");
     const readyAt = region.indexOf('"pr", "ready"');
     assert.ok(preAt > 0 && readyAt > preAt, "必须先用非草稿副本预判其余门禁");
@@ -484,7 +506,7 @@ describe("第 3 轮 UI 复审补充：行菜单点击不能打开详情", () => 
 
 describe("2026-11-28 审计：接线守卫（第二批）", () => {
   it("AUD-PROJ-05：openPr 的 merge 决策交给审批队列，不再落到「push + gh pr create」", () => {
-    const region = methodRegion(serviceSource, "openPr");
+    const region = prFlowRegion("openPr");
     assert.match(region, /decision\.action === "merge"/u);
     assert.match(region, /appendApproval\(\{/u);
     assert.match(region, /action: "merge"/u);
