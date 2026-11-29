@@ -2744,3 +2744,46 @@ pnpm verify                                    # 全绿（架构检查 541 文�
 - **T3**：宿主 boot 引导（8 份 ~1,156 行）—— 工具链最大一块。
 - **P7 / B-3**：`ProjectDetail` 7,234 行组件化（绑定 client 拆分决策）。
 - **C-3/C-4/C-5/C-6**：回收站/审计/设置持久化/日期键的跨包归一（部分阻塞于产品决策）。
+
+## 第 65 轮（2026-11-29）
+
+**目标**：T8 —— 门禁覆盖面变成**可判定的契约**。
+
+### 先复核
+
+审计说「插件清单在 4 处手工同步且**已经不一致**（CI dry-run 只列 5/8）」。复核结果：**这条已经修过**
+（`gate-all.mjs` 的 `RELEASE_PLUGINS` 现在是完整 8 个，代码注释还留着 AUD-XCT-04 的来历）。
+实测三份清单当前**完全一致**：`packages/` 非 private 目录 = `gate-all.RELEASE_PLUGINS` =
+`index-meta.plugins`（都 8 个）。
+
+### 但「现在一致」不等于「以后一致」——这才是真问题
+
+新插件漏一处时**不会有任何东西报错**：CI 依旧全绿，只是那个插件从此没被门禁跑过。所以本轮把它变成契约：
+
+**`scripts/test/gate-coverage.test.js`（3 条）**
+1. 三份清单一致（`packages/*/package.json` 非 private ↔ `gate-all.RELEASE_PLUGINS` ↔ `index-meta.plugins`）；
+2. 每个已发布插件都有 `gate:<p>` / `smoke:<p>` / `smoke:<p>-desktop` 三个根脚本；
+3. 每个已发布插件都有 `scripts/smoke-<p>.mjs`、`scripts/smoke-<p>-desktop.mjs`、`docs/testing/<p>.md` 三份文件。
+
+负向验证：从 `RELEASE_PLUGINS` 里删掉 `artifacts`，测试立刻报「与已发布插件不一致」。
+
+### 验证
+
+```bash
+node --test scripts/test/gate-coverage.test.js   # 3 pass
+pnpm verify                                       # 全绿（架构检查 542 文件）
+```
+
+### 学到的 / 坑
+
+- **审计结论会过期，但「为什么当时是问题」不会**：清单不一致已经修了，可「清单在四处手抄」这个
+  结构性问题仍在——它属于「Enforceable Architecture」而不是「修一次」。所以这轮不重复修代码，
+  而是把不变式变成测试。
+- 这类契约测试的价值在于**覆盖面清单本身**：把「一个插件要接哪 6 个点」写进测试，
+  新插件的接入就变成「跑一遍看哪里红」，而不是靠人记得。
+
+### 下一步
+
+- **T3**：宿主 boot 引导（8 份 ~1,156 行）—— 工具链最大的共享块。
+- **P7 / B-3**：`ProjectDetail` 7,234 行组件化（绑定 client 拆分决策）。
+- **W2/W4/W6**：rewind 的 preview/execute 合流、审计 schema 收敛、投影单一入口。
