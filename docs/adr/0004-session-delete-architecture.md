@@ -23,19 +23,45 @@
 
 **plan 是唯一真相源**：执行前用同一函数重算并与计划里的 `digest` 比对，不一致就中止并要求重新确认。这一条同时消灭「预演与执行漂移」和「确认框打开期间会话多了一个子代理」的 TOCTOU。
 
-### 2. 文件结构（8 个 host 文件 + 1 个 client 文件）
+### 2. 文件结构（23 个 host 文件 + 1 个 client 文件）
 
-    lib/capability.js  宿主能力探测（一次，缓存）→ { tier: "api" | "internal" | "unknown" }
-    lib/paths.js       数据根解析 + 安全校验（realpath、白名单、ID 正则）
-    lib/refs.js        7 处引用的适配器表
-    lib/plan.js        纯函数
-    lib/journal.js     两阶段提交：intent → 执行 → done
-    lib/trash.js       原子移动 + meta.json
-    lib/audit.js       append-only JSONL，进程内串行队列
-    lib/reconcile.js   表驱动核对 → 回执 receipt
-    lib/service.js     TypertRemote：plan/trash/restore/list/purge/reconcile/audit/health
-    lib/index.js       apply(): 探测 + 注册
-    lib/client.js      一个 store + 三处注册（菜单项 / 确认框 / 回收站面板）
+> 2026-11-29 复核：这份图在 0.x 演进中已漂移（原写 8 个文件、含 `lib/reconcile.js`），
+> 现按 `packages/session-delete/lib/` 的实际情况重写。**目录清单以代码为准**，
+> 本图只回答「谁负责哪一块」。
+
+入口与编排：
+
+    lib/index.js         apply()：探测 + 注册（唯一接线层）
+    lib/service.js       TypertRemote 壳：Remote 声明 + ctx 注入 + 把异常归一成 RemoteError
+    lib/operations.js    业务编排：plan/trash/restore/purge/health/reconcile 的流程与状态机
+
+计划与执行：
+
+    lib/plan.js          纯函数：快照 → Plan（无 IO 副作用），plan 是唯一真相源
+    lib/journal.js       两阶段提交：intent → 执行 → done；启动扫未完成 op
+    lib/trash.js         原子移动（同卷 rename；跨卷 copy+verify+del）+ meta.json
+    lib/restore.js       恢复流程；lib/restore-finish.js 收尾（refs 回填 + 回执）
+    lib/recovery.js      崩溃/半成品的恢复判定
+
+引用与核对：
+
+    lib/refs.js          7 处引用的适配器表：{ probe, snapshot, remove, restore }
+    lib/receipts.js      表驱动核对 → 回执 receipt（原 `reconcile.js` 的职责）
+    lib/locate.js        会话/工作区定位
+    lib/workspace-state.js 工作区级状态（体积、活体、子会话聚合）
+    lib/health.js        只读体检：失效引用、体积、未完成 op
+
+基础设施与边界：
+
+    lib/capability.js    宿主能力探测（一次，缓存）→ { tier: "api" | "internal" | "unknown" }
+    lib/paths.js         数据根解析（跨包规范副本）+ 安全校验（realpath、白名单、ID 正则）
+    lib/fs-atomic.js     原子写（跨包规范副本）
+    lib/audit.js         append-only JSONL，进程内串行队列
+    lib/errors.js        错误原语：messageOf / failure
+    lib/batch.js         批量：单次上限与分块
+    lib/preferences.js   设置持久化（schemaVersion + 读写串行）
+    lib/agent-tool.js    agent 工具的注册与入口
+    lib/client.js        一个 store + 三处注册（菜单项 / 确认框 / 回收站面板）
 
 ### 3. 破坏性操作走两阶段提交
 

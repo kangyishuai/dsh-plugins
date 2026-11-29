@@ -2983,3 +2983,40 @@ pnpm verify                                      # 全绿（架构检查 545 文
   滚动到哪」这条规则复制到了调用方。判定口径很简单：**同一段路径知识是否出现在两个文件里**。
 - 收这类知识时顺手把「读全部」也搬过去：只搬一个常量、不搬读取顺序，调用方仍会按自己的顺序读，
   滚动语义依然分裂。
+
+## 第 71 轮（2026-11-29）
+
+**目标**：D7 复核 + D4 的「成本/耗时副本」对账 + ADR 文档图修正。
+
+### 复核：D7 的三处「纯删除」早就做过了
+
+`refs.describeTrashRoot` / `btw markdown.parseInline` / `btw notice.NOTICE_STATES` 全仓 grep：
+**定义与引用都不存在**（`parseInline` 只剩内部的 `parseInlineRuns`，一直在用）。审计的三条删除项已在前序
+轮次清掉，只剩**文档**这一半：ADR 0004 的文件图还写着「8 个 host 文件 + `lib/reconcile.js`」，
+实际是 23 个文件、核对职责在 `lib/receipts.js`。
+
+**已按实际重写 ADR 0004 §2**：分四组（入口与编排 / 计划与执行 / 引用与核对 / 基础设施与边界），
+并注明「目录清单以代码为准，本图只回答谁负责哪一块」。
+
+### 新增契约：客户端「自适应格式化」与 host 行为等价（D4 的一半）
+
+`btw/client.js` 里有一份 `formatTokens` / `formatDuration` 的**逐字副本**（client 是 classic script，
+不能 import）。审计指出「`format.js` 自称等价副本」但**没有测试**。新增
+`test/format-parity.test.js`：从 client 源码里抠出自包含的那段（TOKEN_UNITS + 两个 helper + 两个函数）
+求值，再与 host 的 `formatTokens` / `formatDuration` 对 **25 组输入**逐一比对。
+
+- 按**行为**对账而不是逐字节：允许两边各自重构，只锁结果。
+- 负向验证：把 client 的 `K` 后缀改成 `k`，测试立刻报 `formatTokens(1000) 两处不一致`。
+
+### 验证
+
+```bash
+node --test packages/btw/test/*.test.js   # 131 pass（129 + 2 条新契约）
+pnpm verify                                # 全绿（架构检查 546 文件）
+```
+
+### 学到的 / 坑
+
+- **审计条目会「半过期」**：删除项做完了，但同一条目里的「文档还写着旧结构」没人管。
+  所以复核要按**条目内的每一半**分别验，而不是看到「代码已经对了」就整条划掉。
+- 跨半副本的守卫优先锁**行为**：文本逐字相同是更弱的约束（重构即失效），行为等价才是调用方真正依赖的。
