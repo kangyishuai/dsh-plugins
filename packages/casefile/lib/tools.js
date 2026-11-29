@@ -96,18 +96,8 @@ function assertAction(action, allowed) {
  */
 export function buildToolDefinitions(handlers, projectOf) {
   /**
-   * @param {any} args
-   * @param {any} exec
-   * @returns {string}
-   */
-  /**
    * builder 子会话只该收到规格包，不得写账本。
    * 写类工具在开跑前统一过这道门：exec.agent.id 命中 builder 登记就拒绝。
-   * @param {any} exec
-   * @returns {Promise<void>}
-   */
-  /**
-   * builder 子会话只该收到规格包，不得写账本。
    * @param {any} exec
    * @returns {Promise<void>}
    */

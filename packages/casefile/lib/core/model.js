@@ -232,11 +232,6 @@ export function normalizeProducer(raw) {
 }
 
 /**
- * 规范化一条证据（只投影 REA 的结论）。
- * @param {Record<string, any>} input
- * @returns {Record<string, any>}
- */
-/**
  * 归档产物元信息（由 store.archiveArtifact 产出，这里只做形状校验）。
  * @param {any} raw
  * @returns {Record<string, any> | null}

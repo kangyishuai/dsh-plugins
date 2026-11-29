@@ -197,9 +197,6 @@ export class CasefileService extends TypertRemoteService {
   }
 
   /**
-   * 拿到会话服务后重建 actions（builder 需要 create/prompt/wait）。
-   */
-  /**
    * createActions 的公共选项（构造函数与 installSessions 必须共用）。
    * @returns {Parameters<typeof createActions>[0]}
    */
@@ -591,11 +588,6 @@ export class CasefileService extends TypertRemoteService {
     }
   }
 
-  /**
-   * @param {string} projectId
-   * @param {{ level?: string, budget?: Record<string, any> | null }} input
-   * @returns {Promise<Record<string, any>>}
-   */
   /**
    * L3 无人值守的三个入口（setAutonomy / autonomyStatus / loopStatus）暂时保留 Remote 暴露：
    * 工作台还没接这三条线（ADR 0024 把 L3 定为「有边界、暂不无人值守」），但它们是 L3 唯一的

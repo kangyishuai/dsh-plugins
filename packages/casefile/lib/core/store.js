@@ -462,12 +462,6 @@ export class CaseStore {
   }
 
   /**
-   * 更新项目（白名单字段）。
-   * @param {string} projectId
-   * @param {Record<string, any>} patch
-   * @returns {Record<string, any>}
-   */
-  /**
    * 归档：状态改为 archived，文件保留。误建/待整理的项目用它收起来。
    * @param {string} projectId
    * @param {string} [reason]
