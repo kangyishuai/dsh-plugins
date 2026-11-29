@@ -886,3 +886,58 @@ pnpm verify                                           # 全绿
   - 审计（`appendAudit`/`readAudit`）三组；做完 files.js 只剩常量与 API 装配（~300 行）。
 - **projects `service.js`（7404 行）**：15 处裸 `schedule.*` 的 guard+classify 包装。
 - **T12**：测试里 ~22 处固定 sleep。
+
+## 第 21 轮（2026-11-29）
+
+**目标**：W1 收尾——回收站、审计、容量治理三组抽出，`files.js` 只剩装配。
+
+### 做了什么
+
+1. **新增 `lib/trash.js`（237 行）**：`listTrash` / `restoreTrash` / `clearTrash` / `trashEntriesOf`。
+   回收站是「可逆删除」的落地形态：恢复前先给当前内容再留一份反悔药（复用救援点层）。
+2. **新增 `lib/audit.js`（72 行）**：`appendAudit` / `readAudit`（append-only，读要容忍坏行）。
+3. **新增 `lib/gc.js`（408 行）**：`usage` / `trim*` / `collectGarbage` / `enforceSoftCap` /
+   `removeAndMeasure` / `oldest*` / `prune`。这是全插件**唯一主动删自己历史数据**的地方，
+   次序（先回收站 → 再救援点 → 再裁 entries）与「软上限触发按最旧先删」都留在这一层。
+4. `files.js` **950 → 368 行**：只剩常量、十个层的装配与 `createFileStore` 的对外形状。
+   文件头补上分层图（哪一层负责什么）。
+5. 收紧 ARCH006 基线：rewind/files.js 950 → 368。
+
+### W1 完结
+
+| 模块                               | 行数    | 职责                                         |
+| ---------------------------------- | ------- | -------------------------------------------- |
+| `store-io.js`                      | 614     | 布局 / 原子写 / blob / entries（唯一所有者） |
+| `restore-plan.js`                  | 428     | 计划（纯计算）                               |
+| `capture.js`                       | 409     | 捕获（护栏最密）                             |
+| `gc.js`                            | 408     | 容量治理（唯一主动删数据处）                 |
+| `apply.js`                         | 353     | 应用（唯一改用户文件处，带回滚）             |
+| `rescue.js`                        | 334     | 救援点                                       |
+| `trash.js`                         | 237     | 回收站                                       |
+| `audit.js`                         | 72      | 审计                                         |
+| `workspace-path.js` / `reasons.js` | 49 / 26 | 纯路径原语 / 对外词表                        |
+| `files.js`                         | 368     | 装配 + 常量 + 对外形状                       |
+
+### 验证
+
+```bash
+node --test packages/session-rewind/test/*.test.js   # 319 pass
+pnpm verify                                           # 全绿
+```
+
+### 学到的 / 坑
+
+- **一个悬空的 JSDoc `@type` 能把整个对象变类型**：`/** @type {Promise<void> | null} */` 是删掉
+  `let readyPromise` 后残留的，它落在了 `const store = {...}` 上方，于是 TypeScript 把 store 当成
+  `Promise<void> | null`——测试里 `.options` 报「不存在于 Promise<void>」。类型错误信息（property
+  不存在于 Promise<void>）看似离谱，其实精准指出了那一行。
+- **拆到底之后要改文件头的自我描述**：原来写着「这个文件是唯一同时掌握存储布局和恢复语义的地方」，
+  拆完就不成立了；声明与实现不一致比行数更伤人。
+- 收敛 `TS6133` 到最后两项时（`errorCode` / `hexOf`）说明这一层已不碰错误码与哈希——正是装配层该有的样子。
+
+### 下一步
+
+- **projects `service.js`（7404 行）**：这是仓库最后一个巨型 host 文件。按审计先抽
+  automation supervisor（5 条生命周期）或 15 处裸 `schedule.*` 的 guard+classify 包装。
+- **T12**：测试里 ~22 处固定 sleep。
+- **C2 收尾**：casefile `toolHandlers` 表的单表化。
