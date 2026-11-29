@@ -67,7 +67,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 - **包之间零依赖**：包与包不许互相 import，也不许第三方运行时依赖（`ARCH001`/`ARCH002`）。
   这条不是洁癖：插件从 profile 里单独加载，跨包引用会让「只装一个插件」直接坏掉。
 
-## 2.1 各包的分层模块清单（2026-11-30 第 190 轮校准）
+## 2.1 各包的分层模块清单（2026-11-30 第 197 轮校准）
 
 这一节是给并行 agent 的「新增功能该放哪」速查表：**先找领域模块，找不到再考虑新建**。
 行数是本轮的实测值（会漂移，以代码为准）；`service.js` 只做 Remote 转发与跨领域编排；
@@ -146,7 +146,8 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 767  | `routine-engine.js`      | **Routine（定时任务）引擎**：把「六档频率」的项目 routine 映射成宿主的 `schedule`，并负责执行                                   |
 | 639  | `overview.js`            | Overview 状态机：纯函数、零 I/O                                                                                                 |
 | 467  | `executor.js`            | 危险动作执行器：闸门与命令计划。纯函数、零 I/O                                                                                  |
-| 450  | `pr-flow.js`             | **PR 生命周期**：开 PR / 合并 PR 的编排（决策 → 执行 → 写回线程状态）                                                           |
+| 135  | `merge-flow.js`          | **合并判定内核**：读 PR / 允许合并方式 / 判据 / mergeable 有界重试；UI 按钮与审批执行共用（授权前置仍各自拥有）                 |
+| 421  | `pr-flow.js`             | **PR 生命周期**：开 PR / 合并 PR 的编排（决策 → 执行 → 写回线程状态）                                                           |
 | 398  | `routines.js`            | F36 Routines：把「六档频率」翻译成宿主 `schedule` 的 timing                                                                     |
 | 332  | `reminders.js`           | F30 提醒（双模式）：timer（本机计时，免费）与 schedule（宿主定时任务，会跑模型）                                                |
 | 325  | `thread-provisioning.js` | **线程 / 协调者创建**：把「建会话 + 隔离 worktree + 应用 preset + 挂上下文」收成两个入口                                        |

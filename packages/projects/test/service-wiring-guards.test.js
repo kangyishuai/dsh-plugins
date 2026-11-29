@@ -492,12 +492,28 @@ describe("第二轮独立复审修复（P0/P1）", () => {
     const mergeRegion = executeSource.slice(mergeStart, mergeStart + 2500);
     assert.match(mergeRegion, /pickRepoRoot\(/u, "合并仓库必须从线程 worktree 解析");
     assert.doesNotMatch(mergeRegion, /project\.dirs\[0\]/u);
-    // 合并执行分支（不是上面解析仓库那一小段）必须共用 assessMergePr
+    // 合并执行分支与 UI 按钮必须共用**同一份**判据（2026-11-30 抽成 lib/merge-flow.js）。
+    // 判据从「写死函数名」升级为「两侧都从 merge-flow 取，且字段清单只有一处」——
+    // 这样改名不会再假红，而**真的各写一份**会红（字段清单重复出现）。
     const execStart = executeSource.indexOf("// merge：走 gh pr merge");
     assert.ok(execStart >= 0);
     const execRegion = executeSource.slice(execStart, execStart + 4200);
-    assert.match(execRegion, /assessMergePr\(/u, "审批路径必须共用改动量/CI/批准判据");
-    assert.match(execRegion, /additions,deletions,changedFiles/u);
+    assert.match(execRegion, /assessMerge\(/u, "审批路径必须共用改动量/CI/批准判据");
+    assert.match(executeSource, /from "\.\/merge-flow\.js"/u, "审批路径必须从 merge-flow 取内核");
+    assert.match(prFlowSource, /from "\.\/merge-flow\.js"/u, "UI 路径必须从 merge-flow 取内核");
+    // 字段清单只能有一处（merge-flow.js）；两条路径若各自硬编码，这里会数到 >1 或 0。
+    const fieldLiteral =
+      /isDraft,mergeable,state,statusCheckRollup,reviews,additions,deletions,changedFiles/gu;
+    const fieldCount =
+      (executeSource.match(fieldLiteral) ?? []).length +
+      (prFlowSource.match(fieldLiteral) ?? []).length;
+    assert.equal(fieldCount, 0, "两条路径不应各自硬编码 PR 字段清单（应只存在于 merge-flow.js）");
+    const mergeFlowSource = readFileSync(join(here, "..", "lib", "merge-flow.js"), "utf8");
+    assert.equal(
+      (mergeFlowSource.match(fieldLiteral) ?? []).length,
+      1,
+      "merge-flow.js 里 PR 字段清单必须恰好一处",
+    );
     // 不再读不存在的 policy.danger.merge（注释里提到是可以的，读法不行）
     assert.doesNotMatch(executeSource, /policy\?\.danger\?\.merge|policy\.danger\?\.merge/u);
   });
@@ -540,10 +556,14 @@ describe("第二轮独立复审修复（P0/P1）", () => {
   });
 
   it("mergePr 先判全部门禁再 pr ready（草稿转正不再是失败前的副作用）", () => {
+    // 判据（2026-11-30 第 197 轮）：`preDraft` 那段必须先把 `isDraft: false` 的副本判一遍，
+    // 而 `pr ready` 必须出现在它之后。抽 `merge-flow.js` 后调用名从 `assessMergePr` 变成 `assessMerge`——
+    // 所以这里**不再写死函数名**，改成断言「非草稿副本 + 顺序」两个语义点（避免同样的守卫再次因改名假红）。
     const region = prFlowRegion("mergePr");
-    const preAt = region.indexOf("preDraft = assessMergePr(");
+    const preAt = region.indexOf("isDraft: false");
     const readyAt = region.indexOf('"pr", "ready"');
-    assert.ok(preAt > 0 && readyAt > preAt, "必须先用非草稿副本预判其余门禁");
+    assert.ok(preAt > 0, "必须先构造非草稿副本（isDraft: false）预判其余门禁");
+    assert.ok(readyAt > preAt, "pr ready 必须在预判之后（否则草稿转正成了失败前的副作用）");
   });
 });
 

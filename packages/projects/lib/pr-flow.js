@@ -15,7 +15,14 @@ import {
   planMergeSteps,
   planPrCreate,
 } from "./autopr.js";
-import { allowedMergeMethodsFromRepo, assessMergePr, parseRepoFromRemote } from "./executor.js";
+import { parseRepoFromRemote } from "./executor.js";
+import {
+  assessMerge,
+  mergePolicyOf,
+  readAllowedMergeMethods,
+  readMergeView,
+  settleMergeable,
+} from "./merge-flow.js";
 
 /**
  * @param {{
@@ -307,17 +314,8 @@ export function createPrFlow(input) {
     });
     if (repoRoot === "") return { ok: false, reason: "no-dir" };
     const prNumber = Number(thread.prNumber);
-    const viewFields =
-      "isDraft,mergeable,state,statusCheckRollup,reviews,additions,deletions,changedFiles";
-    const readPr = async () => {
-      const gh = await runGh(["pr", "view", String(prNumber), "--json", viewFields], repoRoot);
-      if (gh.code !== 0) return { ok: false, reason: "merge/pr-view-failed" };
-      try {
-        return { ok: true, pr: JSON.parse(String(gh.stdout ?? "")) };
-      } catch {
-        return { ok: false, reason: "merge/pr-view-failed" };
-      }
-    };
+    // 读 PR 与判定都走 lib/merge-flow.js（与审批执行器同一套，见该文件头注释）。
+    const readPr = () => readMergeView({ runGh, prNumber, cwd: repoRoot });
     let view = await readPr();
     if (!view.ok) {
       store.appendAudit({
@@ -333,27 +331,16 @@ export function createPrFlow(input) {
     // 合并方式：仓库 API 的 allow_squash_merge（拿不到就当未知，拒绝而不是猜）
     const remote = await runGit(["remote", "get-url", "origin"], repoRoot);
     const repo = remote.code === 0 ? parseRepoFromRemote(String(remote.stdout ?? "").trim()) : "";
-    let allowedMethods = null;
-    if (repo !== "") {
-      const repoInfo = await runGh(["api", `repos/${repo}`], repoRoot);
-      if (repoInfo.code === 0) {
-        try {
-          allowedMethods = allowedMergeMethodsFromRepo(JSON.parse(String(repoInfo.stdout ?? "")));
-        } catch {
-          allowedMethods = null;
-        }
-      }
-    }
+    const allowedMethods = await readAllowedMergeMethods({ runGh, repo, cwd: repoRoot });
+    const policy = mergePolicyOf(project);
     // 草稿 PR 直接 merge 会被 GitHub 拒（真机踩过："still a draft"），要先 pr ready。
     // 但 ready 是**对外可见的副作用**（草稿转正）——不能先 ready 再发现 CI/批准数/改动量不过。
     // 顺序：先用"假设已非草稿"的副本把其余门禁全部判一遍，都过了才 ready，然后重读再全判一次。
     if (view.pr?.isDraft === true) {
-      const preDraft = assessMergePr({
+      const preDraft = assessMerge({
         pr: { ...view.pr, isDraft: false },
         allowedMethods,
-        minApprovals: Number(project.policy?.merge?.minApprovals ?? 1),
-        maxDiffFiles: Number(project.policy?.merge?.maxDiffFiles ?? 20),
-        maxDiffLines: Number(project.policy?.merge?.maxDiffLines ?? 600),
+        policy,
       });
       if (!preDraft.ok) {
         store.appendAudit({
@@ -381,27 +368,11 @@ export function createPrFlow(input) {
       view = await readPr();
       if (!view.ok) return { ok: false, reason: view.reason };
     }
-    let verdict = assessMergePr({
-      pr: view.pr,
-      allowedMethods,
-      minApprovals: Number(project.policy?.merge?.minApprovals ?? 1),
-      maxDiffFiles: Number(project.policy?.merge?.maxDiffFiles ?? 20),
-      maxDiffLines: Number(project.policy?.merge?.maxDiffLines ?? 600),
+    // 判定 + `merge/pr-mergeable-unknown` 的有界重试：与审批执行器同一套（lib/merge-flow.js）。
+    const verdict = await settleMergeable({
+      readView: readPr,
+      assess: (pr) => assessMerge({ pr, allowedMethods, policy }),
     });
-    // GitHub 刚建 PR 时 mergeable 可能还在算：有界重试（与审批执行器同一套语义）
-    for (let attempt = 0; !verdict.ok && attempt < 5; attempt += 1) {
-      if (verdict.reason !== "merge/pr-mergeable-unknown") break;
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      view = await readPr();
-      if (!view.ok) break;
-      verdict = assessMergePr({
-        pr: view.pr,
-        allowedMethods,
-        minApprovals: Number(project.policy?.merge?.minApprovals ?? 1),
-        maxDiffFiles: Number(project.policy?.merge?.maxDiffFiles ?? 20),
-        maxDiffLines: Number(project.policy?.merge?.maxDiffLines ?? 600),
-      });
-    }
     if (!verdict.ok) {
       store.appendAudit({
         action: "pr/merge-refused",
