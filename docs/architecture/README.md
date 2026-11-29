@@ -67,7 +67,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 - **包之间零依赖**：包与包不许互相 import，也不许第三方运行时依赖（`ARCH001`/`ARCH002`）。
   这条不是洁癖：插件从 profile 里单独加载，跨包引用会让「只装一个插件」直接坏掉。
 
-## 2.1 各包的分层模块清单（2026-11-30 第 165 轮校准）
+## 2.1 各包的分层模块清单（2026-11-30 第 166 轮校准）
 
 这一节是给并行 agent 的「新增功能该放哪」速查表：**先找领域模块，找不到再考虑新建**。
 行数是本轮的实测值（会漂移，以代码为准）；`service.js` 只做 Remote 转发与跨领域编排；
@@ -131,13 +131,14 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 `service.js` · `session-view.js` · `diagnostics.js` · `card-pipeline.js` · `reasons.js` · `prompt.js` · `report.js` · `events.js` · `generation-recovery.js` · `settings.js` · `followup.js` · `card-data.js` · `inflight.js` · `build-info.js` · `generate-status.js` · `projection.js` · `gates.js` · `scheme.js` · `generation-budget.js` · `session-records.js` · `turn-dispatch.js` · `abort-reason.js` · `write-plan.js` · `queue-gate.js`
 
-### projects（64 个领域模块 / 18778 行）
+### projects（65 个领域模块 / 18853 行）
 
 | 行数 | 模块                     | 职责                                                                                                                            |
 | ---- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | 4624 | `service.js`             | host 半的 Typert Remote Service：项目 CRUD、会话归属、上下文注入的挂载点                                                        |
 | 41   | `actions.js`             | **动作词表的唯一权威**：危险动作全集 + 可预授权子集 + 文件夹闸门子集（申请面/执行面共用，含安全不变量）                         |
 | 642  | `projects-model.js`      | **元数据模型层（纯函数）**：校验、归一、策略/视图/线程/通知/预算/规则/提醒/例程/路由的形状定义、`normalize()`、`newProjectId()` |
+| 127  | `project-content.js`     | **项目内容**：`instructions.md` / `MEMORY.md` / 审计尾巴的读写（含只读视图与字符上限）                                          |
 | 1763 | `store.js`               | 项目仓储：元数据的唯一真源                                                                                                      |
 | 928  | `execute.js`             | 危险动作的「执行分支」：从 service 抽出，好处是**不依赖宿主包**，可以在单测里直接驱动                                           |
 | 767  | `routine-engine.js`      | **Routine（定时任务）引擎**：把「六档频率」的项目 routine 映射成宿主的 `schedule`，并负责执行                                   |

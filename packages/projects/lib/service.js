@@ -45,8 +45,7 @@ import { applyFolderDecision, folderAuthSummary } from "./folder-auth.js";
 import { githubCheckResult, parseGhAuthStatus, parseGhRepoList } from "./github.js";
 import { summarizeArtifactRefs } from "./library.js";
 import { createLibraryView } from "./library-view.js";
-import { appendEntry, parseMemoryBlocks } from "./memory.js";
-import { INSTRUCTIONS_FILE, instructionsPath, memoryIndexPath } from "./memory-layout.js";
+import { INSTRUCTIONS_FILE, instructionsPath } from "./memory-layout.js";
 import { addFragment, forgetMemoryItem, listFragments, readFragment } from "./memory-store.js";
 import { buildMentionItems } from "./mentions.js";
 import { checkCatalogChoice, modelUnavailableMessage } from "./model-choice.js";
@@ -87,8 +86,9 @@ import { createPrFlow } from "./pr-flow.js";
 import { nextPollDelay, realtimeCiSpec } from "./pr-poll.js";
 import { createPrPollRunner } from "./pr-poll-runner.js";
 import { createPresetApplication } from "./preset-application.js";
+import { createProjectContent } from "./project-content.js";
 import { createProjectDeletion } from "./project-deletion.js";
-import { INSTRUCTION_CHAR_LIMIT, listMemoryFiles, readProjectFiles } from "./project-files.js";
+import { readProjectFiles } from "./project-files.js";
 import { createProjectTrash } from "./project-trash.js";
 import { createReminderTimers } from "./reminder-timers.js";
 import {
@@ -368,6 +368,14 @@ export class ProjectsService extends TypertRemoteService {
      * @type {Map<string, any>}
      */
     this.sessionHandles = new Map();
+
+    // 项目内容（规则/记忆/审计尾巴）见 project-content.js：只注入「取 store」与数据根。
+    this.content = createProjectContent({
+      requireStore: () => this.requireStore(),
+      dataRoot: this.dataRoot,
+      listMemoryFragments: (projectId) => this.listMemoryFragments(projectId),
+    });
+
     /**
      * F52：每个会话的「写→回读」结果（面板直接用，别让 UI 自己猜）。
      * @type {Map<string, any>}
@@ -962,68 +970,6 @@ export class ProjectsService extends TypertRemoteService {
   }
 
   /**
-   * 保存项目常设规则（instructions.md）。走查发现「记忆」页签只读，用户没法自己写规则。
-   * 有上限（20k 字符）：这个文件每次请求都会注入，太长会持续吃上下文。
-   * @param {{ projectId?: string, text?: string }} [options]
-   */
-  setProjectInstructions(options) {
-    const store = this.requireStore();
-    const projectId = String(options?.projectId ?? "");
-    if (!store.getProject(projectId)) throw new Error(`projects: unknown project ${projectId}`);
-    const text = String(options?.text ?? "");
-    const MAX = 20_000;
-    if (text.length > MAX) {
-      store.appendAudit({ action: "project/instructions-rejected", projectId, reason: "too-long" });
-      store.save();
-      return { ok: false, reason: "too-long", limit: MAX };
-    }
-    const file = instructionsPath(this.dataRoot, projectId);
-    mkdirSync(dirname(file), { recursive: true });
-    if (text.trim() === "") {
-      // 清空 = 删文件：留一个空文件会让"有没有规则"变得难以判断
-      if (existsSync(file)) rmSync(file, { force: true });
-      store.appendAudit({ action: "project/instructions-cleared", projectId });
-      store.save();
-      return { ok: true, chars: 0 };
-    }
-    writeFileSync(file, text.endsWith("\n") ? text : `${text}\n`, { mode: 0o600 });
-    store.appendAudit({ action: "project/instructions-saved", projectId, chars: text.length });
-    store.save();
-    // 无需刷新挂载：上下文条目是函数，宿主每次请求都会重新读（见 attach.js）
-    return { ok: true, chars: text.length };
-  }
-
-  /**
-   * 往项目记忆里追加一条（幂等、有上限；写盘后写审计）。
-   * @param {string} projectId
-   * @param {string} text
-   */
-  appendMemory(projectId, text) {
-    const store = this.requireStore();
-    if (!store.getProject(projectId)) throw new Error(`projects: unknown project ${projectId}`);
-    const file = memoryIndexPath(this.dataRoot, projectId);
-    const existing = existsSync(file) ? readFileSync(file, "utf8") : "";
-    const result = appendEntry(existing, text, { at: new Date().toISOString() });
-    if (!result.ok) {
-      store.appendAudit({ action: "memory/rejected", projectId, reason: result.reason });
-      store.save();
-      return { ok: false, reason: result.reason, added: false };
-    }
-    if (result.added) {
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, result.text, { mode: 0o600 });
-      store.appendAudit({ action: "memory/appended", projectId, chars: result.text.length });
-      store.save();
-      // 无需刷新挂载：上下文条目是函数，宿主每次请求都会重新渲染（见 attach.js）
-    }
-    return {
-      ok: true,
-      added: result.added,
-      ...(result.reason ? { reason: result.reason } : {}),
-    };
-  }
-
-  /**
    * AUD-PROJ-26：只往**本项目的**会话投递（线程或本项目协调器）。
    * @param {string} projectId @param {string} sessionId @param {string} text
    * @returns {Promise<{ ok: boolean }>}
@@ -1584,41 +1530,39 @@ export class ProjectsService extends TypertRemoteService {
   }
 
   /**
-   * 项目内容文件（只读）：常设规则与记忆索引。
+   * 项目内容文件（只读）：常设规则与记忆索引（实现在 project-content.js）。
    * @param {string} projectId
+   * @returns {any}
    */
   getProjectContent(projectId) {
-    const store = this.requireStore();
-    if (!store.getProject(projectId)) throw new Error(`projects: unknown project ${projectId}`);
-    const files = readProjectFiles(this.dataRoot, projectId);
-    const memory = this.listMemoryFragments(projectId);
-    return {
-      instructions: files.instructions,
-      memoryIndex: files.memoryIndex,
-      // F37：碎片列表 + 索引拆块（UI 的「逐条 forget / 预览」用）
-      entries: parseMemoryBlocks(files.memoryIndex),
-      fragments: memory.fragments,
-      memoryChars: files.memoryIndex.length,
-      instructionsChars: files.instructions.length,
-      // M5：Memory 两层呈现（Claude 的 instructions 计数 / MEMORY.md 更新于 / Memory files 列表）
-      instructionsLimit: INSTRUCTION_CHAR_LIMIT,
-      instructionsUpdatedAt: files.instructionsStat?.updatedAt ?? null,
-      memoryUpdatedAt: files.memoryStat?.updatedAt ?? null,
-      memoryFiles: listMemoryFiles(this.dataRoot, projectId),
-    };
+    return this.content.getProjectContent(projectId);
   }
 
   /**
-   * 审计尾巴（只读）：默认返回全局最近 100 条，给了 projectId 就只返回该项目的。
+   * 保存项目常设规则（instructions.md）。
+   * @param {{ projectId?: string, text?: string }} [options]
+   * @returns {any}
+   */
+  setProjectInstructions(options) {
+    return this.content.setProjectInstructions(options);
+  }
+
+  /**
+   * 追加一条记忆（去重/上限在 memory.js）。
+   * @param {string} projectId @param {string} text
+   * @returns {any}
+   */
+  appendMemory(projectId, text) {
+    return this.content.appendMemory(projectId, text);
+  }
+
+  /**
+   * 审计尾巴（只读，最近 100 条；给了 projectId 就只看该项目）。
    * @param {string|undefined} projectId
+   * @returns {any[]}
    */
   listAudit(projectId) {
-    const store = this.requireStore();
-    const entries = Array.isArray(store.state?.audit) ? store.state.audit : [];
-    const filtered = projectId
-      ? entries.filter((/** @type {any} */ entry) => entry.projectId === projectId)
-      : entries;
-    return filtered.slice(-100);
+    return this.content.listAudit(projectId);
   }
 
   // ---- Remote：写 ----

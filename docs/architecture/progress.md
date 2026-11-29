@@ -6860,3 +6860,32 @@ pnpm verify                                           # 全绿（架构检查 61
 
 - **拆出来的东西未必该有新文件**：先问「它的同族逻辑现在住在哪」。`advisor` 的命令处理单独成文件
   （因为它的同族是 RPC 与装配），`session-rewind` 的命令处理则应当回到 `command.js`。
+
+## 第 166 轮（2026-11-30）
+
+**目标**：`projects/lib/service.js`（4,616 行，棘轮保护文件）—— 找一个「不碰本类其它状态」的聚合外移。
+
+### 搬的是「项目内容」四方法（98 行）
+
+`getProjectContent` / `setProjectInstructions` / `appendMemory` / `listAudit` 只依赖两个能力
+（**取 store** 与**数据根**），原先散在 4,600 行的 service 里；而「项目内容由哪些文件组成」这件事
+（`readProjectFiles` / `parseMemoryBlocks` / `listMemoryFiles` 的调用点）隔着几百行。
+
+- 新增 `lib/project-content.js`（126 行）：`createProjectContent({ requireStore, dataRoot, listMemoryFragments })`；
+- service 四个方法变一行委托；**service 4,616 → 4,564 行**（棘轮文件也只允许变小）；
+- `readProjectFiles` 等 import 从 service 的 import 表里收窄（仍被其它方法使用的保留）。
+
+### 两个坑
+
+1. **注入块又一次插到了构造函数之外**（`tsc` 报 `Unexpected token`）——连续第二轮踩同一个坑，
+   已写进 ADR 0028 的补充里（插入后必须 `node --check` + `pnpm typecheck` 双确认）；
+2. **删 import 要按「还有谁用」判断**：`parseMemoryBlocks` 搬走了、`readProjectFiles` 没有
+   （还有 3 处使用）——一刀切删会把其它方法打断。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 862 pass
+pnpm typecheck                                  # 0 error
+pnpm verify                                     # 全绿（架构检查 617 文件）
+```
