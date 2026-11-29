@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { dayKey } from "./day.js";
 import { serializeByPath, writeFileAtomic } from "./fs-atomic.js";
 import { toUsd } from "./money.js";
+import { pluginDataDir } from "./paths.js";
 
 export { dayKey };
 
@@ -72,7 +73,7 @@ export function checkPool(pool, settings, estimatedCostUsd = 0) {
  * @returns {{ read: () => Promise<{ day: string, calls: number, costUsd: number }>, add: (input: { calls?: number, costUsd?: number }) => Promise<{ day: string, calls: number, costUsd: number }>, path: string }}
  */
 export function createBudgetPool(options) {
-  const dir = join(options.home, "advisor");
+  const dir = pluginDataDir(options.home);
   const path = join(dir, BUDGET_FILE);
 
   /** @returns {Promise<{ day: string, calls: number, costUsd: number }>} */

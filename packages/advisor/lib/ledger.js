@@ -10,9 +10,10 @@ import { join } from "node:path";
 
 import { dayKey, dayOfEntry } from "./day.js";
 import { appendJsonLine } from "./fs-atomic.js";
+import { PLUGIN_DIR, pluginDataDir } from "./paths.js";
 
-/** 账本目录名（位于数据根下）。 */
-export const LEDGER_DIR = "advisor";
+/** 账本目录名（位于数据根下）：与插件目录同一个名字，取唯一权威。 */
+export const LEDGER_DIR = PLUGIN_DIR;
 /** 账本文件名。 */
 export const LEDGER_FILE = "usage.jsonl";
 /** 建议账本（跨会话汇总用，一行一条建议）。 */
@@ -80,7 +81,7 @@ function withDay(entry) {
 export function createLedger(options) {
   /** 可注入时钟（毫秒）。生产走真实时间；单测用它把 hourStamps 的窗口钉住。 */
   const clock = typeof options.clock === "function" ? options.clock : () => Date.now();
-  const dir = join(options.home, LEDGER_DIR);
+  const dir = pluginDataDir(options.home);
   const path = join(dir, LEDGER_FILE);
   /** @type {Map<string, SessionCounters>} */
   const countersBySession = new Map();

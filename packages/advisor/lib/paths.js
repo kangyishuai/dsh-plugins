@@ -22,3 +22,15 @@ export function resolveDataRoot(config, env = process.env, home = homedir()) {
   return resolve(home, ".dsh");
 }
 // <<< canonical:end data-root
+
+/** 本插件在数据根下的目录名（**唯一权威**：账本、预算池、决策记录都从这里取）。 */
+export const PLUGIN_DIR = "advisor";
+
+/**
+ * 本插件的数据目录（`<dataRoot>/advisor`）。只返回路径，不创建。
+ * @param {string} dataRoot
+ * @returns {string}
+ */
+export function pluginDataDir(dataRoot) {
+  return resolve(dataRoot, PLUGIN_DIR);
+}

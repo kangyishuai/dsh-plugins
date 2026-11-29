@@ -12,7 +12,7 @@ import { join } from "node:path";
 
 import { signalsOf } from "./adoption.js";
 import { appendJsonLine, readJsonLines, serializeByPath, writeFileAtomic } from "./fs-atomic.js";
-import { LEDGER_DIR } from "./ledger.js";
+import { pluginDataDir } from "./paths.js";
 import { isInjectedContext, textOf, toolCallsOf } from "./transcript.js";
 
 /** 决策日志文件名（与 usage.jsonl / advice.jsonl 同目录）。 */
@@ -253,7 +253,7 @@ export function readDecisions(path) {
  * @param {{ home: string, logger?: any }} options
  */
 export function createDecisionLog(options) {
-  const dir = join(options.home, LEDGER_DIR);
+  const dir = pluginDataDir(options.home);
   const path = join(dir, DECISIONS_FILE);
 
   // 进行中的写操作计数 + `flush()`：调用方（尤其是测试）可以**确定性地**等到落盘，
