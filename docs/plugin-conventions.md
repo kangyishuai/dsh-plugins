@@ -365,6 +365,32 @@ client 半是 classic script，**不能 import host 模块**——于是有些�
 
 新增跨半常量时同步加对照测试；**能通过 RPC 从 host 取值就不要手抄**（手抄是最后的退路）。
 
+### 7.7.6 跨半文本格式：**一端生成、另一端消费地测**
+
+只要一方拼字符串、另一方再解析它，就存在一份**隐式格式契约**。这类契约最容易腐化，因为
+两端各自都能自洽：
+
+| 形态     | 例子                                         | 腐化后果                               |
+| -------- | -------------------------------------------- | -------------------------------------- |
+| 渲染行   | `artifacts` 的 `artifact <id> · <title> · …` | 时间线行不再指向正确产物               |
+| 回执回显 | `advisor` 命令回执第一行是原始命令行         | 卡片把命令行重复显示，或正文被整段吞掉 |
+| 前缀分类 | `projects` 的 `warning = "prompt-failed: …"` | 界面把「没送达」误报成「隔离降级」     |
+| 错误消息 | `casefile` 曾按「：」「、」解析 blocker      | 文案一改，界面回退成内部令牌           |
+
+**做法**：拿 A 半的**真实**生成函数输出，喂给 B 半的**真实**解析函数（client 半用
+[`scripts/lib/client-test-runtime.mjs`](../scripts/lib/client-test-runtime.mjs) 加载真实源码），
+并做一次**负向验证**（改掉生成格式 → 该测试应变红）。
+
+**反例（禁止）**：手写样例文本。样例是照着实现抄的，两边同时错也测不出来。
+
+**首选替代方案**：能加结构化字段就不要拼文本——把分类信息放进 `details` / 布尔 flag /
+枚举字段（`next-step` 的 `reason`、`projects` 的 `promptFailed`、`session-rewind` 的 `details.files`
+都是这个形态）。文本只留给**人和 agent 读**，不给机器解析。
+
+现有契约测试：`packages/artifacts/test/tool-line-contract.test.js`、
+`packages/advisor/test/command-card-contract.test.js`、
+`packages/casefile/test/blocker-channel.test.js`。
+
 ### 7.8 可测性
 
 1. 关键节点给**稳定的 `data-*` 锚点**（`data-<plugin>-settings`、`data-row-key`、`data-modal-autofocus`…），冒烟和桌面回归靠它定位；只靠文案会随改文案而碎。
