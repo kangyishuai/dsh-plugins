@@ -2903,3 +2903,39 @@ pnpm verify                                            # 全绿（架构检查 5
   一条恒不触发的规则和没有规则是同一种失效——只是更难发现。
 - 所以元约束的方向是「**每条规则都要有用例**」，而不是「规则数量」。
   这也解释了前几轮为什么每次加规则都要配正反用例：那是唯一能证明它真的在守的办法。
+
+## 第 69 轮（2026-11-29）
+
+**目标**：C-5 的一半 —— **设置文件的结构版本**统一成契约。
+
+### 先复核：不是「四份」，是「两份有、一份没有」
+
+审计说「advisor / btw / next-step / projects 四份设置，schemaVersion 策略不同」。实测：
+- `projects/lib/settings.js` **不是设置文件模块**（它是可编辑键/路由条件的校验辅助，设置存在
+  `projects.json` 里，版本在 store 上）——不在本概念范围内；
+- `btw` / `next-step` 有 `SETTINGS_SCHEMA_VERSION` + 迁移函数；
+- **`advisor` 没有版本号** —— 这正是那个「改默认值等于改用户设置」的隐患。
+
+### 做了什么
+
+1. **advisor 设置加版本**：`SETTINGS_SCHEMA_VERSION = 1`、`DEFAULT_SETTINGS.schemaVersion`、
+   `normalizeSettings` 里恒写当前版本（读到旧文件时补齐；注释写明未来迁移在此分派）。
+   加字段是**纯增量**：读侧本来就按已知键取值，旧文件没有这个字段也不影响。
+2. **新增 `scripts/test/settings-schema.test.js`（2 条）**：
+   - 每个「设置文件模块」（`lib/settings.js` 里出现 `SETTINGS_FILE`）必须导出 `SETTINGS_SCHEMA_VERSION`；
+   - `DEFAULT_SETTINGS` 必须带 `schemaVersion`（读到旧文件时能补齐）。
+     负向验证：删掉 advisor 的版本号，测试立刻点名 `advisor`。
+
+### 验证
+
+```bash
+node --test scripts/test/settings-schema.test.js   # 2 pass
+node --test packages/advisor/test/*.test.js        # 260 pass
+pnpm verify                                         # 全绿（架构检查 544 文件）
+```
+
+### 学到的 / 坑
+
+- **「几份重复」要先确认「是不是同一个概念」**：projects 那份同名的 `settings.js` 根本不是设置文件，
+  按审计口径硬加版本号会往一个校验模块里塞无关字段。
+- 结构版本是**纯增量契约**：加 `schemaVersion` 不改任何读写语义，却让「以后改结构」第一次有落点。
