@@ -3020,3 +3020,43 @@ pnpm verify                                # 全绿（架构检查 546 文件）
 - **审计条目会「半过期」**：删除项做完了，但同一条目里的「文档还写着旧结构」没人管。
   所以复核要按**条目内的每一半**分别验，而不是看到「代码已经对了」就整条划掉。
 - 跨半副本的守卫优先锁**行为**：文本逐字相同是更弱的约束（重构即失效），行为等价才是调用方真正依赖的。
+
+## 第 72 轮（2026-11-29）
+
+**目标**：D4 复核（两条判为不做）+ P8 剩余项「收窄模块导出面」的第一批。
+
+### D4 复核：`notice` 与 `live` 不是同一个状态，`prompts` 与 `bounded` 不是同一份提示词
+
+| 审计说法                                       | 复核结论                                                                                                                                                                                                                                                                           |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `notice` 与 `live` 是两个内存 run 状态，应合一 | **不做** —— `notice.js` 是「每会话最近一条 `/btw` 回执」（seq/state/preview，给 toast 与 RPC 轮询）；`live.js` 是「按子会话缓冲 `llm/stream` 的 text-delta」（给面板流式显示，订阅 waterfall）。两者生命周期、消费者、失效条件都不同，合并只会得到一个名字好听、内部两套语义的模块 |
+| 提示词两 owner（`prompts.js` vs `bounded.js`） | **不做** —— 实测两份长文案**零重叠**：一个生成「全量上下文的旁问提示」，一个生成「有界上下文的摘要提示」。同一功能的两种策略，不是同一份提示词的两处拷贝                                                                                                                           |
+
+### P8 剩余项：收窄「只在本文件用」的导出面
+
+扫描 8 个包的 `lib/`：**202 个导出符号在包内只有定义处引用**（既没被同包其它文件用，也没被测试用）。
+这些 `export` 是虚的公开面——它让模块看起来比实际更耦合，也让「这个模块对外承诺什么」变模糊。
+
+本轮先处理 **advisor + btw 的 20 个**（跳过 `fs-atomic.js` 的规范副本：那是逐字节锁定的块，改动要连文档
+一起同步，单独放一轮）：
+`DEDUPE_WINDOW_MS` / `DEDUPE_MAX` / `classifyError` / `MODEL_RANKS` / `MODEL_PRICES` /
+`SELF_TOOL_NAMES` / `SCOPE_LIMITS` / `speakerOf` / `LIST_MAX_ITEMS` / `LIST_ITEM_MAX` / `SEVERITIES` /
+`SUPPORTED_SCHEMA_KEYWORDS` / `MAX_FILE_BYTES` / `MAX_FILES` / `NO_ADVICE_CODE` / `RULES` /
+`matchSignalIn` / `closeOpenFences` / `PROMOTE_SECTIONS` / `THREAD_FLAG`。
+
+判定口径（写进后续轮）：**只有当「同包其它文件 + 本包测试 + scripts + templates」全都不引用时**才去 export；
+规范副本（`fs-atomic.js` / `paths.js` / `day.js` / `store.js` 的 local-date-key 块）不动。
+
+### 验证
+
+```bash
+node --test packages/advisor/test/*.test.js   # 260 pass
+node --test packages/btw/test/*.test.js       # 131 pass
+pnpm verify                                    # 全绿（架构检查 546 文件）
+```
+
+### 下一步
+
+- **P8 续**：casefile / next-step / projects / session-delete / session-rewind 的同名清理（约 150 个）。
+- **T3**：宿主 boot 引导（8 份 ~1,156 行）。
+- **N3**：next-step `generateCardFor`+`generate` 抽 card-pipeline。
