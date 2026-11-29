@@ -258,10 +258,10 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | ARCH010 | 临时文件名（`.tmp`）的知识只属于 `lib/fs-atomic.js`                                                                     | 固定临时名 → 并发写互相截断（已发生过 3 次）        |
 | ARCH012 | 声明的 Remote 端点必须被 client 半或冒烟脚本引用（棘轮）                                                                | 死线缆面：端点声明了但没人调，改线缆契约时跟着漂    |
 | ARCH014 | 脚本之间只经由 `scripts/lib/` 共享（CLI→CLI、lib→CLI 都禁止）                                                           | 两个 CLI 互相 import 会焊死加载顺序/退出码/环境要求 |
+| ARCH011 | client 半不许用 `node:` 内置模块或 `process.*`                                                                          | 浏览器里直接抛 `process is not defined`             |
 | ARCH015 | 禁止堆叠 JSDoc（一段多行注释结束后紧跟另一段 `/**`）；`@typedef` 声明块例外                                             | 孤儿文档让「注释说的」与「代码做的」不一致          |
 | ARCH016 | 每个领域模块必须出现在本文件 §2.1 的模块清单里（新增/改名后同步架构地图）                                               | 过期的地图会让并行 agent 按旧结构找位置             |
 | ARCH017 | 每个 `declareRemote(类, "名")` 必须有同名方法（宿主网关只 claim 声明+实现的端点，缺方法会让整批 `/api/<plugin>/*` 404） | 这类漂移本地单测全绿、只有真机才暴露                |
-| ARCH011 | client 半不许用 `node:` 内置模块或 `process.*`                                                                          | 浏览器里直接抛 `process is not defined`             |
 
 **棘轮（ratchet）怎么用**：已知的超限文件登记在
 [`scripts/architecture-baseline.json`](../../scripts/architecture-baseline.json)。
