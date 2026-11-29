@@ -55,3 +55,27 @@ test("冒烟脚本的失败报告只保留一份实现（scripts/lib/smoke-repor
     .filter((name) => /^function fail\(/mu.test(readFileSync(join(dir, name), "utf8")));
   assert.deepEqual(offenders, [], "冒烟脚本不该再定义本地 fail：从 ./lib/smoke-report.mjs 引入");
 });
+
+/** 任务池允许的状态词（后面可以带括号补充说明，例如「待开始（部分阻塞：见 §0）」）。 */
+const TASK_POOL_STATUSES = ["已完成", "进行中", "待开始", "阻塞", "已否决", "部分完成"];
+
+test("任务池的每一行状态都在允许集合里（否则「唯一待办来源」会退化成散文）", () => {
+  const source = readFileSync(join(root, "docs", "architecture", "tasks.md"), "utf8");
+  const offenders = [];
+  for (const line of source.split("\n")) {
+    // 只检查「任务 id | … | 状态」这种行（P3 / W1 / C-2 / T16 …）
+    const idMatch = /^\|\s*((?:P|N|T|R|W|A|D|C)-?\d+\w*)\s*\|/u.exec(line);
+    if (!idMatch) continue;
+    const cells = line.trim().replace(/^\|/u, "").replace(/\|$/u, "").split("|");
+    const status = cells[cells.length - 1].trim();
+    const base = status.replace(/（[^）]*）/gu, "").trim();
+    if (!TASK_POOL_STATUSES.some((word) => base.startsWith(word))) {
+      offenders.push(`${idMatch[1]}: ${status}`);
+    }
+  }
+  assert.deepEqual(
+    offenders,
+    [],
+    "状态只能是：已完成 / 进行中 / 待开始 / 阻塞 / 已否决 / 部分完成",
+  );
+});
