@@ -10,24 +10,22 @@ import { createAutonomyActions } from "./autonomy-actions.js";
 import { parseArchitectures, summarizeAppBundle } from "./core/app-bundle.js";
 import { normalizeAutonomy } from "./core/autonomy.js";
 import { createCheckers } from "./core/checks.js";
-import { evaluateObligationClosure } from "./core/closure.js";
-import { CasefileActionError, CaseStoreError } from "./core/errors.js";
+import { CaseStoreError } from "./core/errors.js";
 import { awaitLogin } from "./core/login-wait.js";
 import { gradeCapabilities } from "./core/manifest.js";
 import {
   CasefileInputError,
-  newId,
   normalizeClaim,
   normalizeEvidence,
   normalizeFeature,
-  normalizeObligation,
   normalizeUnknown,
   nowIso,
   projectStats,
 } from "./core/model.js";
 import { buildOverview, summarizeOverview } from "./core/overview.js";
 import { evaluateClose } from "./core/report.js";
-import { findStaleObligations, latestBuild } from "./core/runs.js";
+import { latestBuild } from "./core/runs.js";
+import { createObligationActions } from "./obligation-actions.js";
 import { createSpecActions } from "./spec-actions.js";
 import { createTrashActions } from "./trash-actions.js";
 
@@ -540,208 +538,6 @@ export function createActions(options) {
     // ---------- 义务与检查 ----------
 
     /**
-     * @param {string} projectId
-     * @param {Record<string, any>} input
-     * @returns {Promise<Record<string, any>>}
-     */
-    async addObligation(projectId, input) {
-      const project = requireProject(projectId);
-      const record = normalizeObligation(input);
-      store.appendRecord(project.id, "obligations", record);
-      await store.touch(project.id);
-      store.audit(project.id, {
-        actor: "agent",
-        action: "obligation/add",
-        target: record.id,
-        detail: { kind: record.kind, authorityRequired: record.authorityRequired },
-      });
-      return record;
-    },
-
-    /**
-     * @param {string} projectId
-     * @returns {Promise<any[]>}
-     */
-    async listObligations(projectId) {
-      requireProject(projectId);
-      return store.readRecords(projectId, "obligations");
-    },
-
-    /**
-     * 记录一次检查结果（M1 只落账；执行 checkers 是 M2）。
-     * @param {string} projectId
-     * @param {Record<string, any>} input
-     * @returns {Promise<Record<string, any>>}
-     */
-    async addCheck(projectId, input) {
-      const project = requireProject(projectId);
-      const verdict = String(input?.verdict ?? "");
-      if (!["pass", "fail", "unknown"].includes(verdict)) {
-        throw new CasefileInputError(
-          "invalid-input",
-          `verdict 必须是 pass | fail | unknown，收到 ${JSON.stringify(input?.verdict)}`,
-        );
-      }
-      const record = {
-        id: newId("check"),
-        obligationId: String(input?.obligationId ?? ""),
-        checker: String(input?.checker ?? "manual"),
-        checkerVersion: String(input?.checkerVersion ?? "1"),
-        verdict,
-        implementationDigest:
-          input?.implementationDigest == null ? null : String(input.implementationDigest),
-        originalDigest: input?.originalDigest == null ? null : String(input.originalDigest),
-        evidenceFetchedAt:
-          input?.evidenceFetchedAt == null ? nowIso() : String(input.evidenceFetchedAt),
-        detail: input?.detail == null ? "" : String(input.detail).slice(0, 2000),
-        at: nowIso(),
-      };
-      store.appendRecord(project.id, "checks", record);
-      await store.touch(project.id);
-      store.audit(project.id, {
-        actor: "agent",
-        action: "check/add",
-        target: record.id,
-        detail: { obligationId: record.obligationId, verdict },
-      });
-      return record;
-    },
-
-    /**
-     * @param {string} projectId
-     * @param {string} [obligationId]
-     * @returns {Promise<any[]>}
-     */
-    async listChecks(projectId, obligationId) {
-      requireProject(projectId);
-      const rows = store.readRecords(projectId, "checks");
-      return obligationId == null
-        ? rows
-        : rows.filter((item) => item.obligationId === obligationId);
-    },
-
-    /**
-     * 关闭义务的硬门（spec/03-acceptance.md §1.3）：
-     * 必须有 fresh 的 PASS 检查，且实现/原件 digest 与义务绑定的一致。
-     * @param {string} projectId
-     * @param {string} obligationId
-     * @param {{ checkId?: string, note?: string }} [input]
-     * @returns {Promise<Record<string, any>>}
-     */
-    async closeObligation(projectId, obligationId, input = {}) {
-      const project = requireProject(projectId);
-      const obligations = store.readRecords(project.id, "obligations");
-      const obligation = obligations.find((item) => item.id === obligationId);
-      if (!obligation) {
-        throw new CaseStoreError("not-found", `义务不存在：${obligationId}`);
-      }
-      if (obligation.status === "pass") return obligation;
-      const checks = store
-        .readRecords(project.id, "checks")
-        .filter((item) => item.obligationId === obligationId);
-      // 判定逻辑见 core/closure.js（纯函数，可单测）。
-      const { blockers, chosen } = evaluateObligationClosure({
-        obligation,
-        checks,
-        checkId: input.checkId,
-      });
-      if (blockers.length > 0) {
-        throw new CasefileActionError(
-          "obligationTooTall",
-          `义务 ${obligationId} 还不能关闭：${blockers.join("、")}`,
-        );
-      }
-      /** @type {any} */
-      if (!chosen) throw new CasefileActionError("obligationTooTall", "缺少可用检查");
-      /** @type {any} */
-      const next = {
-        ...obligation,
-        status: "pass",
-        checkIds: [...(obligation.checkIds ?? []), chosen.id],
-        closedBy: "agent",
-        closedAt: nowIso(),
-        note: input.note == null ? "" : String(input.note).slice(0, 2000),
-        version: Number(obligation.version ?? 1) + 1,
-      };
-      store.appendRecord(project.id, "obligations", next);
-      await store.touch(project.id);
-      store.audit(project.id, {
-        actor: "agent",
-        action: "obligation/close",
-        target: next.id,
-        detail: { checkId: chosen.id },
-      });
-      return next;
-    },
-
-    /**
-     * @param {string} projectId
-     * @param {string} obligationId
-     * @param {string} [note]
-     * @returns {Promise<Record<string, any>>}
-     */
-    async reopenObligation(projectId, obligationId, note) {
-      const project = requireProject(projectId);
-      const obligations = store.readRecords(project.id, "obligations");
-      const obligation = obligations.find((item) => item.id === obligationId);
-      if (!obligation) throw new CaseStoreError("not-found", `义务不存在：${obligationId}`);
-      /** @type {any} */
-      const next = {
-        ...obligation,
-        status: "open",
-        note: note == null ? (obligation.note ?? "") : String(note).slice(0, 2000),
-        version: Number(obligation.version ?? 1) + 1,
-      };
-      store.appendRecord(project.id, "obligations", next);
-      await store.touch(project.id);
-      store.audit(project.id, { actor: "agent", action: "obligation/reopen", target: next.id });
-      return next;
-    },
-
-    // ---------- 构建 / 验收 ----------
-
-    /**
-     * 依据最新构建 digest 重开已失效的已关闭义务。
-     * @param {string} projectId
-     * @returns {Promise<any[]>}
-     */
-    async refreshStaleness(projectId) {
-      const project = requireProject(projectId);
-      const data = store.readAll(project.id);
-      const current = latestBuild(data.builds);
-      const stale = findStaleObligations({
-        obligations: data.obligations,
-        checks: data.checks,
-        implementationDigest: current?.implementationDigest ?? null,
-        originalDigest: project.capabilityHash ?? null,
-      });
-      /** @type {any[]} */
-      const reopened = [];
-      for (const entry of stale) {
-        const obligation = data.obligations.find(
-          (/** @type {any} */ item) => item.id === entry.obligationId,
-        );
-        if (!obligation) continue;
-        const next = {
-          ...obligation,
-          status: "open",
-          note: `stale: ${entry.reasons.join(",")}`,
-          version: Number(obligation.version ?? 1) + 1,
-        };
-        store.appendRecord(project.id, "obligations", next);
-        reopened.push({ obligationId: next.id, reasons: entry.reasons });
-        store.audit(project.id, {
-          actor: "agent",
-          action: "obligation/stale",
-          target: next.id,
-          detail: { reasons: entry.reasons },
-        });
-      }
-      if (reopened.length > 0) await store.touch(project.id);
-      return reopened;
-    },
-
-    /**
      * 读审计日志（只读）。
      * @param {string} projectId
      * @returns {any[]}
@@ -937,8 +733,11 @@ export function createActions(options) {
 
   // 规格包 / 报告 / 打包 / 摄入另立模块（见 lib/spec-actions.js）：它们要调用证据/结论/未知项的
   // 写入动作，所以这里把已建好的动作作为端口传进去，避免两个模块各自实现一遍。
+  const obligations = createObligationActions({ store, requireProject });
+
   return {
     ...baseActions,
+    ...obligations,
     ...createSpecActions({
       store,
       dataRoot,
@@ -956,8 +755,8 @@ export function createActions(options) {
       requireProject,
       sessions,
       checkers,
-      closeObligation: baseActions.closeObligation,
-      refreshStaleness: baseActions.refreshStaleness,
+      closeObligation: obligations.closeObligation,
+      refreshStaleness: obligations.refreshStaleness,
       readRunData: baseActions.readRunData,
     }),
   };

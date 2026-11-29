@@ -7670,3 +7670,35 @@ pnpm verify                                                        # 全绿（�
 pnpm check:docs   # 0 错误（182 Markdown / 456 条链接锚点，新增入口可达）
 pnpm verify       # 全绿（架构检查 622 文件）
 ```
+
+## 第 189 轮（2026-11-30）
+
+**目标**：任务池 **C2** 的剩余项 —— `casefile/lib/actions.js`（966 行）再拆。
+
+### 搬的是「义务与检查」集群（200 行）
+
+`addObligation` / `listObligations` / `addCheck` / `listChecks` / `closeObligation` /
+`reopenObligation` / `refreshStaleness` 七个方法只依赖 `store` + `requireProject` + 错误类型 +
+三个纯函数（`normalizeObligation` / `evaluateObligationClosure` / `findStaleObligations`），
+**不碰 actions 的其它状态**。
+
+- 新增 `lib/obligation-actions.js`（237 行）：`createObligationActions({ store, requireProject })`；
+- `actions.js` **966 → 766 行**；casefile 现有 35 个领域模块；
+- 顺带把 autonomy 的两个端口（`closeObligation` / `refreshStaleness`）的来源从 `baseActions` 改成
+  `obligations`，依赖关系更直白。
+
+### 一个值得记的类型坑
+
+新模块返回类型一开始写成 `any`，于是 `actions.readAudit(...)` 在**测试里**变成了 `any`，
+`noImplicitAny` 连带报出 11 个「隐式 any 参数」（全在 casefile 的测试文件里，不在源码里）。
+
+> 教训：**拆模块时返回值不能用 `any` 糊过去**——它会把类型信息沿调用链抽干，而症状出现在**下游文件**，
+> 一眼看不出是这里的问题。写明具体签名（7 个方法的入参/返回）后 11 个错误全消。
+
+### 验证
+
+```bash
+node --test packages/casefile/test/*.test.js   # 326 pass
+pnpm typecheck                                  # 0 error
+pnpm verify                                     # 全绿（架构检查 623 文件）
+```

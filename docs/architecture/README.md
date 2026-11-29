@@ -67,7 +67,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 - **包之间零依赖**：包与包不许互相 import，也不许第三方运行时依赖（`ARCH001`/`ARCH002`）。
   这条不是洁癖：插件从 profile 里单独加载，跨包引用会让「只装一个插件」直接坏掉。
 
-## 2.1 各包的分层模块清单（2026-11-30 第 169 轮校准）
+## 2.1 各包的分层模块清单（2026-11-30 第 189 轮校准）
 
 这一节是给并行 agent 的「新增功能该放哪」速查表：**先找领域模块，找不到再考虑新建**。
 行数是本轮的实测值（会漂移，以代码为准）；`service.js` 只做 Remote 转发与跨领域编排；
@@ -88,12 +88,13 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 `markdown.js` · `handle.js` · `service.js` · `threads.js` · `subagent.js` · `bounded.js` · `settings.js` · `live.js` · `messages.js` · `notice.js` · `history.js` · `cost-hint.js` · `prompts.js` · `followup-queue.js` · `format.js` · `limits.js` · `badge.js` · `config.js`
 
-### casefile（34 个领域模块 / 9020 行）
+### casefile（35 个领域模块 / 9064 行）
 
 | 行数 | 模块                       | 职责                                                                                         |
 | ---- | -------------------------- | -------------------------------------------------------------------------------------------- |
 | 1076 | `tools.js`                 | tools.js：模型可调用的 12 个 casefile 工具                                                   |
-| 968  | `actions.js`               | actions.js：casefile 的全部业务动作（纯 Node，不 import 宿主包，可单测）                     |
+| 766  | `actions.js`               | actions.js：casefile 的全部业务动作（纯 Node，不 import 宿主包，可单测）                     |
+| 245  | `obligation-actions.js`    | **义务与检查**：增改、检查记录、关闭/重开闸门、陈旧刷新（原 actions.js 里 200 行）           |
 | 848  | `core/store.js`            | core/store.js：项目文件的读写、版本守卫、审计。纯 Node，可单测                               |
 | 98   | `core/records.js`          | **项目内 JSONL 记录**：文件表是唯一权威 + 同一 id 后者胜（文件仍 append-only）               |
 | 38   | `core/errors.js`           | **两种错误类型**（存储层 `CaseStoreError` / 业务层 `CasefileActionError`）的唯一定义处       |
@@ -127,11 +128,11 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 67   | `core/provenance.js`       | core/provenance.js：把"当时用的哪套工具"锚进项目                                             |
 | 39   | `tool-schema.js`           | tool-schema.js：工具输出的公共 schema 与渲染器                                               |
 
-### next-step（24 个领域模块 / 5069 行）
+### next-step（24 个领域模块 / 5071 行）
 
 `service.js` · `session-view.js` · `diagnostics.js` · `card-pipeline.js` · `reasons.js` · `prompt.js` · `report.js` · `events.js` · `generation-recovery.js` · `settings.js` · `followup.js` · `card-data.js` · `inflight.js` · `build-info.js` · `generate-status.js` · `projection.js` · `gates.js` · `scheme.js` · `generation-budget.js` · `session-records.js` · `turn-dispatch.js` · `abort-reason.js` · `write-plan.js` · `queue-gate.js`
 
-### projects（66 个领域模块 / 18856 行）
+### projects（66 个领域模块 / 18844 行）
 
 | 行数 | 模块                     | 职责                                                                                                                            |
 | ---- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -226,7 +227,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 63   | `receipts.js`        | 删除回执：每次破坏性操作落一份 JSON，供界面展示与事后核对                                     |
 | 62   | `batch.js`           | 批量动作的共享编排：条目解析与上限、逐条执行、结果汇总                                        |
 
-### session-rewind（23 个领域模块 / 7421 行）
+### session-rewind（23 个领域模块 / 7431 行）
 
 | 行数 | 模块                | 职责                                                                                                                               |
 | ---- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
