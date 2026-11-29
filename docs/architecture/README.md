@@ -276,7 +276,11 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | ARCH016 | 每个领域模块必须出现在本文件 §2.1 的模块清单里（新增/改名后同步架构地图）                                               | 过期的地图会让并行 agent 按旧结构找位置             |
 | ARCH017 | 每个 `declareRemote(类, "名")` 必须有同名方法（宿主网关只 claim 声明+实现的端点，缺方法会让整批 `/api/<plugin>/*` 404） | 这类漂移本地单测全绿、只有真机才暴露                |
 
-### 3.1 契约守卫清单（`scripts/test/*.test.js`）
+### 3.1 契约守卫清单
+
+> 守卫的**可信度分层**（结构型 / 契约型 / 文本型）与「必须做一次负向验证」的要求见
+> [plugin-conventions §7.8.1](../plugin-conventions.md#781-防回归守卫的三个可信度层级以及必须做的负向验证)。
+> （`scripts/test/*.test.js`）
 
 上表是**架构规则**（`check-architecture.mjs`，在 `pnpm check` 里跑）；下面这张表是**仓库级契约守卫**
 （`pnpm test` 里的 `scripts/test/*.test.js`）。共同点：它们防的都是「本地全绿、远端才炸」
