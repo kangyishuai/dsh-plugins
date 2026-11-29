@@ -6070,3 +6070,49 @@ pnpm verify                                      # 全绿（架构检查 596 文
   `generate`(134) 有几十个 `this` 依赖，一次搬完风险太高。本轮先把「无状态适配」摘出来，
   剩下的按「先无状态、后有状态」的顺序继续。
 - 「能力注入」比「传 ctx」更严格：它逼你把**实际用到的东西**写成参数，顺手暴露了隐藏依赖。
+
+## 第 146 轮（2026-11-29）
+
+**目标**：N3 第二步 —— 把「运行计数 + 最近一次没出卡的原因」从 service 剥进 `diagnostics.js`。
+
+### 为什么这两样放一起
+
+- `counters`（生成/展示/隐藏/跳过/失败/中止/被取代/预算升级…）与 `lastSkip`（最近一次没出卡的原因）
+  是**同一块诊断面板的两半**：分开定义会让读侧可能读到半个状态；
+- `lastSkip` 曾经由 4 个方法各写一份对象字面量，其中 3 处漏了 160 字截断——**形状复制**不会报错，
+  只让不同来源的原因长得不一样。现在只有 `setLastSkip` 一个写入点。
+
+### 改法
+
+- 新增 `diagnostics.js`（容器工厂，纯逻辑、只依赖 `abort-reason.js`）：
+  `counters` / `lastSkip` + `markSkip` / `markFailure` / `setLastSkip` / `markAbort` / `markSuperseded`；
+- service 里 `this.counters/lastSkip/mark*` 全部改为 `this.diag.*`（20 处调用点）；
+- 删掉 service 里那 5 个方法与 11 行 counters 字面量。
+
+### 四条「记录」口径的差异（现在有单测钉住）
+
+| 方法             | 计数                          | lastSkip                |
+| ---------------- | ----------------------------- | ----------------------- |
+| `markAbort`      | `aborted +1`（**不算失败**）  | `timeout/cancelled/...` |
+| `markSuperseded` | **不改任何计数**              | `superseded`            |
+| `markFailure`    | 不改计数（failed 由调用处加） | 原因原文                |
+| `markSkip`       | `skipped +1`                  | 原因原文                |
+
+### 守卫
+
+- `diagnostics.test.js`（6 条）：四条口径 + 统一截断 + 「容器只依赖纯逻辑模块」；
+- `last-skip-single-writer.test.js` 指向新归属：`diagnostics.js` 里只有一处对象写入，
+  **service 不许绕过容器直接写 lastSkip**。
+
+### 验证
+
+```bash
+node --test packages/next-step/test/*.test.js   # 307 pass（301 + 6）
+pnpm typecheck                                   # 0 error
+pnpm verify                                      # 全绿（架构检查 598 文件）
+```
+
+### 学到的 / 坑
+
+- **搬「状态 + 规则」时，把「谁能写」也一起搬**：`lastSkip` 的单一写入者原本只是注释约定，
+  现在由容器在结构上保证（外部拿不到 setter 以外的路径）。

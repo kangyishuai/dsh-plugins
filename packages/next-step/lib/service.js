@@ -32,6 +32,7 @@ import {
   REVEAL_RECORD,
   resolveVisibility,
 } from "./card-data.js";
+import { createDiagnostics } from "./diagnostics.js";
 import {
   actionEvent,
   createEventLog,
@@ -277,40 +278,10 @@ export class NextStepService extends TypertRemoteService {
     this.config = config ?? {};
     this.logger = ctx?.logger ?? console;
     this.dataRoot = resolveDataRoot(this.config);
-    /**
-     * @type {{
-     *   generated: number, hidden: number, superseded: number, failed: number, aborted: number,
-     *   skipped: number, acted: number, dismissed: number, revealed: number, impressions: number,
-     *   budgetEscalations: number,
-     * }}
-     */
-    this.counters = {
-      generated: 0,
-      // 生成成功但被档位抑制（没有显示）的回合数
-      hidden: 0,
-      // 生成跑完时这一轮已经翻过去了（用户在途时发了下一条）：候选以 shown:false 落库。
-      // 单独计数是为了让这条改动的效果可观测（旧的 aborted/cancelled 会明显下降）。
-      // 注意：这不是省 token 的改动——跑完会比中止多付输出 token。
-      superseded: 0,
-      failed: 0,
-      // 生成被中止（超时/取消）。单独计数：中止既不写会话日志、原来也不计数，
-      // 导致「卡片没出来」在诊断里完全无痕（见 abort-reason.js 的说明）。
-      aborted: 0,
-      skipped: 0,
-      acted: 0,
-      dismissed: 0,
-      revealed: 0,
-      impressions: 0,
-      // 走了「空输出 → 升级预算重试」的生成次数（每次生成最多 +1；升级后仍空再修复也只算一次）。
-      // 真机观测点：这个数字持续增长说明推理模型一直把默认预算吃光，该调大设置里的 maxTokens。
-      budgetEscalations: 0,
-    };
-    /**
-     * 最近一次「这一轮没出卡」的原因——「我觉得该出卡却没出」时，先看这里。
-     * kind: paused | queued | budget | turn-error | short-answer | model | failed | timeout | cancelled
-     * @type {{ kind: string, reason: string, at: number } | null}
-     */
-    this.lastSkip = null;
+    // 运行计数与「最近一次没出卡」的原因：定义与写入规则都在 diagnostics.js。
+    // @type {ReturnType<typeof createDiagnostics>}
+    this.diag = createDiagnostics();
+
     /**
      * 每会话在途生成的登记簿（纯逻辑，见 inflight.js）：
      * `turn/start` 只标记 superseded、不 abort，让已花的 token 变成 `shown:false` 候选。
@@ -570,7 +541,7 @@ export class NextStepService extends TypertRemoteService {
       contextChars: context.transcript.length,
     });
     if (skip !== null) {
-      if (skip.reason !== "disabled") this.markSkip(skip.reason, skip.detail);
+      if (skip.reason !== "disabled") this.diag.markSkip(skip.reason, skip.detail);
       await this.writeEvent(
         turnEvent({
           at: Date.now(),
@@ -632,8 +603,8 @@ export class NextStepService extends TypertRemoteService {
     const context = options.context ?? contextOf(session, settings);
     // 补生成（force）绕过了便宜闸，所以这里再确认一次：对话是空的就不发请求。
     if (!hasContext(context.transcript)) {
-      this.counters.skipped += 1;
-      this.markSkip("no-context", "no conversation content to base a card on");
+      this.diag.counters.skipped += 1;
+      this.diag.markSkip("no-context", "no conversation content to base a card on");
       return {
         ok: false,
         reason: "no-context",
@@ -652,7 +623,7 @@ export class NextStepService extends TypertRemoteService {
       const result = await this.generate(session, settings, controller.signal, context);
       if (controller.signal.aborted) {
         const abortKind = abortReasonOf(controller.signal.reason);
-        this.markAbort(controller.signal.reason, settings.timeoutMs);
+        this.diag.markAbort(controller.signal.reason, settings.timeoutMs);
         await this.writeErrorEvent(sid, turn, abortSkipKind(abortKind));
         return {
           ok: false,
@@ -664,7 +635,7 @@ export class NextStepService extends TypertRemoteService {
       // 注意：`turn/start` 走的是 supersede（不 abort），不会命中这里——那种情况要继续往下走，
       // 把已经算出来的候选以 `shown:false` 落库（AUD-NS-01）。
       if (!this.inflight.isCurrent(sessionId, controller)) {
-        this.markAbort(undefined, settings.timeoutMs);
+        this.diag.markAbort(undefined, settings.timeoutMs);
         await this.writeErrorEvent(sid, turn, "cancelled");
         return {
           ok: false,
@@ -675,9 +646,9 @@ export class NextStepService extends TypertRemoteService {
       if (result.ok !== true) {
         // 三种「没有可用卡片」的结局分开记，诊断面板才说得出是哪一种（docstring 见 generate）。
         if (result.failure === "ungrounded") {
-          this.counters.failed += 1;
+          this.diag.counters.failed += 1;
           const ungroundedReason = "generated card is not grounded in this conversation";
-          this.markFailure(ungroundedReason);
+          this.diag.markFailure(ungroundedReason);
           await this.writeErrorEvent(sid, turn, "ungrounded", result.detail);
           return {
             ok: false,
@@ -720,21 +691,21 @@ export class NextStepService extends TypertRemoteService {
         createdAt: Date.now(),
       };
       if (!isCardDataV2(card)) {
-        this.counters.failed += 1;
+        this.diag.counters.failed += 1;
         const invalidCardReason = "generated card failed validation";
-        this.markFailure(invalidCardReason);
+        this.diag.markFailure(invalidCardReason);
         await this.writeErrorEvent(sid, turn, "schema", invalidCardReason);
         return { ok: false, reason: "schema", detail: invalidCardReason };
       }
       appendPluginRecord(session, CARD_RECORD, card);
-      this.counters.generated += 1;
+      this.diag.counters.generated += 1;
       if (shown) {
         this.rememberPending(sessionId, turn, card.options, card.createdAt);
       } else {
-        this.counters.hidden += 1;
+        this.diag.counters.hidden += 1;
         if (plan.gate === "superseded") {
-          this.counters.superseded += 1;
-          this.markSuperseded();
+          this.diag.counters.superseded += 1;
+          this.diag.markSuperseded();
         }
       }
       await this.writeEvent(
@@ -773,7 +744,7 @@ export class NextStepService extends TypertRemoteService {
       // 既不计 failed 也不写 lastSkip，诊断里看不到——所以先单独归类。
       if (controller.signal.aborted) {
         const abortKind = abortReasonOf(controller.signal.reason);
-        this.markAbort(controller.signal.reason, settings.timeoutMs);
+        this.diag.markAbort(controller.signal.reason, settings.timeoutMs);
         await this.writeErrorEvent(sid, turn, abortSkipKind(abortKind));
         return {
           ok: false,
@@ -783,7 +754,7 @@ export class NextStepService extends TypertRemoteService {
       }
       // 宿主自己抛的错误里也可能写着超时（定时器还没触发）：同样按中止记，不记成 failed。
       if (abortReasonOf(error) === "timeout") {
-        this.markAbort(error, settings.timeoutMs);
+        this.diag.markAbort(error, settings.timeoutMs);
         await this.writeErrorEvent(sid, turn, "timeout");
         return {
           ok: false,
@@ -791,9 +762,9 @@ export class NextStepService extends TypertRemoteService {
           detail: abortReasonText("timeout", settings.timeoutMs),
         };
       }
-      this.counters.failed += 1;
+      this.diag.counters.failed += 1;
       const failureMessage = error instanceof Error ? error.message : String(error);
-      this.markFailure(failureMessage);
+      this.diag.markFailure(failureMessage);
       await this.writeErrorEvent(sid, turn, /route/u.test(failureMessage) ? "route" : "llm");
       this.warn("card generation failed", error);
       return {
@@ -805,45 +776,6 @@ export class NextStepService extends TypertRemoteService {
       clearTimeout(timer);
       this.inflight.finish(sessionId, controller);
     }
-  }
-
-  /**
-   * 记录一次「没出卡」及其原因（诊断面板显示最近一次）。
-   * @param {string} kind paused | queued | budget | turn-error | short-answer | model | failed
-   * @param {string} reason 用户可读的原因
-   */
-  markSkip(kind, reason) {
-    this.counters.skipped += 1;
-    this.setLastSkip(kind, reason);
-  }
-
-  /**
-   * 记录一次失败（不算 skip；failed 计数已经加过）。
-   * @param {string} reason
-   */
-  markFailure(reason) {
-    this.setLastSkip("failed", reason);
-  }
-
-  /**
-   * **唯一**写 `lastSkip` 的地方：状态面板与诊断都读它，四处各写一份曾经漏过 160 字截断。
-   * @param {string} kind
-   * @param {unknown} reason
-   */
-  setLastSkip(kind, reason) {
-    this.lastSkip = { kind, reason: String(reason).slice(0, 160), at: Date.now() };
-  }
-
-  /**
-   * 记录一次「生成被中止」：计入 aborted 并写 lastSkip，让诊断行显示得出来。
-   * 不碰 failed（中止不是失败，也不该把 lastError 写成中止原因）。
-   * @param {unknown} reason AbortController 的 reason（超时时是本插件的 timeout Error）
-   * @param {number} [timeoutMs]
-   */
-  markAbort(reason, timeoutMs) {
-    const kind = abortReasonOf(reason);
-    this.counters.aborted += 1;
-    this.setLastSkip(abortSkipKind(kind), abortReasonText(kind, timeoutMs));
   }
 
   /**
@@ -1003,10 +935,10 @@ export class NextStepService extends TypertRemoteService {
     const recovery = outcome.recovery;
     if (parsed.suggestion === null) {
       const detail = failureDetailOf(parsed);
-      this.counters.failed += 1;
+      this.diag.counters.failed += 1;
       const schemaFailure = `model output did not match the card schema (${detail})`;
       this.lastError = schemaFailure;
-      this.markFailure(schemaFailure);
+      this.diag.markFailure(schemaFailure);
       this.warn(
         `model output did not match the card schema: ${detail} (${failureSummaryOf(outcome)})`,
       );
@@ -1111,17 +1043,6 @@ export class NextStepService extends TypertRemoteService {
   }
 
   /**
-   * 记录一次「生成跑完时这一轮已经翻过去了」：候选以 shown:false 落库，不算失败。
-   * 不碰 skipped / aborted / failed 三个计数（它既不是跳过也不是失败）。
-   */
-  markSuperseded() {
-    this.setLastSkip(
-      "superseded",
-      "the user moved on before the card was ready; kept as a hidden candidate",
-    );
-  }
-
-  /**
    * @param {string} message
    * @param {unknown} [error]
    */
@@ -1209,7 +1130,7 @@ export class NextStepService extends TypertRemoteService {
         index,
         at: Date.now(),
       });
-      this.counters.acted += 1;
+      this.diag.counters.acted += 1;
       this.rememberPending(sessionId, turn, card.options, card.createdAt || Date.now());
       await this.writeEvent(
         actionEvent({
@@ -1251,7 +1172,7 @@ export class NextStepService extends TypertRemoteService {
       if (state === "hidden") return { ok: false, reason: "hidden" };
       if (state === "resolved") return { ok: false, reason: "stale" };
       appendPluginRecord(session, DECISION_RECORD, { turn, phase: "dismissed", at: Date.now() });
-      this.counters.dismissed += 1;
+      this.diag.counters.dismissed += 1;
       await this.writeEvent(
         actionEvent({
           at: Date.now(),
@@ -1293,7 +1214,7 @@ export class NextStepService extends TypertRemoteService {
         if (reveals.get(turn) !== true) {
           appendPluginRecord(session, REVEAL_RECORD, { turn, at: Date.now(), via });
         }
-        this.counters.revealed += 1;
+        this.diag.counters.revealed += 1;
         this.rememberPending(sessionId, turn, existing.options, Date.now());
         await this.writeEvent(
           promoteEvent({
@@ -1405,7 +1326,7 @@ export class NextStepService extends TypertRemoteService {
         if (oldest.done === true) break;
         this.impressionsSeen.delete(oldest.value);
       }
-      this.counters.impressions += 1;
+      this.diag.counters.impressions += 1;
       const visibleMs = Number(request?.visibleMs);
       const ratio = Number(request?.ratio);
       await this.writeEvent(
@@ -1509,7 +1430,7 @@ export class NextStepService extends TypertRemoteService {
           // 待追踪卡片数（会话级上限 32）：排障时能看出「有卡在等用户下一步」。
           followupPending: this.followups.size,
           lastError: this.lastError,
-          lastSkip: this.lastSkip,
+          lastSkip: this.diag.lastSkip,
           dataRoot: this.dataRoot,
           settings,
           tier: settings.cardThreshold,

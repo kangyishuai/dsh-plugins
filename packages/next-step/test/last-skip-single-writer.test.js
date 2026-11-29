@@ -12,12 +12,19 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(join(here, "..", "lib", "service.js"), "utf8");
+// lastSkip 的写入者现在在 diagnostics.js（容器），service 只读它。
+const source = readFileSync(join(here, "..", "lib", "diagnostics.js"), "utf8");
+const service = readFileSync(join(here, "..", "lib", "service.js"), "utf8");
 
-test("service.js 里只有一处给 lastSkip 写对象（构造里的 null 初始化不算）", () => {
-  // 只数「写对象字面量」的那种：`this.lastSkip = { … }`。构造函数里的 `= null` 是初始化。
-  const writers = [...source.matchAll(/this\.lastSkip = \{/gu)].length;
+test("diagnostics.js 里只有一处给 lastSkip 写对象；service 不直接写它", () => {
+  // 只数「写对象字面量」的那种：`lastSkip = { … }`（容器内的局部变量）。`= null` 是初始化。
+  const writers = [...source.matchAll(/lastSkip = \{/gu)].length;
   assert.equal(writers, 1, `lastSkip 有 ${writers} 个对象写入点，应统一走 setLastSkip()`);
+  assert.equal(
+    [...service.matchAll(/this\.diag\.lastSkip = \{/gu)].length,
+    0,
+    "service 不许绕过容器直接写 lastSkip",
+  );
 });
 
 test("setLastSkip 统一截断原因文案", () => {
