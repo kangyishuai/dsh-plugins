@@ -1268,3 +1268,38 @@ pnpm verify                                     # 全绿
 - **projects `service.js`（5494 行）**：`createThread`（137/6）、`createCoordinator`（121/6）、
   `applyPresetToSession`（117/5）、`previewDeleteProject`（84/4）是按依赖面筛出的下一批。
 - **T12**：~20 处固定 sleep。
+
+## 第 30 轮（2026-11-29）
+
+**目标**：`projects/service.js` 第八刀——**线程 / 协调者创建**。
+
+### 做了什么
+
+1. **新增 `lib/thread-provisioning.js`（324 行）**：`createThread`（建会话 + 隔离 worktree + preset +
+   F42 默认模型 + prompt 失败留痕）/ `createCoordinator`（协调者会话 + 工具挂载 + 上下文注入）/
+   `selectThreadModel`。失败语义与回滚顺序集中在一处；依赖面全部是端口
+   （取 store、数据根、等宿主就绪、会话控制器、工作区注册表、preset 应用、warmup）。
+2. `service.js` **5494 → 5248 行**：三个方法变成转调。
+3. **5 条源码守卫跟着搬家**（cwd 同源 + 「拒绝用插件数据根当会话 cwd」、createThread 的 prompt 失败留痕、
+   AUD-PROJ-24 的默认模型失败回执），新增 `provisioningRegion()` 截取器。
+4. 收紧 ARCH006 基线：service.js 5494 → 5248。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 848 pass
+pnpm verify                                     # 全绿
+```
+
+### 学到的 / 坑
+
+- **JSDoc 与函数之间不能插东西**（第四次了）：我把 `runGit` 辅助函数插在 `createThreadProvisioning` 的
+  `@param` 块与函数之间，参数类型立刻全丢（`TS7006` 一片）。这次记住了：**辅助函数放在 `@param` 之上**。
+- 抽「创建」这类流程时，守卫断言里并存两种写法（`this.dataRoot` vs `dataRoot`）——同一语义在
+  service 与模块里的拼法不同，守卫要按文件调整，不能一把替换（第 27 轮教训再次生效）。
+
+### 下一步
+
+- **projects `service.js`（5248 行）**：`applyPresetToSession`（117/5）、`previewDeleteProject`（84/4）、
+  `warmUpCoordinator`（51/5）、`maybeWakeCoordinator`（114/10）是按依赖面筛出的下一批。
+- **T12**：~20 处固定 sleep。
