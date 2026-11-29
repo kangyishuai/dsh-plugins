@@ -12,7 +12,7 @@
 //   - 所有路径从 dataRoot 派生，不写死 ~/.dsh（可在临时目录里测）。
 
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, join } from "node:path";
+import { basename, extname, join } from "node:path";
 
 import { writeJsonAtomicSync } from "../fs-atomic.js";
 import { createAuditStore } from "./audit-store.js";
@@ -21,21 +21,10 @@ import { hashBytes } from "./digest.js";
 import { CaseStoreError } from "./errors.js";
 import { CasefileInputError, ID_RE, SCHEMA_VERSION } from "./model.js";
 import { createProjectRepo } from "./projects.js";
+import { createRecords } from "./records.js";
 import { createProjectTrash } from "./trash.js";
 
 /** 存储错误：带稳定 code。 */
-/** 每个项目的 JSONL 文件表。 */
-const RECORD_FILES = /** @type {const} */ ({
-  evidence: "evidence.jsonl",
-  claims: "claims.jsonl",
-  features: "features.jsonl",
-  unknowns: "unknowns.jsonl",
-  obligations: "obligations.jsonl",
-  checks: "checks.jsonl",
-  builds: "builds.jsonl",
-  verifications: "verifications.jsonl",
-  attestations: "attestations.jsonl",
-});
 
 /** 回收站条目名：`<ISO 时间戳（: . 换成 -）>-<projectId>`。只认这个形状，别的条目保留不删。 */
 
@@ -79,6 +68,11 @@ export class CaseStore {
     /** builder 会话索引文件（数据根级，不分项目）。 */
 
     // 项目回收站（搬迁/列表/恢复/彻底删除）见 core/trash.js；这里只把能力注入进去。
+    // 项目内 JSONL 记录（证据/结论/功能/…）见 core/records.js。
+    this.records = createRecords({
+      projectDir: (/** @type {string} */ id) => this.projectDir(id),
+      logger: this.logger,
+    });
     // 项目库（建/读/改/归档 + 最近打开）见 core/projects.js。
     this.projects = createProjectRepo({
       dataRoot: this.dataRoot,
@@ -198,6 +192,38 @@ export class CaseStore {
   /** 全部项目（按 updatedAt 倒序）。 @returns {Record<string, any>[]} */
   listProjects() {
     return this.projects.listProjects();
+  }
+
+  /**
+   * 追加一行 JSONL。
+   * @param {string} projectId
+   * @param {string} name
+   * @param {Record<string, any>} record
+   */
+  appendRecord(projectId, name, record) {
+    this.records.appendRecord(projectId, /** @type {any} */ (name), record);
+  }
+
+  /**
+   * 读一个 JSONL 文件（跳过空行与坏行；同一 id 后者胜）。
+   * @param {string} projectId
+   * @param {string} name
+   * @returns {Record<string, any>[]}
+   */
+  readRecords(projectId, name) {
+    return this.records.readRecords(projectId, /** @type {any} */ (name));
+  }
+
+  /**
+   * 读一个项目的全部记录。
+   * @param {string} projectId
+   * @returns {{
+   *   evidence: any[], claims: any[], features: any[], unknowns: any[], obligations: any[],
+   *   checks: any[], builds: any[], verifications: any[], attestations: any[],
+   * }}
+   */
+  readAll(projectId) {
+    return /** @type {any} */ (this.records.readAll(projectId));
   }
 
   /** builder 会话索引文件路径（测试与排障用）。 @returns {string} */
@@ -347,67 +373,6 @@ export class CaseStore {
       this.writeJson(file, next);
       return next;
     });
-  }
-
-  /**
-   * 追加一行 JSONL。
-   * @param {string} projectId
-   * @param {keyof typeof RECORD_FILES} name
-   * @param {Record<string, any>} record
-   */
-  appendRecord(projectId, name, record) {
-    const file = join(this.projectDir(projectId), RECORD_FILES[name]);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, `${JSON.stringify(record)}\n`, { encoding: "utf8", flag: "a" });
-  }
-
-  /**
-   * 读一个 JSONL 文件（跳过空行与坏行）。
-   * 同一 id 出现多次时**后者胜**：更新 = 追加同 id 的新记录（文件保持 append-only、可 diff）。
-   * @param {string} projectId
-   * @param {keyof typeof RECORD_FILES} name
-   * @returns {Record<string, any>[]}
-   */
-  readRecords(projectId, name) {
-    const file = join(this.projectDir(projectId), RECORD_FILES[name]);
-    if (!existsSync(file)) return [];
-    /** @type {Map<string, Record<string, any>>} */
-    const byId = new Map();
-    for (const line of readFileSync(file, "utf8").split("\n")) {
-      const trimmed = line.trim();
-      if (trimmed === "") continue;
-      try {
-        const parsed = JSON.parse(trimmed);
-        if (!isRecord(parsed)) continue;
-        const key = typeof parsed.id === "string" ? parsed.id : `__anon_${byId.size}`;
-        byId.set(key, parsed);
-      } catch (error) {
-        this.logger.warn(`casefile: ${file} 有坏行已跳过：${String(error)}`);
-      }
-    }
-    return [...byId.values()];
-  }
-
-  /**
-   * 读一个项目的全部记录。
-   * @param {string} projectId
-   * @returns {{
-   *   evidence: any[], claims: any[], features: any[], unknowns: any[], obligations: any[],
-   *   checks: any[], builds: any[], verifications: any[], attestations: any[],
-   * }}
-   */
-  readAll(projectId) {
-    return {
-      evidence: this.readRecords(projectId, "evidence"),
-      claims: this.readRecords(projectId, "claims"),
-      features: this.readRecords(projectId, "features"),
-      unknowns: this.readRecords(projectId, "unknowns"),
-      obligations: this.readRecords(projectId, "obligations"),
-      checks: this.readRecords(projectId, "checks"),
-      builds: this.readRecords(projectId, "builds"),
-      verifications: this.readRecords(projectId, "verifications"),
-      attestations: this.readRecords(projectId, "attestations"),
-    };
   }
 
   /**

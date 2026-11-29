@@ -6364,3 +6364,49 @@ node --test packages/casefile/test/*.test.js   # 320 pass（318 + 2）
 pnpm typecheck                                   # 0 error
 pnpm verify                                      # 全绿（架构检查 607 文件）
 ```
+
+## 第 153 轮（2026-11-29）
+
+**目标**：C4 收官 —— 项目内 JSONL 记录拆进 `core/records.js`。
+
+### 搬的两条规则
+
+证据/结论/功能/未知项/义务/检查/构建/验证/归属这些记录全部 append-only，两条规则最容易写歪：
+
+1. **文件表是唯一权威**（`RECORD_FILES`）：名字写错就是**静默读到空数组**；
+2. **同一 id 后者胜**：更新 = 追加同 id 的新行，读时按 id 折叠（文件仍可 diff、可审计）。
+
+### 改法
+
+- 新增 `core/records.js`（97 行）：`createRecords({ projectDir, logger })` + 导出 `RECORD_FILES`；
+- store 保留 3 个一行委托（`store.appendRecord/readRecords/readAll` 有 45 处调用点）；
+- `store.js` 448 → **417 行**；casefile 34 个领域模块。
+
+### C4 收官：`core/store.js` 902 → 417 行（−485，−54%）
+
+| 步   | 抽出的模块                   | store 行数 |
+| ---- | ---------------------------- | ---------- |
+| 起点 | —                            | 902        |
+| 148  | `core/trash.js`              | 676        |
+| 149  | `core/audit-store.js`        | 645        |
+| 150  | `core/builder-sessions.js`   | 575        |
+| 151  | `core/projects.js`           | 481        |
+| 152  | `core/errors.js`（类型搬迁） | 448        |
+| 153  | `core/records.js`            | **417**    |
+
+store 现在只剩**存储原语**（路径/读/写/锁/原子写）+ `archiveArtifact` + 各门面的委托入口，
+是一个名副其实的「薄门面 + 原语」模块。**再往下拆就是过度抽象了**（原语之间共享 `withLock`/`writeJson`
+的内部细节，拆开只会把「写文件」这件事散成三处）。
+
+### 守卫
+
+`core-records.test.js`（4 条）：文件表覆盖全类型且文件名唯一、同 id 后者胜但**文件仍 append-only**
+（原文件 3 行）、缺文件空数组与坏行跳过、`readAll` 的键与文件表一一对应。
+
+### 验证
+
+```bash
+node --test packages/casefile/test/*.test.js   # 324 pass（320 + 4）
+pnpm typecheck                                   # 0 error
+pnpm verify                                      # 全绿（架构检查 609 文件）
+```
