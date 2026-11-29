@@ -54,7 +54,7 @@ import {
   checkPreapproval,
   parseRepoFromRemote,
 } from "./executor.js";
-import { applyFolderDecision, consumeOnceFolderGrant, folderAuthSummary } from "./folder-auth.js";
+import { applyFolderDecision, folderAuthSummary } from "./folder-auth.js";
 import { githubCheckResult, parseGhAuthStatus, parseGhRepoList } from "./github.js";
 import { ARTIFACTS_CONTRACT, refFromArtifactRow, summarizeArtifactRefs } from "./library.js";
 import { appendEntry, parseMemoryBlocks } from "./memory.js";
@@ -4717,11 +4717,6 @@ export class ProjectsService extends TypertRemoteService {
     return out;
   }
 
-  /** 诊断：哪些会话已挂上项目上下文（只读，供冒烟/排障）。 */
-  debugAttached() {
-    return [...this.attached.keys()];
-  }
-
   /** 只读概览：数据根、项目数、已挂上下文的会话数（给客户端首屏与冒烟用）。 */
   describe() {
     const projects = this.store ? this.store.listProjects() : [];
@@ -5398,32 +5393,6 @@ export class ProjectsService extends TypertRemoteService {
     return realtimeCiSpec();
   }
 
-  /**
-   * F21：实验性实时监听开关。**未实现**（B2 复审 P1）：不接受写入、不启动任何子进程，
-   * 只回读现状 + 说明（README/UI 同步改成 disabled，不再宣称"会建临时 webhook"）。
-   * @param {boolean} enabled
-   */
-  async setRealtimeCi(enabled) {
-    const spec = realtimeCiSpec();
-    const store = this.store;
-    if (store) {
-      store.appendAudit({
-        action: "realtime-ci/refused",
-        projectId: null,
-        requested: enabled === true,
-        reason: "not-implemented",
-      });
-      store.save();
-    }
-    return {
-      available: false,
-      implemented: false,
-      realtimeCi: false,
-      requested: enabled === true,
-      reason: "not-implemented",
-      spec,
-    };
-  }
   // —— B3：记忆碎片 / 预算 / 授权 / GitHub / 模板 / 用量 / 提及 / 重命名 ——
 
   /**
@@ -5581,22 +5550,6 @@ export class ProjectsService extends TypertRemoteService {
       hostSemantics: result.record.mode === "once" ? "allowed-once" : "project-store",
       summary: folderAuthSummary(readback?.policy, path),
     };
-  }
-
-  /**
-   * F55：消费一张一次性凭据（用掉即失效）。
-   * @param {string} projectId @param {string} path
-   */
-  consumeFolderGrant(projectId, path) {
-    const store = this.requireStore();
-    const project = store.getProject(projectId);
-    if (!project) throw new Error(`projects: unknown project ${projectId}`);
-    const result = consumeOnceFolderGrant(project.policy, path);
-    if (result.ok !== true) return { ok: false, reason: result.reason };
-    store.updateProject(projectId, { policy: result.policy });
-    store.appendAudit({ action: "folder/once-consumed", projectId, path });
-    store.save();
-    return { ok: true, path, summary: folderAuthSummary(result.policy, path) };
   }
 
   /**
@@ -7356,8 +7309,6 @@ export class ProjectsService extends TypertRemoteService {
 
 declareRemote(ProjectsService, "listProjects");
 declareRemote(ProjectsService, "getProject");
-declareRemote(ProjectsService, "listThreads");
-declareRemote(ProjectsService, "projectOfSession");
 declareRemote(ProjectsService, "createProject");
 declareRemote(ProjectsService, "updateProject");
 declareRemote(ProjectsService, "pauseProject");
@@ -7377,9 +7328,7 @@ declareRemote(ProjectsService, "setThreadUnread");
 declareRemote(ProjectsService, "uiState");
 declareRemote(ProjectsService, "setFirstRunDone");
 declareRemote(ProjectsService, "setGroupCollapsed");
-declareRemote(ProjectsService, "reconcileWakes");
 declareRemote(ProjectsService, "purgeTrash");
-declareRemote(ProjectsService, "cleanupBranches");
 declareRemote(ProjectsService, "listTrash");
 declareRemote(ProjectsService, "restoreTrash");
 declareRemote(ProjectsService, "deleteTrashEntry");
@@ -7392,8 +7341,6 @@ declareRemote(ProjectsService, "createThread");
 declareRemote(ProjectsService, "reclaimThread");
 declareRemote(ProjectsService, "progress");
 declareRemote(ProjectsService, "threadStates");
-declareRemote(ProjectsService, "threadStats");
-declareRemote(ProjectsService, "previewRoute");
 declareRemote(ProjectsService, "route");
 declareRemote(ProjectsService, "requestAction");
 declareRemote(ProjectsService, "listApprovals");
@@ -7402,8 +7349,6 @@ declareRemote(ProjectsService, "executeApproval");
 declareRemote(ProjectsService, "autoFixStep");
 declareRemote(ProjectsService, "openPr");
 declareRemote(ProjectsService, "ensureCoordinator");
-declareRemote(ProjectsService, "debugAttached");
-declareRemote(ProjectsService, "detachSession");
 declareRemote(ProjectsService, "describe");
 declareRemote(ProjectsService, "getProjectContent");
 declareRemote(ProjectsService, "appendMemory");
@@ -7418,10 +7363,7 @@ declareRemote(ProjectsService, "modelCatalog");
 declareRemote(ProjectsService, "selectThreadModel");
 // F17：Tasks 明细走 `progress()` 的行内 `tasks` 字段；单独的 threadTasks RPC 已删（零调用者）。
 declareRemote(ProjectsService, "createPr");
-declareRemote(ProjectsService, "pollPrs");
 declareRemote(ProjectsService, "prPollState");
-declareRemote(ProjectsService, "setPrPolling");
-declareRemote(ProjectsService, "setRealtimeCi");
 declareRemote(ProjectsService, "realtimeCiSpec");
 declareRemote(ProjectsService, "addMemoryFragment");
 declareRemote(ProjectsService, "listMemoryFragments");
@@ -7431,7 +7373,6 @@ declareRemote(ProjectsService, "setBudget");
 declareRemote(ProjectsService, "setNotifyPrefs");
 declareRemote(ProjectsService, "renameThread");
 declareRemote(ProjectsService, "authorizeFolder");
-declareRemote(ProjectsService, "consumeFolderGrant");
 declareRemote(ProjectsService, "githubCheck");
 declareRemote(ProjectsService, "applyProjectTemplate");
 declareRemote(ProjectsService, "usageView");
@@ -7444,7 +7385,6 @@ declareRemote(ProjectsService, "libraryView");
 declareRemote(ProjectsService, "recordArtifact");
 declareRemote(ProjectsService, "searchLibraryFiles");
 // B4 · F52 权限收窄
-declareRemote(ProjectsService, "permissionCatalog");
 declareRemote(ProjectsService, "permissionState");
 declareRemote(ProjectsService, "setProjectPreset");
 declareRemote(ProjectsService, "applyProjectPreset");
@@ -7462,6 +7402,5 @@ declareRemote(ProjectsService, "setReminderDefault");
 declareRemote(ProjectsService, "createReminder");
 declareRemote(ProjectsService, "cancelReminder");
 declareRemote(ProjectsService, "completeReminder");
-declareRemote(ProjectsService, "dueReminders");
 declareRemote(ProjectsService, "allDueReminders");
 declareRemote(ProjectsService, "ackReminder");
