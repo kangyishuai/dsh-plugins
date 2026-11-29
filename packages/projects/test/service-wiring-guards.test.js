@@ -136,6 +136,20 @@ function prFlowRegion(name) {
   return rest.slice(0, end);
 }
 
+/**
+ * 表驱动的区域断言：`must` 每项必须在区域里出现，`mustNot` 每项必须不出现。
+ *
+ * 为什么加这个：本文件有 200+ 条 `assert.match(region, /…/)`，一处清单比 N 条散落断言更容易
+ * 读、也更容易加检查（加一行即可）。**不动任何既有正则与文案**，只是把形状统一。
+ * @param {string} region
+ * @param {{ must?: Array<[RegExp, string]>, mustNot?: Array<[RegExp, string]> }} spec
+ */
+function expectRegion(region, spec) {
+  for (const [pattern, message] of spec.must ?? []) assert.match(region, pattern, message);
+  for (const [pattern, message] of spec.mustNot ?? [])
+    assert.doesNotMatch(region, pattern, message);
+}
+
 describe("PR 命令的工作目录：必须走 pickRepoRoot（不能再用 dirs[0]）", () => {
   for (const [method, source] of [
     ["prOverview", serviceSource],
@@ -257,9 +271,10 @@ describe("审查 P1 回归防线", () => {
       assert.doesNotMatch(region, /: this\.dataRoot/u, "createReminder 不能回落数据根");
     }
     for (const name of ["updateRoutine", "createRoutine"]) {
-      const region = routineRegion(name);
-      assert.match(region, /projectCwd\(project, dataRoot\)/u, `${name} 的 cwd 必须同源`);
-      assert.doesNotMatch(region, /: dataRoot/u, `${name} 不能回落数据根`);
+      expectRegion(routineRegion(name), {
+        must: [[/projectCwd\(project, dataRoot\)/u, `${name} 的 cwd 必须同源`]],
+        mustNot: [[/: dataRoot/u, `${name} 不能回落数据根`]],
+      });
     }
     assert.doesNotMatch(
       serviceSource,

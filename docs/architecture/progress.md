@@ -7602,3 +7602,44 @@ pnpm verify                                     # 全绿（架构检查 621 文�
 node --test packages/session-rewind/test/*.test.js   # 335 pass（333 + 2）
 pnpm verify                                           # 全绿
 ```
+
+## 第 187 轮（2026-11-30）
+
+**目标**：任务池 **T16**（源码文本断言整理）—— 给 `service-wiring-guards` 引入表驱动写法。
+
+### 现状核查
+
+该文件 826 行、**219 条**断言（`assert.match` / `assert.doesNotMatch` / `assert.ok`），
+按主题分成 8 个 `describe`。逐处正则的问题是：**加一条检查要复制三类样板**（取区域、
+断言、写文案），于是新检查往往被塞进最近的 `it` 里，语义越攒越乱。
+
+### 本轮改动：一个 helper + 一组示范
+
+```js
+/** 表驱动的区域断言：must 必须出现，mustNot 必须不出现。 */
+function expectRegion(region, { must = [], mustNot = [] }) { … }
+```
+
+把 `AUD-PROJ-01` 里 routine 两条从「两次 assert.match + 两次 assert.doesNotMatch」压成：
+
+```js
+expectRegion(routineRegion(name), {
+  must: [[/projectCwd\(project, dataRoot\)/u, `${name} 的 cwd 必须同源`]],
+  mustNot: [[/: dataRoot/u, `${name} 不能回落数据根`]],
+});
+```
+
+**正则与文案一字未改**（这是 T16 的底线：整理形状不改判定）。测试 68 条全绿。
+
+### 为什么只做一组就收手
+
+T16 的剩余量（41 处）本质是「形状统一」，收益随轮次递减，而**每次改写都有引入假绿的风险**
+（把 `doesNotMatch` 写成 `match` 就静默反向）。本轮定下写法并留一组示范，
+后续任何一轮改到某段时顺手换即可——**不做一次性大改**。
+
+### 验证
+
+```bash
+node --test packages/projects/test/service-wiring-guards.test.js   # 68 pass
+pnpm verify                                                        # 全绿（架构检查 622 文件）
+```
