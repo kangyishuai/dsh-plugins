@@ -3142,3 +3142,45 @@ pnpm verify                                      # 全绿（架构检查 547 文
 - **「大函数抽不出去」时，先抽它里面的重复**：`generateCardFor` 整体不值得抽，但它调用的一组 `mark*`
   里藏着 4 份同形记录——这才是不抽也能拿到的收益。
 - 又一次踩到 ARCH015（插代码时把上一段 JSDoc 与它的声明分开了）。修法同前：**按行号把孤儿注释搬回原位**。
+
+## 第 75 轮（2026-11-29）
+
+**目标**：T3（宿主 boot 引导）的第一刀 —— 先切**纯解析**那部分。
+
+### 先看清 T3 的真面目：不是「8 份同样的 boot」，而是 7 份**语义不同**的 boot
+
+逐份读了一遍启动段：`waitForBoot` 的**失败判定各不相同**——advisor/index 看 `/error:/` 并抛错、
+casefile 看 `/did not activate|^error:/m` 且**不抛**（返回 port 0）、next-step/session-delete/session-rewind
+数 `did not activate` 的条数写进 `activationFailures`、artifacts 只在 `SMOKE_DEBUG` 时才提前返回。
+这些脚本**在 CI 里跑不到**（需要真实桌面宿主），所以「合并失败语义」属于**改了就没人能验证**的改动，不做。
+
+### 但里面有一段是真正重复的：启动地址正则，10 份拷贝、两种写法
+
+```
+/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([\w-]+)/u        ← 5 份
+/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([A-Za-z0-9_-]+)/u  ← 5 份（同一字符集，只是写法不同）
+```
+
+宿主换日志格式或 token 字符集时，漏改一处就是「某个插件的冒烟永远卡在等启动」，而且没人会发现。
+
+**新增 `scripts/lib/host-boot.mjs`**（46 行，纯函数）：
+`BOOT_URL_PATTERN` / `parseBootUrl(text)`（port 归一成数字、非法返回 null）/ `bootUrlOf(port, token)`。
+10 个脚本改为调用它，**各自的失败策略一行未动**。
+
+**新增 `scripts/test/host-boot.test.js`（3 条）**：解析真实日志行、正逆运算一致、
+**除 host-boot.mjs 外 scripts/ 不许再出现这条正则**（负向：旧写法一出现就红）。
+
+### 验证
+
+```bash
+node --test scripts/test/host-boot.test.js      # 3 pass
+node scripts/check-smoke-browser-scripts.mjs    # 8 PASS / 0 FAIL（生成的浏览器脚本仍合规）
+pnpm verify                                      # 全绿（架构检查 549 文件）
+```
+
+### 学到的 / 坑
+
+- **「看起来重复」的代码里，要先分清哪些字节真的相同**：整套 boot 流程差异很大（失败语义、抛不抛、
+  要不要 `activationFailures`），但**地址正则**是逐字重复的。切这一块既安全又真省事。
+- 顺手又一次撞上 ARCH006：加一行 import 就让 `smoke-projects.mjs` 超基线 1 行。
+  这次的做法是**在别处折掉两行注释**（而不是放宽基线），基线反而收紧到 6476。
