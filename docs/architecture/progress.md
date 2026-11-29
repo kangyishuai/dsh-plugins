@@ -2447,3 +2447,40 @@ pnpm verify                           # 全绿（架构检查 536 文件）
 - **T3/T6**：宿主 boot 引导（8 份 ~1,156 行）、workspace seed。
 - **T16 余下**：`service-wiring-guards`（41 处）等逐处正则。
 - **B-6 / B-1~B-5**：等产品决策。
+
+## 第 58 轮（2026-11-29）
+
+**目标**：T6 —— 种工作区的 5 份手写 `workspace.json` 收成一个函数。
+
+### 做了什么
+
+1. **新增 `seedTestWorkspace(input)`**（`scripts/lib/workspace-register.mjs`）：在临时 DSH_HOME 里种
+   「只有一个工作区」的 `workspace.json`。它决定两件事：
+   - **默认工作区必须指向本次临时目录**（否则冒烟会往用户真实工作区里写东西）；
+   - `unit` 尽量沿用用户真实 profile 的版本 —— 宿主升级 workspace 存储格式时，写死 version
+     会让冒烟在旧/新宿主上表现不一致。
+2. **5 个脚本迁移**（advisor / btw / index / next-step / projects）：各自 32–43 行的内联 JSON
+   拼装 → 一次 `seedTestWorkspace({ home, workspaceId, workspacePath, workspaceTitle, realHome })`。
+   `smoke-projects` 基线自动收紧（6500 → 6477）。
+3. **新增机器约束**：冒烟脚本不许再出现 `storages", "workspace.json"` 字样（必须用 helper）。
+
+### 验证
+
+```bash
+node --test scripts/test/*.test.js   # 203+8 pass
+pnpm verify                           # 全绿（架构检查 536 文件）
+```
+
+### 学到 / 坑
+
+- 迁移这类「内联 JSON 拼装」时，**变量在块内还是块外**是唯一的真风险点
+  （`smoke-projects` 的 `workspaceId` 在块外、`btw` 的 workspace 变量叫 `workspace` 而不是 `workspaceDir`）。
+  逐个对照变量名再替换，比一次正则批量替换安全；替换后 `node --check` + `pnpm typecheck` 能兜住大部分。
+- 缩进会因为「整段替换 + 统一加前缀缩进」而翻倍，`pnpm format` 会修——但**先格式化再判断 diff**，
+  否则会误以为改错了。
+
+### 下一步
+
+- **T3**：宿主 boot 引导（8 份 ~1,156 行）—— 工具链最后的大块，风险最高，需要单独几轮。
+- **T16 余下**：`service-wiring-guards`（41 处）等逐处正则。
+- **B-6 / B-1~B-5**：等产品决策。
