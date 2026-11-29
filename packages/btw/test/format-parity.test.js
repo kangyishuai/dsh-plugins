@@ -21,7 +21,7 @@ function clientFormatters() {
   const endMarker = "    }\n\n    // ---- 输入 / 回执的纯逻辑";
   const end = clientSource.indexOf(endMarker);
   assert.ok(start >= 0 && end > start, "client.js 里找不到自适应格式化段");
-  const snippet = clientSource.slice(start, end) + "  }\n";
+  const snippet = `${clientSource.slice(start, end)}  }\n`;
   /** @type {{ formatTokens?: (value: unknown) => string, formatDuration?: (value: unknown) => string }} */
   const sandbox = {};
   vm.createContext(sandbox);
