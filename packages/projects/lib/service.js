@@ -52,6 +52,7 @@ import {
   allowedMergeMethodsFromRepo,
   assessMergePr,
   checkPreapproval,
+  DANGER_KEYS,
   parseRepoFromRemote,
 } from "./executor.js";
 import { applyFolderDecision, folderAuthSummary } from "./folder-auth.js";
@@ -1699,14 +1700,10 @@ export class ProjectsService extends TypertRemoteService {
     // 安全面变更必须留痕：危险开关、自治等级、路由规则都直接影响"插件能替你做什么"
     const afterDanger = project?.policy?.danger ?? {};
     const beforeDanger = before?.policy?.danger ?? {};
-    const switched = [
-      "forcePushOwnBranch",
-      "pushProtectedBranch",
-      "autoMerge",
-      "trashAuto",
-      "purgeAfterRetention",
-      "editProfile",
-    ].filter((key) => (beforeDanger[key] === true) !== (afterDanger[key] === true));
+    // 键表归 lib/executor.js（DANGER_KEYS）；这里只关心「值真的变了」的那几个。
+    const switched = DANGER_KEYS.filter(
+      (key) => (beforeDanger[key] === true) !== (afterDanger[key] === true),
+    );
     const autonomyChanged =
       String(before?.policy?.autonomy ?? "") !== String(project?.policy?.autonomy ?? "");
     const routingChanged =

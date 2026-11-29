@@ -20,6 +20,20 @@ export const DANGER_ACTIONS = Object.freeze([
 ]);
 
 /**
+ * 策略里的六个危险开关（`policy.danger.<key>`）——**唯一权威**。
+ * client 半与 service 的审计面此前各手抄一份（client 是 classic script 不能 import），
+ * 用 `test/danger-keys.test.js` 做 parity；宿主侧一律从这里取，不许再写字面量数组。
+ */
+export const DANGER_KEYS = Object.freeze([
+  "forcePushOwnBranch",
+  "pushProtectedBranch",
+  "autoMerge",
+  "trashAuto",
+  "purgeAfterRetention",
+  "editProfile",
+]);
+
+/**
  * 动作 → 危险开关键（spec §7.5 的六个键）。
  * 执行器问的是「action」，策略里存的是「switch」，两者**必须显式映射**——
  * 否则会出现「打开开关也永远被拒」这种静默失效（真机上就是这么踩到的）。
