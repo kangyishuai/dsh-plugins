@@ -2830,3 +2830,41 @@ pnpm verify                                           # 全绿（架构检查 54
 - **T3**：宿主 boot 引导（8 份 ~1,156 行）。
 - **W2 / W6**：rewind 的 preview/execute 合流、会话投影单一入口。
 - **P7 / B-3**：`ProjectDetail` 7,234 行组件化（绑定 client 拆分决策）。
+
+## 第 67 轮（2026-11-29）
+
+**目标**：C-6 —— **本地日键**升级为跨包规范副本（第三个被机器锁定的概念）。
+
+### 为什么值得锁
+
+「一天」的业务口径是**本地时区**的自然日，不是 UTC 日。这个差别在 UTC+8 下每天 0–8 点会显形：
+用 `toISOString().slice(0,10)` 做日桶，当地凌晨的花费/用量会被算到前一天，「每日限额」早上八点才重置。
+两个包各自实现过一遍（advisor `day.js` 的 `dayKey`、projects `store.js` 的 `localDateKey`），
+语义相同、签名不同——正是会分叉的那类。
+
+### 做了什么
+
+1. **`cross-cutting.md` 新增 `local-date-key` 规格**：不变量（输出恰好 `YYYY-MM-DD`、取自本地时区、
+   明确禁止 `toISOString()`、UTC 旧键另写只读函数）+ 逐字节代码块。
+2. 两处副本换成该块并统一命名 **`localDateKey`**（advisor 内 `dayKey` 全部改名为 `localDateKey`；
+   数据格式里的 `dayKey` **字段名**保持不变，字段名是存储契约）。
+3. **ARCH008 扩了一条「发现式」检查**：`canonicalTargets` 原本是硬编码文件清单，新概念必须改检查器
+   才会被锁——这轮加了一个 `discoveredConcepts` 路径：**扫描所有包内带同名标记的副本并逐个比对文档**。
+   这样新概念只要「文档有块 + 文件有标记」就自动受锁，不需要再改检查器。
+4. 负向验证：分别破坏 advisor / projects 的副本，ARCH008 都立刻点名对应文件。
+
+### 验证
+
+```bash
+node scripts/check-architecture.mjs                  # 543 文件，0 error
+node --test scripts/test/check-architecture.test.js  # 20 pass
+node --test packages/advisor/test/*.test.js          # 260 pass
+node --test packages/projects/test/*.test.js         # 854 pass
+pnpm verify                                          # 全绿
+```
+
+### 学到的 / 坑
+
+- **「文档里写了规范」不等于「机器在管它」**：我先把块加进文档、把两处副本改好，ARCH008 却**照样通过**——
+  因为目标清单是硬编码的。这条差点让我误报「已锁定」。**加规范之后必须做一次负向验证**。
+- 发现式检查要容忍「文档还没这个概念」的最小仓库（fixture），否则既有单测会被新概念带红。

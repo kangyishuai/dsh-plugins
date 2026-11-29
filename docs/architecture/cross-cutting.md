@@ -233,12 +233,47 @@ export function writeJsonAtomicSync(file, value, options = {}) {
 **不要**经过 `resolveDataRoot`：数据根可被用户改到别处，而宿主配置永远在它自己的目录下。
 这类读取必须容错（文件不存在 = 没有该配置，不是错误）。
 
+## local-date-key：本地日键
+
+「一天」的业务口径是**本地时区**的自然日，不是 UTC 日。这个区别在 UTC+8 下每天 0–8 点会显形：
+用 `toISOString().slice(0, 10)`（UTC）做日桶，当地凌晨的花费/用量会被算到前一天，
+「每日限额」在早上八点才重置。
+
+不变量：
+
+- 输出**恰好** `YYYY-MM-DD`（月/日补零），取自本地时区的年/月/日。
+- **不要**用 `toISOString()` 或其切片：那是 UTC。历史数据里已有 UTC 桶键的地方，
+  另写一个「只用于读旧数据」的 `utcDateKey`，并在注释里写明它不参与新写入。
+- 输入可传 `Date` 或时间戳；不传则取当前时间。非法输入由调用方决定怎么兜底
+  （本函数不抛，`new Date(NaN)` 会得到 `NaN-NaN-NaN`，需要健壮性的调用方自己校验）。
+
+副本位置：`packages/advisor/lib/day.js`、`packages/projects/lib/store.js`。
+
+<!-- canonical:start local-date-key -->
+
+```js
+/**
+ * 本地时区的 `YYYY-MM-DD` 日键（**唯一权威**：日桶、日限、周起点都按本地日算）。
+ * 不要用 `toISOString().slice(0, 10)`——那是 UTC，UTC+8 下每天 0–8 点会被算到前一天。
+ * @param {Date | number} [value]
+ * @returns {string}
+ */
+export function localDateKey(value = Date.now()) {
+  const date = value instanceof Date ? value : new Date(value);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+```
+
+<!-- canonical:end local-date-key -->
+
 ## 待规范化（已知缺口）
 
 2026-11-29 审计的结论（三个包 + rewind 的 trash/audit/原子写逐项对比）：
 
 - **值得锁的原语**（纯函数、无状态，逐字节副本安全）：原子写（已完成，见上）、
-  审计记录字段规格、设置 schema 与迁移、进程内写串行化。
+  本地日键（已完成，见上）、审计记录字段规格、设置 schema 与迁移、进程内写串行化。
 - **不值得锁的状态机**：trash 的「回收单位 / 身份键 / 恢复目标 / 崩溃模型 / 保留策略」在三个包里
   语义确实不同（会话目录 vs 工件目录 vs 文件集合；journal+refs vs 无 vs manifest+rescue；
   无保留策略 vs 无 vs 20 op / 30 天 / 1 GiB）。统一状态机会过拟合，且与 ARCH001（包隔离）冲突。

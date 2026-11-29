@@ -497,6 +497,12 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
         posix.join("packages", plugin, "lib", "fs-atomic.js"),
       ),
     });
+    /**
+     * 需要「发现式」检查的概念：不是每个包都有副本，硬编码文件清单会让 fixture 里的
+     * 最小仓库误报。做法是**扫描所有包内文件**里带同名标记的副本并逐个比对文档
+     * （副本被删不会报错，但留在仓库里的副本一旦漂移立刻红——这是本轮能接受的口径）。
+     */
+    const discoveredConcepts = ["local-date-key"];
     for (const [id, files] of Object.entries(canonicalTargets)) {
       const expected = canonicalFromDoc(doc, id);
       if (expected === null) {
@@ -516,6 +522,28 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
             "ARCH008",
             `${rel} 缺少 canonical:${id} 标记块（从 ${conceptsRel} 原样复制，标记也要带上）`,
           );
+          continue;
+        }
+        if (normalizeBlock(block) !== normalizeBlock(expected)) {
+          report(
+            "error",
+            "ARCH008",
+            `${rel} 的 canonical:${id} 副本与 ${conceptsRel} 不一致（先改文档，再同步所有副本）`,
+          );
+        }
+      }
+    }
+    for (const id of discoveredConcepts) {
+      const expected = canonicalFromDoc(doc, id);
+      // 文档里没这个概念就跳过：fixture 用的最小仓库只写了 data-root / atomic-write。
+      if (expected === null) continue;
+      const startMarker = `// >>> canonical:start ${id}`;
+      for (const [rel, text] of sources) {
+        if (!rel.startsWith("packages/") || !rel.endsWith(".js")) continue;
+        if (!text.includes(startMarker)) continue;
+        const block = canonicalFromFile(text, id);
+        if (block === null) {
+          report("error", "ARCH008", `${rel} 的 canonical:${id} 标记不完整`);
           continue;
         }
         if (normalizeBlock(block) !== normalizeBlock(expected)) {
