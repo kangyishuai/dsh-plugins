@@ -14,10 +14,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
 
 /** 还没迁移的副本（只许从这里删，不许新增）。 */
-const PENDING = new Set([
-  // 最后一份：它的结构与其他不同（没有 installGlobals 段，直接内联设全局），下一轮手工迁移。
-  "next-step/test/client-card-shortcut.test.js",
-]);
+const PENDING = new Set([]);
 
 test("除白名单外，测试里不许再自带迷你 hooks 运行时", () => {
   /** @type {string[]} */

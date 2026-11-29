@@ -279,6 +279,9 @@ export function installBrowserGlobals(overrides = {}) {
       setTimeout,
       clearTimeout,
       location: { search: "" },
+      getComputedStyle() {
+        return null;
+      },
       localStorage,
       ...overrides,
     },
