@@ -2192,3 +2192,44 @@ pnpm verify                                      # 全绿
 
 - **N2 剩半**：6 套词表 + 24 处字面量的 host 侧收口（本轮只守住了「映射不漏」）。
 - **T16 / T3 / T5 / T6**：工具链与源码文本断言的剩余部分。
+
+## 第 52 轮（2026-11-29）
+
+**目标**：N2 剩半 —— 把 next-step 的 **reason 词表**立成唯一权威，并发现 ARCH016 的一个漏洞。
+
+### 做了什么
+
+1. **新增 `packages/next-step/lib/reasons.js`**：三组**语义不同、不能合并**的词表 ——
+   - `SKIP_REASONS`（8 条）：判过了，结论是「不出卡」，界面原样展示；
+   - `NO_CONSIDER_REASONS`（2 条）：压根没判（子代理回合 / 没有回合），不构成结论；
+   - `FAILURE_REASONS`（13 条）：想出卡但生成失败，客户端必须翻译成人话。
+2. **新增 `test/reasons.test.js`（5 条）**：gates.js 只能发 SKIP、turn-dispatch.js 只能发
+   NO_CONSIDER、service.js 只能发 FAILURE；SKIP 与 NO_CONSIDER 必须互斥；三组内部不重复。
+   负向验证：把 gates 的 `queued` 改成 `user-queued`，测试立刻报「词表外的跳过原因」。
+3. **`reason-mapping.test.js` 改用权威词表**（不再自己扫字面量）：词表的合法性由 reasons.test 守，
+   映射测试只负责「有映射 + 键真实存在」，两层职责不再重叠。
+
+### 顺带修掉 ARCH016 的一个漏洞
+
+加完 `reasons.js` 后 ARCH016 **没有报**——因为它的「基础设施排除表」里**按文件名**排除了
+`reasons.js`（session-rewind 那份确实是词表基础设施）。结果是：**任何包里的同名文件都被静默放过**。
+
+修法：排除表收窄到真正的跨包规范副本与入口（`client.js` / `index.js` / `fs-atomic.js` / `paths.js`），
+`errors.js` / `reasons.js` / `workspace-path.js` 这类「在某个包是基础设施、在另一个包是领域模块」的
+文件不再一刀切。补进地图 4 个模块（next-step `reasons.js`、session-delete `errors.js`、
+session-rewind `reasons.js` 与 `workspace-path.js`）。
+
+**这条漏洞的意义**：按文件名的排除规则会随「另一个包恰好有同名文件」而失效——
+**排除规则要按「这个概念在这个包里是什么」来定，不能按名字定。**
+
+### 验证
+
+```bash
+node --test packages/next-step/test/*.test.js   # 292 pass
+pnpm verify                                      # 全绿（架构检查 532 文件，ARCH016 收窄后 0 error）
+```
+
+### 下一步
+
+- **T16 / T3 / T5 / T6**：源码文本断言、scripts 宿主引导共享。
+- **B-6 / B-1~B-5**：等产品决策。

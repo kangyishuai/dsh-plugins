@@ -323,15 +323,10 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
     const readmePath = "docs/architecture/README.md";
     const readme = existsSync(join(root, readmePath)) ? readText(root, readmePath) : null;
     if (readme !== null) {
-      const infraModules = new Set([
-        "client.js",
-        "index.js",
-        "fs-atomic.js",
-        "paths.js",
-        "errors.js",
-        "reasons.js",
-        "workspace-path.js",
-      ]);
+      // 只排除**跨包规范副本**与入口/client：`errors.js` / `reasons.js` / `workspace-path.js`
+      // 这类文件在不同包里可能是真领域模块（next-step 的 reasons 是词表、session-delete 的 errors
+      // 是错误原语），按文件名一刀切会漏掉该列的东西。
+      const infraModules = new Set(["client.js", "index.js", "fs-atomic.js", "paths.js"]);
       for (const plugin of plugins) {
         const libDir = join(root, "packages", plugin, "lib");
         if (!existsSync(libDir)) continue;
