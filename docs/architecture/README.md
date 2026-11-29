@@ -131,6 +131,8 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 114  | `template.js`            | 一键建项目模板（规格 §7.7.6）：决定"要写哪些文件、写什么"，写盘由 service 做                         |
 | 325  | `thread-provisioning.js` | **线程 / 协调者创建**：把「建会话 + 隔离 worktree + 应用 preset + 挂上下文」收成两个入口             |
 | 302  | `thread.js`              | 建「隔离线程」：先建 worktree，再建会话（cwd 建后不可变，顺序不能反），最后落归属记录                |
+| 314  | `spec-actions.js`        | **规格包 / 报告 / 打包 / 外部报告摄入**：产物长什么样、写到哪、脱敏在哪一步                          |
+| 21   | `core/errors.js`         | 案卷业务错误类型（带稳定 code），跨模块共用同一个类                                                  |
 | 88   | `tool-handlers.js`       | 工具动作表：41 条纯转发生成 + 9 条会话语义/改名（tools.js 用到的名字必须齐全，有契约测试）           |
 | 304  | `tools.js`               | 协调器工具篮子：定义与执行映射                                                                       |
 | 97   | `trash.js`               | 删除项目的安全逻辑：回收站路径、影响面汇总、可恢复性判定。纯函数、零 I/O                             |

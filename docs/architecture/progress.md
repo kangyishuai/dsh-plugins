@@ -1700,3 +1700,51 @@ pnpm verify                                            # 全绿
 - **client 半其它类别**：重复 `data-*` 锚点拼法 / i18n 兜底 / 样式常量（先扫描分类再决定）。
 - **审计剩余**：C2 的 Remote 声明对照测试、N1 的 6 个 eligibility 模块合并（需先确认顺序约束）。
 - **casefile `actions.js`（1981 行）**：按领域拆分成模块（最大剩余 host 文件）。
+
+## 第 41 轮（2026-11-29）
+
+**目标**：`casefile/actions.js`（1981 行，最大的剩余 host 文件）第一刀 —— **规格包 / 报告 / 打包 / 摄入**。
+
+### 选组依据（先量化再动手）
+
+按「闭包依赖数」评估三个候选域：
+
+| 候选组                                    | 规模   | 闭包依赖                                            | 结论                 |
+| ----------------------------------------- | ------ | --------------------------------------------------- | -------------------- |
+| 规格包/报告/打包/摄入                     | 279 行 | `store` / `dataRoot` / `requireProject`（3）        | **抽**               |
+| 回收站（archive/drop/list/restore/purge） | 172 行 | 5                                                   | 下一轮               |
+| 自主/构建/循环（9 个方法）                | 549 行 | `store`/`requireProject`/`sessions`/`checkers` 等 6 | 依赖面太大，单独一轮 |
+
+### 做了什么
+
+1. **新增 `lib/spec-actions.js`（332 行）**：`createSpecActions({ store, dataRoot, requireProject, addEvidence, addClaim, addUnknown })`
+   —— 摄入时要写证据/结论/未知项，所以这三条作为端口传入（而不是让两个模块各写一遍）。
+2. **`CasefileActionError` 搬到 `lib/core/errors.js`**：类型必须只有一份，否则两个模块各自 `extends Error`
+   会让 `instanceof` 失效。测试的 import 同步更新。
+3. `actions.js` **1981 → 1695 行**；末尾的 `return {…}` 改成 `baseActions` + 合并 spec 动作。
+4. **新增两个模块进架构地图**（ARCH016 当场要求）；`scripts/smoke-next-step.mjs` 降到 2000 行，
+   从基线里删掉这条（ARCH006 的「降下来就删」）。
+
+### 验证
+
+```bash
+node --test packages/casefile/test/*.test.js   # 303 pass
+pnpm verify                                     # 全绿
+```
+
+### 学到的 / 坑
+
+- **多行 import 与 JSDoc 的「插入点」是这一轮的主要风险**：三次踩到 ——
+  ① 按「最后一个 import 行」插入切开了多行 import；② `return {` 的查找命中了内层 helper 的
+  `return`，把合并块插到了错误位置（整文件结构坏掉，只能回滚重做）；③ 删除类定义时留下孤儿 JSDoc，
+  ARCH015 立刻报出。**结论：脚本改结构前先用 `node --check` 与 ARCH 检查做小步验证**，
+  且插入点用「从文件末尾 rfind」而不是「首次出现」。
+- **TS 的 `Record<string, F>` 返回类型会毁掉调用方的类型推断**：给 `createActions` 加索引签名后，
+  测试里 `actions.listEvidence().find((item) => …)` 全变成 implicit any。正确做法是**给新模块的方法
+  写显式的逐方法返回类型**，合并后的类型仍然逐个可见。
+
+### 下一步
+
+- **casefile 回收站组**（172 行，5 依赖）。
+- **casefile 自主/构建/循环组**（549 行）——需要先看清 `sessions`/`checkers` 的注入形态。
+- **client 半其它类别扫描**。
