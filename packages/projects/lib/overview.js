@@ -11,6 +11,7 @@
 // 已知坑（docs/runtime/0.2.2-rc.3.md §4）：turn/start 先于 user/message，所以
 // 「这一轮是否失败」只能在 turn/end 收尾，不能在 turn/start 清理。
 
+import { messageText } from "./message-text.js";
 import { toolSummaryOf } from "./observability.js";
 
 /** 面板上的六态（排序与分组都用它）。 */
@@ -218,20 +219,6 @@ export function todoSummary(data) {
 }
 
 /**
- * assistant 消息纯文本（副标题兜底用）。
- * @param {any} message
- * @returns {string}
- */
-function assistantText(message) {
-  const content = Array.isArray(message?.content) ? message.content : [];
-  const parts = [];
-  for (const block of content) {
-    if (block && block.type === "text" && typeof block.text === "string") parts.push(block.text);
-  }
-  return parts.join("\n").trim();
-}
-
-/**
  * 取一句话当副标题：按句号/换行切第一句，去掉 markdown 记号，最长 80 字符。
  * 没有文本就返回空串（UI 留空，不编）。
  * @param {string} value
@@ -294,7 +281,7 @@ export function reduce(view, event) {
     case "assistant/message": {
       // 副标题：tool/call 优先；还没有工具调用时用 assistant 第一句兜底
       if (next.subtitle === "") {
-        const sentence = firstSentence(assistantText(event?.data?.message));
+        const sentence = firstSentence(messageText(event?.data?.message));
         if (sentence !== "") next = { ...next, subtitle: sentence };
       }
       break;
@@ -432,7 +419,7 @@ export function compactEvent(event) {
     }
     case "assistant/message": {
       // 只有「还没有副标题」时才当兜底；存第一句已经够回放出同样的副标题。
-      const sentence = firstSentence(assistantText(event?.data?.message));
+      const sentence = firstSentence(messageText(event?.data?.message));
       if (sentence === "") return null;
       return { ...stamp, data: { message: { content: [{ type: "text", text: sentence }] } } };
     }

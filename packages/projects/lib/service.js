@@ -14,9 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-
 import { Remote, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
-
 import { withApprovalImpact } from "./approval-view.js";
 import { artifactRefFromToolResult } from "./artifact-ref.js";
 import { registerProjectContext } from "./attach.js";
@@ -48,6 +46,7 @@ import { createLibraryView } from "./library-view.js";
 import { INSTRUCTIONS_FILE, instructionsPath } from "./memory-layout.js";
 import { addFragment, forgetMemoryItem, listFragments, readFragment } from "./memory-store.js";
 import { buildMentionItems } from "./mentions.js";
+import { messageText } from "./message-text.js";
 import { checkCatalogChoice, modelUnavailableMessage } from "./model-choice.js";
 import { normalizeNotifyPatch } from "./notify.js";
 import {
@@ -179,20 +178,6 @@ async function runGit(args, cwd) {
  */
 async function runGh(args, cwd) {
   return runCommand("gh", args, { cwd });
-}
-
-/**
- * 取一条消息里的纯文本（用于唤醒信封的 report）。
- * @param {any} message
- * @returns {string}
- */
-function extractText(message) {
-  const content = Array.isArray(message?.content) ? message.content : [];
-  const parts = [];
-  for (const block of content) {
-    if (block && block.type === "text" && typeof block.text === "string") parts.push(block.text);
-  }
-  return parts.join("\n").trim();
 }
 
 /**
@@ -643,10 +628,10 @@ export class ProjectsService extends TypertRemoteService {
       const coordinatorProject = this.store.projectOfCoordinatorSession?.(sessionId);
       if (coordinatorProject) {
         if (String(event?.type ?? "") === "assistant/message") {
-          const text = extractText(event?.data?.message);
+          const text = messageText(event?.data?.message);
           if (text !== "") this.recordCoordinatorMessage(coordinatorProject.id, "assistant", text);
         } else if (String(event?.type ?? "") === "user/message") {
-          const text = extractText(event?.data?.message);
+          const text = messageText(event?.data?.message);
           if (text !== "") this.recordCoordinatorMessage(coordinatorProject.id, "user", text);
         }
         return;
@@ -684,7 +669,7 @@ export class ProjectsService extends TypertRemoteService {
           const pending = this.pendingArtifactCalls.get(sessionId);
           if (pending && callId !== "" && pending.has(callId)) {
             pending.delete(callId);
-            const ref = artifactRefFromToolResult(extractText(event?.data?.message), {
+            const ref = artifactRefFromToolResult(messageText(event?.data?.message), {
               sessionId,
               toolCallId: callId,
               // 记录"什么时候产出的"：catalog 行没有这个时间，UI 的"时间未知"就是漏了它
@@ -746,7 +731,7 @@ export class ProjectsService extends TypertRemoteService {
         this.liveSummaryCache = { at: 0, summaries: new Map() };
       }
       if (String(event?.type) === "assistant/message") {
-        const text = extractText(event?.data?.message);
+        const text = messageText(event?.data?.message);
         if (text !== "") {
           this.lastMessages.set(sessionId, text);
           trimSessionTracked(this.lastMessages);

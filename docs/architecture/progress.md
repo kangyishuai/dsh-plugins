@@ -6969,3 +6969,36 @@ pnpm verify                           # 全绿（next-step 307 / session-rewind 
 - **「同体函数」不等于「该合并」**：5 组里只有 1 组是真正同一语义（同一个宿主事实）。
   另外 4 组看着像，实则输入形状或语义不同——这正是 §5 反复强调的口径。
 - 规范副本的成本全在**首次登记**（文档块 + 标记）；之后由 ARCH008 发现式检查自动维护。
+
+## 第 169 轮（2026-11-30）
+
+**目标**：上一轮扫描留下的最后一组「跨文件同体函数」——`projects` 内部的 `assistantText` / `extractText`。
+
+### 同包内合并（比跨包自由）
+
+```
+overview.js:  function assistantText(message) { …8 行… }
+service.js:   function extractText(message)  { …字节相同… }
+```
+
+两处都编码**同一个宿主事实**（消息形状 `{ content: [{ type: "text", text }] }`）。同包内合并没有
+ARCH001（包隔离）的顾虑，也不值得为它单开一个跨包概念——直接抽 `lib/message-text.js`
+（`messageText()`），两处改调用。
+
+### 顺带修掉两处 ARCH015
+
+搬走函数后**它的 JSDoc 留在原地成了孤立注释**（overview.js 与 service.js 各一处）——ARCH015 立刻报
+「堆叠 JSDoc」。这已经是本批拆分里第 6 次踩到：**搬函数时,它的文档必须一起搬**。
+
+### 守卫
+
+`test/message-text.test.js`（3 条）：只取 text 块且 trim、坏形状不抛、**包内不许再出现
+`assistantText` / `extractText` 的同体副本**（防回流）。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 865 pass（862 + 3）
+pnpm typecheck                                  # 0 error
+pnpm verify                                     # 全绿（架构检查 618 文件）
+```

@@ -132,6 +132,8 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 ### P · projects（51 个 lib 文件 / ~51k 行，全仓最大）
 
 | P11 | 项目内容四方法外移（第 166 轮）：`getProjectContent`/`setProjectInstructions`/`appendMemory`/`listAudit` → `project-content.js`（126 行），service 4,616 → 4,564 行 | 已完成 |
+| P12 | 包内同体函数合并（第 169 轮）：`overview.assistantText` 与 `service.extractText` → `message-text.js` 的 `messageText()`；守卫禁止两份副本回流 | 已完成 |
+
 
 
 | P10 | `store.js` 拆元数据模型层（第 163 轮）：纯函数 → `projects-model.js`，store 1,762 → 1,198 行；对外导出面不变 | 已完成 |
