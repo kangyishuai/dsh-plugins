@@ -2287,3 +2287,37 @@ session-delete 2 / session-rewind 2）。这不是「加大 sleep」，而是**�
 - **T16 余下**：`service-wiring-guards`（41 处）、`autoresolve`、`coordinator-wiring` 的逐处正则。
 - **T3/T5/T6**：scripts 宿主引导共享。
 - **B-6 / B-1~B-5**：等产品决策。
+
+## 第 54 轮（2026-11-29）
+
+**目标**：D6 —— session-delete `service.js` 的 **17 份 try/catch 样板**收成一个包装。
+
+### 做了什么
+
+1. **新增 `asRemote(run)`**：一次业务调用 + 「异常一律翻译成 RemoteError」。
+   宿主只认 `RemoteError`——普通 `Error` 会被网关吞成 `internal`，界面看不到 code；
+   而这份样板原来在 17 个方法里各写一遍，**漏写一份就让那个端点的错误变成不可诊断的 500**。
+2. 17 处全部换成 `return asRemote(() => …)`；`service.js` **476 → 453 行**，
+   `rethrow(error)` 从 17 处降到 3 处（定义 1 + 包装 1 + 注释 1）。
+3. **新增 `test/service-boilerplate.test.js`**：禁止再出现「try 里只有 return await、catch 里只有
+   rethrow」的样板，并要求 `asRemote` 使用面 ≥15 处（防止有人回去手写）。负向验证通过。
+   匹配前**剥掉注释**——`asRemote` 的文档里就写着这个样板，不剥会永远假红。
+
+### 一次代价不小的失误
+
+负向验证后我用 `git checkout -- packages/session-delete/lib/service.js` 想撤销临时改动，
+但那份文件里有**未提交的重构**——整个 asRemote 改动被一起回滚了（`asRemote` 计数归零）。
+只能重做一遍。**教训：撤销临时验证要用「精确反向改动」，不要用 checkout 覆盖有未提交改动的文件。**
+
+### 验证
+
+```bash
+node --test packages/session-delete/test/*.test.js   # 161 pass
+pnpm verify                                           # 全绿（架构检查 534 文件）
+```
+
+### 下一步
+
+- **D6 剩半**：artifacts 的 4 个破坏性方法各写一遍 try/finally 审计。
+- **T3/T5/T6**：scripts 宿主引导共享。
+- **B-6 / B-1~B-5**：等产品决策。
