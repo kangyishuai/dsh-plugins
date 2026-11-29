@@ -9,9 +9,6 @@
 //
 // 属于「不认识就保留」：只处理本插件自己记录的 `scheduleId`，不扫描宿主里别的条目。
 
-/** 项目状态 → 宿主条目应有的处置。 */
-export const SCHEDULE_ACTIONS = Object.freeze(["pause", "resume", "delete", "none"]);
-
 /**
  * 暂停/恢复宿主条目时的 **SchedulePatch**（shipped contract，别凭想象写）。
  *

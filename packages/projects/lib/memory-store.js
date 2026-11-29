@@ -29,9 +29,6 @@ import {
 } from "./memory.js";
 import { fragmentDir, memoryIndexPath } from "./memory-layout.js";
 
-/** 允许的 forget kind（未知值一律拒绝，不静默当成 entry）。 */
-export const FORGET_KINDS = Object.freeze(["fragment", "entry"]);
-
 /** 稳定块 id 的形状（memory.js 的 stableBlockId 是 8 位十六进制）。 */
 const BLOCK_ID_PATTERN = /^[0-9a-f]{8}$/u;
 

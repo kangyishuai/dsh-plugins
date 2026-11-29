@@ -19,16 +19,6 @@ export const ROUTINE_FREQUENCIES = Object.freeze([
   "monthly",
 ]);
 
-/** 频率的中文标签（UI 与审计共用；英文走 locale）。 */
-export const FREQUENCY_LABELS = Object.freeze({
-  manual: "手动",
-  hourly: "每小时",
-  daily: "每天",
-  weekdays: "工作日（周一至周五）",
-  weekly: "每周",
-  monthly: "每月",
-});
-
 /** 一次投递 = 一次模型调用的成本提示（F36 强制在 UI 上写明）。 */
 export const ROUTINE_COST_HINT =
   "每次到点投递都会跑一次模型（= 一次模型调用，会花 token）；新建会话的两次投递至少间隔 60 秒。";
