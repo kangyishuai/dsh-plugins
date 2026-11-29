@@ -7114,3 +7114,37 @@ pnpm verify                           # 全绿
 node --test scripts/test/*.test.js   # 270 pass（含加固后的 ci-covers-verify）
 pnpm verify                          # 全绿（架构检查 619 文件）
 ```
+
+## 第 173 轮（2026-11-30）
+
+**目标**：守卫负向验证抽查（第二批）—— 继续验证「文本型守卫」是否会假绿。
+
+### 抽查 4 条（各做一次真实违例 → 跑测 → 复原）
+
+| 守卫                    | 违例                                                                                | 结果                         |
+| ----------------------- | ----------------------------------------------------------------------------------- | ---------------------------- |
+| `docs-anchors`          | 在 `docs/testing/advisor.md` 里写一个 client 不存在的 `data-advisor-does-not-exist` | ✅ 红                        |
+| `docs-module-inventory` | 在 README §2.1 的 advisor 点号清单里塞 `does-not-exist.js`                          | ✅ 红（第 2 次才试对，见下） |
+| `locale-keys-used`      | 在 `packages/advisor/locale/zh.json` 加一个无人引用的 `unused.probeKey`             | ✅ 红                        |
+| `readme-verified-badge` | 把 README 徽章里的 `0.2.2--rc.5` 改成 `0.2.1--rc.5`                                 | ✅ 红（第 2 次才试对）       |
+
+**4/4 都是好的**，与上一轮（4 条里 1 条有洞）形成对照。
+
+### 两个「第一发空枪」的教训（比结论本身更有用）
+
+1. **B）第一发没打中**：我以为 advisor 小节是**表格**，脚本按表格插入 → `StopIteration`，
+   测试自然绿。实际 advisor 是「点号分隔的一行清单」。**负向验证必须先确认目标文件的真实格式**，
+   否则「绿」可能只是「没改动」。
+2. **D）第一发也没打中**：我按 `verified on DSH 0.2.x` 的**文字**去改，而徽章里是
+   `verified%20on%20DSH-0.2.2--rc.5` 的 **URL 编码**形式 → 正则没匹配，文件未变。
+   改成精确替换 URL 片段后立刻红。
+
+> 通用检查动作：**先断言「插入/替换真的发生了」**（`assert old in s`），再跑守卫。
+> 这两次都是靠脚本里的 `assert` 报错才发现的。
+
+### 验证
+
+```bash
+pnpm verify   # 全绿（架构检查 619 文件）
+git status    # 干净（所有违例都已复原）
+```
