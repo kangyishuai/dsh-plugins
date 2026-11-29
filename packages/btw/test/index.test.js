@@ -1283,3 +1283,20 @@ test("formatDuration: ms/s/m/h 自适应", () => {
   assert.equal(formatDuration(5_400_000), "1.5h");
   assert.equal(formatDuration(-1000), "0ms");
 });
+
+test("saveSettings: 并发保存不同字段不会互相吞掉（读-改-写串行）", async () => {
+  const root = await mkdtemp(join(tmpdir(), "dsh-btw-settings-race-"));
+  try {
+    await Promise.all([
+      saveSettings(root, { historyLimit: 33 }),
+      saveSettings(root, { echoAnswer: true }),
+      saveSettings(root, { boundedContext: true }),
+    ]);
+    const saved = await loadSettings(root);
+    assert.equal(saved.historyLimit, 33, "第一个写者的字段被后写的吞掉了");
+    assert.equal(saved.echoAnswer, true);
+    assert.equal(saved.boundedContext, true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

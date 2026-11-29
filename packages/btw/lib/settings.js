@@ -6,7 +6,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { writeJsonAtomic } from "./fs-atomic.js";
+import { serializeByPath, writeJsonAtomic } from "./fs-atomic.js";
 import { LIMITS } from "./limits.js";
 
 /** 设置文件名（位于 <dataRoot>/btw/ 下）。 */
@@ -145,8 +145,12 @@ export async function readHistoryLimit(dataRoot) {
  * @returns {Promise<{ schemaVersion: number, allowedTools: string[], historyLimit: number, echoAnswer: boolean, boundedContext: boolean }>}
  */
 export async function saveSettings(dataRoot, patch) {
-  const current = await loadSettings(dataRoot);
-  const merged = sanitizeSettings({ ...current, ...(patch ?? {}) });
-  await writeJsonAtomic(settingsPath(dataRoot), merged);
-  return merged;
+  const file = settingsPath(dataRoot);
+  // 读-改-写整段串行：两个面板同时保存时，后写的不能把先写的字段吞掉。
+  return serializeByPath(file, async () => {
+    const current = await loadSettings(dataRoot);
+    const merged = sanitizeSettings({ ...current, ...(patch ?? {}) });
+    await writeJsonAtomic(file, merged);
+    return merged;
+  });
 }
