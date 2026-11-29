@@ -7430,3 +7430,41 @@ node --test packages/projects/test/*.test.js   # 865 pass
 node scripts/check-architecture.mjs            # 通过（基线 18580）
 pnpm verify                                    # 全绿
 ```
+
+## 第 182 轮（2026-11-30）
+
+**目标**：把「等价删减」的做法推广到 **`session-rewind/lib/client.js`**（6,417 行，第二大 client 半）。
+
+### 本轮删减：`EMPTY_ASYNC_STATUS`
+
+扫描发现 13 处逐字相同的三行「异步数据空状态」：
+
+```js
+loading: false,
+errorKey: null,
+errorParams: null,
+```
+
+它们的语义完全一致（**没在加载、没有错误**），后面各点再补自己的字段
+（`list: []` / `data: null` / `errorPaths: []` / `entries: …` / `list: normalizeRescues(value)`）：
+
+- 抽成 `EMPTY_ASYNC_STATUS` 后 13 处改为 `...EMPTY_ASYNC_STATUS,`；
+- **6,417 → 6,394 行（−23）**；基线同步收紧（6416 → 6394）。
+
+### 与 `projects/client.js` 六轮的对照
+
+| 包                       | 做法                           | 收益                        |
+| ------------------------ | ------------------------------ | --------------------------- |
+| `projects`（6 轮）       | 样式组合常量 + 调用样板 helper | 18,765 → 18,580（**−185**） |
+| `session-rewind`（本轮） | 状态对象空值常量               | 6,417 → 6,394（**−23**）    |
+
+`session-rewind` 的 client 半重复更少（重复块以「状态对象」为主，且每个状态的字段组合不同），
+可挖空间有限——**这与它是较新的包一致**。
+
+### 验证
+
+```bash
+node --test packages/session-rewind/test/*.test.js   # 333 pass
+node scripts/check-architecture.mjs                  # 通过（基线 6394）
+pnpm verify                                          # 全绿
+```
