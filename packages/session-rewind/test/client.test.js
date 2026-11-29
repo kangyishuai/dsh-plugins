@@ -3000,8 +3000,8 @@ describe("cold-start visibility (USIM-U3-01)", () => {
     const harness = applyHarness(data);
     harness.api.seedCuts("s1");
     await flush();
-    // 第一次失败（宿主还没 resume 完），此时还没成功。
-    assert.equal(harness.calls.filter((/** @type {any} */ call) => call.name === "cuts").length, 1);
+    // 不能断言「恰好一次」：并行跑测试时 `await flush()` 期间 300ms 退避可能已到，第二次也发出了。
+    assert.ok(harness.calls.some((/** @type {any} */ call) => call.name === "cuts"));
     // 等退避重试（300ms 起步）。用轮询而不是固定 sleep：`pnpm -r` 并行跑测试时定时器可能被
     // 拖后，固定 700ms 会偶发假红（2026-11-29 实测）。
     const deadline = Date.now() + 5000;
