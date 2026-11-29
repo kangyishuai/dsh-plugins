@@ -7817,3 +7817,44 @@ node --test scripts/test/audit-numbers-freshness.test.js   # pass（负向验证
 node --test scripts/test/guards-inventory.test.js           # 守卫已登记
 pnpm verify                                                 # 全绿（架构检查 625 文件）
 ```
+
+## 第 193 轮（2026-11-30）
+
+**目标**：`R` 系列收尾 —— 核实「文件内分层」到底做了没有，并修掉**基线松动**这个真实漏洞。
+
+### 一、核实：分层标注的真实状态
+
+| 文件                           | 行数   | 段标记数 | 判断               |
+| ------------------------------ | ------ | -------- | ------------------ |
+| `session-rewind/client.js`     | 6,394  | 25       | ✅ 已分层          |
+| `advisor/client.js`            | 5,267  | 17       | ✅                 |
+| `btw/client.js`                | 2,623  | 11       | ✅                 |
+| `next-step/client.js`          | 2,692  | 10       | ✅                 |
+| `casefile/client.js`           | 2,191  | 6        | ✅（偏少但可跳读） |
+| **`projects/client.js`**       | 18,580 | **2**    | ❌ 未分层          |
+| **`session-delete/client.js`** | 3,443  | **0**    | ❌ 未分层          |
+
+但这两个都**做不了**：基线 = 实际行数（刚收紧过），补标注要 +10~20 行，会直接破 ARCH006。
+已把这条阻塞原因写进 §2 的 R-1 行——**「拆不动」和「标注不了」是两件事，之前只写了前者**。
+
+### 二、抓到一个真实漏洞：**基线会松**
+
+`ARCH006` 只挡「变大」。于是「文件变小了但基线没同步」会积累**未使用的额度**：
+
+| 文件                  | 基线  | 实际  | 余量      |
+| --------------------- | ----- | ----- | --------- |
+| `projects/service.js` | 4,617 | 4,545 | **72 行** |
+| `smoke-projects.mjs`  | 6,476 | 6,466 | 10 行     |
+
+72 行的额度意味着：下一次有人往该文件加 50 行，ARCH006 不会红，而棘轮「只能变小」的实际意义已被破坏。
+
+处置：两处基线收紧到实测值 + 新守卫 `baseline-tightness.test.js`（余量 > 25 行即红，
+负向验证：把 `projects/service.js` 放回 4,617 → 立刻红）。
+
+### 验证
+
+```bash
+node --test scripts/test/baseline-tightness.test.js   # pass（负向验证过）
+node scripts/check-architecture.mjs                   # 通过（两处基线已收紧）
+pnpm verify                                           # 全绿（架构检查 625 文件）
+```
