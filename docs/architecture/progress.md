@@ -3060,3 +3060,49 @@ pnpm verify                                    # 全绿（架构检查 546 文�
 - **P8 续**：casefile / next-step / projects / session-delete / session-rewind 的同名清理（约 150 个）。
 - **T3**：宿主 boot 引导（8 份 ~1,156 行）。
 - **N3**：next-step `generateCardFor`+`generate` 抽 card-pipeline。
+
+## 第 73 轮（2026-11-29）
+
+**目标**：P8 续 —— 把「只在本文件用」的导出面收窄到余量。
+
+### 做了什么
+
+用脚本按统一口径处理 casefile / next-step / session-delete / session-rewind / projects：
+
+> **去 export 的条件**：同包其它 lib 文件、本包测试、`scripts/`、`templates/`、`docs/` 全都不出现该标识符；
+> 且不是规范副本块（`fs-atomic.js` / `paths.js` / `day.js` 的 local-date-key）里的符号。
+
+| 包             | 去 export | 顺手删掉的死代码                                         |
+| -------------- | --------- | -------------------------------------------------------- |
+| casefile       | 18        | —                                                        |
+| next-step      | 12        | —                                                        |
+| session-delete | 10        | —                                                        |
+| session-rewind | 10        | —                                                        |
+| projects       | 48        | `ARTIFACT_KINDS`（去掉 export 后才暴露：它从来没人用过） |
+
+**全仓口径变化**：导出符号 **1,065** 个、「全仓零引用」**0** 个、
+「只在本文件用」从 **202 → 30**（剩余的 30 个是 `SETTINGS_FILE` / `BUDGET_FILE` / `LEDGER_FILE` /
+`ADVISOR_SYSTEM_PROMPT` 这类被脚本或文档按名字引用的常量，属真实公开面）。
+
+### 一个意外的发现
+
+`projects/lib/library.js` 的 `ARTIFACT_KINDS` **去掉 export 后立刻变成「未使用变量」**——
+说明它此前唯一的「用途」就是被导出。这就是收窄导出面的额外收益：**它能把死代码照出来**。
+（TS 的 `noUnusedLocals` 对导出的符号不生效，所以这类死代码在 `export` 掩护下可以活很久。）
+
+### 验证
+
+```bash
+node --test packages/casefile/test/*.test.js         # 303 pass
+node --test packages/next-step/test/*.test.js        # 295 pass
+node --test packages/projects/test/*.test.js         # 854 pass
+node --test packages/session-delete/test/*.test.js   # 161 pass
+node --test packages/session-rewind/test/*.test.js   # 324 pass
+pnpm verify                                           # 全绿（架构检查 546 文件）
+```
+
+### 下一步
+
+- **T3**：宿主 boot 引导（8 份 ~1,156 行）。
+- **N3**：next-step `generateCardFor`+`generate` 抽 card-pipeline。
+- **P8 收尾**：剩余 30 个导出逐个判定「是真公开面还是漏网的死代码」。
