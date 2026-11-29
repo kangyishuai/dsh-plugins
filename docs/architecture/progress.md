@@ -3439,3 +3439,42 @@ pnpm verify                                # 全绿（架构检查 553 文件）
 
 - **同一个模式会在不同包里复发**：advisor 第 59 轮修过的「插件目录名三处写死」，btw 这里又来了一遍
   （两处）。这类问题值得做成**每包一条通用契约**，而不是发现一处修一处。
+
+## 第 82 轮（2026-11-29）
+
+**目标**：C-6 收尾 —— 目录布局单源推广到 artifacts，并把判定变成**全仓通用契约**。
+
+### 复核：其实只剩一个包没做
+
+逐包扫「把自己目录名当路径片段手拼」的地方（`join(..., "<dir>")`）：
+artifacts 4 处（`store.js` 里实际是 2 个名字：`artifacts/` 与 `artifacts-trash/`），
+其余命中多为误报（`"session-rewind/files-conflict"` 是错误码、不是路径）。
+
+**处理**：
+1. `artifacts/lib/paths.js` 增加 `PLUGIN_DIR`、`artifactsDir()`、`artifactsTrashDir()` ——
+   文件头本来就写着「其余函数是本包自己的目录布局」，这两个名字正该住这里；
+2. `store.js` 改为调用助手，不再手拼。
+
+### 新增全仓通用契约（比逐包修更重要）
+
+`scripts/test/data-layout-single-source.test.js`：
+把每个包 `paths.js` 里出现过的目录名当成**该包的布局词表**（`join(..., "x")` 的字面量 +
+`PLUGIN_DIR` 的值 + `` `${PLUGIN_DIR}<后缀>` `` 派生），然后检查**其它 host 文件**有没有手拼同一个名字。
+
+负向验证踩了一个坑：第一版词表只认 `join(..., "x")` 的字面量，而 artifacts 的 `paths.js`
+写的是 `join(dataRoot, PLUGIN_DIR)` —— 词表为空，测试直接跳过（**假绿**）。
+补上「`PLUGIN_DIR` 的值 + 派生后缀」后，负向验证才真的能红。
+
+### 验证
+
+```bash
+node --test scripts/test/data-layout-single-source.test.js   # 1 pass（负向验证过）
+node --test packages/artifacts/test/*.test.js                # 105 pass
+pnpm verify                                                   # 全绿（架构检查 554 文件）
+```
+
+### 学到的 / 坑
+
+- **守卫的「词表为空」会变成假绿**：测试在词表为空时应当**失败**而不是跳过——
+  否则重构后就再也守不住（这次正是靠负向验证发现）。
+- 通用契约比逐包修更有价值：advisor / btw 是「发现一处修一处」，这条契约把整类问题一次收口。
