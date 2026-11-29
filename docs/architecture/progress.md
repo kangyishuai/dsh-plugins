@@ -7205,3 +7205,49 @@ git status    # 干净（违例全部复原）
 pnpm check:docs   # 0 错误（171 Markdown / 451 链接锚点，新锚点可达）
 pnpm verify       # 全绿
 ```
+
+## 第 176 轮（2026-11-30）
+
+**目标**：`projects/lib/client.js`（18,765 行，**棘轮最紧**的文件）—— 找**等价删减**。
+
+### 先确认「没有死代码可删」
+
+| 扫描                                     | 结果                                                |
+| ---------------------------------------- | --------------------------------------------------- |
+| 定义后零引用（`const`/`function`/`let`） | 0                                                   |
+| 重复 `style={{…}}` 片段                  | 0                                                   |
+| 重复 3 行块（≥3 次）                     | 45 处 —— 但绝大多数是**不同类型的样式组合**（见下） |
+
+这与第 91 / 115 轮的结论一致（当时扫过：0 重复函数体 / 0 重复样式键 / 0 未用 i18n 键）。
+
+### 找到并实施的等价删减：`oneLineEllipsis`
+
+精确统计后发现一种**逐字相同**的四行样式组合出现 **9 次**：
+
+```js
+minWidth: 0,
+overflow: "hidden",
+textOverflow: "ellipsis",
+whiteSpace: "nowrap",
+```
+
+抽成一份 `var oneLineEllipsis = { … }`，9 处改为 `...oneLineEllipsis,`（属性、顺序都不变）：
+
+- **18,765 → 18,747 行（−18）**；基线同步收紧（`architecture-baseline.json` 的 18765 → 18747）；
+- 注意**只替换完全一致的那 9 处**：另有 6 处少了 `whiteSpace`、7 处少了 `minWidth`——
+  替它们会把样式语义改掉（一种会允许换行、另一种放宽最小宽度）。
+
+### 两个操作细节
+
+1. 替换脚本**把常量自身的 4 行也替换了**（变成了 `...oneLineEllipsis` 自引用）——`node --check` 立刻报错，
+   手工还原。教训：全局替换前先把「新插入的行」排除掉，或插入后**再插一次**；
+2. 改 `architecture-baseline.json` 时 `JSON.stringify` 把 `legacy.unusedRemotes` 的单行数组重排成多行，
+   产生 8 行无意义 diff → 手工改回，只留 1 行真实变化。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 865 pass
+node scripts/check-architecture.mjs            # 通过（基线已收紧）
+pnpm verify                                    # 全绿
+```

@@ -2001,6 +2001,15 @@ window.__ModuleLoader__.load({
       return "noop";
     }
 
+    // 单行省略：`minWidth: 0` + overflow/textOverflow/whiteSpace 四行在渲染点重复出现，
+    // 抽成一份并保持同样的属性（顺序也一致，避免 diff 噪音）。见 ADR 0026 的「等价删减」。
+    var oneLineEllipsis = {
+      minWidth: 0,
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+      whiteSpace: "nowrap",
+    };
+
     var styles = {
       // —— B2：协调者区 / thread chip / 展开面板 ——
       // Claude 的左列是"对话"，不是卡片：协调者区不铺边框/底色
@@ -2235,27 +2244,18 @@ window.__ModuleLoader__.load({
       },
       name: {
         fontWeight: 500,
-        minWidth: 0,
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
+        ...oneLineEllipsis,
       },
       goal: {
         color: T.dim,
         fontSize: "12px",
-        minWidth: 0,
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
+        ...oneLineEllipsis,
       },
       meta: {
         // 小字用 secondary（faint 在浅色下约 3.2:1，达不到可读标准）
         color: T.dim,
         fontSize: "12.5px",
-        minWidth: 0,
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
+        ...oneLineEllipsis,
       },
       dirBadge: {
         display: "inline-flex",
@@ -2690,18 +2690,12 @@ window.__ModuleLoader__.load({
       rowTitle: {
         fontWeight: 500,
         fontSize: "15px",
-        minWidth: 0,
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
+        ...oneLineEllipsis,
       },
       rowSub: {
         color: T.dim,
         fontSize: "13.5px",
-        minWidth: 0,
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
+        ...oneLineEllipsis,
       },
       rowRight: {
         display: "inline-flex",
@@ -10543,10 +10537,7 @@ window.__ModuleLoader__.load({
                   "span",
                   {
                     style: {
-                      minWidth: 0,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
+                      ...oneLineEllipsis,
                     },
                   },
                   project.name,
@@ -10584,10 +10575,7 @@ window.__ModuleLoader__.load({
                         "span",
                         {
                           style: {
-                            minWidth: 0,
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
+                            ...oneLineEllipsis,
                           },
                         },
                         String(candidate.name),
@@ -11284,10 +11272,7 @@ window.__ModuleLoader__.load({
                             "span",
                             {
                               style: {
-                                minWidth: 0,
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                                whiteSpace: "nowrap",
+                                ...oneLineEllipsis,
                                 fontSize: "12.5px",
                               },
                             },
@@ -16519,10 +16504,7 @@ window.__ModuleLoader__.load({
               {
                 style: {
                   color: T.dim,
-                  minWidth: 0,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
+                  ...oneLineEllipsis,
                 },
                 title: String(describe.dataRoot ?? ""),
                 "data-projects-settings-root": "",
