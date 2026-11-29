@@ -1934,11 +1934,6 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 浮层 z-index 分档（AUD-projects-ui-18）：以前 40/60/61/70/80/90 散落在各组件里，
-     * 产物查看器(40) 会被 popover(70) 盖住。统一从这里取档，别再写裸数字。
-     * panel < sticky < notice < popover < viewer < drawer < modal < toast。
-     */
-    /**
      * 设置分节「已保存」短暂态保留时长（ms）。生产 2500；单测通过
      * `__test.settingsSaveTiming.resetMs` 改短（[plugin-conventions §7.2.6]）。
      */
@@ -2814,10 +2809,6 @@ window.__ModuleLoader__.load({
     };
 
     /**
-     * 图标节点：宿主的 Icon* 跟随主题 icon set；取不到就用一行字形兜底（不引 SVG 资源）。
-     * @param {string} kind @param {string} fallback @param {number} [size]
-     */
-    /**
      * 当前宿主配色（light/dark）：宿主把"外观"落成 `color-scheme`，读它比 matchMedia 可靠。
      * 每秒轮询一次（设置里切换外观时无需刷新页面）。
      * @returns {"light"|"dark"}
@@ -3468,12 +3459,6 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /**
-     * 新建项目模态。
-     * **始终挂载、关闭时 display:none**：桌面只读回归会查 `[data-projects-create-input]`
-     * 是否存在（它不点开模态），卸载会让那条断言变成假失败（锚点语义保留）。
-     * @param {any} props
-     */
     /**
      * 首启引导（F63/U21）：一次性说明「项目现在是一段对话」+ 4 条 bullet。
      * 排在宿主自己的「预览版说明」之后：宿主对话框关掉、面板渲染出来后才可能走到这里；
@@ -5201,11 +5186,6 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 项目详情：线程 / 记忆 / 审计三个页签（conventions §7.3：页签 ≤3）。
-     * 只读；写操作留给后续里程碑。
-     * @param {{api: any, t: any, project: any, onBack: () => void, onDeleted?: () => void, onChanged?: () => void, onToast?: (message: string) => void, onEditDetails?: (project: any) => void}} props
-     */
-    /**
      * 面板级回收站（只在"一个项目都没有"时出现）。
      * 为什么需要它：回收站原先只挂在项目详情页里，删掉最后一个项目后就再也进不去详情页，
      * 恢复入口自锁——这是 0.6.0 验收时发现的死锁。这里给一条不依赖项目的出路。
@@ -5387,9 +5367,6 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /**
-     * @param {{api: any, t: any, project: any, onBack: () => void, onDeleted?: () => void, onChanged?: () => void, onToast?: (message: string) => void, onEditDetails?: (project: any) => void}} props
-     */
     /** B5：字节数的紧凑写法（计量行用；不引入依赖）。 @param {unknown} value */
     function formatBytes(value) {
       var bytes = Number(value);
@@ -15517,8 +15494,8 @@ window.__ModuleLoader__.load({
     /**
      * 设置分节：诊断 + 数据根。
      * @param {{api: any, t: any}} props
+     * 六个危险开关的键（与 lib/store.js 的 DEFAULT_DANGER 一致）。
      */
-    /** 六个危险开关的键（与 lib/store.js 的 DEFAULT_DANGER 一致）。 */
     var DANGER_KEYS = [
       "forcePushOwnBranch",
       "pushProtectedBranch",
@@ -15855,10 +15832,6 @@ window.__ModuleLoader__.load({
           draft: { ...(prev.draft || {}), [key]: value },
         }));
       };
-      /**
-       * 显式保存预算：无改动时按钮 disabled（§7.2.5）；结果统一进状态行（§7.2.6），
-       * 失败保留草稿与原因，可重试。
-       */
       /**
        * 保存某项目的预算 patch。projectId 显式传入；成功时恢复既有「预算已保存：{summary}」
        * 回执（`data-projects-settings-b3-result`，smoke-projects 有断言），同时更新统一状态行。

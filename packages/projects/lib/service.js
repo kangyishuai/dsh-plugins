@@ -347,9 +347,8 @@ export class ProjectsService extends TypertRemoteService {
     this.coordinatorMessages = new Map();
     /**
      * F21 PR/CI 轮询状态（默认轮询：只对「有开放 PR 的项目」；应用关闭即停）。
-     * @type {{ timer: any, running: boolean, lastAt: number, lastResult: any, failures: number, inFlight: boolean }}
+     * @type {{ timer: any, running: boolean, lastAt: number, lastResult: any, failures: number, inFlight: boolean, lastFailure: string }}
      */
-    /** @type {any} */
     this.prPoll = {
       timer: null,
       running: false,
