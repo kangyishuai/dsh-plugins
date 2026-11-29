@@ -20,7 +20,6 @@
 // package.json 的 dependencies —— `pnpm check` 会拦（AGENTS.md 硬性约定 3）。
 
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { BlockAssembler, createUserMessage } from "@deepseek-ai/dsh-llm";
 import { appendPluginRecord, pluginRecordOf } from "@deepseek-ai/dsh-session";
 import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
@@ -37,11 +36,11 @@ import {
   actionEvent,
   createEventLog,
   errorEvent,
-  eventsDirOf,
   eventsPathOf,
   followupEvent,
   impressionEvent,
   promoteEvent,
+  readAllEventsText,
   sidOf,
   turnEvent,
 } from "./events.js";
@@ -1419,17 +1418,9 @@ export class NextStepService extends TypertRemoteService {
   async report(request) {
     try {
       const log = await this.eventLog();
-      const dir = eventsDirOf(this.dataRoot);
-      /** @type {string[]} */
-      const chunks = [];
-      for (const file of [eventsPathOf(this.dataRoot), join(dir, "events.jsonl.1")]) {
-        try {
-          chunks.push(await readFile(file, "utf8"));
-        } catch (_error) {
-          /* 文件不存在是正常情况 */
-        }
-      }
-      const parsed = parseEvents(chunks.join("\n"));
+      // 读取顺序与滚动文件名都是 events.js 的知识（见 readAllEventsText），这里不再自己拼路径。
+      const text = await readAllEventsText(this.dataRoot, { readFile });
+      const parsed = parseEvents(text);
       const relevant = parsed.events.filter(
         (event) => event.scheme === SCHEME || event.scheme === undefined,
       );

@@ -46,6 +46,39 @@ export function eventsPathOf(home) {
 }
 
 /**
+ * 上一次滚动的历史事件文件（`events.jsonl.1`）。
+ *
+ * 滚动由本模块负责（见 `createEventLog`），所以**路径也只能由本模块拼**——
+ * 调用方自己 `join(dir, "events.jsonl.1")` 会在改名规则变化时静默读不到历史。
+ * @param {string} home 数据根
+ * @returns {string}
+ */
+export function eventsRolledPathOf(home) {
+  return `${eventsPathOf(home)}.1`;
+}
+
+/**
+ * 读取「当前事件文件 + 滚动历史」的完整文本（缺失的文件按空串跳过）。
+ *
+ * `report()` 需要跨滚动边界统计，这段读取顺序是滚动语义的一部分，因此收在这里。
+ * @param {string} home 数据根
+ * @param {{ readFile: (path: string, encoding: "utf8") => Promise<string> }} io 读取端口（测试可注入）
+ * @returns {Promise<string>}
+ */
+export async function readAllEventsText(home, io) {
+  /** @type {string[]} */
+  const chunks = [];
+  for (const file of [eventsRolledPathOf(home), eventsPathOf(home)]) {
+    try {
+      chunks.push(await io.readFile(file, "utf8"));
+    } catch {
+      /* 文件不存在是正常情况（首次运行 / 还没滚动过） */
+    }
+  }
+  return chunks.join("\n");
+}
+
+/**
  * 会话 id → 稳定的 8 位短哈希（跨会话统计用，不必把完整 id 落盘）。
  * @param {string} sessionId
  * @returns {string}
