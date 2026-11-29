@@ -804,3 +804,46 @@ pnpm verify                                           # 全绿
 - **W1 剩余**：capture 组、rescue 组、apply+trash+gc 组。
 - **projects `service.js`（7404 行）**：15 处裸 `schedule.*` 的 guard+classify 包装。
 - **T12**：测试里 ~22 处固定 sleep。
+
+## 第 19 轮（2026-11-29）
+
+**目标**：W1 第三刀——`files.js` 的**捕获层**（安全护栏最密的一层：跳过原因、大小上限、二进制、
+逃逸路径、存储闸）与存储/计划混在一起。
+
+### 做了什么
+
+1. **新增 `lib/capture.js`（409 行）**：`createCapture({ fs, home, options, now, logger, state, io, entryVersion, prune })`
+   拥有 `realpathDeepest`、`resolveWorkspacePath`、`assertWriteTarget`、`captureBefore`、`contentBuffer`、
+   `recordChange`（含 skipped entry 落盘、blob 写入、写入计数与自动清理通知）。
+   自动清理的**节奏**仍由编排层决定（`pruneEvery` → 通知 `prune`），捕获层不实现 GC。
+2. **新增 `lib/workspace-path.js`（49 行）**：`safeRelativePath` / `isInside` 这两个**纯**路径校验
+   （不访问文件系统）从 files.js 移出——捕获层与编排层共用；files.js 继续 re-export `safeRelativePath`（公开面不变）。
+3. **`files.js` 1866 → 1470 行**（本系列起点 2731，三轮共 −1261）。
+4. **新增 `test/capture.test.js`（5 条）**：正常写入哈希可读回、缺 sessionId/逃逸/`.git` 三种 skipped
+   原因、超限/二进制/不可解码三种原因、捕获闸关闭（storage-full）、写到第 N 条通知清理。
+5. 收紧 ARCH006 基线：rewind/files.js 1866 → 1470。
+
+### 验证
+
+```bash
+node --test packages/session-rewind/test/*.test.js   # 319 pass（314 + 5 条新用例）
+pnpm verify                                           # 全绿
+```
+
+### 学到的 / 坑
+
+- **护栏密集的代码最值得抽**：`recordChange` 每条 `skip()` 分支都对应一个真实故障（文件太大 / 二进制 /
+  符号链接 / 工作区外 / 存储写满），此前只能通过 files.js 的集成测试覆盖；现在能逐条断言「原因 +
+  落盘的 skipped entry」。
+- 抽出的模块如果**引用另一个模块的私有 helper**（`displayPathOf` / `isInside` / `safeRelativePath`），
+  要判断它属于哪一层：`displayPathOf` 是捕获层的展示逻辑（跟着走），`isInside`/`safeRelativePath`
+  是纯路径原语（独立成模块）。判据是「它访问文件系统吗」——不访问的可以独立，访问的跟着调用者。
+- typedef 从「工厂内局部」搬到「模块级」时，**JSDoc 与函数可能被插到一半**（我这次把 typedef 插到了
+  `@param` 与函数之间，导致参数类型丢失 + 隐式 any）。搬完必须看 `tsc` 的 `TS7006` 有没有冒出来。
+
+### 下一步
+
+- **W1 剩余**：rescue 组（`newId`/`createRescue`/`restoreRescue`/`listRescues`）与
+  apply+trash+gc 组（`applyRestore`/`listTrash`/`restoreTrash`/`clearTrash`/`prune`/`collectGarbage`）。
+- **projects `service.js`（7404 行）**：15 处裸 `schedule.*` 的 guard+classify 包装。
+- **T12**：测试里 ~22 处固定 sleep。
