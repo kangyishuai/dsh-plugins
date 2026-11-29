@@ -4963,3 +4963,37 @@ pnpm verify                                          # 全绿（架构检查 578
 
 - **「每个东西都被引用」和「每个引用都存在」是两个方向**：这一轮和上一轮是同一个教训的连续应用
   （上一轮是 verify ↔ CI，这一轮是 workflow ↔ 脚本）。这类守卫应该成对写，否则总有一半是空的。
+
+## 第 119 轮（2026-11-29）
+
+**目标**：把「成对守卫」的思路用到发版面上——`.changeset/*.md` 的包名此前没人查。
+
+### 现状：59 个 changeset 全部合法，但没有守卫
+
+包名写错（例如把 `dsh-session-delete` 写成 `dsh-sessiondel`）在本地**毫无症状**：
+`pnpm verify` 全绿、PR 也能合，直到 `changesets/action` 在发版时才发现——而那时已经在发版流程里
+（要么整轮 release 失败，要么那个包被静默跳过、版本号不推进）。
+
+### 新增 `scripts/test/changeset-packages.test.js`
+
+1. 每个 `.changeset/*.md` 的 frontmatter：包名必须 ∈ `packages/*/package.json` 的 `name`，
+   bump 类型必须是 `patch|minor|major`，且必须有 frontmatter（否则会被 changesets 忽略）；
+2. 正文非空（否则发版日志里会出现一条空白条目）。
+
+负向验证：造一个包名写错的 changeset → 立刻报「未知包名「@kangyishuai/dsh-sessiondel」」。
+
+### 一个当场踩到的坑
+
+第一版把注释写成 `/** `packages/*/package.json` 里登记的包名… */` —— 注释里的 `` `*/` `` 提前关闭了
+块注释，`node --check` 报「Unexpected strict mode reserved word」。教训：**注释里不要出现 `*/` 字面量**。
+
+### 验证
+
+```bash
+node --test scripts/test/changeset-packages.test.js   # 2 pass（负向验证过）
+pnpm verify                                            # 全绿（架构检查 579 文件）
+```
+
+### 学到的
+
+- 「成对守卫」清单里又补成一对：**打包名合法性**属于「本地绿、远端炸」的典型，值得一条机器规则。
