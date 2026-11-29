@@ -1522,3 +1522,43 @@ pnpm verify                                     # 全绿
 
 - **`service.js`（4624 行）收尾**：只剩 Remote 转发与跨领域编排 —— 拆分目标达成。
 - 下一阶段候选：**client 半的文件内分层**（不可拆文件，只能做分区与去重）、**T4 断言清单**、**T2/T3 工具链残余**。
+
+## 第 37 轮（2026-11-29）
+
+**目标**：进入新阶段——**跨半手抄常量的对照测试** + casefile 的**工具动作表单表化**（审计 C2）。
+
+### 做了什么
+
+1. **扫描跨半手抄常量**（client 是 classic script，不能 import host）：全仓只剩 3 组 ——
+   projects 的 `DANGER_KEYS`/`PR_TIERS`/`PREAPPROVE_ACTIONS`（第 16 轮已有对照测试）、
+   advisor 的 `COMMAND_NAME`、session-delete 的 `BATCH_CHUNK`。
+2. **补两个对照测试**：`advisor/test/client-constant-parity.test.js`（命令名漂移 → 提示里的斜杠命令
+   与实际注册的不一致）、`session-delete/test/client-constant-parity.test.js`（分块大小漂移 →
+   「全选后点了没反应」，并断言 `chunk ≤ MAX_BATCH_IDS`）。
+3. **把约定写进 `docs/plugin-conventions.md` §7.7.5**：跨半手抄常量必须有对照测试，
+   并列出三个包的具体常量与漂移后果——**能通过 RPC 从 host 取值就不要手抄**。
+4. **casefile 工具动作表单表化（C2）**：`service.toolHandlers()` 的 50 条手写映射抽成
+   `lib/tool-handlers.js`（87 行）—— 41 条纯 1:1 直传由名单生成（新增动作只需加一行），
+   9 条有会话语义/改名的保持显式。`service.js` 734 行（−50）。
+5. **新增 `test/tool-handlers.test.js`（3 条）**：对照 `tools.js` 源码里的 `handlers.<name>`
+   检查每个名字都在表里（**漏加立刻红**）、名单里的动作在 actions 上真的存在、特殊项行为正确。
+
+### 验证
+
+```bash
+node --test packages/casefile/test/*.test.js   # 303 pass（300 + 3 条新用例）
+pnpm verify                                     # 全绿
+```
+
+### 学到的 / 坑
+
+- **「表」是漂移的高发区**：50 条手写映射里，加动作时最容易只加 action 不加表项，表现是运行期
+  「unknown handler」。改成「名单 + 生成」后，漏加会在**测试**里直接红，而不是等模型调用时才发现。
+- 手抄常量的最后一道防线不是「记得同步」，而是**对照测试**；文档只能告诉人「应该」，测试才能保证「确实」。
+- 迁移这类表时要注意**工具源码的引用方式**（`handlers.<name>`），用它做覆盖面检查比手写清单可靠。
+
+### 下一步
+
+- **T4**：把「断言清单」按包整理进 `docs/testing/`（6 份 settings-save-status 的对照表）。
+- **client 半的文件内分层**：8 个 client.js 不可拆文件，但可做分区标题、去重内部 helper、收敛常量镜像。
+- **T2/T3 工具链残余**：`scripts/lib/` 的 smoke 共享逻辑再收一轮。
