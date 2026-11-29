@@ -8,10 +8,10 @@ import { join } from "node:path";
 import { writeJsonAtomic } from "./fs-atomic.js";
 import { requireInside, trashRoot } from "./paths.js";
 
-export const RECEIPT_SCHEMA = 1;
+const RECEIPT_SCHEMA = 1;
 
 /** @param {string} dataRoot @returns {string} */
-export function receiptsDir(dataRoot) {
+function receiptsDir(dataRoot) {
   return join(trashRoot(dataRoot), "receipts");
 }
 

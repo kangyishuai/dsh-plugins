@@ -10,7 +10,7 @@ import { serializeByPath, writeJsonAtomic } from "./fs-atomic.js";
 import { requireInside, trashRoot } from "./paths.js";
 
 /** 偏好文件版本号。加字段是兼容的；改语义必须递增，读到不认识的版本直接回落默认值。 */
-export const PREFERENCES_VERSION = 1;
+const PREFERENCES_VERSION = 1;
 
 /**
  * 默认偏好。级联删除默认关闭：ADR 0003 要求「删不删子会话由用户决定」，

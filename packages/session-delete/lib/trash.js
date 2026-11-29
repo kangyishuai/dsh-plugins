@@ -9,9 +9,9 @@ import { writeJsonAtomic } from "./fs-atomic.js";
 import { isInside, requireInside, requireSessionId, trashRoot } from "./paths.js";
 
 /** meta.json 的格式版本；新版本读旧条目，旧版本忽略新字段。 */
-export const TRASH_SCHEMA = 1;
+const TRASH_SCHEMA = 1;
 /** 回收站里由本插件创建的条目必须带这个标记，彻底删除前会核对。 */
-export const TRASH_PLUGIN = "@kangyishuai/dsh-session-delete";
+const TRASH_PLUGIN = "@kangyishuai/dsh-session-delete";
 
 /**
  * @typedef {object} TrashMetaInput
@@ -45,7 +45,7 @@ const ENTRY_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
  */
 
 /** @param {string} sessionId @param {number} [now] @returns {string} */
-export function makeEntryId(sessionId, now = Date.now()) {
+function makeEntryId(sessionId, now = Date.now()) {
   const stamp = new Date(now).toISOString().replace(/[:.]/gu, "-");
   const salt = randomUUID().slice(0, 4);
   return `${stamp}-${salt}-${sessionId}`;
@@ -72,7 +72,7 @@ export function entryDataDir(dataRoot, entryId) {
 }
 
 /** @param {string} dataRoot @param {string} entryId @returns {string} */
-export function entryMetaPath(dataRoot, entryId) {
+function entryMetaPath(dataRoot, entryId) {
   return join(entryDir(dataRoot, entryId), "meta.json");
 }
 

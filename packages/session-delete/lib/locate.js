@@ -27,7 +27,7 @@ async function isDirectory(path) {
  * @param {string | null | undefined} cwd
  * @returns {string}
  */
-export function candidateFromHeader(dataRoot, sessionId, cwd) {
+function candidateFromHeader(dataRoot, sessionId, cwd) {
   const root = sessionsRoot(dataRoot);
   const segment = encodeSegment(sessionId);
   if (typeof cwd === "string" && cwd.length > 0) return join(root, projectKey(cwd), segment);
@@ -40,7 +40,7 @@ export function candidateFromHeader(dataRoot, sessionId, cwd) {
  * @param {string} sessionId
  * @returns {Promise<string[]>} 命中路径（通常 0 或 1 个）。
  */
-export async function scanForSessionDir(dataRoot, sessionId) {
+async function scanForSessionDir(dataRoot, sessionId) {
   const root = sessionsRoot(dataRoot);
   const segment = encodeSegment(sessionId);
   /** @type {string[]} */

@@ -37,7 +37,7 @@ export { BATCH_CHUNK } from "./batch.js";
  * @param {unknown[]} raw
  * @returns {{ kind: string, count: number, labels: string[], ids: string[] }[]}
  */
-export function normalizeActivity(raw) {
+function normalizeActivity(raw) {
   /** @type {Map<string, { kind: string, count: number, labels: string[], ids: string[] }>} */
   const groups = new Map();
   for (const entry of Array.isArray(raw) ? raw : []) {
