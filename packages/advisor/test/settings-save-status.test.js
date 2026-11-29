@@ -293,6 +293,24 @@ function saveButtonOf(fiber) {
   );
 }
 
+/**
+ * 轮询等待某个断言成立（固定 sleep 在 CI 负载下会偶发失败：定时器可能晚到）。
+ * @param {() => boolean} predicate
+ * @param {{ timeoutMs?: number, stepMs?: number, onTick?: () => void }} [options]
+ */
+async function waitUntil(predicate, options = {}) {
+  const timeoutMs = options.timeoutMs ?? 3000;
+  const stepMs = options.stepMs ?? 20;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    options.onTick?.();
+    if (predicate()) return true;
+    await sleep(stepMs);
+  }
+  options.onTick?.();
+  return predicate();
+}
+
 /** @param {any} hooks @param {number} [times] */
 async function pump(hooks, times = 3) {
   for (let i = 0; i < times; i += 1) {
@@ -418,9 +436,12 @@ test("advisor 设置：改动后 dirty、保存按钮启用；保存成功转 sa
     assert.equal(saved.length, 1);
     assert.equal(saved[0].request.mode, "off");
 
-    await sleep(360);
-    hooks.flush();
-    assert.equal(statusOf(fiber).props["data-state"], "clean");
+    // 300ms 的「已保存」会自行回落；轮询等待，别用「睡 360ms 刚好够」（满载时定时器会晚到）。
+    const fellBack = await waitUntil(() => {
+      hooks.flush();
+      return statusOf(fiber).props["data-state"] === "clean";
+    });
+    assert.equal(fellBack, true, "保存提示应当自动回落到 clean");
     assert.equal(saveButtonOf(fiber).props.disabled, true);
   } finally {
     booted.__test.settingsSaveTiming.resetMs = previous;
