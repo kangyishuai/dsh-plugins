@@ -18,40 +18,7 @@
   "legacy": {
     "dataRootSites": {},
     "unusedRemotes": {
-      "casefile": [
-        "updateProject",
-        "listEvidence",
-        "searchClaims",
-        "listFeatures",
-        "listUnknowns",
-        "resolveUnknown",
-        "listChecks",
-        "reopenObligation",
-        "inspectApp",
-        "provenanceInfo",
-        "archiveProject",
-        "awaitLogin",
-        "exportBundle",
-        "setAutonomy",
-        "autonomyStatus",
-        "loopStatus"
-      ],
-      "projects": [
-        "listThreads",
-        "projectOfSession",
-        "reconcileWakes",
-        "cleanupBranches",
-        "threadStats",
-        "previewRoute",
-        "debugAttached",
-        "detachSession",
-        "pollPrs",
-        "setPrPolling",
-        "setRealtimeCi",
-        "consumeFolderGrant",
-        "permissionCatalog",
-        "dueReminders"
-      ]
+      "casefile": ["setAutonomy", "autonomyStatus", "loopStatus"]
     }
   }
 }

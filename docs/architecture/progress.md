@@ -223,3 +223,50 @@ casefile 288 / session-rewind 303 / projects 835（删了 V1 的 5 条过时用�
 - **D1 / P4 上帝模块拆解**（session-delete operations.js 1531、projects service.js 7467）——
   高价值但要成批做，先补「行为基线」再加测试。
 - **T2/T3 工具链收敛**（−2.4k 行）需要一次 GUI 冒烟验证。
+
+## 第 5 轮（2026-11-29）
+
+**目标**：清掉 ARCH012 登记的死线缆面（30 个 Remote 端点），按「真死 / 内部在用 / 预留」分类处理。
+
+### 做了什么
+
+1. **casefile 删 13 个零调用 RPC 包装**：updateProject / listEvidence / searchClaims / listFeatures /
+   listUnknowns / resolveUnknown / listChecks / reopenObligation / inspectApp / provenanceInfo /
+   archiveProject / awaitLogin / exportBundle。删除前逐个确认背后 action 都能经 12 个 agent 工具触达
+   （`toolHandlers()` 表里有），所以删掉的只是「第二条没人走的入口」，不是能力。service.js 974 → 783 行。
+2. **casefile 保留 3 个 L3 入口并写明理由**：setAutonomy / autonomyStatus / loopStatus 是 ADR 0024
+   里 L3 无人值守的唯一接线点，工作台还没接；删掉等于把未来接线点也删了。在代码里写明，并留在
+   ARCH012 基线（接线后自动清空）。
+3. **projects 分两类处理**：
+   - 真死（方法 + 声明一起删）：debugAttached / setRealtimeCi / consumeFolderGrant——全仓只有
+     定义与声明两处出现。`setRealtimeCi` 对应的 UI 开关本来就是 disabled 且注明未实现。
+   - 内部仍在用、只是没人走线缆（只删 declareRemote，方法保留）：listThreads / projectOfSession /
+     reconcileWakes / cleanupBranches / threadStats / previewRoute / detachSession / pollPrs /
+     setPrPolling / permissionCatalog / dueReminders。删前确认它们被 store / deps / 测试引用，
+     方法本身不能删。
+   - ARCH012 基线里 projects 从 14 → **0**。
+
+### 验证
+
+```bash
+node scripts/check-architecture.mjs      # ARCH012 基线：projects 空，casefile 只剩 3 个 L3
+pnpm verify                              # 全绿
+```
+
+单测：casefile 288 / projects 835 不变（删的全是没人调的入口）。
+
+### 学到的 / 坑
+
+- **判断「死端点」要看三条路径**：client 半、冒烟脚本（会直接打 `POST /api/<svc>/<method>`）、
+  agent 工具表。只看前两条会把「工具在用、客户端没调」的入口误判成死代码——casefile 的 13 个
+  正是这种情况（动作由工具触达，RPC 包装没人用）。
+- **「方法没人走线缆」≠「方法可以删」**：projects 有 11 个方法被 store / deps / 测试引用，只能摘掉
+  Remote 声明。删之前必须分别 grep `this.X(`、裸名、以及测试里的同名 stub。
+- 命名撞车会骗人：`listThreads` / `projectOfSession` 同时是 **store 方法** 和 **service RPC**，
+  grep 命中一堆 store 用法，很容易误判「这个方法有人调」。
+
+### 下一步
+
+- **D1 session-delete operations.js 拆模块**（1531 行 → plan-facts / health / batch + 单条生命周期）。
+- **P6 projects store.js 抽 approvals 队列**（~200 行，租约/TTL 状态机可脱库单测）。
+- **T2/T3 工具链收敛**（−2.4k 行）需要一次 GUI 冒烟验证。
