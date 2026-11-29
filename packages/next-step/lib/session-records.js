@@ -47,7 +47,9 @@ export function foldSessionRecords(events, recordOf) {
       } else if (record.type === REVEAL_RECORD && Number.isSafeInteger(record.data?.turn)) {
         reveals.set(record.data.turn, true);
       }
-    } catch (_error) {}
+    } catch (_error) {
+      // 单条记录解析失败即跳过：会话记录是辅助投影数据，坏行不该让整次读取失败。
+    }
   }
   return { cards, decisions, reveals };
 }
