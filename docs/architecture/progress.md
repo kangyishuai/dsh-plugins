@@ -760,3 +760,47 @@ pnpm verify                                           # 全绿
 - **W1 剩余**：plan / rescue / apply+trash+gc 三组继续按依赖面切。
 - **projects `service.js`**：15 处裸 `schedule.*` 的 guard+classify 包装（P3 修订版）。
 - **T12**：测试里 ~22 处固定 sleep。
+
+## 第 18 轮（2026-11-29）
+
+**目标**：W1 第二刀——`files.js` 的**计划层**（读 entries + 读现场 → 出清单）与写盘/回滚混在一起。
+
+### 做了什么
+
+1. **新增 `lib/restore-plan.js`（433 行）**：`createRestorePlan({ fs, home, options, io })` 拥有
+   `normalizeQuery`、`currentStateOf`、`recordedHashesOf`、`trashedHashesOf`、`planRestore`、
+   `planRestoreShell`、`summarize`。计划是**纯计算**（只读 entries 与文件现状），写盘在 apply 层。
+2. **新增 `lib/reasons.js`（26 行）**：`SKIP_REASONS` / `CONFLICT_REASONS` 是**对外词表**
+   （RPC 返回值 / 回执 / 界面文案），此前挂在 2700 行的 files.js 里被三层共用；独立后计划、捕获、
+   应用三层都从同一处取。files.js 继续 re-export（公开面不变）。
+3. **顺带清掉两个共享原语的重复**：`messageOf` 在 files.js 与 store-io 各一份 → 只留 store-io 一份；
+   `isSeq` 由 store-io 导出复用。
+4. `files.js` **2256 → 1866 行**（本轮系列起点 2731）。
+5. **新增 `test/restore-plan.test.js`（5 条，不经过编排层）**：normalizeQuery 两种调用形式、
+   空计划外壳、外部修改→conflicts（整体不可恢复）、记录文件消失→conflicts("missing")、
+   `summarize`（只看 entries 的便宜预览）与 `planRestore`（读现场）结论一致。
+6. 收紧 ARCH006 基线：rewind/files.js 2256 → 1866。
+
+### 验证
+
+```bash
+node --test packages/session-rewind/test/*.test.js   # 314 pass（309 + 5 条新用例）
+pnpm verify                                           # 全绿
+```
+
+### 学到的 / 坑
+
+- **写测试前先读实现的真实语义**：我按直觉写了「未跟踪文件进 skipped」「丢失文件可重建 deleted:true」，
+  跑出来全错——真实规则是「现场被外部修改/丢失一律进 conflicts，整体拒绝」。
+  两次 `node -e` 打印真实输出比反复猜断言快得多。
+- **类型别名优于复制 typedef**：`RestoreAction`/`RestorePlan` 留在 files.js（公开面），
+  restore-plan.js 用 `@typedef {import("./files.js").RestorePlan}` 引用；JSDoc 的 import 类型不产生
+  运行时循环依赖。而 `CurrentState`（工厂内的局部 typedef）不可导入 → 跟着使用它的函数搬走。
+- `ReturnType<typeof import("x").fn>` 才是 JSDoc 里的正确写法（`ReturnType<import("x").fn>` 会报
+  「no exported member」）。
+
+### 下一步
+
+- **W1 剩余**：capture 组、rescue 组、apply+trash+gc 组。
+- **projects `service.js`（7404 行）**：15 处裸 `schedule.*` 的 guard+classify 包装。
+- **T12**：测试里 ~22 处固定 sleep。
