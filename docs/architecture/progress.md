@@ -847,3 +847,42 @@ pnpm verify                                           # 全绿
   apply+trash+gc 组（`applyRestore`/`listTrash`/`restoreTrash`/`clearTrash`/`prune`/`collectGarbage`）。
 - **projects `service.js`（7404 行）**：15 处裸 `schedule.*` 的 guard+classify 包装。
 - **T12**：测试里 ~22 处固定 sleep。
+
+## 第 20 轮（2026-11-29）
+
+**目标**：W1 第四、五刀——`files.js` 的**救援点层**与**应用层**（唯一会改用户文件、也唯一需要回滚的一层）。
+
+### 做了什么
+
+1. **新增 `lib/rescue.js`（334 行）**：`createRescue({ fs, home, now, randomHex, options, io, planRestoreShell, assertWriteTarget })`
+   拥有 `newId` / `rescueFileOf` / `loadRescue` / `createRescue` / `discardRescue` / `listRescues` /
+   `restoreRescue` / `removeEmptyParents`。语义不变：写入前先建「反悔药」，任一复制失败就清半成品目录。
+2. **新增 `lib/apply.js`（353 行）**：`createApply({ fs, now, logger, io, planner, rescue, capture, appendAudit })`
+   拥有 `applyRestore` + `rollbackApplied`。**顺序不变**：建救援点 → 逐个应用 → 失败回滚 → 收尾审计；
+   依赖显式注入（计划层给「执行什么」、救援点层给「反悔药」、捕获层给「写入前路径校验」）。
+3. `files.js` **1470 → 950 行**（本系列 **2731 → 950，−65%**）。剩下回收站、GC、审计三组与 API 装配。
+4. 收紧 ARCH006 基线：rewind/files.js 1470 → 950。
+
+### 验证
+
+```bash
+node --test packages/session-rewind/test/*.test.js   # 319 pass（无新增用例，靠既有 319 条覆盖）
+pnpm verify                                           # 全绿
+```
+
+### 学到的 / 坑
+
+- **「唯一会改用户文件」的那一层最值得先划清边界**：apply 的依赖全是显式注入的端口
+  （planner / rescue / capture / appendAudit），读代码时能一眼看出它「能做什么、不能做什么」。
+  这比按行数切分更有价值。
+- 抽取过程中 `tsc` 会连续报出 `TS6133`（未使用的解构）——这不是噪音，而是**接口收窄的信号**：
+  每去掉一个未使用项，模块的真实依赖面就少一项。最后 apply 的依赖从 12 项降到 8 项。
+- 大批量搬动后 `files.js` 的 typedef（`ApplyRestoreRequest` / `RescueManifest`）会出现「使用者搬走了、
+  定义还在原处」的错位；用 `import("./files.js").X` 引用公开形状、把只被搬走者使用的 typedef 一起搬。
+
+### 下一步
+
+- **W1 收尾**：回收站（`listTrash`/`restoreTrash`/`clearTrash`）+ GC（`prune`/`collectGarbage`/`enforceSoftCap`）
+  - 审计（`appendAudit`/`readAudit`）三组；做完 files.js 只剩常量与 API 装配（~300 行）。
+- **projects `service.js`（7404 行）**：15 处裸 `schedule.*` 的 guard+classify 包装。
+- **T12**：测试里 ~22 处固定 sleep。
