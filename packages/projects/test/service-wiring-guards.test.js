@@ -17,6 +17,8 @@ const libraryViewSource = readFileSync(join(here, "..", "lib", "library-view.js"
 const branchCleanupSource = readFileSync(join(here, "..", "lib", "branch-cleanup.js"), "utf8");
 // 项目回收站同样已抽成独立模块（2026-11-29）。
 const projectTrashSource = readFileSync(join(here, "..", "lib", "project-trash.js"), "utf8");
+// PR 轮询的一次性遍历也已抽成独立模块（2026-11-29）。
+const prPollRunnerSource = readFileSync(join(here, "..", "lib", "pr-poll-runner.js"), "utf8");
 
 /**
  * 截出某个方法体（从 `async name(` 起，到下一个顶层方法注释/方法定义前）。
@@ -70,9 +72,10 @@ describe("PR 命令的工作目录：必须走 pickRepoRoot（不能再用 dirs[
     });
   }
   it("pollPrs 按仓库分组（pickRepoRoot），每个仓库各跑一次 gh pr list", () => {
-    const start = serviceSource.indexOf("async pollPrs(");
+    const start = prPollRunnerSource.indexOf("async function pollPrs(");
     assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 9000);
+    assert.ok(start >= 0, "pollPrs 现在在 lib/pr-poll-runner.js");
+    const region = prPollRunnerSource.slice(start, start + 9000);
     assert.match(region, /pickRepoRoot\(/u);
     assert.match(region, /for \(const \[repoRoot, groupThreads\] of groups\)/u);
     assert.match(region, /planThreadPatches\(\{ threads: groupThreads \}/u);
@@ -251,9 +254,10 @@ describe("审查 P1（第二批）回归防线", () => {
 
 describe("审查 P2 回归防线（第三批）", () => {
   it("PR 轮询只在有变化时写审计/写盘，失败原因去重", () => {
-    const start = serviceSource.indexOf("async pollPrs(");
+    const start = prPollRunnerSource.indexOf("async function pollPrs(");
     assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 7000);
+    assert.ok(start >= 0, "pollPrs 现在在 lib/pr-poll-runner.js");
+    const region = prPollRunnerSource.slice(start, start + 7000);
     assert.match(region, /lastFailure/u);
     assert.match(region, /if \(totalPatches > 0\)/u);
     assert.doesNotMatch(region, /this\.prPoll\.lastResult = result;\s*\n\s*store\.save\(\);/u);

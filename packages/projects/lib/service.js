@@ -87,14 +87,8 @@ import {
 } from "./permission-narrow.js";
 import { buildPersona } from "./persona.js";
 import { createPrFlow } from "./pr-flow.js";
-import {
-  nextPollDelay,
-  PR_LIST_FIELDS,
-  parsePrList,
-  planThreadPatches,
-  realtimeCiSpec,
-  shouldPollProject,
-} from "./pr-poll.js";
+import { nextPollDelay, realtimeCiSpec } from "./pr-poll.js";
+import { createPrPollRunner } from "./pr-poll-runner.js";
 import { INSTRUCTION_CHAR_LIMIT, listMemoryFiles, readProjectFiles } from "./project-files.js";
 import { createProjectTrash } from "./project-trash.js";
 import {
@@ -373,6 +367,13 @@ export class ProjectsService extends TypertRemoteService {
       inFlight: false,
       lastFailure: "",
     };
+
+    // PR 轮询的一次性遍历在 lib/pr-poll-runner.js（定时器/开关仍在 service）。
+    this.prPollRunner = createPrPollRunner({
+      getStore: () => this.requireStore(),
+      pollState: this.prPoll,
+      runGh: (args, cwd) => runGh(args, cwd),
+    });
     /**
      * UI 状态（F63 首启一次 / F25 分组折叠）。优先 `storageDomain`（探针写验证过跨重启保留：
      * `<DSH_HOME>/storages/projects_ui.json`），拿不到就退化成「本次宿主运行内有效」的内存值，
@@ -2011,6 +2012,14 @@ export class ProjectsService extends TypertRemoteService {
    */
   async cleanupBranches(projectId, options) {
     return this.branchCleanup.cleanupBranches(projectId, options);
+  }
+
+  /**
+   * 轮询所有活跃项目的 PR（一次遍历；定时器与开关不在这里，见 lib/pr-poll-runner.js）。
+   * @returns {Promise<any>}
+   */
+  async pollPrs() {
+    return this.prPollRunner.pollPrs();
   }
 
   /**
@@ -4337,148 +4346,6 @@ export class ProjectsService extends TypertRemoteService {
       sessionId,
       options,
     });
-  }
-
-  /**
-   * F21：轮询一轮所有项目的开放 PR（`gh pr list --json …`）。
-   * 默认档：只对有开放 PR 的项目、30–90s 退避、连续失败退避、应用关闭即停。
-   */
-  async pollPrs() {
-    if (this.prPoll.inFlight) return { skipped: true, reason: "in-flight", projects: [] };
-    this.prPoll.inFlight = true;
-    try {
-      const store = this.requireStore();
-      /** @type {Array<{ projectId: string, name: string, polled: boolean, reason: string, openPrs: number, rows: any[], patches: number }>} */
-      const projects = [];
-      for (const project of store.listProjects()) {
-        if (project.state !== "active") continue;
-        const threads = store.listThreads(project.id);
-        const verdict = shouldPollProject({
-          prTier: project.policy?.pr?.tier ?? "draft",
-          threads,
-        });
-        if (!verdict.poll) {
-          projects.push({
-            projectId: project.id,
-            name: project.name,
-            polled: false,
-            reason: verdict.reason,
-            openPrs: verdict.openPrs,
-            rows: [],
-            patches: 0,
-          });
-          continue;
-        }
-        // 按仓库分组轮询：PR 号只在仓库内唯一，一个项目多目录时不能拿一个仓库的
-        // `gh pr list` 去更新另一仓库线程的 CI 状态（复审 P2）。
-        /** @type {Map<string, any[]>} */
-        const groups = new Map();
-        for (const thread of threads) {
-          const root = pickRepoRoot({
-            worktree: thread.worktree,
-            dir: thread.dir,
-            dirs: project.dirs,
-          });
-          if (root === "") continue;
-          const list = groups.get(root) ?? [];
-          list.push(thread);
-          groups.set(root, list);
-        }
-        if (groups.size === 0) {
-          projects.push({
-            projectId: project.id,
-            name: project.name,
-            polled: false,
-            reason: "no-dir",
-            openPrs: verdict.openPrs,
-            rows: [],
-            patches: 0,
-          });
-          continue;
-        }
-        let polledAny = false;
-        let failureReason = "";
-        /** @type {any[]} */
-        const allRows = [];
-        let totalPatches = 0;
-        for (const [repoRoot, groupThreads] of groups) {
-          const gh = await runGh(
-            ["pr", "list", "--json", PR_LIST_FIELDS, "--limit", "30"],
-            repoRoot,
-          );
-          const parsed =
-            gh.code === 0 ? parsePrList(gh.stdout) : { ok: false, rows: [], reason: "gh-failed" };
-          if (!parsed.ok) {
-            failureReason = parsed.reason;
-            continue;
-          }
-          polledAny = true;
-          allRows.push(...parsed.rows);
-          const patches = planThreadPatches({ threads: groupThreads }, parsed.rows);
-          for (const patch of patches) {
-            try {
-              store.setThreadCi(patch.sessionId, patch);
-            } catch {
-              /* 线程可能在轮询期间被移除 */
-            }
-          }
-          totalPatches += patches.length;
-        }
-        if (!polledAny) {
-          if (this.prPoll.lastFailure !== failureReason) {
-            store.appendAudit({
-              action: "pr/poll-failed",
-              projectId: project.id,
-              reason: failureReason,
-            });
-            this.prPoll.lastFailure = failureReason;
-            store.save();
-          }
-          projects.push({
-            projectId: project.id,
-            name: project.name,
-            polled: false,
-            reason: failureReason,
-            openPrs: verdict.openPrs,
-            rows: [],
-            patches: 0,
-          });
-          continue;
-        }
-        if (totalPatches > 0) {
-          store.appendAudit({
-            action: "pr/polled",
-            projectId: project.id,
-            openPrs: verdict.openPrs,
-            changed: totalPatches,
-          });
-          store.save();
-        }
-        projects.push({
-          projectId: project.id,
-          name: project.name,
-          polled: true,
-          reason: "",
-          openPrs: verdict.openPrs,
-          rows: allRows,
-          patches: totalPatches,
-        });
-      }
-      const anyPolled = projects.some((item) => item.polled);
-      this.prPoll.failures = anyPolled ? 0 : this.prPoll.failures + 1;
-      this.prPoll.lastAt = Date.now();
-      const result = {
-        at: this.prPoll.lastAt,
-        projects,
-        nextDelayMs: nextPollDelay({ failures: this.prPoll.failures }),
-      };
-      this.prPoll.lastResult = result;
-      if (anyPolled) this.prPoll.lastFailure = "";
-      // 不在这里无条件 store.save()：每 30–90s 全量重写且挤审计，改动已在 patron 分支里落盘
-      return result;
-    } finally {
-      this.prPoll.inFlight = false;
-    }
   }
 
   /**
