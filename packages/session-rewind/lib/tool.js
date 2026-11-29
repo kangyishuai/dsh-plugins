@@ -12,9 +12,9 @@ import { hasOpenToolCalls, listCandidatesPage, planRewind } from "./plan.js";
 export const TOOL_NAME = "session_rewind_candidates";
 
 /** 一次最多列多少条候选。 */
-export const TOOL_MAX_LIMIT = 50;
+const TOOL_MAX_LIMIT = 50;
 /** 默认条数。 */
-export const TOOL_DEFAULT_LIMIT = 10;
+const TOOL_DEFAULT_LIMIT = 10;
 
 /**
  * 把面向模型的省略描述压成一行。

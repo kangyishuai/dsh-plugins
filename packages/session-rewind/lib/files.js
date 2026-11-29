@@ -51,19 +51,19 @@ export { safeRelativePath } from "./workspace-path.js";
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;
 
 /** 每会话保留的 anchor 数（设计 §2.5）。 */
-export const MAX_ANCHORS = 20;
+const MAX_ANCHORS = 20;
 
 /** 每会话保留的救援点数（设计 §2.5）。 */
-export const MAX_RESCUES = 5;
+const MAX_RESCUES = 5;
 
 /** 每会话保留的回收站操作数（设计 §2.5）。 */
-export const MAX_TRASH_OPS = 20;
+const MAX_TRASH_OPS = 20;
 
 /** 回收站条目的最长保留时间：30 天。 */
-export const TRASH_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const TRASH_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** blobs + trash + rescues 的软上限：1 GiB（设计 §2.5）。 */
-export const SOFT_CAP_BYTES = 1024 * 1024 * 1024;
+const SOFT_CAP_BYTES = 1024 * 1024 * 1024;
 
 /** entry 的 schema 版本。 */
 export const ENTRY_VERSION = 1;
@@ -82,7 +82,7 @@ export const ENTRY_VERSION = 1;
 
 /** 默认保留/容量参数；`options` 可整体或逐项覆盖。 */
 /** @type {Readonly<FileStoreOptions>} */
-export const DEFAULT_OPTIONS = Object.freeze({
+const DEFAULT_OPTIONS = Object.freeze({
   maxFileBytes: MAX_FILE_BYTES,
   maxAnchors: MAX_ANCHORS,
   maxRescues: MAX_RESCUES,

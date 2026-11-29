@@ -10,7 +10,7 @@ import { cutsOf } from "./plan.js";
 export const GHOST_TEXT_LIMIT = 500;
 
 /** 默认每页回溯组数。 */
-export const GHOST_CUT_LIMIT = 20;
+const GHOST_CUT_LIMIT = 20;
 
 /**
  * 把一条事件描述成幽灵列表项；不产生消息的事件返回 null。
