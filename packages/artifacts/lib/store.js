@@ -18,6 +18,7 @@ import { mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { publishFileExclusive, writeJsonAtomic } from "./fs-atomic.js";
+import { artifactsDir, artifactsTrashDir } from "./paths.js";
 
 /** 单页上限：与 Claude 的 16 MiB 相比刻意收紧，先保证内存与写放大可控。 */
 export const MAX_BYTES = 2 * 1024 * 1024;
@@ -562,8 +563,8 @@ export function filterArtifacts(rows, options = {}) {
  * @param {{ root: string }} options
  */
 export function createArtifactStore({ root }) {
-  const dir = join(root, "artifacts");
-  const trashDir = join(root, "artifacts-trash");
+  const dir = artifactsDir(root);
+  const trashDir = artifactsTrashDir(root);
 
   /**
    * 进程内按 artifact id 串行化的写队列（append/archive/remove/restore 共用）。
