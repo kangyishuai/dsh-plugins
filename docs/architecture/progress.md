@@ -6683,3 +6683,44 @@ node --test packages/artifacts/test/*.test.js   # 114 pass（111 + 3）
 pnpm typecheck                                   # 0 error
 pnpm verify                                      # 全绿（架构检查 613 文件）
 ```
+
+## 第 161 轮（2026-11-30）
+
+**目标**：C6 第二步 —— 纯函数层搬进 `artifacts/lib/artifact-meta.js`。
+
+### 结果：**这次一次过**（对比前三次回滚）
+
+先有内核（第 160 轮）再搬函数，依赖方向是单向的，所以：
+
+| 文件                | 行数            | 职责                                                                      |
+| ------------------- | --------------- | ------------------------------------------------------------------------- |
+| `artifact-types.js` | 109             | 零依赖内核：错误类型 + typedef + 常量                                     |
+| `artifact-meta.js`  | 404             | **纯函数层**：类型/扩展名/MIME、meta 规整、字节统计、归属、筛选、载荷解码 |
+| `store.js`          | **1,068 → 647** | 有状态层：写队列、版本抢占、原子发布、回收站                              |
+
+搬了 19 个函数（含 `resolvePayload`——内核抽出来后它也不再依赖 store 的错误类）。
+
+**对外导出面未变**：`store.js` re-export 全部原符号，调用方（index/library/route/service/tool）零改动。
+
+### 两个守卫连锁反应（都是好事）
+
+1. **`§8.4 错误码表`**：该测试只扫 `library.js` + `store.js`，纯函数搬走后 `artifacts/unsupported-kind`
+   这类码「消失」了 → 断言失败。修法是把 `artifact-meta.js` 也纳入扫描——**这说明守卫确实在工作**：
+   它盯的是「代码会发出的全部 code」，而不是「某几个文件里的 code」。
+2. **`export-surface`**：`optionalNumber` 搬进 meta 后只在 meta 内部使用，我却给它加了 `export`
+   → 被「lib 里没有只在本文件用的导出」抓到，改回内部函数。
+
+### 验证
+
+```bash
+node --test packages/artifacts/test/*.test.js   # 114 pass
+pnpm typecheck                                   # 0 error
+pnpm verify                                      # 全绿（架构检查 614 文件）
+```
+
+### 学到的 / 坑
+
+- **拆不动时先看依赖方向，而不是换切法**：前三次（按行号 / 按声明 / 按区段）都失败，
+  本质是「共享物住在被拆的一方」；补上内核后同样的切法一次就过。
+- 搬家会**连带触发别的守卫**（错误码扫描、导出面）；这些失败不是回归，而是守卫在提醒
+  「你的新模块也要纳入既有契约」。

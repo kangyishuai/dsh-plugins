@@ -61,7 +61,15 @@ test("service.js：每个 Remote 方法都 declareRemote，且没有多写/漏�
 
 test("§8.3 方法表：每个方法一行，表里列的每个参数名都在源码里存在", async () => {
   const section = await readContractSection();
-  const source = [await readSource(libraryUrl), await readSource(storeUrl)].join("\n");
+  // 错误码可能出现在 store（有状态层）或 artifact-meta（纯函数层，第 161 轮拆出）
+  const metaUrl = new URL("../lib/artifact-meta.js", import.meta.url);
+  let metaSource = "";
+  try {
+    metaSource = await readSource(metaUrl);
+  } catch {
+    metaSource = "";
+  }
+  const source = [await readSource(libraryUrl), await readSource(storeUrl), metaSource].join("\n");
   const tableStart = section.indexOf("### 8.3");
   const tableEnd = section.indexOf("### 8.4");
   assert.ok(tableStart >= 0 && tableEnd > tableStart, "§8.3 must exist before §8.4");
@@ -96,7 +104,13 @@ test("§8.3 方法表：每个方法一行，表里列的每个参数名都在�
 
 test("§8.4 错误码表覆盖代码会发出的全部 artifacts/* code", async () => {
   const section = await readContractSection();
-  const source = [await readSource(libraryUrl), await readSource(storeUrl)].join("\n");
+  // 错误码可能出现在 store（有状态层）或 artifact-meta（纯函数层，第 161 轮拆出）
+  const metaUrl = new URL("../lib/artifact-meta.js", import.meta.url);
+  const source = [
+    await readSource(libraryUrl),
+    await readSource(storeUrl),
+    await readSource(metaUrl),
+  ].join("\n");
   /** @type {Set<string>} */
   const codes = new Set();
   for (const match of source.matchAll(/"(artifacts\/[a-z-]+)"/gu)) codes.add(match[1]);
