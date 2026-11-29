@@ -1597,6 +1597,18 @@ window.__ModuleLoader__.load({
     // ------------------------------------------------------------------
 
     /**
+     * 槽位 props 不一定带 `t`（命令卡片、Toast、设置节都是 keyed slot，props 由宿主按 key 传）。
+     * 兜底是「原样返回键」：宁可界面上出现 `receipt.title` 这样的键名，也不假装翻译过。
+     * @param {{ t?: unknown }} props
+     * @returns {(key: string) => string}
+     */
+    function tOf(props) {
+      return typeof props.t === "function"
+        ? /** @type {(key: string) => string} */ (props.t)
+        : (/** @type {string} */ key) => key;
+    }
+
+    /**
      * shell.overlay 里的轻提示 + 命令回执面板。
      *
      * - 普通 toast（选中模型、设置成功等）：一行、4 秒后自动消失（旧的反馈路径不动）。
@@ -1608,12 +1620,7 @@ window.__ModuleLoader__.load({
      * @returns {any}
      */
     function AdvisorToast(props) {
-      let t =
-        typeof props.t === "function"
-          ? props.t
-          : function passthroughKey(/** @type {string} */ key) {
-              return key;
-            };
+      let t = tOf(props);
       let toast = React.useSyncExternalStore(props.store.subscribe, props.store.getSnapshot);
       let entryId = toast ? toast.id : null;
       let receipt = toast !== null && toast.mode === "receipt";
@@ -1860,12 +1867,7 @@ window.__ModuleLoader__.load({
      * @returns {any}
      */
     function AdvisorCommandCard(props) {
-      let t =
-        typeof props.t === "function"
-          ? props.t
-          : function passthroughKey(/** @type {string} */ key) {
-              return key;
-            };
+      let t = tOf(props);
       let view = commandCardView(props?.node);
       let running = view.state === "running";
       let body = running ? "" : view.body;
@@ -1925,12 +1927,7 @@ window.__ModuleLoader__.load({
      * @returns {any}
      */
     function AdvisorTurnLine(props) {
-      let t =
-        typeof props.t === "function"
-          ? props.t
-          : function passthroughKey(/** @type {string} */ key) {
-              return key;
-            };
+      let t = tOf(props);
       let api = props.api;
       let turn = props.turn;
       let turnNumber = slotTurnNumber(turn);
@@ -2222,12 +2219,7 @@ window.__ModuleLoader__.load({
      */
     function AdvisorSettings(props) {
       let api = props.api;
-      let t =
-        typeof props.t === "function"
-          ? props.t
-          : function fallbackTranslate(/** @type {string} */ key) {
-              return key;
-            };
+      let t = tOf(props);
       let sessionId = "";
       if (typeof props.sessionId === "string") sessionId = props.sessionId;
       else if (
