@@ -4888,3 +4888,42 @@ pnpm verify                                      # 全绿（架构检查 577 文
   合法情况。如果直接按扫描结果改文档，会把正确的描述改错。
 - `data-*` 锚点是**跨 agent 契约**（另一个 agent 照文档写冒烟脚本时用），所以它值得一条守卫——
   改名/删除不会有任何编译或测试错误。
+
+## 第 117 轮（2026-11-29）
+
+**目标**：核对 `pnpm verify` 的步骤是否都被 CI 真的执行。
+
+### 现状：CI 不是「跑一条 verify」，而是**把步骤抄了一遍**
+
+`.github/workflows/ci.yml` 里逐条跑：`biome ci --error-on-warnings` / `pnpm typecheck` / `pnpm check`
+（含 `check-architecture.mjs`）/ `check:docs` / `check:public` / `pnpm test` —— 当前与
+`verify = lint && typecheck && check && check:docs && check:public && test` **完全对得上**。
+
+但这是**人工对齐**：一旦有人在 `verify` 里加一步（新的守卫脚本），CI 不会自动跟着跑 ——
+本地全绿、远端也全绿，**远端其实没检查那件事**。
+
+### 新增 `scripts/test/ci-covers-verify.test.js`
+
+1. 解析 `package.json` 的 `verify` 步骤，逐个要求 CI 里存在对应命令片段
+   （`lint` → `biome ci --error-on-warnings`，其余同名脚本）；
+2. **反向**：映射表不许比 `verify` 多（防止「verify 删了步骤、映射表还留着」腐烂）。
+
+负向验证：临时往 `verify` 里加 `&& pnpm guard:probe` → 立刻报
+「verify 有 guard:probe，但 CI_EQUIVALENT 里没有它的 CI 对应命令」。
+
+### 一处刻意的设计
+
+映射表写在测试里、且**新增 verify 步骤必须同步补映射**——这不是「多此一举」，而是把
+「CI 要跟着改」变成红灯。否则它永远是一条口头约定。
+
+### 顺带核实：全仓没有游离的 TODO/FIXME
+
+grep `TODO|FIXME|XXX|HACK` 只有 3 处，全是脚手架模板文案（`new-plugin.mjs` 生成的
+"TODO: one-line description"）与注释里引用的「待办」字样，**没有未登记的代码债**。
+
+### 验证
+
+```bash
+node --test scripts/test/ci-covers-verify.test.js   # 2 pass（负向验证过）
+pnpm verify                                          # 全绿（架构检查 578 文件）
+```
