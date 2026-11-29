@@ -375,7 +375,7 @@ test("btw 设置：clean 时保存按钮禁用、状态显示「已保存」", a
   const { api } = fakeApi();
   const booted = bootSettings(hooks, api);
   const previous = booted.__test.settingsSaveTiming.resetMs;
-  booted.__test.settingsSaveTiming.resetMs = 300;
+  booted.__test.settingsSaveTiming.resetMs = 800;
   try {
     const fiber = hooks.mount(booted.Component, booted.props);
     await pump(hooks);
