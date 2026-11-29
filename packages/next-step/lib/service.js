@@ -304,8 +304,6 @@ export class NextStepService extends TypertRemoteService {
       // 真机观测点：这个数字持续增长说明推理模型一直把默认预算吃光，该调大设置里的 maxTokens。
       budgetEscalations: 0,
     };
-    /** 最近一次失败原因（诊断面板用）。 */
-    this.lastError = "";
     /**
      * 最近一次「这一轮没出卡」的原因——「我觉得该出卡却没出」时，先看这里。
      * kind: paused | queued | budget | turn-error | short-answer | model | failed | timeout | cancelled
@@ -317,6 +315,13 @@ export class NextStepService extends TypertRemoteService {
      * `turn/start` 只标记 superseded、不 abort，让已花的 token 变成 `shown:false` 候选。
      */
     this.inflight = createInflightRegistry();
+    /**
+     * 最近一次生成失败的原因（**只给诊断面板看**）。
+     *
+     * 它是**进程级**的「最近一次」而不是按会话——并发会话各自生成时，这里显示的是最后失败的那条。
+     * 所以它**不能**当调用链的数据通道用：调用方要的失败原因一律随返回值带（`{ ok:false, detail }`）。
+     */
+    this.lastError = "";
     /**
      * 每会话最近一次**已结束**的生成（成功也记）：客户端用 `generateState` 查询它，把自动生成/
      * 手动生成的失败落成「重试 + 原因摘要」，而不是只写进诊断日志（USIM-U2-04，见 generate-status.js）。
@@ -670,8 +675,8 @@ export class NextStepService extends TypertRemoteService {
         // 三种「没有可用卡片」的结局分开记，诊断面板才说得出是哪一种（docstring 见 generate）。
         if (result.failure === "ungrounded") {
           this.counters.failed += 1;
-          this.lastError = "generated card is not grounded in this conversation";
-          this.markFailure(this.lastError);
+          const ungroundedReason = "generated card is not grounded in this conversation";
+          this.markFailure(ungroundedReason);
           await this.writeErrorEvent(sid, turn, "ungrounded", result.detail);
           return {
             ok: false,
@@ -679,9 +684,10 @@ export class NextStepService extends TypertRemoteService {
             detail: result.detail ?? "generated card is not grounded in this conversation",
           };
         }
-        // generate() 已经把原因写进 lastError；这里只补事件。
-        await this.writeErrorEvent(sid, turn, "schema", this.lastError);
-        return { ok: false, reason: "schema", detail: this.lastError };
+        // 失败原因由 generate() 随结果带回来（不再走实例字段这条旁路）。
+        const schemaReason = result.detail ?? "generated card failed validation";
+        await this.writeErrorEvent(sid, turn, "schema", schemaReason);
+        return { ok: false, reason: "schema", detail: schemaReason };
       }
       const value = result.suggestion.value;
       // 三个输入共同决定 shown（见 write-plan.js）：
@@ -714,10 +720,10 @@ export class NextStepService extends TypertRemoteService {
       };
       if (!isCardDataV2(card)) {
         this.counters.failed += 1;
-        this.lastError = "generated card failed validation";
-        this.markFailure(this.lastError);
-        await this.writeErrorEvent(sid, turn, "schema", this.lastError);
-        return { ok: false, reason: "schema", detail: this.lastError };
+        const invalidCardReason = "generated card failed validation";
+        this.markFailure(invalidCardReason);
+        await this.writeErrorEvent(sid, turn, "schema", invalidCardReason);
+        return { ok: false, reason: "schema", detail: invalidCardReason };
       }
       appendPluginRecord(session, CARD_RECORD, card);
       this.counters.generated += 1;
@@ -730,7 +736,6 @@ export class NextStepService extends TypertRemoteService {
           this.markSuperseded();
         }
       }
-      this.lastError = "";
       await this.writeEvent(
         turnEvent({
           at: Date.now(),
@@ -786,14 +791,14 @@ export class NextStepService extends TypertRemoteService {
         };
       }
       this.counters.failed += 1;
-      this.lastError = error instanceof Error ? error.message : String(error);
-      this.markFailure(this.lastError);
-      await this.writeErrorEvent(sid, turn, /route/u.test(this.lastError) ? "route" : "llm");
+      const failureMessage = error instanceof Error ? error.message : String(error);
+      this.markFailure(failureMessage);
+      await this.writeErrorEvent(sid, turn, /route/u.test(failureMessage) ? "route" : "llm");
       this.warn("card generation failed", error);
       return {
         ok: false,
-        reason: /route/u.test(this.lastError) ? "route" : "failed",
-        detail: this.lastError,
+        reason: /route/u.test(failureMessage) ? "route" : "failed",
+        detail: failureMessage,
       };
     } finally {
       clearTimeout(timer);
@@ -998,12 +1003,13 @@ export class NextStepService extends TypertRemoteService {
     if (parsed.suggestion === null) {
       const detail = failureDetailOf(parsed);
       this.counters.failed += 1;
-      this.lastError = `model output did not match the card schema (${detail})`;
-      this.markFailure(this.lastError);
+      const schemaFailure = `model output did not match the card schema (${detail})`;
+      this.lastError = schemaFailure;
+      this.markFailure(schemaFailure);
       this.warn(
         `model output did not match the card schema: ${detail} (${failureSummaryOf(outcome)})`,
       );
-      return { ok: false, failure: "schema" };
+      return { ok: false, failure: "schema", detail: schemaFailure };
     }
     if (typeof parsed.detail === "string" && parsed.detail !== "") {
       // 宽容解析里被容忍的问题（截断/丢弃单条），留在日志里便于复盘提示词
