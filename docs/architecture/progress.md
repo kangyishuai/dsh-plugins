@@ -5938,3 +5938,47 @@ pnpm verify                               # 全绿（架构检查 594 文件）
 - **搬代码时最容易被忽略的是「测试里对文件名的硬编码」**：两条源码断言写死了 `service.js`。
   这类测试在重构后不是「失败」，而是**指向错误的对象继续绿/红**——所以要么改成读多文件，
   要么把不变量表达成行为断言。
+
+## 第 143 轮（2026-11-29）
+
+**目标**：D4 最后一个子项 —— btw 白名单的「双权威」问题。
+
+### 问题：其实有**三份**，其中一份是可变的
+
+- **配置**：`parseAllowedTools(config)` → 静态默认；
+- **设置文件**：`saveSettings.allowedTools` → 动态覆盖，每次使用前重读；
+- **`this.allowedTools`**（第三份）：构造时 = 配置，`updateSettings` 时被改成设置值。
+
+第三份是**可变缓存**：它可能既不是配置值也不是最新设置值（取决于两次 updateSettings 之间谁读到它）。
+`/btw` 究竟用哪份，取决于那一刻读的是字段还是设置文件——这种「看似一致、实际取决于时序」的重复，
+正是这次要删掉的。
+
+### 改法
+
+- `service.js` 只保留 **静态** 的 `this.configAllowedTools`，删掉可变的 `this.allowedTools`；
+- `handle.js` 的回落改成 `stored === undefined ? deps.configAllowedTools : new Set(stored.allowedTools)`
+  —— **有设置以设置为准，没有设置才回落到配置**，两个来源边界清晰；
+- 注册日志改成打印「配置的工具数」（那一刻确实还没有设置文件）。
+
+### 守卫
+
+`index.test.js` 增加一条：`service.js` 里不许再出现该字段；配置值必须来自 `parseAllowedTools`；
+`handle.js` 必须按上述三元回落。负向验证：临时把第三份加回去 → 立刻红。
+
+### 一个顺手的小坑
+
+守卫第一条把**注释里**提到旧字段名也算进去了（我先写「以前另有 `this.allowedTools`」作为说明，
+结果自己触发了禁止规则）。把注释改写掉即可 —— 这也是文本型守卫的典型摩擦点。
+
+### 验证
+
+```bash
+node --test packages/btw/test/*.test.js   # 134 pass（133 + 1 守卫）
+pnpm typecheck                            # 0 error
+pnpm verify                               # 全绿（架构检查 594 文件）
+```
+
+### 学到的 / 坑
+
+- **「缓存一份可变副本」是最常见的假去重**：看起来省了一次解析，实际制造了第三个不一致来源。
+  删它比新增任何抽象都更有价值。
