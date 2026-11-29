@@ -5637,3 +5637,40 @@ pnpm verify                                    # 全绿
 
 - **「文案当协议」是最隐蔽的一类耦合**：它不违反任何类型，本地也全绿——只有改文案的人才会踩。
   凡是「客户端正则解析宿主消息」的地方都该换成结构化字段。
+
+## 第 135 轮（2026-11-29）
+
+**目标**：把 C5（「文案当协议」）的同类残留扫一遍 —— 目标是 client 解析宿主**消息文本**的地方。
+
+### 找到第二处：`projects` 的线程创建失败分类
+
+宿主 `thread-provisioning.js` 里 `thread.warning = "prompt-failed: <原因>"`，客户端按
+`warning.startsWith("prompt-failed:")` 分类、再 `slice` 出原因。前缀一改（或文案被翻译/改写）就静默失效：
+界面会把**「任务没送达」误报成「隔离降级」**——两种提示的语义完全不同（前者是失败，后者是正常提示）。
+
+而且宿主早就设了结构化 flag `thread.promptFailed = true`，客户端却没用它做分类。
+
+### 改法
+
+1. 宿主新增结构化原因字段 `thread.promptFailureReason = reason`（与已有的 `modelWarning` 同一模式）；
+   `warning` 文案继续保留（给工具/日志读，不是给界面解析的）；
+2. 客户端改成 `created?.promptFailed === true` 分类、原因取 `promptFailureReason ?? warning`；
+   删掉前缀解析；
+3. 守卫（`service-wiring-guards.test.js`）：client 不许出现 `warning.startsWith("prompt-failed:")`、
+   必须用 `promptFailed === true`，宿主要产出 `promptFailureReason`。负向验证：临时改回前缀解析 → 立刻红。
+
+### ARCH006：第三次同款，但这次踩得更细
+
+改写多 2 行 → 棘轮报红。压注释、`pnpm format` 又展开、再压回；中途还因为**两次块替换叠加**造出
+「`why` 重复声明」的语法错误（`node --check` 立刻发现）。最终用「整块替换」把该块压到 18,765 行
+（基线同步收紧 18,767 → 18,765）。
+
+> 教训：**同一文件里连续做两次「插入式替换」极易重叠**。要么一次性整块替换，要么每次都从 `git diff` 确认边界。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js        # 862 pass（861 + 1 守卫）
+node scripts/check-architecture.mjs                # 591 文件；projects client 18,765（基线收紧）
+pnpm verify                                        # 全绿
+```

@@ -814,3 +814,13 @@ describe("第 2 轮复审（N1/N5/N11）：契约与文案", () => {
     assert.deepEqual(offenders, [], "任何 lib 文件都不许向宿主发 patch.status");
   });
 });
+
+describe("文案不当协议：线程创建的失败分类必须看结构化字段", () => {
+  it("client 不解析 warning 前缀，改用 promptFailed / promptFailureReason", () => {
+    const client = readFileSync(join(here, "..", "lib", "client.js"), "utf8");
+    assert.doesNotMatch(client, /warning\.startsWith\("prompt-failed:"\)/u, "不许按文案前缀分类");
+    assert.match(client, /created\?\.promptFailed === true/u, "分类要看结构化 flag");
+    const provisioning = readFileSync(join(here, "..", "lib", "thread-provisioning.js"), "utf8");
+    assert.match(provisioning, /promptFailureReason/u, "宿主要把失败原因放进结构化字段");
+  });
+});
