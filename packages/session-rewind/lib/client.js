@@ -1135,8 +1135,8 @@ window.__ModuleLoader__.load({
      * 未知/缺字段一律退化，保证 RPC 升级期也渲染得出来。
      * @param {any} value
      * @returns {any}
+     * 会话状态变更提示（plan/goal/todo/模型…）。 @param {any} value
      */
-    /** 会话状态变更提示（plan/goal/todo/模型…）。 @param {any} value */
     function normalizeStateChanges(value) {
       /** @type {any[]} */
       let out = [];
@@ -3757,14 +3757,10 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 「设置 → 会话回溯」分节：偏好 + 诊断。
-     * 只放全局/用户级的东西（偏好、宿主诊断）；回溯记录与救援点是会话级数据，留在抽屉里。
-     */
-    /**
      * 设置分节依赖：settings.section 的注册方式与其它槽位不同（宿主直接渲染组件、
      * 不经过 inject 合并 props），所以依赖在 apply() 里挂到模块级，组件自己取。
+     * @type {{ prefsStore?: any, healthStore?: any, saveStore?: any, api?: any, t?: any } | null}
      */
-    /** @type {{ prefsStore?: any, healthStore?: any, saveStore?: any, api?: any, t?: any } | null} */
     let settingsSectionDeps = null;
 
     function RewindSettingsSection() {
