@@ -194,3 +194,19 @@ test("冒烟脚本不许再手写 workspace.json（统一走 seedTestWorkspace�
     "种工作区请用 scripts/lib/workspace-register.mjs 的 seedTestWorkspace",
   );
 });
+
+test("架构检查里每条规则都有单测（新规则要带用例）", () => {
+  const checker = readFileSync(join(root, "scripts", "check-architecture.mjs"), "utf8");
+  const tests = readFileSync(join(root, "scripts", "test", "check-architecture.test.js"), "utf8");
+  /** 检查器里实际会报的规则（只数 report(..., "ARCHxxx") 这种触发点）。 */
+  const implemented = new Set(
+    [...checker.matchAll(/"?(ARCH0\d{2})"?/gu)].map((match) => String(match[1])),
+  );
+  const tested = new Set([...tests.matchAll(/ARCH0\d{2}/gu)].map((match) => match[0]));
+  const untested = [...implemented].filter((rule) => !tested.has(rule)).sort();
+  assert.deepEqual(
+    untested,
+    [],
+    `这些规则没有单测：${untested.join(", ")}（新规则要同时加正反用例，否则等于没锁）`,
+  );
+});

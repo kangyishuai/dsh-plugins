@@ -250,6 +250,29 @@ test("ARCH007 两个标准模块缺失或没导出规范符号都报错", () => 
   }
 });
 
+test("ARCH011 client 半不许用 node: 内置模块或 process.*", () => {
+  const ok = fixture({
+    "packages/demo/lib/index.js": "export const x = 1;\n",
+    "packages/demo/lib/client.js": "window.__ModuleLoader__.load({});\n",
+  });
+  try {
+    assert.deepEqual(rules(ok, "ARCH011"), []);
+  } finally {
+    ok.cleanup();
+  }
+  const bad = fixture({
+    "packages/demo/lib/index.js": "export const x = 1;\n",
+    "packages/demo/lib/client.js": 'const fs = require("node:fs");\n',
+  });
+  try {
+    const issues = rules(bad, "ARCH011");
+    assert.equal(issues.length, 1, JSON.stringify(issues));
+    assert.match(issues[0].message, /classic script/u);
+  } finally {
+    bad.cleanup();
+  }
+});
+
 test("ARCH008 副本与文档不一致时报错，一致时通过", () => {
   const fx = fixture({
     "docs/architecture/cross-cutting.md": CANONICAL_DOC,
