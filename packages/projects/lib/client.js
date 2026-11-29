@@ -6819,13 +6819,6 @@ window.__ModuleLoader__.load({
       const purgeState = useState({ phase: "idle", eligible: 0, kept: 0, message: "" });
       const purge = purgeState[0];
       const setPurge = purgeState[1];
-      /** 体积格式化（回收站行里用；host 侧的同名逻辑不跨进程，这里单独实现） */
-      const formatBytes = (/** @type {number} */ bytes) => {
-        const n = Number.isFinite(bytes) ? Math.max(0, Number(bytes)) : 0;
-        if (n < 1024) return `${n} B`;
-        if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-        return `${(n / 1024 / 1024).toFixed(1)} MB`;
-      };
       const trashState = useState({ entries: [], loaded: false, message: "" });
       const trash = trashState[0];
       const setTrash = trashState[1];
@@ -18763,6 +18756,7 @@ window.__ModuleLoader__.load({
       // 单测把「已保存」短暂态改短，避免真等 2.5s（生产值不变）。
       settingsSaveTiming: SETTINGS_SAVE_TIMING,
       budgetSummaryLine,
+      formatBytes,
       budgetSummaryParts,
       composerKeyIntent,
       isImeConfirmKey,
