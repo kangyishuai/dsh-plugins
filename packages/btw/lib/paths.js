@@ -25,9 +25,17 @@ export function resolveDataRoot(config, env = process.env, home = homedir()) {
 /** 会话 id 的传输安全形态，拒绝 "." ".." 与路径分隔符。 */
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_$.-]{0,127}$/u;
 
+/**
+ * 本插件在数据根下的目录名（**唯一权威**）。
+ *
+ * 目录名原来在 `paths.js` 与 `settings.js` 各写一份：改目录名时漏改一处，就会出现
+ * 「设置写进 A 目录、历史读 B 目录」的静默错位。
+ */
+export const PLUGIN_DIR = "btw";
+
 /** @param {string} dataRoot @returns {string} */
 export function btwRoot(dataRoot) {
-  return join(dataRoot, "btw");
+  return join(dataRoot, PLUGIN_DIR);
 }
 
 /**

@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 import { serializeByPath, writeJsonAtomic } from "./fs-atomic.js";
 import { LIMITS } from "./limits.js";
+import { btwRoot } from "./paths.js";
 
 /** 设置文件名（位于 <dataRoot>/btw/ 下）。 */
 export const SETTINGS_FILE = "settings.json";
@@ -36,7 +37,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
 
 /** @param {string} dataRoot @returns {string} */
 export function settingsPath(dataRoot) {
-  return join(dataRoot, "btw", SETTINGS_FILE);
+  // 目录名走 paths.js 的唯一权威（见 PLUGIN_DIR）。
+  return join(btwRoot(dataRoot), SETTINGS_FILE);
 }
 
 /**
