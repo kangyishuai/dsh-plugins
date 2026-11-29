@@ -41,6 +41,7 @@
     "new": "node scripts/new-plugin.mjs",
     "prepare": "simple-git-hooks",
     "probe:runtime": "node scripts/probe-runtime.mjs",
+    "probe:client-chunk": "node scripts/client-chunk-probe.mjs",
     "probe:runtime:surface": "node scripts/prepare-dsh-surface.mjs --output build/dsh-surface && node scripts/probe-runtime.mjs --surface build/dsh-surface/node_modules",
     "release": "pnpm verify && node scripts/publish.mjs",
     "shots:session-rewind": "node scripts/readme-shots-session-rewind.mjs",
