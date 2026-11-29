@@ -517,3 +517,39 @@ pnpm verify                                     # 全绿
 - **D1 剩余**：`makePlan` 事实收集段 + batch 两段。
 - **casefile 动作×4 收敛为单表**（actions 53 ↔ 33 Remote ↔ toolHandlers 1:1 直传 ↔ tools switch）。
 - **T2/T3 工具链收敛**（−2.4k 行）需要一次 GUI 冒烟验证。
+
+## 第 12 轮（2026-11-29）
+
+**目标**：D1 的第三刀——批量动作（批量恢复 / 批量彻底删除）此前各写一遍同样的骨架。
+
+### 做了什么
+
+1. **新增 `lib/batch.js`（~70 行）**：`MAX_BATCH_IDS`（200，防御性硬上限）、`BATCH_CHUNK`（20，
+   界面分批规模）、`batchIdsOf()`（取 id + 空选择/超限校验）、`runBatch()`（逐条执行、单条失败不中断、
+   汇总 `ok/total/succeeded/results`）。
+2. 两个批量方法改成 4 行委托：`restoreMany` / `purgeMany` 各自只声明「单条怎么跑」与「成功项带哪些字段」。
+   两份手抄的错误文案、循环与统计全部消失；上限规则只剩一处。
+3. `operations.js` **1245 → 1205 行**（本轮系列起点 1531）。
+4. 新增 `test/batch.test.js`（5 条，脱库）：空选择/非字符串、超上限（带错误码与文案）、
+   恰好到上限允许、`BATCH_CHUNK < MAX_BATCH_IDS`、单条失败后继续处理并如实汇总（含 `ok=false`）。
+
+### 验证
+
+```bash
+node --test packages/session-delete/test/*.test.js   # 154 pass（149 + 5 条新用例）
+pnpm verify                                           # 全绿
+```
+
+### 学到的 / 坑
+
+- 两个「看起来不一样」的批量方法，去掉业务载荷后骨架完全一致（校验 → 循环 → try/catch → 统计）。
+  这类重复最适合抽：抽取后每个方法只剩「它和其它批量动作不同的那三行」。
+- 顺带发现一处**跨半常量镜像**（未处理，记在任务池）：`BATCH_CHUNK` 在 host 的 batch.js 与
+  client.js 各有一个 20。client 是 classic script 不能 import，只能靠 RPC 下发或容忍镜像——
+  需要产品/接口决策（B-* 类）。
+
+### 下一步
+
+- **D1 收尾**：`makePlan` 事实收集段（`lib/plan-facts.js`）。
+- **casefile 动作×4 收敛为单表**。
+- **T2/T3 工具链收敛**（−2.4k 行）需要一次 GUI 冒烟验证。
