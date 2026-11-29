@@ -10,6 +10,8 @@
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+import { CaseStoreError } from "./errors.js";
+
 import { ID_RE } from "./model.js";
 
 /** 回收站条目名：`<ISO 时间戳（: . 换成 -）>-<projectId>`。只认这个形状，别的条目保留不删。 */
@@ -58,7 +60,6 @@ export function dirStats(dir) {
  *   projectDir: (projectId: string) => string,
  *   getProject: (projectId: string) => Record<string, any> | null,
  *   readJson: (file: string) => Promise<Record<string, any> | null> | Record<string, any> | null,
- *   CaseStoreError: new (code: string, message: string) => Error,
  * }} deps
  * @returns {{
  *   projectImpact: (projectId: string) => { bytes: number, files: number },
@@ -104,7 +105,7 @@ export function createProjectTrash(deps) {
    */
   function dropProject(projectId) {
     const project = deps.getProject(projectId);
-    if (!project) throw new deps.CaseStoreError("project-not-found", `项目不存在：${projectId}`);
+    if (!project) throw new CaseStoreError("project-not-found", `项目不存在：${projectId}`);
     mkdirSync(trashRoot(), { recursive: true });
     const target = expectedTrashPath(projectId);
     renameSync(deps.projectDir(projectId), target);
@@ -179,16 +180,16 @@ export function createProjectTrash(deps) {
     const entry = String(name ?? "");
     const match = TRASH_ENTRY_RE.exec(entry);
     if (!match) {
-      throw new deps.CaseStoreError("invalid-input", `不是认识的回收站条目名：${entry || "(空)"}`);
+      throw new CaseStoreError("invalid-input", `不是认识的回收站条目名：${entry || "(空)"}`);
     }
     const path = join(trashRoot(), entry);
     if (!existsSync(path)) {
-      throw new deps.CaseStoreError("not-found", `回收站里没有这个条目：${entry}`);
+      throw new CaseStoreError("not-found", `回收站里没有这个条目：${entry}`);
     }
     const projectId = match[8];
     const projectDir = deps.projectDir(projectId);
     if (existsSync(join(projectDir, "project.json"))) {
-      throw new deps.CaseStoreError(
+      throw new CaseStoreError(
         "project-exists",
         `项目 ${projectId} 现在已存在；先处理同名项目再恢复（不会覆盖现有数据）`,
       );
@@ -200,20 +201,20 @@ export function createProjectTrash(deps) {
     try {
       manifest = deps.readJson(join(path, "project.json"));
     } catch (error) {
-      throw new deps.CaseStoreError(
+      throw new CaseStoreError(
         "not-found",
         `回收站条目不可恢复（${String(/** @type {any} */ (error)?.code ?? error)}），条目仍保留在回收站：${entry}`,
       );
     }
     if (!manifest) {
-      throw new deps.CaseStoreError(
+      throw new CaseStoreError(
         "not-found",
         `回收站条目缺少可读的 project.json，条目仍保留在回收站：${entry}`,
       );
     }
     const manifestId = String(manifest.id ?? "");
     if (manifestId !== projectId || !ID_RE.test(manifestId)) {
-      throw new deps.CaseStoreError(
+      throw new CaseStoreError(
         "invalid-input",
         `回收站条目的 project.json 与条目名不一致（${manifestId || "空"} ≠ ${projectId}），未移动：${entry}`,
       );
@@ -234,10 +235,7 @@ export function createProjectTrash(deps) {
       } catch {
         deps.logger.warn(`casefile: 恢复回滚失败，项目留在 projects/${projectId}`);
       }
-      throw new deps.CaseStoreError(
-        "project-not-found",
-        `恢复后读不到项目，已回滚到回收站：${entry}`,
-      );
+      throw new CaseStoreError("project-not-found", `恢复后读不到项目，已回滚到回收站：${entry}`);
     }
     return { project, restoredTo: projectDir };
   }
@@ -257,7 +255,7 @@ export function createProjectTrash(deps) {
       const found = new Set(selected.map((entry) => entry.name));
       const missing = [...wanted].filter((name) => !found.has(name));
       if (missing.length > 0) {
-        throw new deps.CaseStoreError("not-found", `回收站里没有这些条目：${missing.join("、")}`);
+        throw new CaseStoreError("not-found", `回收站里没有这些条目：${missing.join("、")}`);
       }
     }
     let bytes = 0;

@@ -5,7 +5,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { CaseStore, CaseStoreError } from "../lib/core/store.js";
+import { CaseStoreError } from "../lib/core/errors.js";
+import { CaseStore } from "../lib/core/store.js";
 import { isTempSibling } from "../lib/fs-atomic.js";
 
 /** @type {string[]} */

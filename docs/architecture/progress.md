@@ -6322,3 +6322,45 @@ node --test packages/casefile/test/*.test.js   # 318 pass
 pnpm typecheck                                   # 0 error
 pnpm verify                                      # 全绿（架构检查 606 文件）
 ```
+
+## 第 152 轮（2026-11-29）
+
+**目标**：把 `CaseStoreError` 从 `store.js` 提到 `core/errors.js` —— 上一轮记下的「错误类型所有权」收尾。
+
+### 为什么非搬不可
+
+`CaseStoreError` 同时被 store 原语、项目库、回收站、actions 层使用。留在 `store.js` 里会逼着其它模块
+「**import 整个 store 只为拿一个类**」——上一轮的项目库就是靠 deps 注入绕开的；这轮把类型搬走，
+`projects.js` / `trash.js` 里的 `CaseStoreError` 注入参数**一起删掉**（依赖方向变成 `errors ← 各模块`）。
+
+顺带发现 `core/errors.js` **早就存在**（放着 `CasefileActionError`）——两个错误类现在同处一处，
+`CasefileActionError` 的注释正好写了同一条理由（「各自 extends Error 会造出两个不相等的类」）。
+
+### 改法
+
+- `core/errors.js` 增加 `CaseStoreError`（与 `CasefileActionError` 并列，注释写清分层：
+  存储层失败 vs 业务策略拒绝）；
+- 5 处 import 从 `core/store.js` 迁到 `core/errors.js`；store **不保留 re-export**
+  （两条 import 路径本身就是熵）；
+- `projects.js` / `trash.js` 去掉 `CaseStoreError` 注入参数；
+- `store.js` 481 → **448 行**；C4 五步累计 **902 → 448（−454）**。
+
+### 一个必须记下的操作事故
+
+负向验证时我用 `git checkout -- store.js` 撤掉临时改动，**连带撤掉了本轮的 import 与注入修改**，
+于是测试从 320 红到 21 条。教训：**负向验证要撤「一个可枚举的替换」，不要 checkout 整文件**
+（除非该文件本轮只有那一处改动）。
+
+### 守卫
+
+新增 `test/error-types.test.js`（2 条）：两种类型各自 `name`/`code` 稳定且互不 `instanceof`；
+全仓只有 `core/errors.js` 定义它们，store 不许再定义、也不许 re-export。
+负向验证：在 store 里重新定义一个同名类 → 立刻红。
+
+### 验证
+
+```bash
+node --test packages/casefile/test/*.test.js   # 320 pass（318 + 2）
+pnpm typecheck                                   # 0 error
+pnpm verify                                      # 全绿（架构检查 607 文件）
+```

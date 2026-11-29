@@ -9,6 +9,8 @@
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
+import { CaseStoreError } from "./errors.js";
+
 import {
   CasefileInputError,
   ID_RE,
@@ -29,7 +31,6 @@ import {
  *   updateJson: (file: string, mutate: (current: any) => any) => any,
  *   withLock: (key: string, fn: () => any) => any,
  *   audit: (projectId: string, entry: Record<string, any>) => void,
- *   CaseStoreError: new (code: string, message: string) => Error,
  * }} deps
  * @returns {any}
  */
@@ -85,7 +86,7 @@ export function createProjectRepo(deps) {
     const normalized = normalizeProjectInput(input);
     const dir = deps.projectDir(normalized.id);
     if (existsSync(join(dir, "project.json"))) {
-      throw new deps.CaseStoreError("project-exists", `项目已存在：${normalized.id}`);
+      throw new CaseStoreError("project-exists", `项目已存在：${normalized.id}`);
     }
     const now = nowIso();
     const project = {
@@ -129,7 +130,7 @@ export function createProjectRepo(deps) {
    */
   function archiveProject(projectId, reason) {
     const project = getProject(projectId);
-    if (!project) throw new deps.CaseStoreError("project-not-found", `项目不存在：${projectId}`);
+    if (!project) throw new CaseStoreError("project-not-found", `项目不存在：${projectId}`);
     const next = {
       ...project,
       state: "archived",
@@ -148,7 +149,7 @@ export function createProjectRepo(deps) {
    */
   function updateProject(projectId, patch) {
     const project = getProject(projectId);
-    if (!project) throw new deps.CaseStoreError("project-not-found", `项目不存在：${projectId}`);
+    if (!project) throw new CaseStoreError("project-not-found", `项目不存在：${projectId}`);
     const next = { ...project };
     if (patch.title != null) next.title = String(patch.title).slice(0, 200);
     if (patch.authTier != null) {

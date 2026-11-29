@@ -8,8 +8,7 @@
 // `core/audit-origin.js`（工具 → agent、UI → user、未传 → unknown）。
 
 import { auditOriginOf } from "./core/audit-origin.js";
-import { CasefileActionError } from "./core/errors.js";
-import { CaseStoreError } from "./core/store.js";
+import { CasefileActionError, CaseStoreError } from "./core/errors.js";
 
 /**
  * @param {{

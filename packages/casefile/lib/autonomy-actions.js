@@ -17,7 +17,7 @@ import {
 } from "./core/autonomy.js";
 import { buildSpecPack, redactPack, renderSpecMarkdown } from "./core/brief.js";
 import { hashTree, shortDigest } from "./core/digest.js";
-import { CasefileActionError } from "./core/errors.js";
+import { CasefileActionError, CaseStoreError } from "./core/errors.js";
 import { CasefileInputError, newId, nowIso } from "./core/model.js";
 import {
   evaluateStop,
@@ -26,7 +26,6 @@ import {
   normalizeBuildRun,
   summarizeRuns,
 } from "./core/runs.js";
-import { CaseStoreError } from "./core/store.js";
 
 /**
  * @param {{

@@ -17,3 +17,21 @@ export class CasefileActionError extends Error {
     this.code = code;
   }
 }
+
+/**
+ * 存储层错误：`code` 形如 `project-not-found` / `invalid-input` / `not-found`。
+ *
+ * 与 `CasefileActionError` 的区别：这是**存储层**的失败（文件不存在、id 不合法、锁定冲突），
+ * 由 store 原语 / 项目库 / 回收站抛出；业务动作层的策略性拒绝用 `CasefileActionError`。
+ */
+export class CaseStoreError extends Error {
+  /**
+   * @param {string} code
+   * @param {string} message
+   */
+  constructor(code, message) {
+    super(message);
+    this.name = "CaseStoreError";
+    this.code = code;
+  }
+}

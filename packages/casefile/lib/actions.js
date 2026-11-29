@@ -11,7 +11,7 @@ import { parseArchitectures, summarizeAppBundle } from "./core/app-bundle.js";
 import { normalizeAutonomy } from "./core/autonomy.js";
 import { createCheckers } from "./core/checks.js";
 import { evaluateObligationClosure } from "./core/closure.js";
-import { CasefileActionError } from "./core/errors.js";
+import { CasefileActionError, CaseStoreError } from "./core/errors.js";
 import { awaitLogin } from "./core/login-wait.js";
 import { gradeCapabilities } from "./core/manifest.js";
 import {
@@ -28,7 +28,6 @@ import {
 import { buildOverview, summarizeOverview } from "./core/overview.js";
 import { evaluateClose } from "./core/report.js";
 import { findStaleObligations, latestBuild } from "./core/runs.js";
-import { CaseStoreError } from "./core/store.js";
 import { createSpecActions } from "./spec-actions.js";
 import { createTrashActions } from "./trash-actions.js";
 

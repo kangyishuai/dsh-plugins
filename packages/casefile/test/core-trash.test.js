@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { CaseStoreError } from "../lib/core/store.js";
+
 import { createProjectTrash, TRASH_ENTRY_RE } from "../lib/core/trash.js";
 
 /** 建一个只带最小依赖的门面。 @param {string} dataRoot */
@@ -27,7 +27,6 @@ function makeTrash(dataRoot) {
         return null;
       }
     },
-    CaseStoreError,
   });
 }
 

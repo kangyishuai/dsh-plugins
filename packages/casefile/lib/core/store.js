@@ -18,23 +18,12 @@ import { writeJsonAtomicSync } from "../fs-atomic.js";
 import { createAuditStore } from "./audit-store.js";
 import { createBuilderSessions } from "./builder-sessions.js";
 import { hashBytes } from "./digest.js";
+import { CaseStoreError } from "./errors.js";
 import { CasefileInputError, ID_RE, SCHEMA_VERSION } from "./model.js";
 import { createProjectRepo } from "./projects.js";
 import { createProjectTrash } from "./trash.js";
 
 /** 存储错误：带稳定 code。 */
-export class CaseStoreError extends Error {
-  /**
-   * @param {string} code
-   * @param {string} message
-   */
-  constructor(code, message) {
-    super(message);
-    this.name = "CaseStoreError";
-    this.code = code;
-  }
-}
-
 /** 每个项目的 JSONL 文件表。 */
 const RECORD_FILES = /** @type {const} */ ({
   evidence: "evidence.jsonl",
@@ -102,7 +91,6 @@ export class CaseStore {
         this.updateJson(file, mutate),
       withLock: (/** @type {string} */ key, /** @type {any} */ fn) => this.withLock(key, fn),
       audit: (/** @type {string} */ id, /** @type {any} */ entry) => this.audit(id, entry),
-      CaseStoreError,
     });
     // builder 会话索引（集合语义 + 有界压缩）见 core/builder-sessions.js。
     this.builderSessions = createBuilderSessions({ dataRoot: this.dataRoot });
@@ -117,7 +105,6 @@ export class CaseStore {
       projectDir: (/** @type {string} */ projectId) => this.projectDir(projectId),
       getProject: (/** @type {string} */ projectId) => this.getProject(projectId),
       readJson: (/** @type {string} */ file) => this.readJson(file),
-      CaseStoreError,
     });
     this.ensureRoot();
   }
