@@ -6,7 +6,7 @@
 //   - 不 import 宿主包（defineTool 在 @deepseek-ai/dsh-tools 里，插件不能依赖）；这里直接
 //     构造 registry 需要的普通对象，`parameters` 与 `output.schema` 都是标准 JSON Schema。
 //   - 形状不符就静默跳过：老版本没有 `tools` 服务时，插件其余功能照常工作。
-import { hasOpenToolCalls, listCandidatesPage, planRewind } from "./plan.js";
+import { chatImpact, hasOpenToolCalls, listCandidatesPage, planRewind } from "./plan.js";
 
 /** 工具名（小写下划线，符合宿主 run_code 之外的自定义工具习惯）。 */
 export const TOOL_NAME = "session_rewind_candidates";
@@ -66,10 +66,12 @@ export function listToolCandidates(events, surfaceNodes, options = {}) {
 export function describeToolImpact(events, surfaceNodes, targetSeq) {
   const plan = planRewind(events, surfaceNodes, targetSeq);
   if ("error" in plan) return { ok: false, error: String(plan.error?.code ?? plan.error) };
+  // 影响面与执行/审计同口径（见 plan.js 的 chatImpact）；工具只要条数，token 估算传 0。
+  const impact = chatImpact(events, plan, { estimateTokens: () => 0 });
   return {
     ok: true,
     targetSeq,
-    removedCount: plan.shadowedSeqs.length,
+    removedCount: impact.removedCount,
     crossesOpenToolCall: hasOpenToolCalls(events, targetSeq),
     // planRewind 已经把目标消息的文本拼好（`user/message` 的 data 本身就是 message）。
     text: typeof plan.text === "string" ? plan.text : "",

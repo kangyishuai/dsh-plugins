@@ -3949,3 +3949,44 @@ pnpm verify                                      # 全绿（架构检查 562 文
   对表时先问「这个格式能不能演进」，再问「名字难不难看」。
 - 版本号要**写进持久化路径的唯一入口**（这里是 `writeMeta`），而不是散在各调用点——
   否则总有一条写入路径漏掉。
+
+## 第 94 轮（2026-11-29）
+
+**目标**：W6 剩余 —— rewind 的「聊天影响面」四处各算一次，收敛为单一入口。
+
+### 问题：同一件事的四个数字被算了四遍
+
+`removedCount` / `removedMessageCount` / `tokens` / `crossesOpenToolCall` 原来在这些地方各自组装：
+
+| 位置                              | 用途               |
+| --------------------------------- | ------------------ |
+| `rewind-flow.js` 执行响应         | 回执卡片显示       |
+| `rewind-flow.js` 审计记录         | `audit.jsonl`      |
+| `service.js` 预览回执             | 确认框影响面       |
+| `tool.js` 的 `describeToolImpact` | agent 工具只读视图 |
+
+`plan.shadowedSeqs.length` 全仓出现 4 次。它们漂移时不会报错，只会让**用户看到的回执与落盘的审计
+不一致**——而两者本该描述同一件事。
+
+### 做了什么
+
+`plan.js` 新增 **`chatImpact(events, plan, { estimateTokens })`**（`estimateTokens` 是宿主能力，按注入），
+四处全部改用它；`tool.js` 只需要条数，token 估算传 `() => 0`。
+
+新增 `test/chat-impact-single-source.test.js`（2 条）：`chatImpact` 的口径（含「被遮蔽的 assistant 消息
+计 1 条」这种容易写错的细节）+ **除 `plan.js` 外不许再出现 `plan.shadowedSeqs.length` 或
+`countVisibleMessages(`**。负向验证由这条静态规则天然覆盖：`tool.js` 当时正是这么被抓出来的
+（我以为只有三处，实际四处）。
+
+### 验证
+
+```bash
+node --test packages/session-rewind/test/*.test.js   # 331 pass（329 + 2）
+pnpm verify                                           # 全绿（架构检查 563 文件）
+```
+
+### 学到的 / 坑
+
+- **「我以为有三处」是常态**：写守卫之后立刻发现第四处（`tool.js`）。所以守卫要在**迁移完成前**
+  就写好——它兼作清单。
+- 拆分/收敛这类工作里，**静态守卫比人工核对可靠**：人眼扫 27 个 lib 文件会漏，正则不会。

@@ -13,7 +13,7 @@ import {
   resolveRewindTarget,
   resolveSession,
 } from "./operations.js";
-import { countVisibleMessages, targetContent } from "./plan.js";
+import { chatImpact, targetContent } from "./plan.js";
 
 /**
  * @typedef {object} RewindFlowDeps
@@ -197,14 +197,14 @@ export function createRewindFlow(deps) {
         markerEvent = appendRewindMarker(session, plan, serviceDeps, { mode: "chat", auditId });
       }
       const events = session.snapshotEvents();
-      const tokens = deps.estimateTokens(events, plan.shadowedSeqs);
-      const removedMessageCount = countVisibleMessages(events, plan.shadowedSeqs);
+      // 影响面数字只由 plan.js 的 chatImpact 算一次（响应 / 审计 / 预览共用同一口径）。
+      const impact = chatImpact(events, plan, { estimateTokens: deps.estimateTokens });
       const response = {
         targetSeq: plan.targetSeq,
         markerSeq: markerEvent.seq,
-        removedCount: plan.shadowedSeqs.length,
-        removedMessageCount,
-        tokens,
+        removedCount: impact.removedCount,
+        removedMessageCount: impact.removedMessageCount,
+        tokens: impact.tokens,
         auditId,
         target: targetContent(targetEvent),
         files,
@@ -223,9 +223,9 @@ export function createRewindFlow(deps) {
           targetSeq: plan.targetSeq,
           markerSeq: markerEvent.seq,
           mode,
-          removedCount: plan.shadowedSeqs.length,
-          removedMessageCount,
-          tokens,
+          removedCount: impact.removedCount,
+          removedMessageCount: impact.removedMessageCount,
+          tokens: impact.tokens,
           files,
           requestedBy: input.requestedBy,
           cancelledTurn: settleResult.cancelledTurn,

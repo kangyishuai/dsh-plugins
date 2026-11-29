@@ -37,9 +37,8 @@ import {
 import { findOrphans, pruneOrphans } from "./orphans.js";
 import { resolveDataRoot } from "./paths.js";
 import {
-  countVisibleMessages,
+  chatImpact,
   cutsOf,
-  hasOpenToolCalls,
   isHumanUserMessageEvent,
   listCandidatesPage,
   targetContent,
@@ -598,13 +597,16 @@ export class SessionRewindService extends TypertRemoteService {
         allowRunning: true,
       });
       const events = session.snapshotEvents();
-      const tokens = this.estimateTokens(events, plan.shadowedSeqs);
+      // 影响面数字与执行/审计同口径：只由 plan.js 的 chatImpact 算。
+      const impact = chatImpact(events, plan, {
+        estimateTokens: (e, s) => this.estimateTokens(e, s),
+      });
       const target = targetContent(targetEvent);
       const subtitle = target.text.replace(/\s+/gu, " ").trim();
       // 被撤回区间里改过的会话状态（plan/goal/todo/模型…）：回溯不会回滚它们，只提示。
       const stateChanges = stateChangeSummary(events, plan.surfaceStart, plan.surfaceEnd);
-      // USIM-U2-20：与面板 ghost 列表同口径的「用户/助手消息」条数。
-      const removedMessageCount = countVisibleMessages(events, plan.shadowedSeqs);
+      // USIM-U2-20：与面板 ghost 列表同口径的「用户/助手消息」条数（见 chatImpact）。
+      const removedMessageCount = impact.removedMessageCount;
       /** @type {any} */
       let files = {
         available: false,
@@ -665,10 +667,10 @@ export class SessionRewindService extends TypertRemoteService {
           images: target.images,
         },
         chat: {
-          removedCount: plan.shadowedSeqs.length,
+          removedCount: impact.removedCount,
           removedMessageCount,
-          tokens,
-          crossesOpenToolCall: hasOpenToolCalls(events, plan.targetSeq),
+          tokens: impact.tokens,
+          crossesOpenToolCall: impact.crossesOpenToolCall,
           reachable: true,
           stateChanges,
         },
