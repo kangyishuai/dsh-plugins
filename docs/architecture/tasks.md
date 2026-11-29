@@ -20,6 +20,7 @@
 | B-4  | 治理重构的分支 / 合并节奏：现在全部提交在一条长期分支上                                                                                                                                                                                                                                                                                                                                          | 未推送、未开 PR；长期分支会积累合并风险，每轮开 PR 又有评审成本                                                       | progress.md      |
 | B-5  | 审计落盘 vs logger：**已拆成两半并定其一** —— [ADR 0027](../adr/0027-audit-record-envelope.md) 定「最小信封」（action + 时间戳 + 可选 sessionId），不做字段改名迁移；session-rewind 写入路径补 `ts`，`audit-envelope-covered.test.js` 守两包真实写入。**仍需拍板**：`artifacts` 要不要也落盘（当前只进 `ctx.logger`，ADR 0002 允许）                                                             | 部分定案                                                                                                              | ADR 0027         |
 | B-7  | **ARCH006 棘轮与「文件内拆分」冲突**：已由 [ADR 0026](../adr/0026-oversize-file-ratchet-vs-decomposition.md) 定案 ——**规则不变、不执行会让文件变大的拆分**；`projects/client.js` 的复杂度治理冻结在当前状态，直到满足其一：① 找到等价的真实删除（第 91 轮扫过：0 重复函数体 / 0 重复样式键 / 0 未用 i18n 键）；② 显式拍板允许「真实拆分」做一次性基线调整。量化快照：`pnpm report:client-halves` | 待确认（需选 ① 或 ②）                                                                                                 | ADR 0026         |
+| B-8  | 显示格式跨包统一：`formatTokens`（advisor 简化版 vs btw 分档版）、`formatBytes`（projects 4 档 vs session-delete 5 档）——同一语义两套实现，但**精度/档位是各自 UI 的既定观感**，统一会改用户可见文案                                                                                                                                                                                             | 待确认（技术上很便宜，改文案需拍板）                                                                                  | B-8（§0.1）      |
 
 ### 0.1 逐条：现状证据 / 选项 / 建议
 
@@ -28,13 +29,28 @@
 
 **B-1 共享运行时包（`@kangyishuai/dsh-plugin-kit`）**
 
-- 现状：跨包重复已用「规范副本 + 逐字节机器锁」解决，现有 **6 个**概念
-  （`data-root` / `atomic-write` / `local-date-key` / `locale-flatten` / `message-text` / `host-service-lookup`），
+- 现状：跨包重复已用「规范副本 + 逐字节机器锁」解决，现有 **7 个**概念
+  （`data-root` / `atomic-write` / `local-date-key` / `locale-flatten` / `message-text` / `host-service-lookup` / `subagent-session`），
   共 30 处副本、全部由 ARCH008 锁定；测试侧共享则走 `scripts/lib/`（不进发布包）。
 - 选项 A：维持现状。代价 = 新增概念时要「改文档 + 同步 N 份副本」（有机器兜底，漏了会红）。
 - 选项 B：引入共享包。代价 = 8 个包的**发布依赖**变成矩阵问题（宿主注入 vs npm 依赖）、
   版本对齐成本、以及 ADR 0001「无构建」的边界。
 - **建议 A**：副本数量（6）远小于收益阈值，且 ARCH008 已把「漂移」变成红灯。
+
+**B-8 显示格式跨包统一（`formatTokens` / `formatBytes` 各两套）**
+
+- 现状（第 171 轮实测）：
+  - `formatTokens`：`advisor` 3 行（≥1000 一律 `x.xk`）；`btw` 完整版（k/M 分档，且 999.5 会升档）。
+    对 1.2M tokens，advisor 显示 `1234.0k`、btw 显示 `1.2M`。
+  - `formatBytes`：`projects` 4 档（B/KB/MB/GB，GB 两位小数）；`session-delete` 5 档（含 TB，
+    ≥10 时取整）。
+- 共同点：都是「给人看的容量/用量字符串」；不同点：**精度与档位是各自 UI 的既定观感**。
+- 选项 A：维持现状（各包保留自己的显示契约）。代价 = 「同一语义两套实现」继续存在。
+- 选项 B：统一到 `btw` 的 `formatTokens` + `session-delete` 的 `formatBytes`，并锁成第 8 个规范副本。
+  代价 = **用户可见文案变化**（advisor 的 `1234.0k` → `1.2M`；projects 的 GB 两位小数 → 视大小取整），
+  需要跟着改快照/文档，且属于产品观感决策。
+- **建议 B**，但**等拍板**：技术上统一成本很低（两个纯函数 + ARCH008 锁），真正的成本是「改文案」这件事
+  该由谁决定。在此之前不动，避免"顺手改文案"。
 
 **B-1b projects：UI 点「合并」是否等同「这一次」的授权**
 
