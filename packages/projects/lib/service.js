@@ -27,7 +27,6 @@ import { pickRepoRoot } from "./autopr.js";
 import { autoResolveDaysOf } from "./autoresolve.js";
 import { createBranchCleanup } from "./branch-cleanup.js";
 import {
-  checkStepBudget,
   checkThreadBudget,
   checkTokenBudget,
   checkWeeklyTokenBudget,
@@ -194,6 +193,22 @@ function extractText(message) {
     if (block && block.type === "text" && typeof block.text === "string") parts.push(block.text);
   }
   return parts.join("\n").trim();
+}
+
+/**
+ * 进程内「每会话一张表」的上限。宿主没有会话关闭事件可挂（全仓无此类 seam），这类表只增不减；
+ * 长跑进程会随会话数累积，所以超过上限按插入顺序淘汰最旧的。淘汰后果是**旧会话展示态丢失**
+ * （下一次事件到来时重建），不影响进行中的会话。
+ */
+const MAX_TRACKED_SESSIONS = 512;
+
+/** 把「每会话一张表」压回上限以内（Map 保插入顺序，删第一个键即最旧）。 @param {Map<string, unknown>} map @returns {void} */
+function trimSessionTracked(map) {
+  while (map.size > MAX_TRACKED_SESSIONS) {
+    const oldest = map.keys().next();
+    if (oldest.done === true) return;
+    map.delete(oldest.value);
+  }
 }
 
 /**
@@ -637,7 +652,10 @@ export class ProjectsService extends TypertRemoteService {
         const eventType = String(event?.type ?? "");
         if (eventType === "tool/call") {
           const toolName = String(event?.data?.name ?? "").trim();
-          if (toolName !== "") this.currentTools.set(sessionId, toolName);
+          if (toolName !== "") {
+            this.currentTools.set(sessionId, toolName);
+            trimSessionTracked(this.currentTools);
+          }
         }
         if (eventType === "tool/call") {
           const callName = String(event?.data?.name ?? "");
@@ -646,6 +664,7 @@ export class ProjectsService extends TypertRemoteService {
             const pending = this.pendingArtifactCalls.get(sessionId) ?? new Map();
             pending.set(callId, Date.now());
             this.pendingArtifactCalls.set(sessionId, pending);
+            trimSessionTracked(this.pendingArtifactCalls);
           }
         } else if (eventType === "tool/result") {
           const callId = String(
@@ -672,9 +691,11 @@ export class ProjectsService extends TypertRemoteService {
         );
       }
       this.stats.set(sessionId, observeEvent(this.stats.get(sessionId) ?? initialStats(), event));
+      trimSessionTracked(this.stats);
       const previous = this.views.get(sessionId) ?? initialView();
       const next = reduce(previous, event);
       this.views.set(sessionId, next);
+      trimSessionTracked(this.views);
       // P0-2：把「可回放的最小事实」追加进 projects.json，重启后由 replay() 重建同一份视图。
       // 只有结构性事件（轮/待处理/会话开关）立刻落盘，正文类事件等下一次状态变化一起刷——
       // 否则每条 assistant/message 都原子写一次 projects.json，写盘比事件还密。
@@ -718,7 +739,10 @@ export class ProjectsService extends TypertRemoteService {
       }
       if (String(event?.type) === "assistant/message") {
         const text = extractText(event?.data?.message);
-        if (text !== "") this.lastMessages.set(sessionId, text);
+        if (text !== "") {
+          this.lastMessages.set(sessionId, text);
+          trimSessionTracked(this.lastMessages);
+        }
         // token 用量挂在同一条事件上（宿主无独立 usage 记录）；累计到项目当天分桶
         const threadProject = this.store?.projectOfSession?.(sessionId);
         // 协调器会话不在 state.threads 里：不单独归桶的话，它的自动唤醒/对话 token 永不入账，
@@ -2629,6 +2653,7 @@ export class ProjectsService extends TypertRemoteService {
       diff = null; // git 不可用/目录没了：如实 n/a
     }
     this.diffCache.set(sessionId, { key, at: now, diff });
+    trimSessionTracked(this.diffCache);
     return diff;
   }
 
@@ -2659,38 +2684,6 @@ export class ProjectsService extends TypertRemoteService {
       }),
     );
     return diffs;
-  }
-
-  /**
-   * 单个线程的可观测明细（规格 §7.7.3）：事件累积的步骤/命令/tokens，加 worktree 的 diff 摘要。
-   * diff 用 `git diff --numstat <base>..HEAD` 现算；拿不到就给 null，让面板显示 n/a。
-   * @param {string} projectId
-   * @param {string} sessionId
-   */
-  async threadStats(projectId, sessionId) {
-    const store = this.requireStore();
-    const thread = store
-      .listThreads(projectId)
-      .find((/** @type {any} */ item) => item.sessionId === sessionId);
-    if (!thread) throw new Error(`projects: unknown thread ${sessionId}`);
-    const stats = this.stats.get(sessionId) ?? initialStats();
-
-    // P0-3：diff 与 progress 行摘要共用同一条路径（含工作区未提交改动），
-    // 否则详情页和行摘要会对同一个线程给出两个不同的「改了多少」。
-    const diff = await this.diffOfThread(thread, { force: true });
-
-    const stepVerdict = checkStepBudget({
-      maxSteps: store.getProject(projectId)?.budget?.maxStepsPerThread,
-      steps: stats.steps,
-    });
-    return {
-      sessionId,
-      stats,
-      diff,
-      overBudget: !stepVerdict.ok,
-      budgetReason: stepVerdict.reason,
-      summary: summarizeForRow({ stats, diff }),
-    };
   }
 
   /**
