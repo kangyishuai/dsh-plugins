@@ -1783,3 +1783,52 @@ pnpm verify                                     # 全绿
 - **casefile 自主/构建/循环组**（549 行，6 依赖）——剩余最大块，需先看清 `sessions`/`checkers` 注入形态。
 - **client 半其它类别扫描**。
 - **审计剩余项**：C2 的 Remote 声明对照测试、N1 的 eligibility 模块合并。
+
+## 第 43 轮（2026-11-29）
+
+**目标**：`casefile/actions.js` 第三刀 —— **自主度 / 构建者 / 构建循环**（549 行，剩余最大块）。
+
+### 做了什么
+
+1. **新增 `lib/autonomy-actions.js`（608 行）**：`setAutonomy` / `autonomyStatus` / `advanceLoop` /
+   `startBuilder` / `awaitBuilder` / `startBuild` / `runCheck` / `loopStatus` / `runCycle`。
+   这是**唯一驱动宿主会话**的一组动作（起 builder、等 builder、起构建、跑检查、推进循环），
+   依赖 `sessions`（宿主会话服务）与 `checkers`（检查器工厂）两个端口，与证据/结论/回收站的 CRUD 不相交。
+2. `actions.js` **1511 → 970 行**（三轮共 −1011，**−51%**）。
+3. 跨模块调用改为端口：`closeObligation` / `refreshStaleness` / `readRunData` 由 `baseActions` 传入；
+   同模块内互调（`startBuild`→`runCheck`→`loopStatus`→`advanceLoop`）去掉 `this.`。
+4. 架构地图补 `autonomy-actions.js`（ARCH016 要求）。
+
+### 验证
+
+```bash
+node --test packages/casefile/test/*.test.js   # 303 pass
+pnpm verify                                     # 全绿
+```
+
+### 学到的 / 坑
+
+- **`Record<string, F>` 又一次咬人**（第 41 轮同样的坑）：新模块返回 `Record<string, (...a)=>Promise<any>>`
+  后，`service.js` 里 `actions.loopStatus(...)` / `actions.startBuild(...)` 全部报「属性不存在」。
+  正确做法仍是**显式的逐方法返回类型**——`{ loopStatus: (projectId, stop?) => Promise<any>, … }`。
+  这条已经连续两轮踩到，应该视为**新模块的硬约定**：抽出的工厂函数一律写显式返回类型。
+- **哪些 `this.x` 该变成本地调用、哪些该变端口**：同模块内的方法直接改成本地函数调用；
+  留在原文件的方法（`closeObligation`/`refreshStaleness`/`readRunData`）作为端口注入。
+  判断依据是「它属于哪个域」，不是「调用是否方便」。
+
+### 顺手修掉的偶发红（T12 同类）
+
+本轮 `pnpm verify` 抓到 **advisor 的 deadline 测试偶发失败**（`超时先到：返回 timeout`）：
+`timeoutMs: 10` + 「睡 30ms 后断言已触发」+「200ms 工作、断言 <150ms 提前返回」——
+满载时定时器晚到几毫秒就假红。按 T12 的口径改：
+- 三处「等定时器触发」改成 `waitFor(predicate)` 轮询（上限 2s）；
+- 「超时先到」的余量放大：工作 400ms，断言 <300ms（仍能证明「没等工作收尾」）。
+
+`packages/advisor` 247 测试连续 3 次全绿。
+
+### 下一步
+
+- **casefile `actions.js`（970 行）**：已经低于 1000，剩余是证据/结论/功能/未知项/义务的 CRUD，
+  可按「模型对象」再拆一轮（evidence / claim / feature / unknown / obligation）。
+- **client 半其它类别扫描**。
+- **审计剩余**：C2 的 Remote 声明对照测试、N1 的 eligibility 模块合并。
