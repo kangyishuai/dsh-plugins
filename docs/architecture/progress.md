@@ -7964,3 +7964,12 @@ pnpm check:docs    # 0 错误（186 Markdown / 464 链接锚点）
 结论：**client 半在目标运行时上是可以拆的**（B-3 / B-7 / P7 的关键解锁）。
 但三件事必须先真机验证：`pnpm pack` 是否带上 chunk、首帧前能否完成注册、桌面版缓存失效语义。
 证据与验证方法写进 [runtime §24](../runtime/0.2.2-rc.5.md)；B-3 状态从「阻塞」改成「待开始（已解锁）」。
+
+### 五、B-8 部分落地；分支已推、PR 已开
+
+- `advisor` 的 `formatTokens` 从单档 `x.xk` 改成 K/M 两档（1.2M 不再渲染成 `1234.0k`），抽成
+  `lib/format.js` + 单测（含「不允许出现 1234.0k」的回归断言）；
+- `formatBytes` 的「统一」**部分否决**：8 处是三种语义（`artifacts`/`projects` 用 KiB/MiB、其余 KB/MB；
+  `session-delete` client 用 `?` 表示未知而 host 用 `0 B` 表示零；档位按场景不同），
+  合并 = 把「未知」和「零」合并、把 KiB 说成 KB。理由写进 `tasks §5`。
+- **分支已推 `origin`，PR #413 已开**（B-4 的 C 方案）：等远端 CI 在 node 22.19 / 24 上跑 `verify`。
