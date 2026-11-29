@@ -330,14 +330,21 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
       for (const plugin of plugins) {
         const libDir = join(root, "packages", plugin, "lib");
         if (!existsSync(libDir)) continue;
-        for (const entry of readdirSync(libDir, { withFileTypes: true })) {
+        // 递归：`lib/core/*.js` 这类子目录模块也是领域模块（casefile 有 10 个），
+        // 只扫顶层会让它们整批绕过架构地图新鲜度检查（2026-11-29 第 80 轮发现）。
+        const entries = readdirSync(libDir, { recursive: true, withFileTypes: true });
+        for (const entry of entries) {
           if (!entry.isFile() || !entry.name.endsWith(".js")) continue;
           if (infraModules.has(entry.name)) continue;
-          if (readme.includes(`\`${entry.name}\``)) continue;
+          const rel =
+            entry.parentPath === libDir
+              ? entry.name
+              : `${entry.parentPath.slice(libDir.length + 1)}/${entry.name}`;
+          if (readme.includes(`\`${rel}\``) || readme.includes(`\`${entry.name}\``)) continue;
           report(
             "error",
             "ARCH016",
-            `packages/${plugin}/lib/${entry.name} 没有出现在 ${readmePath} 的模块清单里（新增/改名后要同步架构地图）`,
+            `packages/${plugin}/lib/${rel} 没有出现在 ${readmePath} 的模块清单里（新增/改名后要同步架构地图）`,
           );
         }
       }
