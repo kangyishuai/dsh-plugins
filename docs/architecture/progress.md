@@ -2654,3 +2654,47 @@ pnpm verify                                    # 全绿（架构检查 540 文�
 - **A6**：client 的 `SETTINGS_DEFAULTS`/`LIMITS` 副本与 host 漂移（27 vs 32 键）。
 - **A7**：i18n 三存储合一（locale JSON + inline dict 104 键 + LOCALE_EXTRA 307 键）。
 - **T3**：宿主 boot 引导（8 份 ~1,156 行）。
+
+## 第 63 轮（2026-11-29）
+
+**目标**：A6 —— advisor 客户端那份「设置默认值/区间」副本与 host 的**对账**。
+
+### 背景
+
+客户端设置面板要在 host 回包之前先画出输入框，所以**必须自带一份默认值**——「能由 host 回传就不要手抄」
+在这里做不到。曾经的真实漂移：客户端缺 `immuneTurns` / `tiers` / `confirmedHosts` /
+`pairingEnforcement` / `timeoutMs` 五个键，金额位数也与 host 不一致；**都不会报错**，只会让面板显示的
+值与实际保存的值不一样。
+
+### 做了什么
+
+1. **host 侧导出权威表**：`settings.js` 的 `INT_LIMITS` / `MONEY_LIMITS` / `RATE_LIMIT` 改为 export
+   （原本就是权威定义，只是没对外）。
+2. **新增 `test/client-settings-parity.test.js`（4 条）**：
+   - 客户端默认值的键 ⊆ host 键（不许自创字段）
+   - **共有字段的默认值逐项相等**（这条抓漂移）
+   - 夹紧区间与 host 一致（先归一 `[min,max]` 数组与 `{min,max,digits}` 对象两种形状）
+   - 金额字段小数位一致
+     负向验证：把 client 的 `sessionCap` 从 24 改成 25，测试立刻报「默认值漂移」。
+3. **解析方式**：从 client 源码里取出三张表的对象字面量，用 `vm.runInNewContext` 求值
+   （比正则解析值可靠，数组/布尔/null 都原样还原）。
+
+### 一个被棘轮挡下的方案
+
+最初的做法是「把三张表挂到 client 的 `__test` 上」——占 5 行，**ARCH006 立刻报红**（client.js 5278 → 5283，
+超限文件只许变小）。改成「测试自己从源码解析」后，client 一行没长。
+
+> 棘轮第二次起了作用：它没有阻止我达成目标，只是逼我选**不增加被治理文件体积**的实现方式。
+
+### 验证
+
+```bash
+node --test packages/advisor/test/*.test.js   # 260 pass（256 + 4 条新对账）
+pnpm verify                                    # 全绿（架构检查 541 文件）
+```
+
+### 下一步
+
+- **A7**：i18n 三存储合一（locale JSON + inline dict 104 键 + LOCALE_EXTRA 307 键）。
+- **T3**：宿主 boot 引导（8 份 ~1,156 行）。
+- **P7 / B-3**：`ProjectDetail` 7,234 行组件化（绑定 client 拆分决策）。
