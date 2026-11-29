@@ -10,26 +10,31 @@
 //   - 硬约束：单文件 8 MiB、跳过符号链接、排除 .git/node_modules、路径必须留在会话 cwd 内、
 //     保留权限位、绝不无副本删除数据（恢复/GC 都走救援点或回收站）。
 //
-// 这个文件是唯一同时掌握「存储布局」和「恢复语义」的地方：service.js 只编排（会话 marker、
-// RPC 错误码），file-tracking.js 只负责工具钩子。
+// 分层（2026-11-29 拆完，本文件只做装配）：
+//   store-io.js   布局 / 原子写 / blob / entries（存储层，唯一所有者）
+//   workspace-path.js  纯路径校验（不访问文件系统）
+//   reasons.js    跳过/冲突原因词表（对外）
+//   restore-plan.js    计划：读 entries + 读现场 → 清单（纯计算）
+//   capture.js    捕获：工具写入 → entry（护栏最密的一层）
+//   rescue.js     救援点：写前留反悔药
+//   apply.js      应用：按计划写回 / 移入回收站 / 失败回滚（唯一改用户文件的一层）
+//   trash.js      回收站：可逆删除的落地形态
+//   audit.js      审计（append-only）
+//   gc.js         容量治理（唯一主动删自己历史数据的地方）
+// 本文件负责把它们接起来，并保持 `createFileStore` 的对外形状（service.js 与测试只认它）。
 
 import { createHash, randomBytes } from "node:crypto";
 import * as defaultFs from "node:fs/promises";
 import path from "node:path";
 import { createApply } from "./apply.js";
+import { createAuditLog } from "./audit.js";
 import { createCapture } from "./capture.js";
+import { createGc } from "./gc.js";
 import { pluginDataDir, resolveDataRoot } from "./paths.js";
 import { createRescue as createRescueLayer } from "./rescue.js";
 import { createRestorePlan } from "./restore-plan.js";
-import {
-  createStoreIo,
-  errorCode,
-  FILE_ERROR_CODES,
-  FileStoreError,
-  hexOf,
-  messageOf,
-  safeSegment,
-} from "./store-io.js";
+import { createStoreIo } from "./store-io.js";
+import { createTrash } from "./trash.js";
 import { safeRelativePath } from "./workspace-path.js";
 
 // 原因词表是包的公开面（RPC 返回值 / 回执 / 界面文案），保持从 files.js 可导入。
@@ -152,31 +157,6 @@ export const DEFAULT_OPTIONS = Object.freeze({
  */
 
 /**
- * @param {unknown} value
- * @returns {value is Record<string, any>}
- */
-function isRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * @param {unknown} value
- * @returns {value is number}
- */
-function isSeq(value) {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
-/**
- * @param {unknown} value
- * @param {number} [fallback]
- * @returns {number}
- */
-function seqOf(value, fallback = 0) {
-  return isSeq(value) ? value : fallback;
-}
-
-/**
  * 默认哈希：sha256 裸 hex（blob 路径用）。
  * @param {Buffer} buffer
  * @returns {string}
@@ -231,25 +211,7 @@ export function createFileStore(input = {}) {
 
   // 存储层：布局 + 原子写 + entries/blob（唯一所有者，见 ./store-io.js）。
   const io = createStoreIo({ fs, home, now, digest });
-  const {
-    paths,
-    trashDirOf,
-    blobPathOf,
-    joinRelative,
-    writeJsonAtomic,
-    readJson,
-    listSubdirs,
-    dirStats,
-    sizeOf,
-    removeTree,
-    moveFile,
-    ensureReady,
-    sessionCwdOf,
-    readBlob,
-    readEntries,
-    writeEntries,
-    entriesForSession,
-  } = io;
+  const { paths, blobPathOf, ensureReady, sessionCwdOf, readBlob, entriesForSession } = io;
 
   // 计划层：把 entries + 现场状态算成清单（纯计算，写盘在 apply 层，见 ./restore-plan.js）。
   const planner = createRestorePlan({ fs, home, options, io });
@@ -299,7 +261,32 @@ export function createFileStore(input = {}) {
   });
   const { applyRestore } = applyLayer;
 
-  /** @type {Promise<void> | null} */
+  // 审计面（append-only）与回收站（可逆删除的落地形态）。
+  const auditLog = createAuditLog({ fs, home, io });
+  const { appendAudit, readAudit } = auditLog;
+
+  const trashLayer = createTrash({
+    fs,
+    home,
+    options,
+    io,
+    assertWriteTarget,
+    createRescue,
+    planRestoreShell,
+  });
+  const { listTrash, restoreTrash, clearTrash, trashEntriesOf } = trashLayer;
+
+  // 容量治理：GC / prune（唯一会主动删自己历史数据的地方，顺序与取舍见 ./gc.js）。
+  const gc = createGc({
+    fs,
+    home,
+    now,
+    options,
+    state,
+    io,
+    trashEntriesOf,
+  });
+  const { usage, collectGarbage, prune } = gc;
 
   // ---------------------------------------------------------------- 路径解析
 
@@ -313,587 +300,11 @@ export function createFileStore(input = {}) {
 
   // ---------------------------------------------------------------- 回收站
 
-  /**
-   * 列出会话的回收站操作（最新在前）。`request` 既可以是 `{sessionId}`，也可以是裸 sessionId。
-   * @param {{sessionId: string} | string} request
-   * @returns {Promise<Array<{id: string, time: number, targetSeq: number | null, rescueId: string | null, totalBytes: number, paths: Array<{path: string, bytes: number}>}>>}
-   */
-  async function listTrash(request) {
-    const sessionId = typeof request === "string" ? request : (request?.sessionId ?? "");
-    const sessionDir = path.join(home, "trash", safeSegment(sessionId));
-    const ids = await listSubdirs(sessionDir);
-    /** @type {Array<{id: string, time: number, targetSeq: number | null, rescueId: string | null, totalBytes: number, paths: Array<{path: string, bytes: number}>}>} */
-    const ops = [];
-    for (const id of ids) {
-      const manifest = await readJson(path.join(sessionDir, id, "manifest.json"));
-      if (!isRecord(manifest)) continue;
-      const paths = Array.isArray(manifest.paths) ? manifest.paths : [];
-      const listed = paths
-        .filter((entry) => isRecord(entry) && typeof entry.path === "string")
-        .map((entry) => ({ path: entry.path, bytes: seqOf(entry.bytes) }));
-      ops.push({
-        id,
-        time: seqOf(manifest.createdAt),
-        targetSeq: isSeq(manifest.targetSeq) ? manifest.targetSeq : null,
-        rescueId: typeof manifest.rescueId === "string" ? manifest.rescueId : null,
-        totalBytes: listed.reduce((sum, item) => sum + item.bytes, 0),
-        paths: listed,
-      });
-    }
-    ops.sort((left, right) => (left.id < right.id ? 1 : left.id > right.id ? -1 : 0));
-    return ops;
-  }
-
-  /**
-   * 从回收站恢复一次操作的产物（目标已存在则拒绝覆盖）。
-   *
-   * ADR 0002 / AUD-REW-08：恢复前先对「当前受影响的文件」再建一份安全网（rescue-of-rescue），
-   * 建不出来就一个文件都不动（fail-closed）。**注意它只保存「当时存在」的文件内容**：恢复期间
-   * 由本插件新建的文件（原 manifest `existed:false`）不在安全网里，再恢复这份安全网也不会删除它们
-   * （真正反向删除需要另做 reverse-trash；本注释不再声称「恢复回收站本身可逆」）。
-   * @param {{sessionId: string, cwd?: string, auditId: string}} request
-   * @returns {Promise<{restored: string[], failed: Array<{path: string, reason: string}>, safetyRescueId: string | null}>}
-   */
-  async function restoreTrash(request) {
-    const sessionId = request?.sessionId ?? "";
-    const auditId = request?.auditId ?? "";
-    const cwd = request?.cwd ?? (await sessionCwdOf(sessionId));
-    if (cwd === null || cwd === undefined) {
-      throw new FileStoreError(
-        FILE_ERROR_CODES.unavailable,
-        "session working directory is unknown",
-      );
-    }
-    const dir = trashDirOf(sessionId, auditId);
-    const manifest = await readJson(path.join(dir, "manifest.json"));
-    if (!isRecord(manifest)) {
-      throw new FileStoreError(
-        FILE_ERROR_CODES.trashNotFound,
-        `trash operation "${auditId}" was not found`,
-      );
-    }
-    const paths = Array.isArray(manifest.paths) ? manifest.paths : [];
-    if (paths.length === 0) {
-      await removeTree(dir);
-      return { restored: [], failed: [], safetyRescueId: null };
-    }
-    // rescue-of-rescue：与 restoreRescue 同一套 fail-closed 安全网（先存当前内容，再写回）；
-    // 它不覆盖「当前不存在、恢复时才出现」的文件（撤销这类创建需要 reverse-trash，见 N1）。
-    const safetyPlan = {
-      ...planRestoreShell(),
-      cwd,
-      actions: paths.map((entry) => ({
-        path: isRecord(entry) && typeof entry.path === "string" ? entry.path : "",
-        action: /** @type {"restore"} */ ("restore"),
-        beforeHash: null,
-        afterHash: null,
-        currentHash: null,
-        bytes: isRecord(entry) ? seqOf(entry.bytes) : 0,
-        mode: isRecord(entry) && typeof entry.mode === "number" ? entry.mode : null,
-        anchorSeq: 0,
-      })),
-    };
-    const safety = await createRescue({ sessionId, cwd, plan: safetyPlan });
-    /** @type {string[]} */
-    const restored = [];
-    /** @type {Array<{path: string, reason: string}>} */
-    const failed = [];
-    /** @type {Array<{path: string, bytes: number, sha256: string, mode: number | null}>} */
-    const remaining = [];
-    for (const entry of paths) {
-      const relPath = isRecord(entry) && typeof entry.path === "string" ? entry.path : "";
-      const target = await assertWriteTarget(cwd, relPath);
-      if (!target.ok) {
-        failed.push({ path: relPath, reason: target.reason });
-        remaining.push({
-          path: relPath,
-          bytes: seqOf(entry.bytes),
-          sha256: typeof entry.sha256 === "string" ? entry.sha256 : "",
-          mode: typeof entry.mode === "number" ? entry.mode : null,
-        });
-        continue;
-      }
-      const source = joinRelative(path.join(dir, "files"), target.relPath);
-      try {
-        let exists = true;
-        try {
-          await fs.lstat(target.absPath);
-        } catch (error) {
-          if (errorCode(error) !== "ENOENT") throw error;
-          exists = false;
-        }
-        if (exists) throw new Error("destination already exists");
-        // 恢复前回收站内容也要做一次大小预检，避免把超大文件读进内存/写出半成品。
-        const sourceInfo = await fs.lstat(source);
-        if (!sourceInfo.isFile()) throw new Error("trash content is not a regular file");
-        if (sourceInfo.size > options.maxFileBytes) {
-          throw new Error(`trash content is larger than the ${options.maxFileBytes}-byte limit`);
-        }
-        await moveFile(source, target.absPath, entry.mode ?? undefined);
-        restored.push(target.relPath);
-      } catch (error) {
-        failed.push({ path: relPath, reason: messageOf(error) });
-        remaining.push({
-          path: relPath,
-          bytes: seqOf(entry.bytes),
-          sha256: typeof entry.sha256 === "string" ? entry.sha256 : "",
-          mode: typeof entry.mode === "number" ? entry.mode : null,
-        });
-      }
-    }
-    if (remaining.length === 0) await removeTree(dir);
-    else await writeJsonAtomic(path.join(dir, "manifest.json"), { ...manifest, paths: remaining });
-    return { restored, failed, safetyRescueId: safety.rescueId };
-  }
-
-  /**
-   * 清空一次回收站操作（永久删除，ADR 0002：先给影响面，再由调用方确认）。
-   *
-   * `dryRun: true` 只返回影响面（文件数/字节/路径），不删任何东西；正式清空后目录即消失。
-   * @param {{sessionId: string, auditId: string, dryRun?: boolean}} request
-   * @returns {Promise<{dryRun: boolean, auditId: string, files: number, bytes: number, paths: string[]}>}
-   */
-  async function clearTrash(request) {
-    const sessionId = request?.sessionId ?? "";
-    const auditId = request?.auditId ?? "";
-    if (sessionId === "" || auditId === "") {
-      throw new FileStoreError(FILE_ERROR_CODES.failed, "a session id and a trash id are required");
-    }
-    const dir = trashDirOf(sessionId, auditId);
-    const manifest = await readJson(path.join(dir, "manifest.json"));
-    if (!isRecord(manifest)) {
-      throw new FileStoreError(
-        FILE_ERROR_CODES.trashNotFound,
-        `trash operation "${auditId}" was not found`,
-      );
-    }
-    const paths = Array.isArray(manifest.paths) ? manifest.paths : [];
-    /** @type {string[]} */
-    const listed = [];
-    let files = 0;
-    let bytes = 0;
-    for (const entry of paths) {
-      if (!isRecord(entry) || typeof entry.path !== "string") continue;
-      listed.push(entry.path);
-      files += 1;
-      bytes += seqOf(entry.bytes);
-    }
-    if (request?.dryRun === true) return { dryRun: true, auditId, files, bytes, paths: listed };
-    // 实际占用按目录统计（含 manifest / 文件系统块之外的元数据），影响面里两个数都给。
-    const stats = await dirStats(dir);
-    await removeTree(dir);
-    return { dryRun: false, auditId, files, bytes: stats.bytes, paths: listed };
-  }
-
   // ---------------------------------------------------------------- 审计
-
-  /**
-   * 追加审计记录（`audit.jsonl`，append-only）。
-   * @param {Record<string, any>} record
-   * @returns {Promise<void>}
-   */
-  async function appendAudit(record) {
-    await ensureReady();
-    await fs.appendFile(path.join(home, "audit.jsonl"), `${JSON.stringify(record)}\n`);
-  }
-
-  /**
-   * 读取审计记录（按会话过滤，最新在前）。
-   * @param {{sessionId?: string, limit?: number}} [request]
-   * @returns {Promise<Array<Record<string, any>>>}
-   */
-  async function readAudit(request = {}) {
-    const limit =
-      Number.isSafeInteger(request.limit) && (request.limit ?? 0) > 0 ? request.limit : 100;
-    let text;
-    try {
-      text = await fs.readFile(path.join(home, "audit.jsonl"), "utf8");
-    } catch (error) {
-      if (errorCode(error) === "ENOENT") return [];
-      throw error;
-    }
-    /** @type {Array<Record<string, any>>} */
-    const records = [];
-    for (const line of text.split("\n")) {
-      const trimmed = line.trim();
-      if (trimmed.length === 0) continue;
-      let parsed;
-      try {
-        parsed = JSON.parse(trimmed);
-      } catch {
-        continue;
-      }
-      if (!isRecord(parsed)) continue;
-      if (typeof request.sessionId === "string" && parsed.sessionId !== request.sessionId) continue;
-      records.push(parsed);
-    }
-    return records.reverse().slice(0, limit);
-  }
 
   // ---------------------------------------------------------------- 用量
 
-  /**
-   * 数据根用量（health/doctor 用）。
-   * @returns {Promise<{bytes: number, entries: number, sessions: number, blobs: number, blobBytes: number, trash: {bytes: number, files: number}, rescues: {bytes: number, files: number}, overSoftCap: boolean, captureBlocked: boolean}>}
-   */
-  async function usage() {
-    const sessionIds = await listSubdirs(path.join(home, "sessions"));
-    let entries = 0;
-    for (const sessionId of sessionIds) {
-      try {
-        entries += (await readEntries(sessionId)).length;
-      } catch {
-        // 单个会话读失败不影响总量统计
-      }
-    }
-    const blobs = await dirStats(path.join(home, "blobs"));
-    const trash = await dirStats(path.join(home, "trash"));
-    const rescues = await dirStats(path.join(home, "rescues"));
-    const total = await dirStats(home);
-    return {
-      bytes: total.bytes,
-      entries,
-      sessions: sessionIds.length,
-      blobs: blobs.files,
-      blobBytes: blobs.bytes,
-      trash,
-      rescues,
-      overSoftCap: total.bytes > options.softCapBytes,
-      captureBlocked: state.captureBlocked,
-    };
-  }
-
   // ---------------------------------------------------------------- 保留/GC
-
-  /**
-   * 按 anchor 整组裁掉旧 entry（设计 §2.5：保留最近 N 个 anchorSeq）。
-   * @param {string} sessionId
-   * @param {number} keep
-   * @returns {Promise<{removedAnchors: number, removedEntries: number}>}
-   */
-  async function trimSessionEntries(sessionId, keep) {
-    if (keep <= 0) return { removedAnchors: 0, removedEntries: 0 };
-    const entries = await readEntries(sessionId);
-    const anchors = [...new Set(entries.map((entry) => entry.anchorSeq))].sort(
-      (left, right) => left - right,
-    );
-    if (anchors.length <= keep) return { removedAnchors: 0, removedEntries: 0 };
-    const keepFrom = anchors[anchors.length - keep];
-    const kept = entries.filter((entry) => entry.anchorSeq >= keepFrom);
-    await writeEntries(sessionId, kept);
-    return {
-      removedAnchors: anchors.filter((anchor) => anchor < keepFrom).length,
-      removedEntries: entries.length - kept.length,
-    };
-  }
-
-  /**
-   * @param {string} sessionId
-   * @returns {Promise<Array<{id: string, dir: string, createdAt: number}>>} 旧 -> 新
-   */
-  async function rescueEntriesOf(sessionId) {
-    const sessionDir = path.join(home, "rescues", safeSegment(sessionId));
-    const ids = await listSubdirs(sessionDir);
-    /** @type {Array<{id: string, dir: string, createdAt: number}>} */
-    const rescues = [];
-    for (const id of ids) {
-      const dir = path.join(sessionDir, id);
-      const manifest = await readJson(path.join(dir, "manifest.json"));
-      rescues.push({ id, dir, createdAt: isRecord(manifest) ? seqOf(manifest.createdAt) : 0 });
-    }
-    rescues.sort((left, right) => left.id.localeCompare(right.id));
-    return rescues;
-  }
-
-  /**
-   * @param {string} sessionId
-   * @returns {Promise<Array<{id: string, dir: string, createdAt: number}>>} 旧 -> 新
-   */
-  async function trashEntriesOf(sessionId) {
-    const sessionDir = path.join(home, "trash", safeSegment(sessionId));
-    const ids = await listSubdirs(sessionDir);
-    /** @type {Array<{id: string, dir: string, createdAt: number}>} */
-    const ops = [];
-    for (const id of ids) {
-      const dir = path.join(sessionDir, id);
-      const manifest = await readJson(path.join(dir, "manifest.json"));
-      ops.push({ id, dir, createdAt: isRecord(manifest) ? seqOf(manifest.createdAt) : 0 });
-    }
-    ops.sort((left, right) => left.id.localeCompare(right.id));
-    return ops;
-  }
-
-  /**
-   * @param {string} sessionId
-   * @param {number} keep
-   * @returns {Promise<number>} 删除的救援点数
-   */
-  async function trimRescuesOf(sessionId, keep) {
-    const rescues = await rescueEntriesOf(sessionId);
-    let removed = 0;
-    while (rescues.length > Math.max(keep, 0)) {
-      const victim = rescues.shift();
-      if (victim === undefined) break;
-      await removeTree(victim.dir);
-      removed += 1;
-    }
-    return removed;
-  }
-
-  /**
-   * @param {string} sessionId
-   * @param {number} keep
-   * @param {number} nowMs
-   * @returns {Promise<number>} 删除的回收站操作数
-   */
-  async function trimTrashOf(sessionId, keep, nowMs = now()) {
-    const ops = await trashEntriesOf(sessionId);
-    let removed = 0;
-    const expired = ops.filter(
-      (op) => op.createdAt > 0 && nowMs - op.createdAt > options.trashMaxAgeMs,
-    );
-    for (const op of expired) {
-      await removeTree(op.dir);
-      removed += 1;
-    }
-    const survivors = ops.filter((op) => !expired.includes(op));
-    while (survivors.length > Math.max(keep, 0)) {
-      const victim = survivors.shift();
-      if (victim === undefined) break;
-      await removeTree(victim.dir);
-      removed += 1;
-    }
-    return removed;
-  }
-
-  /**
-   * 未被任何 entry / rescue manifest / trash manifest 引用的 blob 清掉。
-   *
-   * **fail-closed**（复审 N10）：任一会话的 entries 读不出来时，无法确定它的 blob 是否仍被
-   * 引用，本次 GC 直接跳过（不删任何 blob），并在结果里报 `skipped`。以前把读失败当空数组，
-   * 会把该会话的 blob 当「无引用」删掉，丢可回溯的文件内容。
-   * @returns {Promise<{removedBlobs: number, bytesFreed: number, skipped?: string, unreadableSessions?: Array<{sessionId: string, reason: string}>}>}
-   */
-  async function collectGarbage() {
-    /** @type {Set<string>} */
-    const referenced = new Set();
-    /** @type {Array<{sessionId: string, reason: string}>} */
-    const unreadableSessions = [];
-    for (const sessionId of await listSubdirs(path.join(home, "sessions"))) {
-      /** @type {FileEntry[]} */
-      let entries = [];
-      try {
-        entries = await readEntries(sessionId);
-      } catch (error) {
-        unreadableSessions.push({ sessionId, reason: messageOf(error) });
-        continue;
-      }
-      for (const entry of entries) {
-        if (typeof entry.beforeHash === "string") referenced.add(hexOf(entry.beforeHash));
-        if (typeof entry.afterHash === "string") referenced.add(hexOf(entry.afterHash));
-      }
-    }
-    if (unreadableSessions.length > 0) {
-      // 还没删任何东西：直接返回跳过，保留全部 blob（安全网优先）。
-      return {
-        removedBlobs: 0,
-        bytesFreed: 0,
-        skipped: "entries-unreadable",
-        unreadableSessions,
-      };
-    }
-    /** @type {Array<{root: string, kind: string}>} */
-    const manifestRoots = [
-      { root: path.join(home, "rescues"), kind: "rescue" },
-      { root: path.join(home, "trash"), kind: "trash" },
-    ];
-    for (const { root } of manifestRoots) {
-      for (const sessionId of await listSubdirs(root)) {
-        for (const id of await listSubdirs(path.join(root, sessionId))) {
-          const manifest = await readJson(path.join(root, sessionId, id, "manifest.json"));
-          const paths = isRecord(manifest) && Array.isArray(manifest.paths) ? manifest.paths : [];
-          for (const entry of paths) {
-            if (isRecord(entry) && typeof entry.sha256 === "string" && entry.sha256.length > 0) {
-              referenced.add(hexOf(entry.sha256));
-            }
-          }
-        }
-      }
-    }
-    let removedBlobs = 0;
-    let bytesFreed = 0;
-    for (const prefix of await listSubdirs(path.join(home, "blobs"))) {
-      const dir = path.join(home, "blobs", prefix);
-      let items;
-      try {
-        items = await fs.readdir(dir, { withFileTypes: true });
-      } catch (error) {
-        if (errorCode(error) === "ENOENT") continue;
-        throw error;
-      }
-      for (const item of items) {
-        if (!item.isFile()) continue;
-        if (referenced.has(item.name)) continue;
-        const full = path.join(dir, item.name);
-        try {
-          const info = await fs.stat(full);
-          await fs.rm(full, { force: true });
-          removedBlobs += 1;
-          bytesFreed += info.size;
-        } catch {
-          // 并发删除忽略
-        }
-      }
-    }
-    return { removedBlobs, bytesFreed };
-  }
-
-  /**
-   * 软上限执行顺序：旧 trash -> 旧 rescue -> 无引用 blob -> 最旧 anchor 组（设计 §2.5）。
-   *
-   * 只删除「有副本/可重算」的数据；仍超限时留给 `prune` 把捕获暂停。
-   * @param {number} cap
-   * @returns {Promise<number>} 释放的字节数
-   */
-  async function enforceSoftCap(cap) {
-    let freed = 0;
-    for (let round = 0; round < 200; round++) {
-      const current = await dirStats(home);
-      if (current.bytes <= cap) break;
-      const oldestTrash = await oldestTrashDir();
-      if (oldestTrash !== null) {
-        freed += await removeAndMeasure(oldestTrash);
-        continue;
-      }
-      const oldestRescue = await oldestRescueDir();
-      if (oldestRescue !== null) {
-        freed += await removeAndMeasure(oldestRescue);
-        continue;
-      }
-      const gc = await collectGarbage();
-      freed += gc.bytesFreed;
-      if (gc.removedBlobs > 0) continue;
-      // entries 读不出来时不能继续动 anchor 数据（会再次读 entries 并抛错）：保留现状。
-      if (gc.skipped === "entries-unreadable") break;
-      const removed = await oldestAnchorGroup();
-      if (!removed) break;
-    }
-    return freed;
-  }
-
-  /**
-   * @param {string} target
-   * @returns {Promise<number>} 删除前的字节数
-   */
-  async function removeAndMeasure(target) {
-    const size = await sizeOf(target);
-    await removeTree(target);
-    return size;
-  }
-
-  /**
-   * 全局最旧的一次回收站操作目录。
-   * @returns {Promise<string | null>}
-   */
-  async function oldestTrashDir() {
-    /** @type {Array<{id: string, dir: string}>} */
-    const ops = [];
-    for (const sessionId of await listSubdirs(path.join(home, "trash"))) {
-      ops.push(...(await trashEntriesOf(sessionId)));
-    }
-    if (ops.length === 0) return null;
-    ops.sort((left, right) => left.id.localeCompare(right.id));
-    return ops[0].dir;
-  }
-
-  /**
-   * 全局最旧的一个救援点目录。
-   * @returns {Promise<string | null>}
-   */
-  async function oldestRescueDir() {
-    /** @type {Array<{id: string, dir: string}>} */
-    const rescues = [];
-    for (const sessionId of await listSubdirs(path.join(home, "rescues"))) {
-      rescues.push(...(await rescueEntriesOf(sessionId)));
-    }
-    if (rescues.length === 0) return null;
-    rescues.sort((left, right) => left.id.localeCompare(right.id));
-    return rescues[0].dir;
-  }
-
-  /**
-   * 找全局最旧的一个 anchor 组并整组删除（最后手段）。
-   * @returns {Promise<boolean>} 是否删掉了东西
-   */
-  async function oldestAnchorGroup() {
-    /** @type {{sessionId: string, anchorSeq: number} | null} */
-    let best = null;
-    for (const sessionId of await listSubdirs(path.join(home, "sessions"))) {
-      const entries = await readEntries(sessionId);
-      if (entries.length === 0) continue;
-      const anchorSeq = Math.min(...entries.map((entry) => entry.anchorSeq));
-      if (best === null || anchorSeq < best.anchorSeq) best = { sessionId, anchorSeq };
-    }
-    if (best === null) return false;
-    const entries = await readEntries(best.sessionId);
-    const kept = entries.filter((entry) => entry.anchorSeq !== best.anchorSeq);
-    await writeEntries(best.sessionId, kept);
-    await collectGarbage();
-    return true;
-  }
-
-  /**
-   * 保留策略 + GC + 软上限。返回可打印的报告；仍超限时把 `state.captureBlocked` 置 true
-   * （新捕获返回 `storage-full`，但绝不删有引用的数据）。
-   * @param {{sessionId?: string}} [query] 只处理某个会话；缺省处理全部
-   * @returns {Promise<Record<string, any>>}
-   */
-  async function prune(query = {}) {
-    const request = isRecord(query) ? query : {};
-    const only =
-      typeof request.sessionId === "string" && request.sessionId.length > 0
-        ? request.sessionId
-        : undefined;
-    const report = {
-      sessions: 0,
-      removedAnchors: 0,
-      removedEntries: 0,
-      removedRescues: 0,
-      removedTrashOps: 0,
-      removedBlobs: 0,
-      bytesFreed: 0,
-      overSoftCap: false,
-      captureBlocked: false,
-      bytes: 0,
-    };
-    await ensureReady();
-    const sessionIds = only === undefined ? await listSubdirs(path.join(home, "sessions")) : [only];
-    report.sessions = sessionIds.length;
-    for (const sessionId of sessionIds) {
-      const trimmed = await trimSessionEntries(sessionId, options.maxAnchors);
-      report.removedAnchors += trimmed.removedAnchors;
-      report.removedEntries += trimmed.removedEntries;
-      report.removedRescues += await trimRescuesOf(sessionId, options.maxRescues);
-      report.removedTrashOps += await trimTrashOf(sessionId, options.maxTrashOps);
-    }
-    const gc = await collectGarbage();
-    report.removedBlobs += gc.removedBlobs;
-    report.bytesFreed += gc.bytesFreed;
-    const beforeCap = await dirStats(home);
-    if (beforeCap.bytes > options.softCapBytes) {
-      report.bytesFreed += await enforceSoftCap(options.softCapBytes);
-      const afterCap = await collectGarbage();
-      report.removedBlobs += afterCap.removedBlobs;
-      report.bytesFreed += afterCap.bytesFreed;
-    }
-    const finalUsage = await dirStats(home);
-    report.bytes = finalUsage.bytes;
-    report.overSoftCap = finalUsage.bytes > options.softCapBytes;
-    report.captureBlocked = report.overSoftCap;
-    state.captureBlocked = report.overSoftCap;
-    state.lastPruneAt = now();
-    return report;
-  }
 
   // ---------------------------------------------------------------- 对外 API
 
