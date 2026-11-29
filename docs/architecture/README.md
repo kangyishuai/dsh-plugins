@@ -67,25 +67,25 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 - **包之间零依赖**：包与包不许互相 import，也不许第三方运行时依赖（`ARCH001`/`ARCH002`）。
   这条不是洁癖：插件从 profile 里单独加载，跨包引用会让「只装一个插件」直接坏掉。
 
-## 2.1 各包的分层模块清单（2026-11-29 第 50 轮校准）
+## 2.1 各包的分层模块清单（2026-11-29 第 80 轮校准）
 
 这一节是给并行 agent 的「新增功能该放哪」速查表：**先找领域模块，找不到再考虑新建**。
 行数是本轮的实测值（会漂移，以代码为准）；`service.js` 只做 Remote 转发与跨领域编排；
 `client.js` 是宿主要求的单文件 classic script（不可拆）。由 ARCH016 保证每个模块都被列出。
 
-### advisor（25 个领域模块 / 5681 行）
+### advisor（26 个领域模块 / 5796 行）
 
 `service.js` · `run-advisor.js` · `decisions.js` · `settings.js` · `ledger.js` · `prompt.js` · `call.js` · `transcript.js` · `guard.js` · `catalog.js` · `tool-schema.js` · `redact.js` · `anchors.js` · `command-text.js` · `route.js` · `budget.js` · `messages.js` · `verifier.js` · `adoption.js` · `deadline.js` · `money.js` · `twopass.js` · `tool-result.js` · `day.js` · `trace.js` · `abort-reason.js`
 
-### artifacts（7 个领域模块 / 2766 行）
+### artifacts（7 个领域模块 / 2744 行）
 
 `store.js` · `library.js` · `tool.js` · `service.js` · `cover.js` · `route.js` · `audit.js`
 
-### btw（17 个领域模块 / 3255 行）
+### btw（17 个领域模块 / 3257 行）
 
 `markdown.js` · `service.js` · `threads.js` · `subagent.js` · `bounded.js` · `settings.js` · `live.js` · `messages.js` · `notice.js` · `history.js` · `cost-hint.js` · `prompts.js` · `followup-queue.js` · `format.js` · `limits.js` · `badge.js` · `config.js`
 
-### casefile（27 个领域模块 / 8551 行）
+### casefile（29 个领域模块 / 8581 行）
 
 | 行数 | 模块                   | 职责                                                                                   |
 | ---- | ---------------------- | -------------------------------------------------------------------------------------- |
@@ -112,16 +112,17 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 112  | `core/ingest-craft.js` | core/ingest-craft.js：把 Craft Anything 的报告映射成 casefile 的通用摄入契约           |
 | 96   | `core/attestation.js`  | core/attestation.js：净室 attestation —— 记录「builder 到底收到了什么、被要求了什么」  |
 | 88   | `tool-handlers.js`     | 工具动作表：tools.js 的每个工具靠这张表拿到实现                                        |
+| 20   | `core/audit-origin.js` | core/audit-origin.js：审计记录的「来源」归一（谁发起：模型/命令/开关），纯 Node        |
 | 81   | `core/overview.js`     | core/overview.js：跨项目总览（只读聚合）。纯 Node，可单测                              |
 | 80   | `core/closure.js`      | core/closure.js：证据闭包的**策略原语**（ADR 0024 的「结论必须有时效」）               |
 | 67   | `core/provenance.js`   | core/provenance.js：把"当时用的哪套工具"锚进项目                                       |
 | 39   | `tool-schema.js`       | tool-schema.js：工具输出的公共 schema 与渲染器                                         |
 
-### next-step（20 个领域模块 / 4904 行）
+### next-step（21 个领域模块 / 4970 行）
 
 `service.js` · `reasons.js` · `prompt.js` · `report.js` · `events.js` · `generation-recovery.js` · `settings.js` · `followup.js` · `card-data.js` · `inflight.js` · `build-info.js` · `generate-status.js` · `projection.js` · `gates.js` · `scheme.js` · `generation-budget.js` · `session-records.js` · `turn-dispatch.js` · `abort-reason.js` · `write-plan.js` · `queue-gate.js`
 
-### projects（62 个领域模块 / 18674 行）
+### projects（62 个领域模块 / 18667 行）
 
 | 行数 | 模块                     | 职责                                                                                                 |
 | ---- | ------------------------ | ---------------------------------------------------------------------------------------------------- |
@@ -188,7 +189,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 37   | `row-subtitle.js`        | 线程行的副标题/工具态投影（纯函数）                                                                  |
 | 32   | `session-scope.js`       | 项目目录 ↔ 会话作用域的映射（**纯函数**）                                                            |
 
-### session-delete（18 个领域模块 / 4722 行）
+### session-delete（19 个领域模块 / 4704 行）
 
 | 行数 | 模块                 | 职责                                                                                          |
 | ---- | -------------------- | --------------------------------------------------------------------------------------------- |
@@ -212,7 +213,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 63   | `receipts.js`        | 删除回执：每次破坏性操作落一份 JSON，供界面展示与事后核对                                     |
 | 62   | `batch.js`           | 批量动作的共享编排：条目解析与上限、逐条执行、结果汇总                                        |
 
-### session-rewind（21 个领域模块 / 7252 行）
+### session-rewind（23 个领域模块 / 7339 行）
 
 | 行数 | 模块                | 职责                                                                                            |
 | ---- | ------------------- | ----------------------------------------------------------------------------------------------- |
