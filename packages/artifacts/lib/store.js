@@ -301,6 +301,9 @@ export function sniffImageMime(data) {
   return undefined;
 }
 
+/** meta.json 的结构版本。改字段语义要 +1 并写迁移（读侧 `normalizeMeta` 归一）。 */
+export const META_SCHEMA = 1;
+
 /**
  * 把磁盘上的 meta 规范成当前形状：旧 meta（无 kind / 无归属 / 无 ext）照样能读。
  * 不写回磁盘，只影响读出来的对象；下一次写入时会自然升级。
@@ -613,9 +616,15 @@ export function createArtifactStore({ root }) {
     }
   }
 
-  /** 原子写 meta（原语见 ./fs-atomic.js）。 @param {string} id @param {ArtifactMeta} meta */
+  /**
+   * 原子写 meta（原语见 ./fs-atomic.js）。
+   *
+   * **写入时带 `schema`**：meta 是持久格式，没有版本号时「以后改结构」无法安全迁移——
+   * 旧条目会被新代码按新语义读错。读侧 `normalizeMeta` 忽略不认识的字段，所以这是纯增量。
+   * @param {string} id @param {ArtifactMeta} meta
+   */
   async function writeMeta(id, meta) {
-    await writeJsonAtomic(metaPath(id), meta);
+    await writeJsonAtomic(metaPath(id), { ...meta, schema: META_SCHEMA });
   }
 
   /**
