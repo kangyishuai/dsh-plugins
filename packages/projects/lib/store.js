@@ -6,6 +6,15 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
+import {
+  appendApproval as appendApprovalIn,
+  claimApproval as claimApprovalIn,
+  listApprovals as listApprovalsIn,
+  markApprovalExecuted as markApprovalExecutedIn,
+  releaseApproval as releaseApprovalIn,
+  releaseStaleApprovals as releaseStaleApprovalsIn,
+  resolveApproval as resolveApprovalIn,
+} from "./approvals.js";
 import { BUDGET_FIELDS, DEFAULT_BUDGET } from "./budget.js";
 import { writeFileAtomicSync } from "./fs-atomic.js";
 import { mergeArtifactRefs, normalizeArtifactRef } from "./library.js";
@@ -37,22 +46,9 @@ export const MAX_DIRS = 10;
 const MAX_PROJECT_NAME = 200;
 /** 单个项目目录字符串上限。 */
 const MAX_DIR_CHARS = 1024;
-/** 审批 args 序列化上限（500k 的 args 会把 projects.json 撑爆）。 */
-const MAX_APPROVAL_ARGS_CHARS = 8192;
-/** 审批 reason 上限。 */
-const MAX_APPROVAL_REASON_CHARS = 2000;
-/**
- * 待审批队列上限（AUD-PROJ-09）：协调器工具 `project_request_action` 可以让模型直接写入，
- * 以前无上限、无分页，`projects.json` 会被刷大，每次 RPC 还要全量序列化。
- * 与 audit（5000 上限）不同，审批是**可执行清单**：满了拒绝新申请而不是静默丢旧的。
- */
-export const MAX_APPROVALS = 500;
-/**
- * 占位（claim）的过期时间（AUD-PROJ-08）：执行窗口内进程崩溃会让审批永久卡在 claimed。
- * 超过这个时间没有任何进展，下一次执行或启动时可以把占位收回（不可逆动作本身仍有
- * 危险开关 + 人工批准两道闸，收回占位不等于自动执行）。
- */
-export const APPROVAL_CLAIM_TTL_MS = 10 * 60 * 1000;
+
+// 审批队列的常量与状态机归 lib/approvals.js；这里 re-export 保持既有导入面。
+export { APPROVAL_CLAIM_TTL_MS, MAX_APPROVALS } from "./approvals.js";
 
 /**
  * 写入口的目录校验：必须是绝对路径、不能含 `..` 段、长度有上限。
@@ -1681,59 +1677,12 @@ export class ProjectStore {
   }
 
   /**
-   * 记录一条待审批的危险动作申请。
+   * 记录一条待审批的危险动作申请（队列上限/淘汰规则见 lib/approvals.js）。
    * @param {{ projectId: string, action: string, args?: any, reason: string }} request
    * @returns {{ requestId: string }}
    */
   appendApproval(request) {
-    let argsText = "";
-    try {
-      argsText = JSON.stringify(request.args ?? null);
-    } catch {
-      argsText = "";
-    }
-    if (argsText.length > MAX_APPROVAL_ARGS_CHARS) {
-      throw new Error(`projects: approval args exceed ${MAX_APPROVAL_ARGS_CHARS} characters`);
-    }
-    // AUD-PROJ-09：队列有上限。先淘汰**已了结**（有 executedAt / 已拒绝）的最旧记录，
-    // 全是 pending 时拒绝新申请——绝不静默丢一条还能执行的申请。
-    if (this.state.approvals.length >= MAX_APPROVALS) {
-      const settled = (/** @type {any} */ item) =>
-        typeof item?.executedAt === "string" ||
-        item?.status === "approved" ||
-        item?.status === "rejected";
-      const before = this.state.approvals.length;
-      this.state.approvals = this.state.approvals.filter(
-        (/** @type {any} */ item) => !settled(item),
-      );
-      const dropped = before - this.state.approvals.length;
-      if (this.state.approvals.length >= MAX_APPROVALS) {
-        throw new Error(
-          `projects: approval queue is full (${before} rows, all pending); settle some before requesting more`,
-        );
-      }
-      if (dropped > 0) {
-        this.state.audit = Array.isArray(this.state.audit) ? this.state.audit : [];
-        this.state.audit.push({
-          action: "approval/queue-pruned",
-          projectId: String(request.projectId),
-          dropped,
-          at: iso(this.now()),
-        });
-      }
-    }
-    const requestId = `apr_${this.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    this.state.approvals.push({
-      requestId,
-      projectId: String(request.projectId),
-      action: String(request.action),
-      args: request.args ?? null,
-      reason: String(request.reason ?? "").slice(0, MAX_APPROVAL_REASON_CHARS),
-      status: "pending",
-      at: iso(this.now()),
-      resolvedAt: null,
-    });
-    return { requestId };
+    return appendApprovalIn(this.state, request, this.now(), iso);
   }
 
   /**
@@ -1742,95 +1691,35 @@ export class ProjectStore {
    * @returns {any[]}
    */
   listApprovals(projectId, options) {
-    const rows = this.state.approvals.filter((/** @type {any} */ item) =>
-      projectId ? item.projectId === projectId : true,
-    );
-    const offset = Number.isFinite(options?.offset) ? Math.max(0, Number(options?.offset)) : 0;
-    const limit = Number.isFinite(options?.limit) ? Math.max(0, Number(options?.limit)) : 0;
-    if (limit === 0 && offset === 0) return rows;
-    return rows.slice(offset, limit === 0 ? undefined : offset + limit);
+    return listApprovalsIn(this.state, projectId, options);
   }
 
   /**
-   * 标记一条申请已执行（幂等保护：同一申请不能执行两次）。
+   * 占位（claim）：真正执行**之前**先原子占用，防并发重复执行；过期占位可接管。
    * @param {string} requestId
-   * @param {any} [evidence]
-   */
-  /**
-   * 占位（claim）：真正执行**之前**先原子占用，防并发重复执行。
-   * 与 executedAt 分开存：占位失败可释放，已执行则不可再动。
-   * @param {string} requestId
-   * @param {{ ttlMs?: number }} [options] 占位过期时间（默认 {@link APPROVAL_CLAIM_TTL_MS}）
+   * @param {{ ttlMs?: number }} [options]
    * @returns {{ requestId: string, recovered?: boolean }}
    */
   claimApproval(requestId, options) {
-    const found = this.state.approvals.find(
-      (/** @type {any} */ item) => item.requestId === requestId,
-    );
-    if (!found) throw new Error(`projects: unknown approval ${requestId}`);
-    if (typeof found.executedAt === "string" && found.executedAt !== "") {
-      throw new Error(`projects: approval ${requestId} already executed`);
-    }
-    if (typeof found.claimedAt === "string" && found.claimedAt !== "") {
-      // AUD-PROJ-08：执行窗口内进程崩溃会让申请永久卡在 claimed（界面上无法恢复）。
-      // 超过 TTL 的占位可以接管，接管事实写审计；执行本身的闸门（危险开关 + 人工批准）
-      // 仍然在 executeApproval 里，接管不等于跳过审批。
-      const ttl = Number.isFinite(options?.ttlMs) ? Number(options?.ttlMs) : APPROVAL_CLAIM_TTL_MS;
-      const claimedAt = Date.parse(String(found.claimedAt));
-      const stale = !Number.isFinite(claimedAt) || this.now() - claimedAt >= ttl;
-      if (!stale) throw new Error(`projects: approval ${requestId} already claimed`);
-      const previousClaimedAt = String(found.claimedAt);
-      found.claimedAt = iso(this.now());
-      this.state.audit = Array.isArray(this.state.audit) ? this.state.audit : [];
-      this.state.audit.push({
-        action: "approval/claim-recovered",
-        projectId: String(found.projectId ?? ""),
-        requestId,
-        previousClaimedAt,
-        at: iso(this.now()),
-      });
-      return { requestId, recovered: true };
-    }
-    found.claimedAt = iso(this.now());
-    return { requestId };
+    return claimApprovalIn(this.state, requestId, this.now(), iso, options);
   }
 
   /**
-   * 收回**所有**超过 TTL 的占位（启动时调用，让崩溃遗留的审批重新可执行）。
+   * 收回**所有**超过 TTL 的占位（启动时调用）。
    * @param {{ ttlMs?: number, now?: number }} [options]
    * @returns {any[]} 被收回的申请
    */
   releaseStaleApprovals(options = {}) {
-    const ttl = Number.isFinite(options.ttlMs) ? Number(options.ttlMs) : APPROVAL_CLAIM_TTL_MS;
-    const now = Number.isFinite(options.now) ? Number(options.now) : this.now();
-    /** @type {any[]} */
-    const released = [];
-    for (const item of this.state.approvals) {
-      if (typeof item?.claimedAt !== "string" || item.claimedAt === "") continue;
-      if (typeof item.executedAt === "string" && item.executedAt !== "") continue;
-      const claimedAt = Date.parse(item.claimedAt);
-      if (Number.isFinite(claimedAt) && now - claimedAt < ttl) continue;
-      item.claimedAt = null;
-      released.push({ ...item });
-    }
-    return released;
+    return releaseStaleApprovalsIn(this.state, this.now(), options);
   }
 
   /**
    * 释放占位：执行被拒绝或失败时调用，让同一张申请还能重试。
-   * 已执行的申请不会被释放（宁可留痕，也不给重复执行的缝隙）。
    * @param {string} requestId
    * @returns {boolean} 是否真的释放了
    */
   releaseApproval(requestId) {
-    const found = this.state.approvals.find(
-      (/** @type {any} */ item) => item.requestId === requestId,
-    );
-    if (!found) return false;
-    if (typeof found.executedAt === "string" && found.executedAt !== "") return false;
-    if (typeof found.claimedAt !== "string" || found.claimedAt === "") return false;
-    found.claimedAt = null;
-    return true;
+    return releaseApprovalIn(this.state, requestId);
   }
 
   /**
@@ -1838,17 +1727,7 @@ export class ProjectStore {
    * @param {any} [evidence]
    */
   markApprovalExecuted(requestId, evidence) {
-    const found = this.state.approvals.find(
-      (/** @type {any} */ item) => item.requestId === requestId,
-    );
-    if (!found) throw new Error(`projects: unknown approval ${requestId}`);
-    if (typeof found.executedAt === "string" && found.executedAt !== "") {
-      throw new Error(`projects: approval ${requestId} already executed`);
-    }
-    found.executedAt = iso(this.now());
-    found.claimedAt = null;
-    found.evidence = evidence ?? null;
-    return { ...found };
+    return markApprovalExecutedIn(this.state, requestId, this.now(), iso, evidence);
   }
 
   /**
@@ -1857,16 +1736,7 @@ export class ProjectStore {
    * @param {"approved"|"rejected"} status
    */
   resolveApproval(requestId, status) {
-    const found = this.state.approvals.find(
-      (/** @type {any} */ item) => item.requestId === requestId,
-    );
-    if (!found) throw new Error(`projects: unknown approval ${requestId}`);
-    if (typeof found.executedAt === "string" && found.executedAt !== "") {
-      throw new Error(`projects: approval ${requestId} already executed`);
-    }
-    found.status = status;
-    found.resolvedAt = iso(this.now());
-    return { ...found };
+    return resolveApprovalIn(this.state, requestId, status, this.now(), iso);
   }
 
   /** @param {string} sessionId */
