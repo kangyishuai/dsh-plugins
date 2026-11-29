@@ -20,12 +20,8 @@ const SESSION = "session-1";
 const TURN = 1;
 
 /**
- * 迷你 hooks 运行时：一个组件实例（fiber）+ 重渲染 + 依赖比较。
- * @returns {any}
- */
-/** 极简浏览器全局：client 半只在两处碰它们（样式注入、键帽探测）。 */
-/**
  * 载入真实 client 源码 → 跑 apply() → 拿到决策卡组件与键盘观察者。
+ * 迷你 hooks 运行时与浏览器全局桩统一在 `scripts/lib/client-test-runtime.mjs`。
  * @param {any} hooks
  */
 function bootPlugin(hooks) {
