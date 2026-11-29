@@ -1891,12 +1891,6 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 设置页 → 通用 里的「下一步建议」行：总开关、两个面、暂停、预算与诊断。
-     * `settings.general.item` 是无 owner props 的 list 槽，数据全部由 api 自取。
-     * @param {any} props
-     * @returns {any}
-     */
-    /**
      * 设置页 → 「下一步建议」分节。
      *
      * v0.4 按 [plugin-conventions §7.2] 收敛：**首屏 3 行**（启用 / 出卡频率 / 决策卡），
