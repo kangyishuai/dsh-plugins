@@ -4497,3 +4497,43 @@ pnpm verify                                                # 全绿（架构检�
   找等价删减时应该优先扫「零调用的非 Remote 方法」——本轮一次就扫出 31 行。
 - **不是所有表都该按「数值上限」处理**：`sessionHandles` 的正确解法是生命周期钩子，不是淘汰。
   统一套用同一个模式会制造更严重的问题（打断运行中的协调者）。
+
+## 第 107 轮（2026-11-29）
+
+**目标**：把第 106 轮「手扫出 31 行死方法」的经验变成**持续性守卫**。
+
+### 复核：全仓已无死方法/死类
+
+- 扫全部服务类的**非 Remote 方法**：零调用的只剩 `projectOfCoordinatorSession`，但它是**误报**——
+  调用点写的是 `this.store.projectOfCoordinatorSession?.(sessionId)`（可选调用），我的正则漏了 `?.(`；
+- 扫所有 `export class`：**0 个**从未被外部引用的类。
+
+所以本轮不删代码，而是**加守卫**。
+
+### 新增 `scripts/test/no-dead-methods.test.js`
+
+对每个服务类的方法：跳过 `constructor` / 生命周期钩子（`start`/`stop`/`dispose`/`apply`）/
+`declareRemote` 过的；统计全仓调用点（`name(` **与** `name?.(` 都算），`≤1` 即判死。
+负向验证：往 `projects/lib/store.js` 塞一个 `probeDeadMethod` → 立刻点名。
+
+> 这个守卫的价值在「T13 那类清理的收尾」：删声明时很容易留下方法体，而它不会报错、也不影响测试。
+
+### 顺带修掉文档里过期的 RPC 描述
+
+`docs/testing/projects.md` 有三处把 `threadStats` 当成现存 RPC（「`threadStats` RPC 现算」）。
+第 106 轮删掉那个方法后这些描述就是错的——已改为「`progress()` 现算」，并加一行说明它为何被删。
+
+### 验证
+
+```bash
+node --test scripts/test/no-dead-methods.test.js   # 1 pass（负向验证过）
+pnpm check:docs                                     # 146 Markdown，0 错误
+pnpm verify                                         # 全绿（架构检查 572 文件）
+```
+
+### 学到的 / 坑
+
+- **守卫的匹配要覆盖「可选调用」**：`obj.method?.(...)` 是合法且常见的写法（本仓库用得多），
+  正则里漏掉 `?.` 会把活代码误判成死代码；反过来，这也是我第一次扫时唯一「幸存」的原因。
+- **删代码之后必须扫文档**：`threadStats` 在三处文档里仍被描述为「现算的 RPC」，
+  文档不会因为代码删除而变红——这类过期描述只能靠人工回看被删符号的名字。

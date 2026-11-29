@@ -167,7 +167,7 @@ pnpm gate projects              # 发版门禁：上面三项 + 宿主能力体�
 > - **P0-2 启动 replay**：线程记录里 `events` 非空且含 `turn/start` + `turn/end`；`hydrateThreadView()`
 >   （replay + 人工 resolve 覆盖）重建出的六态与 UI 最终态一致（`resolved`）。只把 `replay()` 写好却不在
 >   `hydrateViews()` 里调用 → `hydrateThreadView` 拿不到事件、视图归零为 `idle`，第二条红。
-> - **P0-3 threadStats 接进行摘要**：先把隔离线程 worktree 的 `seed.txt` 追加 2 行；未改动时行摘要必须是
+> - **P0-3 行摘要接上真实 diff**（原 `threadStats` 已删，逻辑在 `progress()` 里）：先把隔离线程 worktree 的 `seed.txt` 追加 2 行；未改动时行摘要必须是
 >   `diff N 文件`（不是恒 `diff n/a`），改动后 `data-projects-thread-diff` 精确回读 `1:2:0` 且文案含
 >   `+2/-0`。`progress()` 若继续只传 `stats`（不传 `diff`），两条都会停在 `n/a`。
 > 单测侧（`test/autoresolve.test.js` / `test/replay.test.js`）固定边界：刚好 N 天命中、差 1ms 不命中、
@@ -567,7 +567,7 @@ CI 有 FAILURE    → merge/ci-not-green
 | 步骤数      | `assistant/attempt` 计数                                                  | —                             |
 | 工具 / 命令 | `tool/call` 记名，`tool/result` 回填 ok                                   | 取不到命令行则记工具名        |
 | tokens      | `assistant/attempt.data.usage`（兼容 `totalTokens`/`total`/input+output） | 显式 `n/a`（宿主常缺）        |
-| diff        | `git diff --numstat <base>..HEAD`（`threadStats` RPC 现算）               | 二进制 `-/-` → `null` → `n/a` |
+| diff        | `git diff --numstat <baseSha>`（`progress()` 现算，5s 缓存）              | 二进制 `-/-` → `null` → `n/a` |
 
 **口径**：统计从插件启动后开始累积（不是回放历史），diff 是现算的所以始终准确。
 冒烟断言 `data-projects-thread-stats` 存在且含「步 / 工具 / diff / tokens」。
@@ -586,7 +586,10 @@ CI 有 FAILURE    → merge/ci-not-green
 **token 存储改按天分桶**（原先单日桶算不出周）：`usage[projectId].days = { "YYYY-MM-DD": tokens }`，
 保留最近 21 天；旧形状 `{date, tokens}` 首次写入时自动迁移，历史数不丢。
 
-`threadStats` 另外返回 `overBudget` / `budgetReason`，面板可据此提示。
+行摘要另有 `overBudget` / `budgetReason`（由 `progress()` 一并给出），面板据此提示。
+
+> 2026-11-29：原 `threadStats` RPC 一直无人调用（T13 删声明时留下了方法体），第 106 轮已删除；
+> 它的 diff / 预算判断早已由 `progress()` 承担，测试口径不变。
 
 **2026-11-28（AUD-PROJ-04/17）补实**：周预算此前只有「新建线程」一个读点，而字段本身不在
 `BUDGET_FIELDS` / `normalizeBudgetPatch` / `store.normalize` 里——`setBudget` 写不进去、手改
