@@ -1967,3 +1967,47 @@ pnpm verify                                          # 全绿
 - **T16**（4 个测试文件、约 40 处源码文本断言 → 行为断言）：这是 P4 的剩余部分。
 - **client 半其它类别扫描**（`data-*` 锚点拼法 / i18n 兜底 / 样式常量）。
 - **T3/T5/T6**（scripts 的宿主 boot / browser-helpers / workspace seed 共享）：工具链最后的大块。
+
+## 第 47 轮（2026-11-29）
+
+**目标**：D5 的第一条 —— **给缺的 6 个包补 Remote 契约快照**（原来只有 artifacts / casefile 有）。
+
+### 做了什么
+
+新增 6 份 `test/remote-declarations.test.js`（advisor 9 / btw 11 / next-step 10 / projects **92** /
+session-delete 18 / session-rewind 12），每份三条检查：
+
+1. **契约快照**：声明出来的 Remote 名单必须与文件里的常量逐项一致 —— 增删端点都要显式改这个文件，
+   review 时一眼可见（删掉 → 已发布客户端 404；新增 → 多开一扇门，客户端还没人调）；
+2. **不重复声明**（重复不会报错，但会让契约表难读）；
+3. **每个声明都有同名方法**（与 ARCH017 双向覆盖：ARCH017 管「声明→方法」，本测试再固定「方法集合」）。
+
+顺手做了**负向验证**：往 btw 的快照里塞一个假端点，测试立刻红两条（快照不一致 + 没有方法体），
+确认它真的在守，而不是恒真。
+
+### 为什么用快照而不是「集合相等」
+
+原以为可以断言「async 方法集 == 声明集」，实测**不成立**：各包都有内部 async 助手
+（projects 25 个、next-step 8 个、advisor 12 个……），它们不是端点。所以能机器判定的只有
+「声明集 == 快照」+「声明都有方法」，这也正好覆盖了真正的契约面。
+
+### 验证
+
+```bash
+for p in advisor btw projects session-delete session-rewind next-step; do (cd packages/$p && node --test test/*.test.js); done
+# 250 / 129 / 851 / 159 / 322 / 285 全绿
+pnpm verify   # 全绿
+```
+
+### 学到的 / 坑
+
+- **「集合相等」的直觉经常错**：先量化（数出各类方法数量）再决定断言形状，能省掉一次返工。
+- **新写的守卫必须做负向验证**：塞一个假数据看它是否真的红。本轮如果不做，快照测试可能因为
+  提取正则写错而恒真——那种「假守卫」比没有守卫更危险。
+
+### 下一步
+
+- **T16**：源码文本断言 → 行为断言（4 个测试文件约 40 处；本轮的快照测试已经替掉其中「RPC 是否注册」那一类）。
+- **D5 剩余**：btw / artifacts 的 client 词典与 `locale/*.json` 缺键集对账；artifacts 的 `client.js`
+  注入 `locale` 却 0 次使用。
+- **T3/T5/T6**：scripts 的宿主 boot / browser-helpers / workspace seed 共享。
