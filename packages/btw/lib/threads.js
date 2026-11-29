@@ -5,7 +5,7 @@ import { LIMITS } from "./limits.js";
 import { parseMarkdown, truncateMarkdown } from "./markdown.js";
 
 /** 转正草稿的四节模板（Markdown 标题；落进输入框是未渲染源码，发送后由 DSH 渲染）。 */
-export const PROMOTE_SECTIONS = [
+const PROMOTE_SECTIONS = [
   { key: "question", zh: "我问了什么", en: "What I asked" },
   { key: "answer", zh: "结论", en: "Conclusion" },
   { key: "details", zh: "关键细节", en: "Key details" },
@@ -275,7 +275,7 @@ export function extractDetails(answer, max = 5) {
 }
 
 /** 追问时夹带的线程标记：`/btw --thread <id> <问题>`。 */
-export const THREAD_FLAG = "--thread";
+const THREAD_FLAG = "--thread";
 
 /**
  * 解析命令参数里的线程标记。

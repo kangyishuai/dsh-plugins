@@ -141,7 +141,7 @@ export function outcomeOf(advice, nextUserText) {
  * @param {string[]} signals
  * @returns {string|null} 命中的信号；没有则 null
  */
-export function matchSignalIn(payload, signals) {
+function matchSignalIn(payload, signals) {
   const text = typeof payload === "string" ? payload : "";
   if (text === "") return null;
   for (const signal of Array.isArray(signals) ? signals : []) {

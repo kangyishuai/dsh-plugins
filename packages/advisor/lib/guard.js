@@ -5,9 +5,9 @@
 import { toUsd } from "./money.js";
 
 /** 去重指纹的默认窗口：24 小时。 */
-export const DEDUPE_WINDOW_MS = 24 * 60 * 60 * 1000;
+const DEDUPE_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** 去重表上限（有界 FIFO）。 */
-export const DEDUPE_MAX = 4096;
+const DEDUPE_MAX = 4096;
 
 /**
  * 稳定指纹：小写 + 折叠空白 + 去掉标点后取 djb2 的 16 进制串。

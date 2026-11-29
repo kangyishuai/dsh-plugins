@@ -13,9 +13,9 @@ import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
 /** 单文件上限。 */
-export const MAX_FILE_BYTES = 64 * 1024;
+const MAX_FILE_BYTES = 64 * 1024;
 /** 一次最多读几个文件。 */
-export const MAX_FILES = 5;
+const MAX_FILES = 5;
 
 /**
  * 判断 target 是否在 root 之内（resolve + 相对路径不以 `..` 开头）。

@@ -14,7 +14,7 @@ export const PURPOSE = "advisor";
  * @param {unknown} error
  * @returns {string}
  */
-export function classifyError(error) {
+function classifyError(error) {
   const anyError = /** @type {any} */ (error);
   const code = typeof anyError?.code === "string" ? anyError.code : "";
   const name = typeof anyError?.name === "string" ? anyError.name : "";

@@ -66,7 +66,7 @@ export function inlineText(runs) {
  * @param {unknown} value
  * @returns {string}
  */
-export function closeOpenFences(value) {
+function closeOpenFences(value) {
   const text = String(value ?? "");
   const { blocks } = parseMarkdown(text);
   const last = blocks[blocks.length - 1];

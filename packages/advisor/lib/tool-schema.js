@@ -64,7 +64,7 @@ export const TOOL_OUTPUT_SCHEMA = Object.freeze({
 });
 
 /** 受支持的 schema 关键字白名单（测试与自检共用）。 */
-export const SUPPORTED_SCHEMA_KEYWORDS = Object.freeze(
+const SUPPORTED_SCHEMA_KEYWORDS = Object.freeze(
   new Set([
     "type",
     "oneOf",
