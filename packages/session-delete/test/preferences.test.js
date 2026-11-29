@@ -82,3 +82,21 @@ test("normalizePreferences 只认显式 true", () => {
   }
   assert.equal(normalizePreferences({ version: 2, cascadeChildren: true }).cascadeChildren, false);
 });
+
+test("writePreferences: 并发写不会互相吞掉（读-改-写串行）", async () => {
+  const fx = await workspace();
+  try {
+    await Promise.all([
+      writePreferences(fx.root, { cascadeChildren: true }),
+      writePreferences(fx.root, { cascadeChildren: false }),
+      writePreferences(fx.root, { cascadeChildren: true }),
+    ]);
+    const final = await readPreferences(fx.root);
+    assert.equal(final.cascadeChildren, true);
+    assert.equal(final.version, 1);
+    const raw = JSON.parse(await readFile(preferencesPath(fx.root), "utf8"));
+    assert.equal(raw.version, 1);
+  } finally {
+    await fx.dispose();
+  }
+});

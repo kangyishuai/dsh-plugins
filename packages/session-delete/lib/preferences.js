@@ -6,7 +6,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { writeJsonAtomic } from "./fs-atomic.js";
+import { serializeByPath, writeJsonAtomic } from "./fs-atomic.js";
 import { requireInside, trashRoot } from "./paths.js";
 
 /** 偏好文件版本号。加字段是兼容的；改语义必须递增，读到不认识的版本直接回落默认值。 */
@@ -81,8 +81,12 @@ export async function readPreferences(dataRoot, logger) {
  * @returns {Promise<{ version: number, cascadeChildren: boolean }>}
  */
 export async function writePreferences(dataRoot, patch, logger) {
-  const current = await readPreferences(dataRoot, logger);
-  const next = normalizePreferences({ ...current, ...(patch ?? {}) });
-  await writeJsonAtomic(preferencesPath(dataRoot), next);
-  return next;
+  const file = preferencesPath(dataRoot);
+  // 读-改-写整段串行：同一进程里两个面板同时改偏好时，后写的不能丢先写的字段。
+  return serializeByPath(file, async () => {
+    const current = await readPreferences(dataRoot, logger);
+    const next = normalizePreferences({ ...current, ...(patch ?? {}) });
+    await writeJsonAtomic(file, next);
+    return next;
+  });
 }
