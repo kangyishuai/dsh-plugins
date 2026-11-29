@@ -4408,3 +4408,48 @@ pnpm verify                                                 # 全绿
 - **插代码时按「行号 + 粗暴 if 展开」很容易破坏多行调用**：`this.views.set(sessionId, {` 是多行语句，
   我的插入把 `trim` 塞进了对象字面量中间，`tsc` 立刻炸。教训：**多行调用要按花括号配对定位插入点**。
 - **规则自洽比单点收益重要**：这次「加淘汰」本身是对的，但如果为了它破例，规则就不再有约束力。
+
+## 第 105 轮（2026-11-29）
+
+**目标**：B-5 的「审计字段规格」——从「待拍板」变成**可执行的最小约定**（ADR 0027）。
+
+### 对表：三家形状本来就不同，但只有一部分值得统一
+
+| 包               | 落点                         | 形状                                                               |
+| ---------------- | ---------------------------- | ------------------------------------------------------------------ |
+| `session-delete` | `session-trash/audit.log`    | `{ ts, action, result, sessionId?, entryId?, operator?, detail? }` |
+| `session-rewind` | `session-rewind/audit.jsonl` | `{ action, id, sessionId, time, …各动作自有字段 }`                 |
+| `artifacts`      | **只进 `ctx.logger`**        | `{ level, action, code, fields }`（纯函数生成）                    |
+
+第 99–101 轮已经把「上限 / 滚动 / 串行」统一到三处落盘点。剩下的是字段名：`ts` vs `time`、
+`result` vs 各自字段。
+
+### 决策（ADR 0027）：锁「最小信封」，不改名迁移
+
+- **必须**：`action` + 时间戳（`ts` 或 `time`）+ 与会话相关时带 `sessionId`；
+- **不统一**「结果指示」：`session-delete` 用 `result`，`session-rewind` 用 `failed`/`restored`/`trashed`；
+- **理由**：改名要迁移**取证数据**，迁移脚本一旦出错就是销毁证据，而收益只是形式整齐；
+  真正痛点（跨包按同一组字段筛「谁/何时/做了什么」）靠「action + 时间戳」就够了。
+
+落地：`session-rewind` 的 `appendAudit` 在**写入路径**上自动补 `ts`（历史 `time` 保留，读侧都认）——
+一个地方改，8 个调用点不用动。
+
+### 新增契约测试
+
+`scripts/test/audit-envelope-covered.test.js`（2 条）：分别驱动两个包的**真实写入 → 读回**，
+断言最小信封（`action` + 时间戳）成立。`artifacts` 不落盘，不在其列。
+
+### 验证
+
+```bash
+node --test scripts/test/audit-envelope-covered.test.js   # 2 pass
+node --test packages/session-rewind/test/*.test.js        # 333 pass
+pnpm verify                                                # 全绿（架构检查 571 文件）
+```
+
+### 学到的 / 坑
+
+- **统一字段名的收益远小于迁移取证数据的风险**：审计与业务数据不同——它没有「重新生成」的可能。
+  所以「最小信封」比「完全一致」更合适。
+- 约定要落在**写入路径**（`appendAudit` 里补 `ts`），而不是让 8 个调用点各写一遍——
+  否则总有新调用点漏掉，而漏掉不会报错。
