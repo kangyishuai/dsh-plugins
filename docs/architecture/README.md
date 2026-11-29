@@ -218,23 +218,24 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 `node scripts/check-architecture.mjs`（`pnpm verify` 的一部分）逐条检查：
 
-| 规则    | 不变量                                                                                         | 违规的典型后果                                      |
-| ------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| ARCH001 | 包之间不互相 import；脚本不 import 插件的入口/接线层                                           | 单包装载失败；冒烟绕过真实链路                      |
-| ARCH002 | 只允许 `node:` 内置模块、`@deepseek-ai/*` 宿主 seam、`react`                                   | 装线上环境解析不到依赖，插件激活失败                |
-| ARCH003 | host 半不许出现 `@deepseek-ai/dsh-client-*` / `require("react")`                               | host 进程加载浏览器专用包，启动即崩                 |
-| ARCH004 | 入口文件是叶子，谁都不许 import                                                                | 循环依赖 / 双份模块状态（`Server` 被初始化两次）    |
-| ARCH005 | 只有 `index.js` 能 import `service.js`                                                         | 领域逻辑反向依赖 RPC 接线层，无法单测               |
-| ARCH006 | 文件行数棘轮：超过 2000 行的文件只能变小，新文件不许超限                                       | 单文件膨胀成「谁都不敢改」的上帝模块                |
-| ARCH007 | 每个包必须有 `lib/paths.js` 并导出 `resolveDataRoot`                                           | 数据根在多个文件里各算一遍（已发生过 8 份 4 语义）  |
-| ARCH008 | `paths.js` 里的 `canonical:data-root` 块与 [cross-cutting.md](cross-cutting.md) **逐字节相同** | 同一概念在不同包里悄悄分叉                          |
-| ARCH009 | `paths.js` 之外不许出现 `DSH_HOME`（棘轮，基线只减不增）                                       | 新代码继续自算数据根                                |
-| ARCH010 | 临时文件名（`.tmp`）的知识只属于 `lib/fs-atomic.js`                                            | 固定临时名 → 并发写互相截断（已发生过 3 次）        |
-| ARCH012 | 声明的 Remote 端点必须被 client 半或冒烟脚本引用（棘轮）                                       | 死线缆面：端点声明了但没人调，改线缆契约时跟着漂    |
-| ARCH014 | 脚本之间只经由 `scripts/lib/` 共享（CLI→CLI、lib→CLI 都禁止）                                  | 两个 CLI 互相 import 会焊死加载顺序/退出码/环境要求 |
-| ARCH015 | 禁止堆叠 JSDoc（一段多行注释结束后紧跟另一段 `/**`）；`@typedef` 声明块例外                    | 孤儿文档让「注释说的」与「代码做的」不一致          |
-| ARCH016 | 每个领域模块必须出现在本文件 §2.1 的模块清单里（新增/改名后同步架构地图）                      | 过期的地图会让并行 agent 按旧结构找位置             |
-| ARCH011 | client 半不许用 `node:` 内置模块或 `process.*`                                                 | 浏览器里直接抛 `process is not defined`             |
+| 规则    | 不变量                                                                                                                  | 违规的典型后果                                      |
+| ------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| ARCH001 | 包之间不互相 import；脚本不 import 插件的入口/接线层                                                                    | 单包装载失败；冒烟绕过真实链路                      |
+| ARCH002 | 只允许 `node:` 内置模块、`@deepseek-ai/*` 宿主 seam、`react`                                                            | 装线上环境解析不到依赖，插件激活失败                |
+| ARCH003 | host 半不许出现 `@deepseek-ai/dsh-client-*` / `require("react")`                                                        | host 进程加载浏览器专用包，启动即崩                 |
+| ARCH004 | 入口文件是叶子，谁都不许 import                                                                                         | 循环依赖 / 双份模块状态（`Server` 被初始化两次）    |
+| ARCH005 | 只有 `index.js` 能 import `service.js`                                                                                  | 领域逻辑反向依赖 RPC 接线层，无法单测               |
+| ARCH006 | 文件行数棘轮：超过 2000 行的文件只能变小，新文件不许超限                                                                | 单文件膨胀成「谁都不敢改」的上帝模块                |
+| ARCH007 | 每个包必须有 `lib/paths.js` 并导出 `resolveDataRoot`                                                                    | 数据根在多个文件里各算一遍（已发生过 8 份 4 语义）  |
+| ARCH008 | `paths.js` 里的 `canonical:data-root` 块与 [cross-cutting.md](cross-cutting.md) **逐字节相同**                          | 同一概念在不同包里悄悄分叉                          |
+| ARCH009 | `paths.js` 之外不许出现 `DSH_HOME`（棘轮，基线只减不增）                                                                | 新代码继续自算数据根                                |
+| ARCH010 | 临时文件名（`.tmp`）的知识只属于 `lib/fs-atomic.js`                                                                     | 固定临时名 → 并发写互相截断（已发生过 3 次）        |
+| ARCH012 | 声明的 Remote 端点必须被 client 半或冒烟脚本引用（棘轮）                                                                | 死线缆面：端点声明了但没人调，改线缆契约时跟着漂    |
+| ARCH014 | 脚本之间只经由 `scripts/lib/` 共享（CLI→CLI、lib→CLI 都禁止）                                                           | 两个 CLI 互相 import 会焊死加载顺序/退出码/环境要求 |
+| ARCH015 | 禁止堆叠 JSDoc（一段多行注释结束后紧跟另一段 `/**`）；`@typedef` 声明块例外                                             | 孤儿文档让「注释说的」与「代码做的」不一致          |
+| ARCH016 | 每个领域模块必须出现在本文件 §2.1 的模块清单里（新增/改名后同步架构地图）                                               | 过期的地图会让并行 agent 按旧结构找位置             |
+| ARCH017 | 每个 `declareRemote(类, "名")` 必须有同名方法（宿主网关只 claim 声明+实现的端点，缺方法会让整批 `/api/<plugin>/*` 404） | 这类漂移本地单测全绿、只有真机才暴露                |
+| ARCH011 | client 半不许用 `node:` 内置模块或 `process.*`                                                                          | 浏览器里直接抛 `process is not defined`             |
 
 **棘轮（ratchet）怎么用**：已知的超限文件登记在
 [`scripts/architecture-baseline.json`](../../scripts/architecture-baseline.json)。
