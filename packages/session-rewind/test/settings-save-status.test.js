@@ -377,6 +377,24 @@ function secondModeRadio(fiber) {
   return radios[1];
 }
 
+/**
+ * 轮询等待某个断言成立（固定 sleep 在 CI 负载下会偶发失败：定时器可能晚到）。
+ * @param {() => boolean} predicate
+ * @param {{ timeoutMs?: number, stepMs?: number, onTick?: () => void }} [options]
+ */
+async function waitUntil(predicate, options = {}) {
+  const timeoutMs = options.timeoutMs ?? 3000;
+  const stepMs = options.stepMs ?? 20;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    options.onTick?.();
+    if (predicate()) return true;
+    await sleep(stepMs);
+  }
+  options.onTick?.();
+  return predicate();
+}
+
 /** @param {any} hooks @param {number} [times] */
 async function pump(hooks, times = 3) {
   for (let i = 0; i < times; i += 1) {
@@ -407,9 +425,12 @@ test("session-rewind 设置：自动保存后先显示「已保存」，再回�
     const stored = JSON.parse(String(booted.browser.storage.get("dsh-session-rewind.prefs.v1")));
     assert.equal(stored.defaultMode, "both", "自动保存必须真的把偏好写进 localStorage");
 
-    await sleep(360);
-    hooks.flush();
-    assert.equal(statusOf(fiber).props["data-state"], "clean");
+    // 300ms 的「已保存」会自行回落；轮询等待，别用「睡 360ms 刚好够」。
+    const fellBack = await waitUntil(() => {
+      hooks.flush();
+      return statusOf(fiber).props["data-state"] === "clean";
+    });
+    assert.equal(fellBack, true, "保存提示应当自动回落到 clean");
   } finally {
     booted.__test.settingsSaveTiming.resetMs = previous;
     booted.browser.restore();
