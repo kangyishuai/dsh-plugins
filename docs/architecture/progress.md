@@ -981,3 +981,53 @@ pnpm verify                                     # 全绿（含修好的偶发红
 - **projects `service.js` 继续**：automation supervisor（5 条生命周期）或 15 处裸 `schedule.*` 包装。
 - **T12 剩余**：~20 处固定 sleep。
 - **C2 收尾**：casefile `toolHandlers` 单表化。
+
+## 第 23 轮（2026-11-29）
+
+**目标**：`projects/service.js`（7004 行）第二刀——按「大且 `this` 依赖少」筛出下一批可抽目标。
+
+### 方法：先量依赖面，再决定抽谁
+
+对 159 个方法逐个统计「行数 + `this.*` 依赖数」，筛出「≥80 行且依赖 ≤6 项」的候选：
+
+| 方法                          | 行数     | this 依赖 | 结论                                     |
+| ----------------------------- | -------- | --------- | ---------------------------------------- |
+| `libraryView`                 | 192      | 2         | **抽**（纯读模型 + 取数预算）            |
+| `pollPrs`                     | 142      | 2         | 可抽但价值低（依赖全是自己的定时器状态） |
+| `cleanupBranches`             | 131      | 3         | 候选                                     |
+| `purgeTrash` / `restoreTrash` | 110 / 92 | 4 / 2     | 候选                                     |
+
+### 做了什么
+
+1. **新增 `lib/library-view.js`（222 行）**：`libraryView` 的完整读模型 —— 文件面（宿主
+   `workspaceFiles`，按目录逐个 list）、产物面、记忆面，以及**一次调用最多列多少目录**的预算与
+   `partial` 标记。依赖只有两项：取 store、取宿主服务。
+2. **新增 `lib/session-scope.js`（33 行）**：`sessionForProjectDir`（目录 → 会话作用域）。它此前是
+   service.js 的私有函数，被库视图与文件搜索两处使用；现在是纯函数模块，两处共用一份判定。
+3. **`service.js` 7004 → 6793 行**：`libraryView` 变成 3 行转调。源码守卫「libraryView 有总调用预算
+   与 partial 标记」跟着改读 `lib/library-view.js`。
+4. 收紧 ARCH006 基线：service.js 7004 → 6793。
+5. **发现并登记一项文档卫生问题**（C7）：`service.js` 有 ~15 处堆叠 JSDoc——一部分是「叙事 + 签名」
+   两段式，一部分是真孤儿（`保存自定义视图` 的文档同时挂在 `setVisibleViews` 与 `addView` 上）。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 848 pass
+pnpm verify                                     # 全绿
+```
+
+### 学到的 / 坑
+
+- **`this.` 依赖数是可抽性的第一判据**：`libraryView` 只有 2 项 → 抽出零摩擦；`constructor` 类方法
+  20+ 项 → 只能留。这条比「按功能名字猜」可靠得多。
+- 抽方法时**插入位置容易切碎相邻的 JSDoc**：我第一次把转调方法插在 `prOverview` 的文档与函数之间，
+  结果三段 JSDoc 堆在一起、`prOverview` 丢了文档。正确做法是插到目标方法的**闭合括号之后**。
+- 顺带发现：这类「堆叠 JSDoc」在 7000 行的文件里已经积累成模式，值得单独一轮清理（已登记 C7）。
+
+### 下一步
+
+- **projects `service.js` 继续**：`cleanupBranches`（131 行 / 3 依赖）与回收站两方法（110+92 / 4+2 依赖）
+  是下一批；`automation supervisor`（5 条生命周期）需要整块搬。
+- **C7**：清理 ~15 处堆叠 JSDoc。
+- **T12**：~20 处固定 sleep。
