@@ -4453,3 +4453,47 @@ pnpm verify                                                # 全绿（架构检�
   所以「最小信封」比「完全一致」更合适。
 - 约定要落在**写入路径**（`appendAudit` 里补 `ts`），而不是让 8 个调用点各写一遍——
   否则总有新调用点漏掉，而漏掉不会报错。
+
+## 第 106 轮（2026-11-29）
+
+**目标**：为 projects 的 7 张每会话表找「等价删减」（第 104 轮被 ARCH006 挡下时的重启条件 ①）。
+
+### 找到了：一个 31 行的死方法
+
+扫 `ProjectsService` 的 157 个方法，找「零调用且未声明为 Remote」的：
+`constructor`（正常）、`trashRoot()`（3 行，无人调用）、**`threadStats(projectId, sessionId)`（31 行，零调用）**。
+
+`threadStats` 原本是公开 RPC，T13 那轮「删 11 条无人调的声明（方法保留）」时留下了方法体——
+但**全仓再无人调用它**（client 0 引用、测试 0 引用、脚本 0 引用），而 `docs/testing/projects.md`
+仍写着「`threadStats` RPC 现算」。这是典型的「声明删了、实现忘了删」。
+
+删除 31 行方法 + 顺带清掉因此未使用的 `checkStepBudget` 导入 → **service.js 4,623 → 4,590**。
+
+### 用这笔额度做原计划的事
+
+重新应用第 104 轮的方案：`MAX_TRACKED_SESSIONS = 512` + `trimSessionTracked()` +
+**6 张每会话表**的淘汰调用（stats / views / lastMessages / currentTools / pendingArtifactCalls / diffCache）。
+最终 **4,617 行**（基线 4,623 → 收紧到 **4,617**）。
+
+`sessionHandles` **不淘汰**并写明原因：它存的是**宿主活句柄**，淘汰仍在使用的句柄会直接打断
+协调者流程——比内存增长严重得多。它需要的是「会话真正结束时清理」的 seam，而宿主没有。
+
+### 守卫名单同步
+
+`memory-tracking-bounded.test.js`：6 张表从 `PENDING` 移进 `TRACKED`（要求匹配淘汰调用点），
+`PENDING` 只剩 `sessionHandles` 一条并附原因。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js              # 859 pass
+node --test scripts/test/memory-tracking-bounded.test.js  # 3 pass
+pnpm verify                                                # 全绿（架构检查 571 文件）
+```
+
+### 学到的 / 坑
+
+- **「删声明、留方法」是最容易腐化的一种清理**：它让死代码看起来像活代码（还没人报错）。
+  找等价删减时应该优先扫「零调用的非 Remote 方法」——本轮一次就扫出 31 行。
+- **不是所有表都该按「数值上限」处理**：`sessionHandles` 的正确解法是生命周期钩子，不是淘汰。
+  统一套用同一个模式会制造更严重的问题（打断运行中的协调者）。
