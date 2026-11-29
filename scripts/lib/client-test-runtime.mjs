@@ -230,7 +230,8 @@ export function installBrowserGlobals(overrides = {}) {
  * 真执行一个 client.js（classic script），返回 `exports.__test`。
  * @param {string} clientPath
  * @param {any} hooks `createHooks()` 的返回值
- * @param {{ source?: string, windowOverrides?: Record<string, any> }} [options]
+ * @param {{ source?: string, windowOverrides?: Record<string, any>, requires?: Record<string, any> }} [options]
+ *   `requires`：除 `react` 之外，client 源码可能 require 的宿主模块桩（对象）。
  * @returns {{ api: any, module: any, browser: { definition: () => any, restore: () => void } }}
  */
 export function loadClientModule(clientPath, hooks, options = {}) {
@@ -241,8 +242,10 @@ export function loadClientModule(clientPath, hooks, options = {}) {
     new Function(code)();
     const definition = browser.definition();
     if (definition === null) throw new Error("client.js 没有向 window.__ModuleLoader__ 注册");
+    const stubs = options.requires ?? {};
     const module = definition.factory((/** @type {string} */ name) => {
       if (name === "react") return hooks.React;
+      if (Object.hasOwn(stubs, name)) return stubs[name];
       throw new Error(`未预期的 require：${name}`);
     });
     return { api: module.__test, module, browser };
@@ -250,4 +253,46 @@ export function loadClientModule(clientPath, hooks, options = {}) {
     browser.restore();
     throw error;
   }
+}
+
+/**
+ * 把 `createElement` 产出的元素树拍成可断言/可快照的结构。
+ *
+ * 为什么需要：P7 要拆 client 里的大组件（`ProjectDetail` 里最大一块 1,603 行 JSX）。
+ * 拆之前先把「当前渲染结果」拍成快照，拆完再拍一次 —— 两次快照相同才说明拆分没改行为。
+ * 这个运行时只挂载组件、不做树序列化，所以补这一层。
+ *
+ * 规则：函数型 children 丢弃（React 里它们不是内容）；`props` 里函数值与 `children` 不进快照
+ * （回调是新闭包、每次渲染都不同，放进去快照永远不等）。
+ * @param {any} element
+ * @returns {any} `{ type, props, children }`，`type` 为字符串或组件的函数名。
+ */
+export function serializeElement(element) {
+  if (element === null || element === undefined || element === false || element === true) {
+    return null;
+  }
+  if (typeof element === "string" || typeof element === "number") return String(element);
+  if (Array.isArray(element))
+    return element.map((child) => serializeElement(child)).filter(Boolean);
+  if (typeof element !== "object") return null;
+
+  /** @type {Record<string, any>} */
+  const props = {};
+  for (const [key, value] of Object.entries(element.props ?? {})) {
+    if (key === "children") continue;
+    if (typeof value === "function") continue;
+    if (key === "style" && value && typeof value === "object") {
+      props.style = { ...value };
+      continue;
+    }
+    props[key] = value && typeof value === "object" && !Array.isArray(value) ? "{object}" : value;
+  }
+  const type =
+    typeof element.type === "string" ? element.type : `[${element.type?.name || "Component"}]`;
+  /** @type {any[]} */
+  const flat = (element.props?.children ?? []).flat(Infinity);
+  const children = flat
+    .map((/** @type {any} */ child) => serializeElement(child))
+    .filter((/** @type {any} */ child) => child !== null);
+  return { type, props, children };
 }

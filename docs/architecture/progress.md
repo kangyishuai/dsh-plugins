@@ -3622,3 +3622,39 @@ pnpm verify                                                          # 全绿（
 
 - **P7 前置续**：把剩余 9 份逐文件迁移到共享运行时（每个文件单独验证），再补「渲染成树 + 快照断言」
   的能力（当前运行时只挂载组件、不做树序列化）。
+
+## 第 86 轮（2026-11-29）
+
+**目标**：给共享运行时补「渲染成树 + 快照」能力（P7 拆 JSX 的前提），并再试一次迁移。
+
+### 做了什么
+
+1. **`serializeElement(element)`**：把 `createElement` 树拍成可断言/可快照的结构
+   （`{ type, props, children }`，组件标成 `[名字]`）。规则写明：函数型 children 丢弃、
+   `props` 里的函数值与 `children` 不进快照 —— 回调是每次渲染都不同的新闭包，放进去快照永远不等。
+2. **`client-test-runtime.test.js`（5 条）**：自测这套基线本身（它是 10 个测试文件共用的地基，
+   坏了会让那些测试同时失真）。覆盖：树序列化、函数 props/children 丢弃、组件命名、
+   `useState` 触发同步重渲染 + `useMemo` 按 deps 缓存、`unmount` 跑 cleanup。
+
+### 又一次失败的迁移，这次找到了根因
+
+再试一次逐文件迁移（casefile 的 `settings-save-status`），还是失败：`sleep is not defined`。
+根因清楚了：**这些文件把 `createHooks`、`const CLIENT`、`const sleep`、`installGlobals`
+混排在一起**，我按「函数块 + 前面的空行」切除时，会把夹在中间的小工具一起切掉。
+
+处理：`git checkout --` 回滚，本轮不再尝试脚本化迁移。
+**结论写进任务池**：剩余 9 份只能**逐文件手工**迁移（先读全文、再针对性编辑、每次只验证一个包）。
+
+### 验证
+
+```bash
+node --test scripts/test/client-test-runtime.test.js   # 5 pass
+pnpm verify                                             # 全绿（架构检查 559 文件）
+```
+
+### 学到的 / 坑
+
+- **共享地基要有自己的测试**：`serializeElement` 是给「拆分前后快照对比」用的，它自己错位就会
+  让所有对比失去意义。
+- **同一轮里第二次失败说明方法本身不对**：第 85 轮是 `try/finally`，这轮是「小块工具混排」——
+  共同点是「文件内部结构不可预测」。脚本迁移该退场，手工逐文件才是这里的正确代价。
