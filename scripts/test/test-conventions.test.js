@@ -7,6 +7,7 @@
 // 2. **7 个包的 settings 测试必须都在**：它们是同一条界面约定的 7 份实现，
 //    对照表见 docs/testing/settings-save-status.md；少一份就没人守那条约定。
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -84,9 +85,16 @@ test("任务池的每一行状态都在允许集合里（否则「唯一待办�
 const SCRIPT_REFERENCE_GLOBS = [".mjs", ".js", ".json", ".md", ".yml", ".yaml"];
 
 test("每个 scripts/*.mjs 都必须被引用（package.json / workflow / import 图 / 文档）", () => {
-  const dir = join(root, "scripts");
-  // 跳过 `.` 开头的临时文件：`check-smoke-browser-scripts` 的测试会并发创建探针。
-  const scripts = readdirSync(dir).filter((name) => name.endsWith(".mjs") && !name.startsWith("."));
+  // 用 **git 跟踪的文件**作为权威清单：并发测试会在 scripts/ 下创建临时探针（如
+  // `.check-browser-*.mjs`），按目录扫描会把它们当成真脚本，导致全量跑时偶发红。
+  const scripts = execFileSync("git", ["ls-files", "scripts/*.mjs"], {
+    cwd: root,
+    encoding: "utf8",
+  })
+    .split("\n")
+    .filter(Boolean)
+    .filter((rel) => rel.split("/").length === 2) // 只看 scripts/ 顶层的脚本
+    .map((rel) => rel.replace("scripts/", ""));
   /** 引用来源：package.json、workflow、任何其它脚本/测试/文档 */
   const haystacks = ["package.json"];
   const workflowsDir = join(root, ".github", "workflows");
@@ -134,8 +142,14 @@ test("每个 scripts/*.mjs 都必须被引用（package.json / workflow / import
 test("顶层 scripts/*.mjs 不许互相 import（共享逻辑放 scripts/lib/）", () => {
   const dir = join(root, "scripts");
   const offenders = [];
-  for (const name of readdirSync(dir)) {
-    if (!name.endsWith(".mjs") || name.startsWith(".")) continue;
+  for (const name of execFileSync("git", ["ls-files", "scripts/*.mjs"], {
+    cwd: root,
+    encoding: "utf8",
+  })
+    .split("\n")
+    .filter(Boolean)
+    .filter((rel) => rel.split("/").length === 2)
+    .map((rel) => rel.replace("scripts/", ""))) {
     const source = readFileSync(join(dir, name), "utf8");
     for (const match of source.matchAll(/from "\.\/([\w.-]+\.mjs)"/gu)) {
       if (match[1] !== name) offenders.push(`${name} → ./${match[1]}`);

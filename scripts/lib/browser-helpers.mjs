@@ -16,7 +16,7 @@
  *
  * 用 `String.raw` 保留正则里的反斜杠（插值进模板字面量时不会被转义吞掉）。
  */
-export const NOTICE_DISMISS_SOURCE = String.raw`
+export const NOTICE_DISMISS_SOURCE = `
 const noticeDialogOn = (target) => target.evaluate(() => {
   const dialogs = [...document.querySelectorAll('[role="dialog"],[aria-modal="true"]')];
   const dialog = dialogs.find((d) => /预览版说明|Preview notes|开始使用|Get started/i.test(d.textContent || ""));
@@ -53,7 +53,7 @@ const dismissNotice = () => dismissNoticesOn(page);
  *
  * 注入到浏览器脚本里执行（依赖脚本作用域里的 `page`）。
  */
-export const PURGE_LOOPBACK_COOKIES_SOURCE = String.raw`
+export const PURGE_LOOPBACK_COOKIES_SOURCE = `
 const purgeLoopbackCookies = async () => {
   try {
     await page.cdp("Network.enable");
