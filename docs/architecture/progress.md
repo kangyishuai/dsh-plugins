@@ -2148,3 +2148,47 @@ pnpm verify                                # 全绿
 node scripts/check-architecture.mjs   # 529 文件，0 error
 pnpm verify                          # 全绿
 ```
+
+## 第 51 轮（2026-11-29）
+
+**目标**：N2 的第一半 —— 给「失败原因 → 界面文案」的映射加**契约对账**。
+
+### 问题
+
+host 侧失败原因是纯字符串（`service.js` 的 13 种），客户端 `ERROR_KEYS` / `RETRY_ERROR_KEYS` 是
+**手抄的两张映射表**。新增一条 reason 却忘了加映射时，界面落到 `error.failed` 兜底——
+**看起来正常，但用户永远看不到具体原因**，而且没有任何测试会红。
+
+### 做了什么
+
+新增 `packages/next-step/test/reason-mapping.test.js`（2 条）：
+
+1. **host 发出的每个失败原因都有客户端映射**：扫 `service.js` 的 `reason: "x"` 字面量，
+   要求 ⊆ `ERROR_KEYS ∪ RETRY_ERROR_KEYS` 的键集；
+2. **映射值必须命中真实 locale 键**（`nextStep.*` 命名空间，中英都要有）。
+
+**范围划分**（这条划分本身就是文档价值）：
+- `gates.js`（`cheapSkipReason`）与 `turn-dispatch.js`（`consider:false` 的「这一轮不判定」，如
+  `subagent` / `no-turn`）都在界面里**原样展示**，**不需要**映射表；
+- 只有 `service.js` 返回的是"失败"原因，必须能翻译。
+
+负向验证：从 `ERROR_KEYS` 里删掉 `hidden`，测试立刻红并点名 `hidden`；恢复后全绿。
+
+### 一次被棘轮挡下的改动
+
+最初想把 `subagent` 也加进 `RETRY_ERROR_KEYS`（+2 行）→ **ARCH006 报红**：「超限文件只许变小」。
+想清楚后发现更好的答案是**不加**：`subagent` 属于 `consider:false` 的不判定原因，本来就该原样展示，
+按语义把它从「必须有映射」的集合里排除，比往客户端塞一条凑数映射更正确。
+**棘轮这次逼出了更对的语义判断，而不是更省事的补丁。**
+
+### 验证
+
+```bash
+node --test packages/next-step/test/*.test.js   # 287 pass
+pnpm verify                                      # 全绿
+```
+
+### 下一步
+
+- **N2 剩半**：6 套词表 + 24 处字面量的 host 侧收口（本轮只守住了「映射不漏」）。
+- **T16 / T3 / T5 / T6**：工具链与源码文本断言的剩余部分。
