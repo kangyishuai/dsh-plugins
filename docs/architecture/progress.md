@@ -8022,3 +8022,38 @@ chunk，走仓库既有冒烟骨架（临时 DSH_HOME → 复制 desktop profile
   `@deepseek-ai/dsh-client-modules` 包），§8.2 那条「换文件 + 刷新仍跑旧 bundle」对 chunk 的影响仍待确认。
 
 结论：**client 半可以拆**（B-3 从「阻塞/未知」变成「可执行」），记录在 [runtime §24](../runtime/0.2.2-rc.5.md)。
+
+## 第 200 轮（2026-11-30）
+
+**背景**：PR #413（架构治理）与 #415（B-1b + ARCH006 增量通道 + B-3 实验）已合并进 `main`。
+本轮把 B-3 的结论变成**可复用的验证工具 + 拆分方案**。
+
+### 一、`pnpm probe:client-chunk`：chunk 链路的自动化验证
+
+`scripts/client-chunk-probe.mjs` 把第 199 轮的手工实验固化下来：
+
+```bash
+pnpm probe:client-chunk --plugin <包名>            # 验已有 chunk
+pnpm probe:client-chunk --plugin <包名> --inject   # 临时注入探针验链路（不动仓库源码）
+```
+
+它自己搭临时环境（临时 DSH_HOME → 复制 desktop profile → `pnpm pack` → `dsh plugin add` →
+`dsh --port 0 --no-open` → ego-browser 读 `window.__dshChunkProbe`），失败时打印宿主流与探针结果。
+
+**实测**：
+
+- `btw`（2,623 行）：`PASS … 加载成功 → chunk-ok:function`
+- `projects`（18,620 行，目标文件）：`PASS … 加载成功 → chunk-ok:function`
+
+### 二、ADR 0030：client 半拆分方案（三条硬约束 + 三阶段）
+
+- **约束 1**：文件名 `client.<name>.js`、同包、必须被 `require.async` 显式请求（chunk 不自动加载）；
+- **约束 2**：**首帧不动**——locale 字典/常量表/样式这些初始化期就要用的东西不搬；
+- **约束 3**：依赖必须 `createX(deps)` 显式注入，不许拿 `window` 当依赖通道；
+- **阶段**：①交互后才用的渲染辅助 ②整块子视图 ③`ProjectDetail`（7,239 行，受益最大也最难）。
+
+每阶段门槛：`pnpm probe:client-chunk` 通过 + 该插件桌面只读回归通过 + ARCH006 基线**收紧**。
+
+### 三、任务池
+
+B-7（棘轮 vs 拆分）从「冻结/阻塞」改为「进行中」——它现在是**已知有解**的工程任务，不再是规则死结。

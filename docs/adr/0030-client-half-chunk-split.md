@@ -1,0 +1,84 @@
+# 0030. client 半拆分：用宿主支持的「包内动态 chunk」，但**首帧之外**的东西才搬
+
+- 状态：已接受
+- 日期：2026-11-30
+- 相关：[ADR 0016](0016-btw-fork-subagent.md)（不在其列）、[ADR 0026](0026-oversize-file-ratchet-vs-decomposition.md)、
+  [runtime §24](../runtime/0.2.2-rc.5.md)、`scripts/client-chunk-probe.mjs`
+
+## 背景
+
+`packages/*/lib/client.js` 是**单个 classic script**（宿主只加载 `exports["./client"]`，见 ADR 0001 无构建），
+行数 2k–19k，而 ARCH006 只许变小。ADR 0026 因此把「文件内拆分」判为冻结——但那是在
+**「宿主只能加载一个文件」**这个前提下的结论。
+
+2026-11-30 读目标运行时安装包（`@deepseek-ai/dsh-client-modules`）发现前提不成立：宿主的 client 模块系统
+支持**包内动态 chunk**——`require.async("./client.<name>.js")` 会按需取同包的 chunk 文件，
+chunk 自己 `window.__ModuleLoader__.load({ id: "<ownerId>/<fileName>", factory })` 注册。
+真机验证（btw 与 projects 各一次，见 runtime §24）确认：`pnpm pack` 会带上 `lib/client.*.js`，
+宿主服务它、页面加载它、chunk 内也能拿到 `require`。
+
+## 决策
+
+**client 半允许拆成多个文件，但有三条硬约束。**
+
+### 约束 1：文件名与归属（宿主强制）
+
+- 文件名必须匹配 `^client\.[A-Za-z0-9][A-Za-z0-9._-]*\.js$`（`client.settings.js` ✅ / `chunk.js` ❌）；
+- chunk 只能来自**同一个包**（宿主用请求方 ownerId 算 URL）；
+- chunk **不会自动加载**：`lib/client.js` 里必须有 `require.async("./client.<name>.js")`。
+
+### 约束 2：首帧不动 —— chunk 到达前不能有「必须已经可用」的东西
+
+chunk 是异步的。因此：
+
+- **可以搬**：用户交互后才用到的代码（面板打开后的子视图、弹窗、设置分节、PR/工件卡的渲染辅助）；
+- **不要搬**：模块初始化期就要用的东西（locale 字典、常量表、样式对象、`__ModuleLoader__.load` 之后
+  立即求值的部分）。搬了就必须给 UI 加 loading 态，得不偿失。
+
+### 约束 3：依赖必须显式注入，不许靠闭包
+
+chunk 是**独立作用域**，拿不到 `client.js` 里的 `h` / `styles` / `t` / `api` / `data`。所以拖出去的模块
+用工厂形态：
+
+```js
+// lib/client.settings.js
+window.__ModuleLoader__.load({
+  id: "<pkg>/client.settings.js",
+  factory(require) {
+    return {
+      createSettingsSection(deps) {
+        /* deps = { React, h, styles, text, call, ... } */
+      },
+    };
+  },
+});
+```
+
+`client.js` 侧只留一行挂载 + 一行 `require.async`，用 `deps` 把依赖显式交出去。**不许**为了省事把
+`window` 上挂共享变量当依赖通道。
+
+## 验证方式（不许凭「看起来对」）
+
+`pnpm probe:client-chunk --plugin <包名>`：临时 DSH_HOME 里装打包产物、起真实宿主、用浏览器读
+`window.__dshChunkProbe`。
+
+- 已有 chunk：直接验它们真的能加载；
+- `--inject`：临时注入一个探针 chunk 验链路（**不改仓库源码**）；
+- 首帧/时序类改动仍须跑该插件的桌面只读回归（`pnpm smoke:<name>-desktop`）。
+
+## 后果
+
+- **正面**：`projects/lib/client.js`（18.6k 行）不再只能靠「等价删减」缩小；后续新 UI 也可以直接落在 chunk 里，
+  不再顶 ARCH006。
+- **负面**：多了一层「异步模块」的认知与加载失败的可能性——所以每个 chunk 都要有加载失败时的降级路径
+  （渲染空态 / 报错文案），且 `PROBE` 通过只是必要条件，不是充分条件。
+- **未验证**：Electron 桌面版的「换文件 + 刷新仍跑旧 bundle」（runtime §8.2）对 chunk 缓存的影响——
+  拆真实代码前先在桌面版上手工刷新一次确认。
+
+## 分阶段计划
+
+1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；
+2. **Stage 2**：搬整块子视图（协调者区 / 抢救点页签），依赖通过 `deps` 注入；
+3. **Stage 3**：`ProjectDetail`（7,239 行单函数）按上述规则切开——它是最难的一块，也是受益最大的一块。
+
+每阶段都必须：`pnpm probe:client-chunk` 通过 + 桌面只读回归通过 + ARCH006 基线收紧。
