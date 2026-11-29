@@ -30,6 +30,13 @@ const TRACKED = [
     "impressionsSeen",
     /this\.impressionsSeen\.size > MAX_TRACKED_SESSIONS/u,
   ],
+  ...["stats", "views", "lastMessages", "currentTools", "pendingArtifactCalls", "diffCache"].map(
+    (field) => [
+      "packages/projects/lib/service.js",
+      field,
+      new RegExp(`trimSessionTracked\\(this\\.${field}\\)`, "u"),
+    ],
+  ),
 ];
 
 test("每会话表都有上限常量与淘汰逻辑", () => {
@@ -60,12 +67,9 @@ test("每会话表都有上限常量与淘汰逻辑", () => {
  * 所以先把它登记在这里：新增同类表必须进这份名单，**修好一个就删一条**。
  */
 const PENDING = [
-  ["packages/projects/lib/service.js", "stats"],
-  ["packages/projects/lib/service.js", "views"],
-  ["packages/projects/lib/service.js", "lastMessages"],
-  ["packages/projects/lib/service.js", "currentTools"],
-  ["packages/projects/lib/service.js", "pendingArtifactCalls"],
-  ["packages/projects/lib/service.js", "diffCache"],
+  // 只有它还没做：`sessionHandles` 存的是**宿主活句柄**。淘汰一个仍在使用中的句柄会直接
+  // 打断协调者流程（比内存增长严重得多），所以它需要的是「会话真正结束时清理」的 seam，
+  // 而宿主目前没有这类事件。等 seam 出现或被明确放弃后再定。
   ["packages/projects/lib/service.js", "sessionHandles"],
 ];
 
