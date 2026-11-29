@@ -4021,3 +4021,42 @@ pnpm verify                                           # 全绿（架构检查 56
   结果只删了签名行、留下半个函数体 → `tsc` 报错。修法：**从签名行末开始计数**。
 - 删函数只删了函数、没删它上面的 JSDoc → 6 个文件触发 ARCH015（堆叠 JSDoc）。这条规则这轮
   又救了场：**它把「注释与声明必须成对」变成了机器可查的东西**。
+
+## 第 96 轮（2026-11-29）
+
+**目标**：把上轮扫描剩下的两组重复收掉（`serviceOf` 3 份、`crc32` 2 份）。
+
+### 1) `serviceOf` → 第 6 个跨包规范副本
+
+三个 host 半（advisor / next-step / session-rewind）各有一份逐字节相同的「从宿主上下文取服务」：
+
+```
+ctx.get(name) → 回落 ctx[name]，两侧都 try/catch
+```
+
+这不是随手写的容错，而是**一条业务规则**：宿主换实现时 `ctx.llm` 会静默 `undefined`；
+旧宿主又没有 `ctx.get`。取服务必须两条路都试、且任何一侧抛错都退化成 `undefined`
+（让调用方走「服务不可用」分支，而不是把异常抛进渲染路径）。
+
+写进 `cross-cutting.md` 的 **`host-service-lookup`**（规格 + 不变量 + 逐字节块），
+三处加标记；ARCH008 的发现式清单从文档推导，**不需要改检查器**。
+负向验证：给 next-step 的副本多传一个参数 → 立刻点名该文件。
+
+### 2) `crc32` → casefile 包内测试助手
+
+两个测试文件逐字节相同 → `packages/casefile/test/helpers/crc32.js`，两处改 import。
+
+### 验证
+
+```bash
+node scripts/check-architecture.mjs             # 564 文件，0 error
+node --test packages/casefile/test/*.test.js    # 303 pass
+advisor 260 / next-step 297 / session-rewind 331 # 全绿
+pnpm verify                                      # 全绿
+```
+
+### 学到的 / 坑
+
+- **“容错写法”也可能是规范**：`serviceOf` 的三行 try/catch 看起来是随手防御，实际承载「服务可用性
+  由宿主决定、插件不能抛」这条规则。这类「看起来像噪音、实际是契约」的代码最容易被下一个人
+  “简化”掉——所以它值得一个规范副本 + 机器锁。

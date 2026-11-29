@@ -106,6 +106,7 @@ function declareRemote(Proto, method) {
  * @param {string} name
  * @returns {any}
  */
+// >>> canonical:start host-service-lookup
 function serviceOf(ctx, name) {
   try {
     if (typeof ctx?.get === "function") return ctx.get(name);
@@ -118,6 +119,7 @@ function serviceOf(ctx, name) {
     return undefined;
   }
 }
+// <<< canonical:end host-service-lookup
 
 /** @param {unknown} error @returns {never} */
 function rethrowRemote(error) {

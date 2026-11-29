@@ -8,6 +8,7 @@ import { after, test } from "node:test";
 import { deflateSync } from "node:zlib";
 
 import { createWebChecker } from "../lib/core/checks.js";
+import { crc32 } from "./helpers/crc32.js";
 
 /** @type {string[]} */
 const dirs = [];
@@ -16,28 +17,6 @@ after(() => {
 });
 
 /** @type {Uint32Array | undefined} */
-let crcTable;
-
-/**
- * CRC32。
- * @param {Buffer} buf
- */
-function crc32(buf) {
-  let table = crcTable;
-  if (!table) {
-    table = new Uint32Array(256);
-    for (let n = 0; n < 256; n += 1) {
-      let c = n;
-      for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-      table[n] = c >>> 0;
-    }
-    crcTable = table;
-  }
-  let crc = 0xffffffff;
-  for (const byte of buf) crc = (crc >>> 8) ^ table[(crc ^ byte) & 0xff];
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
 /**
  * @param {number} width
  * @param {number} height

@@ -330,6 +330,42 @@ export function textOf(message) {
 
 <!-- canonical:end message-text -->
 
+## host-service-lookup：从宿主上下文取服务
+
+插件拿宿主服务的方式有两种：`ctx.get(name)`（新写法）与 `ctx.<name>`（老写法/兼容属性）。
+直接写 `ctx.llm` 会在宿主换实现时静默 `undefined`，而 `ctx.get()` 在旧宿主上不存在——
+所以取服务必须**两条路都试**，且任何一侧抛错都退化成 `undefined`（让调用方走「服务不可用」分支，
+而不是把异常抛到渲染路径上）。
+
+不变量：
+
+- 优先 `ctx.get(name)`（宿主正式 API）；
+- 回落 `ctx[name]`（兼容属性）；
+- **两侧都 try/catch**：宿主 getter 可能抛错（懒加载服务、权限校验），取不到就是 `undefined`；
+- 不缓存、不做类型断言——服务可用性是宿主的事。
+
+副本位置：`packages/advisor/lib/service.js`、`packages/next-step/lib/service.js`、
+`packages/session-rewind/lib/service.js`。
+
+<!-- canonical:start host-service-lookup -->
+
+```js
+function serviceOf(ctx, name) {
+  try {
+    if (typeof ctx?.get === "function") return ctx.get(name);
+  } catch (_error) {
+    return undefined;
+  }
+  try {
+    return ctx?.[name];
+  } catch (_error) {
+    return undefined;
+  }
+}
+```
+
+<!-- canonical:end host-service-lookup -->
+
 ## 待规范化（已知缺口）
 
 2026-11-29 审计的结论（三个包 + rewind 的 trash/audit/原子写逐项对比）：

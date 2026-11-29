@@ -76,6 +76,7 @@ function declareRemote(Proto, method) {
  * @param {string} name 服务名
  * @returns {any}
  */
+// >>> canonical:start host-service-lookup
 function serviceOf(ctx, name) {
   try {
     if (typeof ctx?.get === "function") return ctx.get(name);
@@ -88,6 +89,7 @@ function serviceOf(ctx, name) {
     return undefined;
   }
 }
+// <<< canonical:end host-service-lookup
 
 /**
  * 把内部错误转成线缆上的 RemoteError。
