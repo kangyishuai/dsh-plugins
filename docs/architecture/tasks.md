@@ -98,6 +98,8 @@
 ## 1. 跨包横切概念（顺序即优先级）
 
 | C7 | `subagent-session` 规范副本（第 168 轮）：`isSubagentSession` 在 next-step / session-rewind 各一份，判据是同一组宿主事实（header.origin / delegationDepth）；ARCH008 发现式检查自动接管，负向验证过 | 已完成 |
+| C8 | 主目录解析单源（第 185 轮）：`casefile/lib/paths.js` 新增 `homeDir()`（`$HOME` → `$USERPROFILE` → 注入值，空串不命中），`spec-actions.js` 两处直读 env 改用它；守卫禁止别处再直读 | 已完成 |
+
 
 
 一份规格 = [cross-cutting.md](cross-cutting.md) 里的一个 `canonical:` 块 + 所有副本逐字节一致。

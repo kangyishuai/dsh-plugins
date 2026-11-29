@@ -24,6 +24,23 @@ export function resolveDataRoot(config, env = process.env, home = homedir()) {
 // <<< canonical:end data-root
 
 /**
+ * 用户主目录：`$HOME` → `$USERPROFILE`（Windows）→ `homedir()`。
+ *
+ * 为什么集中在这里：别处直接读 `process.env.HOME ?? process.env.USERPROFILE` 会让
+ * 「测试注入」与「跨平台回退」两件事各写一遍；`paths.js` 是本包的路径权威，环境读取也只在这里。
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {string} [home]
+ * @returns {string}
+ */
+export function homeDir(env = process.env, home = homedir()) {
+  const fromEnv = typeof env?.HOME === "string" && env.HOME !== "" ? env.HOME : "";
+  if (fromEnv !== "") return fromEnv;
+  const fromWin =
+    typeof env?.USERPROFILE === "string" && env.USERPROFILE !== "" ? env.USERPROFILE : "";
+  return fromWin !== "" ? fromWin : home;
+}
+
+/**
  * 本包自己的数据目录。`config.dataRoot` 在本包里历史上就是插件目录本身（README 契约：
  * "Everything lives under the plugin's data root (default `<DSH_HOME>/casefile`, override with
  * `dataRoot`)"），所以显式配置直接用；未配置时才落到 `<数据根>/casefile`。

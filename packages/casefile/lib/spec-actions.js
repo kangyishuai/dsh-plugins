@@ -24,6 +24,7 @@ import {
   renderReportMarkdown,
 } from "./core/report.js";
 import { evaluateStop, latestBuild } from "./core/runs.js";
+import { homeDir } from "./paths.js";
 
 /**
  * @param {{
@@ -64,7 +65,7 @@ export function createSpecActions(input) {
       pack,
       redact: options?.redact !== false,
       redactOptions: {
-        home: process.env.HOME ?? process.env.USERPROFILE,
+        home: homeDir(),
         cwd: process.cwd(),
         extraPaths: [dataRoot],
         ...(options?.redactOptions ?? {}),
@@ -122,7 +123,7 @@ export function createSpecActions(input) {
     });
     const report = redacted
       ? redactPack(built, {
-          home: process.env.HOME ?? process.env.USERPROFILE,
+          home: homeDir(),
           cwd: process.cwd(),
           extraPaths: [dataRoot],
           ...(options?.redactOptions ?? {}),

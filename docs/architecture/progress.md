@@ -7542,3 +7542,37 @@ node --test scripts/test/silent-catch-reasons.test.js   # 2 pass（负向验证�
 node --test scripts/test/guards-inventory.test.js      # 守卫已登记到 §3.1
 pnpm verify                                            # 全绿（架构检查 620 文件）
 ```
+
+## 第 185 轮（2026-11-30）
+
+**目标**：继续「错误处理」维度 → 顺手扫到**环境变量读取分散**这个更实的缺口。
+
+### 扫描：主机侧 env 读取只有一处「绕过权威」
+
+全仓主机侧（非 client）只有 **2 处**直接读 `process.env`，都在 `casefile/lib/spec-actions.js`：
+
+```js
+home: process.env.HOME ?? process.env.USERPROFILE,
+```
+
+而其它包都由 `paths.js` 的 `resolveDataRoot(config, env, home)` 统一处理（**可注入**、有跨平台回退）。
+这两处的问题：① 测试无法注入；② 跨平台回退规则各写一份，改一处忘一处就分叉。
+
+### 改法
+
+- `casefile/lib/paths.js` 新增 `homeDir(env = process.env, home = homedir())`：
+  `$HOME` → `$USERPROFILE` → 注入的 `home`，空串不算命中（CI 上常见 `HOME=""`）；
+- `spec-actions.js` 两处改用 `homeDir()`，不再直接读 env。
+
+### 守卫
+
+`test/home-dir.test.js`（2 条）：`homeDir` 的三级回退 + 空串处理；以及
+**「这些文件不许直接读 `process.env.HOME/USERPROFILE`」**（防回流）。
+
+### 验证
+
+```bash
+node --test packages/casefile/test/*.test.js   # 326 pass（324 + 2）
+pnpm typecheck                                  # 0 error
+pnpm verify                                     # 全绿（架构检查 621 文件）
+```
