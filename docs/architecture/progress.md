@@ -396,3 +396,45 @@ pnpm verify                                      # 全绿
 - **D1 session-delete operations.js 拆模块**（1531 行 / 8 类职责；health 段依赖 host capability 层）。
 - **P6 projects store.js 抽 approvals 队列**（~185 行，租约/TTL 状态机可脱库单测）。
 - **N1 剩余**：6 个资格判定模块的整体合并（闸序由 ADR 0013 钉死，合并时要保留顺序）。
+
+## 第 9 轮（2026-11-29）
+
+**目标**：D1 第一刀——把 session-delete `operations.js`（1531 行 / 8 类职责）里最干净的一段抽出来，
+顺便消掉它带出来的错误原语重复。
+
+### 做了什么
+
+1. **抽 `lib/health.js`（276 行）**：`scanHealth`（全库体检：失效的归档/置顶/工作区记账、孤儿会话目录、
+   回收站一致性、未完成操作、损坏日志）+ `cleanHealth`（只改登记表，不碰会话文件）。
+   依赖收成 4 个注入项（`dataRoot` / `refreshHost` / `note` / `logger` 已不再需要），
+   **不持有**会话或删除/恢复的生命周期状态——这是它和 operations 其它 7 类职责的本质区别。
+2. **抽 `lib/errors.js`**：`messageOf` 此前在 `operations.js` 与 `recovery.js` 各一份（health 抽出去会变三份），
+   `failure` 也要给 health 用。两个函数、一处定义。
+3. **`operations.js` 1531 → 1288 行**；顺带删掉 `makePlan` 前面那段历史残留的孤儿 JSDoc。
+4. **新增 `test/health-module.test.js`（3 条）**：不经过 `createOperations`、不构造宿主 ctx，直接验证
+   「没有 persistence.list 时明确报不可用（不假装空体检）」「空数据根零计数」「清理只写审计 + 回执」。
+
+### 验证
+
+```bash
+node --test packages/session-delete/test/*.test.js   # 144 pass（141 + 3 条新用例）
+pnpm verify                                           # 全绿
+```
+
+### 学到的 / 坑
+
+- **又一次踩到「正则 + 贪婪匹配抽代码」的坑**：用 `/**...*/
+  async function` 一次匹配会把大段代码吞掉
+  （health.js 一度变成 2134 行）。恢复后改用「按行定位函数头 + 向前只吃紧邻连续注释行 + 括号配平」，
+  并把这段逻辑固化成 `/tmp` 的 `extract_fn.cut_block()`。**行数对不上就是抽错了**——这次靠
+  `wc -l` 立刻发现。
+- 抽模块时必须**显式处理闭包变量**：`caps` 原本是 `createOperations` 里的可变闭包变量，`refreshHost()`
+  顺手更新它；到 health.js 里必须 `const caps = refreshHost()`（用返回值），否则运行时 ReferenceError、
+  类型检查其实先报了错（TS2304）——类型检查在这里救了一次。
+
+### 下一步
+
+- **D1 剩余**：plan-facts（`makePlan` 事实收集）与 batch（`restoreMany`/`purgeMany`）两段；
+  以及「恢复的 4 个 owner 收敛成一个 `finishRestore`」（语义去重，比重排文件更有价值）。
+- **P6 projects store.js 抽 approvals 队列**（~185 行，租约/TTL 状态机可脱库单测）。
+- **T2/T3 工具链收敛**（−2.4k 行）需要一次 GUI 冒烟验证。
