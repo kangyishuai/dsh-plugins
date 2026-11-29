@@ -39,7 +39,11 @@ export function createAuditLog(input) {
   async function appendAudit(record) {
     tail = tail.then(async () => {
       await ensureReady();
-      const line = `${JSON.stringify(record)}\n`;
+      // ADR 0027 最小信封：新记录一律带 `ts`（ISO）。历史记录用毫秒 `time`，读侧两者都认——
+      // 不改名、不迁移，只是让**新**记录能被跨包按同一组字段筛选。
+      const withTs =
+        typeof record.ts === "string" ? record : { ...record, ts: new Date().toISOString() };
+      const line = `${JSON.stringify(withTs)}\n`;
       // 先补后滚：超上限时把当前文件改名为 `.1`，再从空文件继续写。
       try {
         const stats = await fs.stat(auditPath);
