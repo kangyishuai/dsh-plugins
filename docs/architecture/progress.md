@@ -5982,3 +5982,48 @@ pnpm verify                               # 全绿（架构检查 594 文件）
 
 - **「缓存一份可变副本」是最常见的假去重**：看起来省了一次解析，实际制造了第三个不一致来源。
   删它比新增任何抽象都更有价值。
+
+## 第 144 轮（2026-11-29）
+
+**目标**：清理「实例字段当数据通道」这类假去重（上一轮的 allowedTools 是同一类）。
+
+### 发现：`next-step` 的 `lastError` 既是诊断字段、又被当作调用链数据通道
+
+`generate()` 把失败原因写进 `this.lastError`，调用方在**若干 await 之后**再读回来组装返回值与事件。
+而 `inflight` 是**按会话**登记的——不同会话的生成可以并发，于是：
+
+```
+会话 A: 写 lastError("schema A") → await 写事件 …
+会话 B:              写 lastError("schema B")
+会话 A:                                  读 lastError ← 拿到 B 的原因
+```
+
+后果是**诊断事件里写着别的会话的失败原因**，而且没有任何测试会红（单会话串行跑永远对）。
+
+### 改法
+
+1. 失败原因**随返回值带**：内部 `generate()` 返回 `{ ok:false, failure, detail }`，调用方用
+   `result.detail` 组装返回结构与事件——不再回头看字段；
+2. 三处 `markFailure(this.lastError)` 改成传局部变量；
+3. `this.lastError` 保留，但**明确降级为「只给诊断面板看」**，并在声明处写清「进程级、非按会话、
+   不许当数据通道」——否则下一个人又会拿它传递数据。
+
+### 守卫
+
+`diagnostics-budget-escalations.test.js` 增加一条：`detail: this.lastError` 与
+`markFailure(this.lastError)` 都不许出现，而 `lastError: this.lastError`（诊断快照）必须还在。
+负向验证：临时把 `detail` 指回字段 → 立刻红。
+
+### 验证
+
+```bash
+node --test packages/next-step/test/*.test.js   # 298 pass（297 + 1 守卫）
+pnpm typecheck                                   # 0 error
+pnpm verify                                      # 全绿（架构检查 594 文件）
+```
+
+### 学到的 / 坑
+
+- **「字段只该被一个语义使用」**：`lastError` 同时承担「诊断快照」与「失败原因传递」两个职责，
+  前者是合法的进程级状态、后者必须是调用局部值。拆开之后并发串号就消失了。
+- 顺带又踩到 ARCH015（插注释把 `inflight` 的 JSDoc 挤开）——这条规则已经救场 5 次以上了。
