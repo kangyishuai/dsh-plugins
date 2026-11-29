@@ -48,3 +48,41 @@ test("每会话表都有上限常量与淘汰逻辑", () => {
     );
   }
 });
+
+/**
+ * **已知未收敛**的每会话表（只许变短）。
+ *
+ * `projects/lib/service.js` 有 7 张按 `sessionId` 增长的 Map（stats / views / lastMessages /
+ * currentTools / pendingArtifactCalls / diffCache / sessionHandles）。加淘汰需要在该文件里新增
+ * 常量 + 辅助 + 多处调用，而它是**超限文件**（>2,000 行）：ARCH006 规定只许变小，
+ * ADR 0026 又明确「不为拆分/加固而放宽棘轮」→ 必须先找到等价删减才能加。
+ *
+ * 所以先把它登记在这里：新增同类表必须进这份名单，**修好一个就删一条**。
+ */
+const PENDING = [
+  ["packages/projects/lib/service.js", "stats"],
+  ["packages/projects/lib/service.js", "views"],
+  ["packages/projects/lib/service.js", "lastMessages"],
+  ["packages/projects/lib/service.js", "currentTools"],
+  ["packages/projects/lib/service.js", "pendingArtifactCalls"],
+  ["packages/projects/lib/service.js", "diffCache"],
+  ["packages/projects/lib/service.js", "sessionHandles"],
+];
+
+test("待收敛的每会话表仍然存在（修好后请从 PENDING 删掉）", () => {
+  for (const [rel, field] of PENDING) {
+    const source = readFileSync(join(root, rel), "utf8");
+    assert.match(
+      source,
+      new RegExp(`this\\.${field} = new Map\\(\\)`, "u"),
+      `${rel} 里已经没有 this.${field}：请从 PENDING 删掉这条`,
+    );
+  }
+});
+
+test("PENDING 与 TRACKED 不重叠（同一个字段不能既已修又待修）", () => {
+  const tracked = new Set(TRACKED.map(([rel, field]) => `${rel}:${field}`));
+  for (const [rel, field] of PENDING) {
+    assert.equal(tracked.has(`${rel}:${field}`), false, `${rel}:${field} 同时出现在两份名单里`);
+  }
+});

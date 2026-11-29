@@ -4361,3 +4361,50 @@ pnpm verify                                                 # 全绿（架构检
 - **「有上限常量和 trim 函数」不等于「真的淘汰」**：静态守卫必须匹配**调用点**，
   否则写一个没人调的辅助函数就能骗过检查（本轮第一次负向验证正是这个假绿）。
 - 淘汰策略要写清**丢什么、为什么可以丢**：这两处的取舍不同，下一轮改的人必须能一眼看懂。
+
+## 第 104 轮（2026-11-29）
+
+**目标**：`projects` 的 7 张每会话表加淘汰 —— **撞上 ADR 0026 自己的规则，改为登记债务**。
+
+### 事实
+
+`projects/lib/service.js` 里有 7 张按 `sessionId` 增长且无淘汰的 Map：
+`stats` / `views` / `lastMessages` / `currentTools` / `pendingArtifactCalls` / `diffCache` / `sessionHandles`。
+
+按第 103 轮的做法加了 `MAX_TRACKED_SESSIONS` + `trimSessionTracked()` + 7 处调用，**功能正确、859 个测试全绿**，
+但 `ARCH006` 报红：该文件 4,623 → 4,654 行（**超限文件只许变小**）。
+
+### 为什么不能「这次例外一下」
+
+ADR 0026 是我自己在第 98 轮定的：**棘轮不开口子**——一旦允许「这次是加固所以可以涨」，
+下一个 PR 就能把任何增长称为加固。规则的价值在于机械性，不在于每次的判断力。
+所以 `git checkout` 回滚了这次改动。
+
+> 这是一个自洽性测试：**两周前定的规则，今天自己也要遵守**。
+
+### 改成了什么：把债务登记成机器可查的清单
+
+`memory-tracking-bounded.test.js` 增加 `PENDING` 名单（7 条，带原因注释）+ 两条用例：
+- 名单里的字段**仍然存在**（修好后必须从名单删掉，防止「名单腐烂成谎言」）；
+- `PENDING` 与已修好的 `TRACKED` **不重叠**（同一字段不能既已修又待修）。
+
+这样「哪些表还没收敛」从口头约定变成 CI 可见的状态，且**只许变短**。
+
+### 重启条件（写进任务池）
+
+要给这些表加淘汰，必须先在该文件里找到 ≥30 行的等价删减，或按 ADR 0026 的选项 B 显式拍板。
+
+### 验证
+
+```bash
+node --test scripts/test/memory-tracking-bounded.test.js   # 3 pass
+node --test packages/projects/test/*.test.js               # 859 pass（回滚后）
+node scripts/check-architecture.mjs                        # 570 文件，0 error
+pnpm verify                                                 # 全绿
+```
+
+### 学到的 / 坑
+
+- **插代码时按「行号 + 粗暴 if 展开」很容易破坏多行调用**：`this.views.set(sessionId, {` 是多行语句，
+  我的插入把 `trim` 塞进了对象字面量中间，`tsc` 立刻炸。教训：**多行调用要按花括号配对定位插入点**。
+- **规则自洽比单点收益重要**：这次「加淘汰」本身是对的，但如果为了它破例，规则就不再有约束力。
