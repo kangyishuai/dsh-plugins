@@ -73,3 +73,26 @@ test("每个已发布插件都有 web 冒烟 / 桌面冒烟 / 测试文档三份
     }
   }
 });
+
+test("每个桌面冒烟脚本都支持 --require，且默认只读（不自带写路径开关）", () => {
+  // `docs/plugin-conventions.md §6.1`：桌面回归必须支持 `--require`（CI 里没有能人眼确认的窗口），
+  // 且**默认只读**——写路径只在 `--deep` 之下。新插件漏掉任一条，那条桌面测试要么跑不到断言、
+  // 要么在别人的真实 profile 里产生副作用。
+  /** @type {string[]} */
+  const problems = [];
+  for (const plugin of publishedPlugins()) {
+    const rel = join("scripts", `smoke-${plugin}-desktop.mjs`);
+    if (!existsSync(join(root, rel))) {
+      problems.push(`${plugin}: 缺少 ${rel}`);
+      continue;
+    }
+    const source = readFileSync(join(root, rel), "utf8");
+    if (!/--require(?![\w-])/u.test(source)) problems.push(`${rel}: 不支持 --require`);
+    const deepCount = (source.match(/--deep/gu) ?? []).length;
+    // `--deep` 要么完全不支持（0 处），要么必须同时有「默认只读」的说明/门控。
+    if (deepCount > 0 && !/默认只读|默认.{0,6}不写|deep.{0,20}写/u.test(source)) {
+      problems.push(`${rel}: 有 --deep 写路径，但没有「默认只读」的门控说明`);
+    }
+  }
+  assert.deepEqual(problems, [], problems.join("\n"));
+});
