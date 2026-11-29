@@ -314,7 +314,7 @@ export function createToolDefinition({ store, baseUrl }) {
           };
         }
         if (action === "list") {
-          /** @type {import("./store.js").ListOptions} */
+          /** @type {import("./artifact-types.js").ListOptions} */
           const options = {};
           if (typeof args?.projectId === "string" && args.projectId.trim() !== "")
             options.projectId = args.projectId.trim();

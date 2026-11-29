@@ -181,7 +181,7 @@ function validateListRequest(request) {
 
 /**
  * meta → 对外行。URL 是**相对路径**，客户端按页面 origin 直接用。
- * @param {import("./store.js").ArtifactMeta} meta
+ * @param {import("./artifact-types.js").ArtifactMeta} meta
  * @param {string} routePrefix
  * @returns {ArtifactRow}
  */
@@ -223,7 +223,7 @@ export function publicArtifact(meta, routePrefix = "/artifacts") {
  * `bytes` 是**实际会移动/删除的全部字节**（所有历史版本之和），不是行里那个"最新版字节"：
  * ADR 0002 §2 要求确认框里的"大小"是真实影响面（AUD-ARTIFACTS-08）。行与 `summary` 的
  * `bytes` 仍是 0.1/0.2 的最新版口径，两处含义不同（`totalBytes` 见行字段）。
- * @param {import("./store.js").ArtifactMeta[]} metas
+ * @param {import("./artifact-types.js").ArtifactMeta[]} metas
  * @returns {{ count: number, bytes: number, ids: string[] }}
  */
 function impactOf(metas) {
@@ -251,11 +251,11 @@ export function createArtifactLibrary({ store, routePrefix = "/artifacts" }) {
   /**
    * 解析级联目标：`ids` 优先；否则按 `projectId` 扫（含已归档，删除/归档都要清干净）。
    * @param {{ ids?: unknown, projectId?: unknown, includeArchived?: boolean }} request
-   * @returns {Promise<{ metas: import("./store.js").ArtifactMeta[], unknown: string[] }>}
+   * @returns {Promise<{ metas: import("./artifact-types.js").ArtifactMeta[], unknown: string[] }>}
    */
   async function resolveTargets(request) {
     const ids = idsOf(request.ids);
-    /** @type {import("./store.js").ArtifactMeta[]} */
+    /** @type {import("./artifact-types.js").ArtifactMeta[]} */
     const metas = [];
     /** @type {string[]} */
     const unknown = [];
@@ -286,7 +286,7 @@ export function createArtifactLibrary({ store, routePrefix = "/artifacts" }) {
       const invalid = validateListRequest(request);
       if (invalid !== null) return invalid;
       try {
-        /** @type {import("./store.js").ListOptions} */
+        /** @type {import("./artifact-types.js").ListOptions} */
         const options = {};
         // `projectId: null` = 只列"没有归属"的产物；`undefined`/缺省 = 不按项目过滤。
         if (Object.hasOwn(request ?? {}, "projectId") && request?.projectId !== undefined)

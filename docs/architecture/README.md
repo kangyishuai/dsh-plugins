@@ -67,7 +67,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 - **包之间零依赖**：包与包不许互相 import，也不许第三方运行时依赖（`ARCH001`/`ARCH002`）。
   这条不是洁癖：插件从 profile 里单独加载，跨包引用会让「只装一个插件」直接坏掉。
 
-## 2.1 各包的分层模块清单（2026-11-29 第 153 轮校准）
+## 2.1 各包的分层模块清单（2026-11-29 第 160 轮校准）
 
 这一节是给并行 agent 的「新增功能该放哪」速查表：**先找领域模块，找不到再考虑新建**。
 行数是本轮的实测值（会漂移，以代码为准）；`service.js` 只做 Remote 转发与跨领域编排；
@@ -77,15 +77,16 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 `service.js` · `run-advisor.js` · `decisions.js` · `settings.js` · `ledger.js` · `prompt.js` · `call.js` · `transcript.js` · `guard.js` · `catalog.js` · `tool-schema.js` · `redact.js` · `anchors.js` · `command-text.js` · `route.js` · `budget.js` · `messages.js` · `verifier.js` · `adoption.js` · `deadline.js` · `money.js` · `twopass.js` · `tool-result.js` · `day.js` · `trace.js` · `abort-reason.js`
 
-### artifacts（7 个领域模块 / 2754 行）
+### artifacts（8 个领域模块 / 2787 行）
 
+| 110 | `artifact-types.js` | **共享内核**：`ArtifactError` + 全部结构 typedef + 类型常量（零依赖，纯函数层与有状态层都只 import 它） |
 `store.js` · `library.js` · `tool.js` · `service.js` · `cover.js` · `route.js` · `audit.js`
 
 ### btw（18 个领域模块 / 3295 行）
 
 `markdown.js` · `handle.js` · `service.js` · `threads.js` · `subagent.js` · `bounded.js` · `settings.js` · `live.js` · `messages.js` · `notice.js` · `history.js` · `cost-hint.js` · `prompts.js` · `followup-queue.js` · `format.js` · `limits.js` · `badge.js` · `config.js`
 
-### casefile（34 个领域模块 / 9024 行）
+### casefile（34 个领域模块 / 9020 行）
 
 | 行数 | 模块                       | 职责                                                                                         |
 | ---- | -------------------------- | -------------------------------------------------------------------------------------------- |

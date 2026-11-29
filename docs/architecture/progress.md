@@ -6644,3 +6644,42 @@ git status --short                       # 干净（改动已回滚）
 node --test packages/artifacts/test/*.test.js   # 111 pass
 pnpm verify                              # 全绿
 ```
+
+## 第 160 轮（2026-11-30）
+
+**目标**：C6 第一步 —— 建 `artifacts/lib/artifact-types.js` 共享内核（第 159 轮定位的根因解药）。
+
+### 这一步做了什么
+
+把**两侧都要用的三样东西**搬进一个**零依赖**模块：
+
+- `ArtifactError`（错误类型，纯函数层与有状态层都抛它）；
+- 全部结构 typedef：`ArtifactMeta` / `ArtifactVersion` / `ArtifactSource` / `ListOptions` / `WriteInput`；
+- 类型常量：`ARTIFACT_KINDS` / `KIND_INFO` / `IMAGE_EXT` / `MAX_BYTES`。
+
+`store.js` 从内核 import 并**保留 re-export**，调用方（`index` / `library` / `route` / `service` / `tool`）
+零改动；`library.js` / `tool.js` 里 `import("./store.js").ArtifactMeta` 这类**类型引用**改指内核
+（它们是类型、不是值，改指后依赖更准确）。
+
+**依赖方向现在确实是单向的**：`artifact-types.js`（零依赖） ← `store.js`。
+
+### 守卫（`artifact-types.test.js`，3 条）
+
+1. 内核**不 import 任何模块**（否则又会把 store 拉回来成环）——负向验证：临时 import `paths.js` → 立刻红；
+2. 导出常量的取值不变（`MAX_BYTES` / `ARTIFACT_KINDS` / `KIND_INFO` / `IMAGE_EXT`）与错误类型字段（`code`/`reason`）；
+3. `store.js` 仍 re-export 这些符号（调用方不必改 import 路径）。
+
+### 下一步（C6 第二步）
+
+纯函数层现在可以安全搬出了：`slugify` / `optionalText` / `optionalNumber` / `normalizeKind` /
+`defaultMime` / `extFor` / `isTextKind` / `sniffImageMime` / `META_SCHEMA` / `normalizeMeta` /
+`normalizeSource` / `latestBytes` / `totalBytes` / `summarizeArtifacts` / `attributionOf` /
+`fillAttribution` / `filterArtifacts` → `artifact-meta.js`（只 import 内核，单向）。
+
+### 验证
+
+```bash
+node --test packages/artifacts/test/*.test.js   # 114 pass（111 + 3）
+pnpm typecheck                                   # 0 error
+pnpm verify                                      # 全绿（架构检查 613 文件）
+```

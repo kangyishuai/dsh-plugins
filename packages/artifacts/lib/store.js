@@ -16,12 +16,26 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-
+import {
+  ARTIFACT_KINDS,
+  ArtifactError,
+  IMAGE_EXT,
+  KIND_INFO,
+  MAX_BYTES,
+} from "./artifact-types.js";
 import { publishFileExclusive, writeJsonAtomic } from "./fs-atomic.js";
 import { artifactsDir, artifactsTrashDir } from "./paths.js";
 
-/** 单页上限：与 Claude 的 16 MiB 相比刻意收紧，先保证内存与写放大可控。 */
-export const MAX_BYTES = 2 * 1024 * 1024;
+/**
+ * @typedef {import("./artifact-types.js").ArtifactMeta} ArtifactMeta
+ * @typedef {import("./artifact-types.js").ArtifactVersion} ArtifactVersion
+ * @typedef {import("./artifact-types.js").ArtifactSource} ArtifactSource
+ * @typedef {import("./artifact-types.js").ListOptions} ListOptions
+ * @typedef {import("./artifact-types.js").WriteInput} WriteInput
+ */
+
+// 对外导出面保持不变：调用方继续从 store.js 取这些符号。
+export { ARTIFACT_KINDS, ArtifactError, KIND_INFO, MAX_BYTES };
 
 /**
  * 抢版本号的最大尝试次数：正常并发由进程内队列消掉，这里只兜跨进程/残留文件；
@@ -31,101 +45,6 @@ const VERSION_CLAIM_ATTEMPTS = 5;
 
 /** 跨插件契约版本：方法名/参数/返回形状的版本号，**不跟随插件版本**（见 docs/plugin-conventions.md §8）。 */
 export const ARTIFACT_CONTRACT = "artifacts/2";
-
-/** 支持的产物类型。`image` 是二进制，其余按 UTF-8 文本存。 */
-export const ARTIFACT_KINDS = Object.freeze(
-  /** @type {const} */ (["html", "markdown", "json", "csv", "image"]),
-);
-
-/**
- * 每种类型的默认扩展名 / MIME / 是否文本。
- * @type {Record<string, { ext: string, mime: string, text: boolean }>}
- */
-export const KIND_INFO = Object.freeze({
-  html: { ext: "html", mime: "text/html; charset=utf-8", text: true },
-  markdown: { ext: "md", mime: "text/markdown; charset=utf-8", text: true },
-  json: { ext: "json", mime: "application/json; charset=utf-8", text: true },
-  csv: { ext: "csv", mime: "text/csv; charset=utf-8", text: true },
-  image: { ext: "bin", mime: "application/octet-stream", text: false },
-});
-
-/** 允许的图片 MIME → 落盘扩展名。SVG 也算图片，但路由会额外加沙箱 CSP。 */
-const IMAGE_EXT = /** @type {Record<string, string>} */ ({
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/gif": "gif",
-  "image/webp": "webp",
-  "image/svg+xml": "svg",
-});
-
-/**
- * @typedef {{ sessionId?: string, toolCallId?: string, via?: string }} ArtifactSource
- * @typedef {{ version: number, bytes: number, sha256: string, at: number, source?: ArtifactSource }} ArtifactVersion
- * @typedef {{
- *   id: string,
- *   title: string,
- *   kind: string,
- *   mime: string,
- *   ext: string,
- *   latest: number,
- *   createdAt: number,
- *   updatedAt: number,
- *   versions: ArtifactVersion[],
- *   projectId?: string,
- *   sessionId?: string,
- *   threadId?: string,
- *   source?: ArtifactSource,
- *   archived?: boolean,
- *   archivedAt?: number,
- * }} ArtifactMeta
- * @typedef {{
- *   title?: string,
- *   kind?: string,
- *   content?: string,
- *   html?: string,
- *   data?: Buffer,
- *   mime?: string,
- *   projectId?: string,
- *   sessionId?: string,
- *   threadId?: string,
- *   source?: ArtifactSource,
- * }} WriteInput
- * @typedef {{
- *   projectId?: string | null,
- *   sessionId?: string,
- *   threadId?: string,
- *   kind?: string | string[],
- *   title?: string,
- *   since?: number,
- *   until?: number,
- *   includeArchived?: boolean,
- *   onlyArchived?: boolean,
- *   limit?: number,
- * }} ListOptions
- */
-
-/**
- * 带稳定错误码的错误：调用方（工具 / Remote / 路由）按 code 决定文案与降级，不解析 message。
- * 旧版只抛 `Error`，message 里带 "empty" / "over the ... limit"，这些措辞保持不变。
- *
- * `reason` 是可选的**细分原因**（契约里的可选附加字段，§8.6：加可选字段不升契约版本）：
- * 比如 `code: "artifacts/failed"` + `reason: "corrupt-version"`——调用方既有的按 code 降级
- * 不用改，需要区分"损坏"与"普通 IO 失败"的消费者（HTTP 路由/测试）再读 reason。
- */
-export class ArtifactError extends Error {
-  /**
-   * @param {string} code
-   * @param {string} message
-   * @param {{ reason?: string }} [details]
-   */
-  constructor(code, message, details = {}) {
-    super(message);
-    this.name = "ArtifactError";
-    this.code = code;
-    /** @type {string | undefined} */
-    this.reason = details.reason;
-  }
-}
 
 /**
  * 版本字节与 meta 声明不一致（长度/sha256/文件缺失）。**绝不**回退成"没有这个版本"：
