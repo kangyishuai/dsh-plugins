@@ -38,6 +38,7 @@ import {
   reportBrowserFailureHint,
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
+import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 import { seedTestWorkspace } from "./lib/workspace-register.mjs";
 
@@ -612,21 +613,11 @@ const main = async () => {
     // composer 会停在 inert 的「选择一个工作区开始」（实测踩过）。
     const realProfile = join(process.env.HOME ?? "", ".dsh", "profiles", "desktop");
     const profile = join(home, "profiles", PROFILE);
-    await mkdir(profile, { recursive: true });
-    await cp(realProfile, profile, { recursive: true });
-    await rm(join(profile, "node_modules"), { recursive: true, force: true });
-    await rm(join(profile, "pnpm-lock.yaml"), { force: true });
-    const profileManifest = join(profile, "package.json");
-    const manifest = JSON.parse(await readFile(profileManifest, "utf8"));
-    manifest.name = `dsh-profile-${PROFILE}-smoke`;
-    manifest.dependencies = {};
-    if (Array.isArray(manifest?.dsh?.profile?.bundles)) {
-      manifest.dsh.profile.bundles = manifest.dsh.profile.bundles.filter(
-        (/** @type {unknown} */ entry) =>
-          typeof entry === "string" && entry.startsWith("@deepseek-ai/"),
-      );
-    }
-    await writeFile(profileManifest, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+    await prepareSmokeProfile({
+      profileDir: profile,
+      realProfileDir: realProfile,
+      profileName: PROFILE,
+    });
     // 宿主没有 locale 服务（命令文案由插件自己按 language/LANG 选），而 web 冒烟的 --deep
     // 要断言「扁平 locale 生效后命令结果是中文」。固定成 zh，不依赖跑测机器的 LANG，
     // 否则换一台英文机器就假红（2026-11-20 实测 DSH 0.2.2-rc.5 无 host locale，见 runtime §8）。

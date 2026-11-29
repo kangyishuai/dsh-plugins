@@ -46,6 +46,7 @@ import {
   reportBrowserFailureHint,
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
+import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 import { seedTestWorkspace } from "./lib/workspace-register.mjs";
 
@@ -1714,28 +1715,13 @@ const main = async () => {
     const workspaceDirRaw = join(work, "workspace");
     await mkdir(workspaceDirRaw, { recursive: true });
     const workspaceDir = await realpath(workspaceDirRaw);
-    await mkdir(profile, { recursive: true });
-    await cp(join(realHome, ".dsh", "profiles", "desktop"), profile, { recursive: true });
-    // 宿主的 pnpm 在临时 DSH_HOME（/var 卷）里会改用 /private/tmp 的 store，而真实 profile 的
-    // node_modules 是从 ~/Library/pnpm/store 链过来的：`plugin add` 会以 ERR_PNPM_UNEXPECTED_STORE
-    // 直接拒绝。丢掉复制来的 node_modules 与 lockfile，让下面的 `plugin install` 按 package.json
-    // 重新解析（走本机 pnpm 缓存，实测 1.5s，不需要联网下载新包）。
-    await rm(join(profile, "node_modules"), { recursive: true, force: true });
-    await rm(join(profile, "pnpm-lock.yaml"), { force: true });
-
-    const profileJson = JSON.parse(await readFile(join(profile, "package.json"), "utf8"));
-    profileJson.name = `dsh-profile-${PROFILE}-smoke`;
-    // 临时 profile 只保留宿主 bundle + 待测插件：用户装的第三方插件的副作用（例如把数据写到
-    // 真实 HOME、进而被 DSH 文件沙箱判成只读）与本插件无关，却能让整个冒烟死在宿主启动阶段。
-    // 让冒烟跑在「干净宿主 + next-step」上，和真实 profile 解耦。
-    profileJson.dependencies = {};
-    if (Array.isArray(profileJson.dsh?.profile?.bundles)) {
-      profileJson.dsh.profile.bundles = profileJson.dsh.profile.bundles.filter(
-        (/** @type {unknown} */ entry) =>
-          typeof entry === "string" && entry.startsWith("@deepseek-ai/"),
-      );
-    }
-    await writeFile(join(profile, "package.json"), `${JSON.stringify(profileJson, null, 2)}\n`);
+    // 「删 node_modules/lockfile、只留 @deepseek-ai/* bundle」这两步的**原因**见
+    // scripts/lib/smoke-profile.mjs 的模块注释（写在这里容易漏，抄写更容易漏）。
+    await prepareSmokeProfile({
+      profileDir: profile,
+      realProfileDir: join(realHome, ".dsh", "profiles", "desktop"),
+      profileName: PROFILE,
+    });
     // 用户的 desktop profile 里可能已经装了正式版 next-step（例如 0.1.1）：
     // 复制过来后必须**彻底摘掉**再装待测 tgz，否则同一个包会以两种来源同时存在于组合里，
     // 宿主启动时组合失败、页面直接返回 HTTP 错误（表现为 page.goto ERR_HTTP_RESPONSE_CODE_FAILURE）。

@@ -34,6 +34,7 @@ import {
   reportBrowserFailureHint,
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
+import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 import { seedTestWorkspace } from "./lib/workspace-register.mjs";
 
@@ -5189,22 +5190,11 @@ const main = async () => {
   try {
     const home = join(work, "home");
     const profile = join(home, "profiles", PROFILE);
-    await mkdir(profile, { recursive: true });
-    await cp(join(realHome, ".dsh", "profiles", "desktop"), profile, { recursive: true });
-    await rm(join(profile, "node_modules"), { recursive: true, force: true });
-    await rm(join(profile, "pnpm-lock.yaml"), { force: true });
-
-    const profilePath = join(profile, "package.json");
-    const profileJson = JSON.parse(await readFile(profilePath, "utf8"));
-    profileJson.name = `dsh-profile-${PROFILE}-smoke`;
-    profileJson.dependencies = {};
-    if (Array.isArray(profileJson.dsh?.profile?.bundles)) {
-      profileJson.dsh.profile.bundles = profileJson.dsh.profile.bundles.filter(
-        (/** @type {unknown} */ entry) =>
-          typeof entry === "string" && entry.startsWith("@deepseek-ai/"),
-      );
-    }
-    await writeFile(profilePath, `${JSON.stringify(profileJson, null, 2)}\n`);
+    await prepareSmokeProfile({
+      profileDir: profile,
+      realProfileDir: join(realHome, ".dsh", "profiles", "desktop"),
+      profileName: PROFILE,
+    });
 
     // 种一个工作区：没有它侧栏不出现会话行，会话菜单那条路径就没法断言。
     const workspaceDirRaw = join(work, "workspace");
