@@ -4,6 +4,7 @@ import { stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { setTimeout as delayMs } from "node:timers/promises";
 import { createAudit } from "./audit.js";
+import { runBatch } from "./batch.js";
 import { describeCapabilities, probeCapabilities } from "./capability.js";
 import { failure, messageOf } from "./errors.js";
 import { createHealth } from "./health.js";
@@ -27,14 +28,9 @@ const pkg = nodeRequire("../package.json");
 const SETTLE_MS = 200;
 /** 移走之后复查原路径的时间点；活句柄迟到写入会在这个窗口里重建目录。 */
 const REVIVE_CHECK_MS = 1500;
-/**
- * 单次批量 RPC 的条目上限。界面按 BATCH_CHUNK 分批调用，这里只是防御性硬上限：
- * 0.4.x 的上限是 50，用户回收站 80 条时「全选 → 彻底删除」会被整单拒绝，
- * 表现成「点了没反应」——所以上限要远大于一次常见的批量规模。
- */
-const MAX_BATCH_IDS = 200;
-/** 客户端每次批量请求的条数，同时也是这里建议的单批规模。 */
-export const BATCH_CHUNK = 20;
+
+// 批量上限与分批规模归 lib/batch.js；这里 re-export 保持既有导入面。
+export { BATCH_CHUNK } from "./batch.js";
 
 /**
  * 把 host 的活动条目归一成 { kind, count, labels, ids }。
@@ -973,63 +969,28 @@ export function createOperations({ ctx, dataRoot, logger }) {
   }
 
   /**
-   * 批量恢复回收站条目。
+   * 批量恢复回收站条目（单条失败不影响其它条目）。
    * @param {{ entryIds?: string[], operator?: string }} request
    */
   async function restoreMany(request = {}) {
-    const ids = Array.isArray(request.entryIds) ? request.entryIds : [];
-    if (ids.length === 0) throw failure("session-delete/invalid-request", "没有选择任何条目");
-    if (ids.length > MAX_BATCH_IDS) {
-      throw failure(
-        "session-delete/invalid-request",
-        `一次最多 ${MAX_BATCH_IDS} 条（界面会自动分批）`,
-      );
-    }
-    /** @type {{ entryId: string, ok: boolean, sessionId?: string, partial?: boolean, error?: string }[]} */
-    const results = [];
-    for (const entryId of ids) {
-      try {
-        const result = await restore(entryId, { operator: request.operator ?? "ui" });
-        // partial 也要带出去：批量行要能说「其中 N 条引用没还原」。
-        results.push({
-          entryId,
-          ok: true,
-          sessionId: result.sessionId,
-          partial: result.partial === true,
-        });
-      } catch (error) {
-        results.push({ entryId, ok: false, error: messageOf(error) });
-      }
-    }
-    const okCount = results.filter((item) => item.ok).length;
-    return { ok: okCount === results.length, total: results.length, succeeded: okCount, results };
+    const operator = request.operator ?? "ui";
+    return runBatch(request, {
+      run: (entryId) => restore(entryId, { operator }),
+      // partial 也要带出去：批量行要能说「其中 N 条引用没还原」。
+      describeOk: (result) => ({ sessionId: result.sessionId, partial: result.partial === true }),
+    });
   }
 
   /**
-   * 批量彻底删除回收站条目。
+   * 批量彻底删除（不可恢复；单条失败不影响其它条目）。
    * @param {{ entryIds?: string[], operator?: string }} request
    */
   async function purgeMany(request = {}) {
-    const ids = Array.isArray(request.entryIds) ? request.entryIds : [];
-    if (ids.length === 0) throw failure("session-delete/invalid-request", "没有选择任何条目");
-    if (ids.length > MAX_BATCH_IDS) {
-      throw failure(
-        "session-delete/invalid-request",
-        `一次最多 ${MAX_BATCH_IDS} 条（界面会自动分批）`,
-      );
-    }
-    /** @type {{ entryId: string, ok: boolean, bytes?: number, error?: string }[]} */
-    const results = [];
-    for (const entryId of ids) {
-      try {
-        const result = await purge(entryId, { operator: request.operator ?? "ui" });
-        results.push({ entryId, ok: true, bytes: result.bytes });
-      } catch (error) {
-        results.push({ entryId, ok: false, error: messageOf(error) });
-      }
-    }
-    const okCount = results.filter((item) => item.ok).length;
-    return { ok: okCount === results.length, total: results.length, succeeded: okCount, results };
+    const operator = request.operator ?? "ui";
+    return runBatch(request, {
+      run: (entryId) => purge(entryId, { operator }),
+      describeOk: (result) => ({ bytes: result.bytes }),
+    });
   }
 
   /**
