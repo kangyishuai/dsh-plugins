@@ -6,6 +6,7 @@
 //   - 每次检查产出一个 CheckResult，绑定「实现 digest + 原件 digest + 采集时刻」；
 //   - 实现变了 → 依赖它的已关闭义务自动回到 open（stale），不静默保留绿灯。
 
+import { ageOfTimestamp, CHECK_TTL_MS } from "./closure.js";
 import { shortDigest } from "./digest.js";
 import { newId, nowIso } from "./model.js";
 
@@ -141,7 +142,7 @@ export function evaluateStop(input) {
  * @returns {Array<{ obligationId: string, reasons: string[] }>}
  */
 export function findStaleObligations(input) {
-  const maxAgeMs = input.maxAgeMs ?? 24 * 3600 * 1000;
+  const maxAgeMs = input.maxAgeMs ?? CHECK_TTL_MS;
   const now = input.now ?? Date.now();
   const byId = new Map((input.checks ?? []).map((/** @type {any} */ item) => [item.id, item]));
   /** @type {Array<{ obligationId: string, reasons: string[] }>} */
@@ -166,8 +167,8 @@ export function findStaleObligations(input) {
       if (input.originalDigest != null && closing.originalDigest !== input.originalDigest) {
         reasons.push("original-changed");
       }
-      const age = now - Date.parse(closing.evidenceFetchedAt ?? 0);
-      if (!Number.isFinite(age) || age > maxAgeMs) reasons.push("check-stale");
+      const age = ageOfTimestamp(closing.evidenceFetchedAt, now);
+      if (age === null || age > maxAgeMs) reasons.push("check-stale");
     }
     if (reasons.length > 0) stale.push({ obligationId: obligation.id, reasons });
   }

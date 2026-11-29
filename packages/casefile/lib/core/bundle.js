@@ -9,9 +9,8 @@
 // 硬要求：**确定性**。同一份数据导出两次必须字节一致，否则"可复算"就是空话。
 // 所以 generatedAt 不由 Date.now() 决定，而是取数据自身的最大时间戳。
 
-import { createHash } from "node:crypto";
-
 import { redactPack } from "./brief.js";
+import { sha256Text } from "./digest.js";
 
 export const BUNDLE_SCHEMA = "casefile.bundle/1";
 
@@ -37,9 +36,7 @@ export function canonicalize(value) {
  * @returns {string}
  */
 export function digestOf(value) {
-  return createHash("sha256")
-    .update(JSON.stringify(canonicalize(value)))
-    .digest("hex");
+  return sha256Text(JSON.stringify(canonicalize(value)));
 }
 
 /**

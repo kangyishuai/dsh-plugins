@@ -9,7 +9,7 @@
 // 解析 `rea-agents@x.y.z`（那是实际被启动的那个包）；解析不到就留 null 并说明，
 // 不猜。
 
-import { createHash } from "node:crypto";
+import { sha256Text } from "./digest.js";
 
 /**
  * 从 cordis patch 文本里解析 REA 版本（`rea-agents@1.2.3` 或 `npx -y rea-agents@1.2.3`）。
@@ -46,7 +46,7 @@ export function parsePackageVersion(text) {
  */
 export function capabilityHash(toolNames) {
   const names = [...new Set(toolNames.map((name) => String(name)))].sort();
-  return createHash("sha256").update(names.join("\n")).digest("hex").slice(0, 16);
+  return sha256Text(names.join("\n")).slice(0, 16);
 }
 
 /**

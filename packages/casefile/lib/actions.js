@@ -17,6 +17,7 @@ import {
 import { buildSpecPack, redactPack, renderSpecMarkdown, writeSpecPack } from "./core/brief.js";
 import { buildBundle } from "./core/bundle.js";
 import { createCheckers } from "./core/checks.js";
+import { evaluateObligationClosure } from "./core/closure.js";
 import { hashTree, shortDigest } from "./core/digest.js";
 import { validateIngestPayload } from "./core/ingest.js";
 import { looksLikeCraftReport, mapCraftReport } from "./core/ingest-craft.js";
@@ -686,32 +687,12 @@ export function createActions(options) {
       const checks = store
         .readRecords(project.id, "checks")
         .filter((item) => item.obligationId === obligationId);
-      /** @type {string[]} */
-      const blockers = [];
-      const fresh = checks.filter((item) => {
-        const age = Date.now() - Date.parse(item.evidenceFetchedAt ?? 0);
-        return Number.isFinite(age) && age >= 0 && age <= 24 * 3600 * 1000;
+      // 判定逻辑见 core/closure.js（纯函数，可单测）。
+      const { blockers, chosen } = evaluateObligationClosure({
+        obligation,
+        checks,
+        checkId: input.checkId,
       });
-      const chosen =
-        input.checkId == null
-          ? fresh.filter((item) => item.verdict === "pass").at(-1)
-          : checks.find((item) => item.id === input.checkId);
-      if (!chosen) {
-        // 没有可用的 PASS：如果存在检查，用最近一条的结论作为原因，便于用户看懂。
-        const latest = checks.at(-1);
-        if (!latest) blockers.push("no-fresh-check");
-        else if (latest.verdict === "pass") blockers.push("stale-check");
-        else blockers.push(`check-${latest.verdict}`);
-      } else if (chosen.verdict !== "pass") {
-        blockers.push(`check-${chosen.verdict}`);
-      } else if (!fresh.includes(chosen)) {
-        blockers.push("stale-check");
-      }
-      if (chosen && obligation.ownerDigest != null) {
-        if (chosen.implementationDigest !== obligation.ownerDigest) {
-          blockers.push("implementation-mismatch");
-        }
-      }
       if (blockers.length > 0) {
         throw new CasefileActionError(
           "obligationTooTall",

@@ -7,6 +7,7 @@
 //   - 报告必须写清「这一版对应哪个实现 digest、什么时候采的证据」。
 
 import { attestationSummary } from "./attestation.js";
+import { ageOfTimestamp, CHECK_TTL_MS } from "./closure.js";
 import { shortDigest } from "./digest.js";
 import { nowIso } from "./model.js";
 
@@ -76,7 +77,7 @@ export function computeCoverageByFeature(obligations, features) {
  */
 export function evaluateClose(input) {
   const now = input.now ?? Date.now();
-  const maxAge = input.maxCheckAgeMs ?? 24 * 3600 * 1000;
+  const maxAge = input.maxCheckAgeMs ?? CHECK_TTL_MS;
   const minCoverage = input.minCoverage ?? 1;
   const coverage = computeCoverage(input.obligations ?? []);
   /** @type {string[]} */
@@ -102,8 +103,9 @@ export function evaluateClose(input) {
   if (!latest) {
     blockers.push("no-checks");
   } else {
-    const age = now - Date.parse(latest.evidenceFetchedAt ?? latest.at ?? 0);
-    if (!Number.isFinite(age) || age > maxAge) blockers.push("stale-checks");
+    // 项目级允许回落到 `at`（旧记录只有这个字段），年龄算不出来按 stale 处理。
+    const age = ageOfTimestamp(latest.evidenceFetchedAt ?? latest.at, now);
+    if (age === null || age > maxAge) blockers.push("stale-checks");
     if (
       input.implementationDigest != null &&
       latest.implementationDigest != null &&

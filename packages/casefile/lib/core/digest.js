@@ -39,7 +39,16 @@ export function sha256Text(text) {
  * @returns {string}
  */
 export function hashFile(file) {
-  return createHash("sha256").update(readFileSync(file)).digest("hex");
+  return hashBytes(readFileSync(file));
+}
+
+/**
+ * 内存字节哈希（与 `hashFile` 同一算法：同一份内容得到同一个值）。
+ * @param {Uint8Array} bytes
+ * @returns {string}
+ */
+export function hashBytes(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
 }
 
 /**

@@ -7,10 +7,10 @@
 //   - 失败必须留 detail，便于下一轮只修失败项。
 
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { promisify } from "node:util";
 
+import { hashFile } from "./digest.js";
 import { assessPngInformation, comparePng, decodePng } from "./png.js";
 
 /**
@@ -270,7 +270,7 @@ function sha256OfFile(path) {
   try {
     const stat = statSync(path);
     if (!stat.isFile()) return "";
-    return createHash("sha256").update(readFileSync(path)).digest("hex");
+    return hashFile(path);
   } catch {
     return "";
   }

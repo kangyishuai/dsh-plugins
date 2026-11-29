@@ -11,7 +11,6 @@
 //   - JSONL append-only，修改用新记录 + supersedes（M0 先只追加）；
 //   - 所有路径从 dataRoot 派生，不写死 ~/.dsh（可在临时目录里测）。
 
-import { createHash } from "node:crypto";
 import {
   appendFileSync,
   existsSync,
@@ -26,6 +25,7 @@ import {
 import { basename, dirname, extname, join } from "node:path";
 
 import { writeJsonAtomicSync } from "../fs-atomic.js";
+import { hashBytes } from "./digest.js";
 import {
   CasefileInputError,
   ID_RE,
@@ -784,7 +784,7 @@ export class CaseStore {
       );
     }
     const bytes = readFileSync(source);
-    const digest = createHash("sha256").update(bytes).digest("hex");
+    const digest = hashBytes(bytes);
     const dir = join(this.projectDir(projectId), "artifacts");
     mkdirSync(dir, { recursive: true });
     const name = basename(source);
