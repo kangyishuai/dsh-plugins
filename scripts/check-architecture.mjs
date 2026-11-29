@@ -268,6 +268,40 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
     }
   }
 
+  // ---- ARCH016 架构地图必须提到每个领域模块 ----
+  // `docs/architecture/README.md` §2.1 是「新增功能该放哪」的速查表：里面的模块清单必须覆盖
+  // 每个包 lib/ 下的领域模块（名字出现即可）。**它的价值在新鲜度**——模块新增/改名后文档不更新，
+  // 并行 agent 就会按过期的地图找位置。基础设施（client/index/规范副本）不在此列。
+  {
+    const readmePath = "docs/architecture/README.md";
+    const readme = existsSync(join(root, readmePath)) ? readText(root, readmePath) : null;
+    if (readme !== null) {
+      const infraModules = new Set([
+        "client.js",
+        "index.js",
+        "fs-atomic.js",
+        "paths.js",
+        "errors.js",
+        "reasons.js",
+        "workspace-path.js",
+      ]);
+      for (const plugin of plugins) {
+        const libDir = join(root, "packages", plugin, "lib");
+        if (!existsSync(libDir)) continue;
+        for (const entry of readdirSync(libDir, { withFileTypes: true })) {
+          if (!entry.isFile() || !entry.name.endsWith(".js")) continue;
+          if (infraModules.has(entry.name)) continue;
+          if (readme.includes(`\`${entry.name}\``)) continue;
+          report(
+            "error",
+            "ARCH016",
+            `packages/${plugin}/lib/${entry.name} 没有出现在 ${readmePath} 的模块清单里（新增/改名后要同步架构地图）`,
+          );
+        }
+      }
+    }
+  }
+
   // ---- ARCH015 堆叠 JSDoc：一段多行注释结束紧接另一段注释开始 ----
   // 两个来源：① 「叙事 + 签名/类型」两段本该合并；② 方法被搬走后留下的孤儿文档
   // （文档描述的东西已经不在原处）。两者都让读者对注释失去信任，所以禁止。

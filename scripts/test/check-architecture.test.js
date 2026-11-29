@@ -301,6 +301,22 @@ test("ARCH010 临时文件名只许出现在 fs-atomic.js（注释不算）", ()
   }
 });
 
+test("ARCH016 架构地图必须提到每个领域模块", () => {
+  const fx = fixture({
+    "packages/demo/lib/index.js": "export const x = 1;\n",
+    "packages/demo/lib/service.js": "export const y = 2;\n",
+    "packages/demo/lib/unsaid.js": "export const z = 3;\n",
+    "docs/architecture/README.md": "# rules\n\n模块：`service.js`\n",
+  });
+  try {
+    const issues = rules(fx, "ARCH016");
+    assert.equal(issues.length, 1, JSON.stringify(issues));
+    assert.match(issues[0].message, /unsaid\.js/u);
+  } finally {
+    fx.cleanup();
+  }
+});
+
 test("ARCH015 堆叠 JSDoc 报错（相邻 @typedef 声明例外）", () => {
   const fx = fixture({
     "scripts/lib/docs.mjs": [
