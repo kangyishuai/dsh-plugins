@@ -5,6 +5,7 @@ import { test } from "node:test";
 
 import { cheapSkipReason, MIN_ANSWER_CHARS } from "../lib/gates.js";
 import { MIN_CONTEXT_CHARS } from "../lib/prompt.js";
+import { QUEUED_MESSAGE_LIMIT } from "../lib/queue-gate.js";
 
 /** 一个「所有闸都放行」的基线输入。 */
 function base() {
@@ -37,9 +38,13 @@ test("暂停中跳过", () => {
 });
 
 test("用户已经排了 ≥2 条消息就跳过（他马上要说的话比任何建议都准）", () => {
-  assert.equal(cheapSkipReason({ ...base(), queued: 2 })?.reason, "queued");
+  assert.equal(cheapSkipReason({ ...base(), queued: QUEUED_MESSAGE_LIMIT })?.reason, "queued");
   // 只排 1 条不算：仍然可能想知道「然后呢」
-  assert.equal(cheapSkipReason({ ...base(), queued: 1 }), null);
+  assert.equal(cheapSkipReason({ ...base(), queued: QUEUED_MESSAGE_LIMIT - 1 }), null);
+  // 阈值只有一个权威（queue-gate.js）：这里显式覆盖 / 关掉（0 = 不启用）都要生效
+  assert.equal(cheapSkipReason({ ...base(), queued: 5, queuedLimit: 10 }), null);
+  assert.equal(cheapSkipReason({ ...base(), queued: 99, queuedLimit: 0 }), null);
+  assert.equal(cheapSkipReason({ ...base(), queued: 3, queuedLimit: 3 })?.reason, "queued");
 });
 
 test("这一轮已经有卡 → duplicate；达到会话上限 → budget", () => {

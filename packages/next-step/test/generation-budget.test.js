@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  DEFAULT_BASE_TOKENS,
   ESCALATED_TOKENS_FLOOR,
   emptyOutputSummary,
   escalatedTokenBudget,
@@ -47,7 +48,9 @@ test("recoveryFor：空输出升级预算重试；非空格式错误仍走修格
     escalated: false,
   });
   assert.equal(recoveryFor({ raw: "", baseMaxTokens: undefined }).budget, 3000);
-  assert.equal(recoveryFor({ raw: "x", baseMaxTokens: undefined }).budget, 500);
+  // 兜底预算只有一个来源（DEFAULT_BASE_TOKENS），generation-recovery 也用它
+  assert.equal(recoveryFor({ raw: "x", baseMaxTokens: undefined }).budget, DEFAULT_BASE_TOKENS);
+  assert.equal(DEFAULT_BASE_TOKENS, 500);
 });
 
 test("emptyOutputSummary：给出 finish / outputTokens / 预算，便于日志定位", () => {

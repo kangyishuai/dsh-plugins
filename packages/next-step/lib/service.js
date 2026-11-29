@@ -71,7 +71,6 @@ import {
   renderTranscript,
   textOf,
 } from "./prompt.js";
-import { shouldSkipForQueue } from "./queue-gate.js";
 import { parseEvents, renderMarkdown, summarize, verdicts, writeReport } from "./report.js";
 import { PROMPT_VERSION, SCHEME } from "./scheme.js";
 import { foldSessionRecords } from "./session-records.js";
@@ -540,7 +539,7 @@ export class NextStepService extends TypertRemoteService {
       cardEnabled: settings.card,
       pauseUntil: settings.pauseUntil,
       now: Date.now(),
-      queued: shouldSkipForQueue(queuedCountOf(this.ctx, sessionId)) ? 2 : 0,
+      queued: queuedCountOf(this.ctx, sessionId),
       cardsForTurn: cards.has(turn),
       shownCardsInSession: shownCountOf(cards),
       maxCards: settings.maxCardsPerSession,
