@@ -14,8 +14,9 @@ import { buildPlan, digestOfWorkspace, planExecutable, summarizePlan } from "./p
 import { readPreferences, writePreferences } from "./preferences.js";
 import { listReceipts, writeReceipt } from "./receipts.js";
 import { createRecovery } from "./recovery.js";
-import { buildRefs, removeAllRefs, restoreAllRefs, snapshotAllRefs } from "./refs.js";
+import { buildRefs, removeAllRefs, snapshotAllRefs } from "./refs.js";
 import { describeRestoreSummary, restoreSummary, verifyRestored } from "./restore.js";
+import { finishRestoreRefs, restoredSnapshotOf, restoreReceiptOf } from "./restore-finish.js";
 import { listEntries, moveIntoTrash, purgeEntry, readEntry, restoreEntry } from "./trash.js";
 import { readWorkspaceState } from "./workspace-state.js";
 
@@ -602,36 +603,6 @@ export function createOperations({ ctx, dataRoot, logger }) {
    * @param {import("./trash.js").TrashMeta} meta
    * @returns {{ workspaceIds: string[], pinned: boolean | null }}
    */
-  function restoredSnapshotOf(meta) {
-    return {
-      workspaceIds: Array.isArray(meta.workspaceIds) ? meta.workspaceIds : [],
-      pinned: typeof meta.pinned === "boolean" ? meta.pinned : null,
-    };
-  }
-
-  /**
-   * 引用恢复 + 自动重试一次（USIM-U3-02）。
-   *
-   * 为什么重试：失败大多是「宿主刚挂上/写入还在路上」这类瞬时状态，重试一次很便宜；
-   * 重试仍然失败的才进回执与界面，并且带上**具体引用名 + 下一步动作**。
-   * @param {import("./refs.js").RefSnapshot} snapshot
-   * @param {string} sessionId
-   */
-  async function restoreRefsWithRetry(snapshot, sessionId) {
-    refreshHost();
-    const first = await restoreAllRefs(refs, sessionId, snapshot);
-    const failed = first.filter((item) => item.status === "failed");
-    if (failed.length === 0) return first;
-    await delayMs(120);
-    refreshHost();
-    const retried = await restoreAllRefs(refs, sessionId, snapshot, {
-      onlyIds: failed.map((item) => item.id),
-      retried: true,
-    });
-    const byId = new Map(retried.map((item) => [item.id, item]));
-    return first.map((item) => byId.get(item.id) ?? item);
-  }
-
   /**
    * @param {string} entryId
    * @param {{ operator?: string }} [request]
@@ -650,7 +621,13 @@ export function createOperations({ ctx, dataRoot, logger }) {
       // 引用恢复逐项记录：文件回来了只是「会话可用」，归属/置顶回来才算「恢复完整」。
       // 单项失败不再静默 —— 进回执、进 checks、进界面（AUD-SD-02）。
       const snapshot = restoredSnapshotOf(meta);
-      const refResults = await restoreRefsWithRetry(snapshot, meta.sessionId);
+      const refResults = await finishRestoreRefs({
+        refs,
+        snapshot,
+        sessionId: meta.sessionId,
+        refreshHost,
+        delay: delayMs,
+      });
       const checks = await verifyRestored({
         refs,
         sessionId: meta.sessionId,
@@ -671,20 +648,18 @@ export function createOperations({ ctx, dataRoot, logger }) {
         failures: summary.failures,
       });
       const receiptId = await writeReceipt(dataRoot, {
-        action: "restore",
-        at: new Date().toISOString(),
-        sessionId: meta.sessionId,
-        entryId,
-        title: meta.title,
-        restoredTo: restored.restoredTo,
+        ...restoreReceiptOf({
+          sessionId: meta.sessionId,
+          entryId,
+          title: meta.title,
+          restoredTo: restored.restoredTo,
+          refs: refResults,
+          checks,
+          summary,
+          snapshot,
+        }),
         // 删除时它是否正在宿主里打开：界面据此提示「仍被标记为忙碌」的下一步。
         wasLive: meta.live === true,
-        refs: refResults,
-        checks,
-        partial: summary.partial,
-        // 重检要用的删除前快照：条目已经没了，回执是唯一副本。
-        expected: snapshot,
-        failures: summary.failures,
       });
       return {
         ok: true,
@@ -772,14 +747,15 @@ export function createOperations({ ctx, dataRoot, logger }) {
           "会话可能又被删除/移动过；请重新确认回收站状态，不要按旧快照重检。",
       );
     }
-    /** @type {{ workspaceIds: string[], pinned: boolean | null }} */
-    const expected = {
-      workspaceIds: Array.isArray(target.expected.workspaceIds)
-        ? target.expected.workspaceIds.map(String)
-        : [],
-      pinned: typeof target.expected.pinned === "boolean" ? target.expected.pinned : null,
-    };
-    const refResults = await restoreRefsWithRetry(expected, sessionId);
+    // 回执里的快照 → 与恢复路径同一个归一函数（此前这里手抄了一遍）
+    const expected = restoredSnapshotOf(target.expected);
+    const refResults = await finishRestoreRefs({
+      refs,
+      snapshot: expected,
+      sessionId,
+      refreshHost,
+      delay: delayMs,
+    });
     const checks = await verifyRestored({
       refs,
       sessionId,
