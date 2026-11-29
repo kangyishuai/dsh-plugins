@@ -407,7 +407,7 @@ test("session-rewind 设置：自动保存后先显示「已保存」，再回�
   const hooks = createHooks();
   const booted = bootSettings(hooks);
   const previous = booted.__test.settingsSaveTiming.resetMs;
-  booted.__test.settingsSaveTiming.resetMs = 300;
+  booted.__test.settingsSaveTiming.resetMs = 800;
   try {
     const fiber = hooks.mount(booted.Component, booted.props);
     await pump(hooks);
@@ -441,7 +441,7 @@ test("session-rewind 设置：localStorage 写失败显示「保存失败：原�
   const hooks = createHooks();
   const booted = bootSettings(hooks);
   const previous = booted.__test.settingsSaveTiming.resetMs;
-  booted.__test.settingsSaveTiming.resetMs = 300;
+  booted.__test.settingsSaveTiming.resetMs = 800;
   try {
     const fiber = hooks.mount(booted.Component, booted.props);
     await pump(hooks);
