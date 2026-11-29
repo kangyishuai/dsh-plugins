@@ -58,7 +58,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
 });
 
 /** 整数类数值字段的夹紧区间。`0` 在预算类字段里表示「不限」。 */
-const INT_LIMITS = Object.freeze({
+export const INT_LIMITS = Object.freeze({
   maxTokens: [256, 32000],
   maxCallsPerTurn: [0, 8],
   maxCallsPerSession: [0, 1000],
@@ -74,7 +74,7 @@ const INT_LIMITS = Object.freeze({
  * 金额类字段：区间 + 小数位。预算按分（2 位），单价按万分之一（4 位）。
  * 金额不能走整数夹紧——0.5 会被取整成 1，0.15 会变成 0。
  */
-const MONEY_LIMITS = Object.freeze({
+export const MONEY_LIMITS = Object.freeze({
   maxCostPerDay: { min: 0, max: 10000, digits: 2 },
   workspaceMaxCostPerDay: { min: 0, max: 10000, digits: 2 },
   priceInputPerMTok: { min: 0, max: 1000, digits: 4 },
@@ -84,7 +84,7 @@ const MONEY_LIMITS = Object.freeze({
 });
 
 /** 汇率区间：1 USD = 0.1–100 CNY，保留 4 位小数。 */
-const RATE_LIMIT = Object.freeze({ min: 0.1, max: 100, digits: 4 });
+export const RATE_LIMIT = Object.freeze({ min: 0.1, max: 100, digits: 4 });
 
 /** 字符串字段的最大长度，防止有人在设置里塞进一整段提示词。 */
 const MAX_STRING = 300;
