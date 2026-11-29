@@ -3226,3 +3226,43 @@ pnpm verify                                         # 全绿（架构检查 550 
 - **W6**：rewind 会话投影的单一入口（3 份投影 / 3 份影响面）。
 - **W2**：rewind preview/execute 合流（行为敏感，需先建基线）。
 - **C-3/C-4**：回收站与审计的跨包不变量对齐（部分阻塞于产品决策）。
+
+## 第 77 轮（2026-11-29）
+
+**目标**：W6 的一半 —— rewind 的「真人用户消息」判定收敛为单一实现。
+
+### 问题
+
+`user/message` 是宿主 surface 上最容易被误读的事件类型：runtime context、compaction checkpoint、
+工具结果回填**都用这个类型**，只有 `source.kind === "user"` 才是真人说的。判定写错不会报错，
+只会让「回溯到这里」落在**一段系统注入的上下文**上。
+
+实测 host 半有 **3 份**语义相同、写法不同的判定：
+- `plan.js` 的 `isHumanUserMessageEvent()`（唯一函数形态）；
+- `plan.js` 的 `countVisibleMessages()` 里内联一份；
+- `service.js` 的候选消息列表里内联一份（`source.kind !== "user"` 反向写法）。
+
+### 做了什么
+
+1. 两处内联改为调用 `isHumanUserMessageEvent()`；
+2. **`file-tracking.js` 保留本地副本**（白名单）：它的文件头明确写着「刻意不 import 任何东西，
+   以便脱离宿主与 files.js 单测」——为统一判定而破坏这条约束不值得；
+3. 新增 `test/user-source-single-source.test.js`（3 条）：
+   - 判定语义（真人 / 注入 / assistant / null）；
+   - **host 半除 `plan.js` 外不许再出现 `source.kind === "user"`**（`file-tracking.js` 在白名单）；
+   - 白名单副本必须与 `plan.js` **逐形状一致**（用真实函数 `latestHumanUserSeq` 驱动 4 种事件形状）。
+     负向验证：往 `operations.js` 塞一处内联判定，第二条立刻红。
+
+### 验证
+
+```bash
+node --test packages/session-rewind/test/*.test.js   # 327 pass（324 + 3 条新契约）
+pnpm verify                                           # 全绿（架构检查 551 文件）
+```
+
+### 学到的 / 坑
+
+- **「刻意不 import」是合法约束，不该被统一大业打破**：`file-tracking.js` 之所以零 import，
+  是为了能脱离宿主单测。正确的做法是「白名单 + 语义一致性测试」，而不是硬塞一个 import。
+- 一致性测试要用**真实导出的函数**驱动形状矩阵（`latestHumanUserSeq`），
+  而不是自己再写一遍判定——后者只会验证我的实现和我的实现一致。
