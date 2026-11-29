@@ -10,7 +10,7 @@
 export const DEFAULT_BASE_TOKENS = 500;
 
 /** 升级后的预算上限（与设置项上限一致：settings.maxTokens 最大 4000）。 */
-export const ESCALATED_TOKENS_CAP = 4000;
+const ESCALATED_TOKENS_CAP = 4000;
 /** 升级后的预算下限：低于这个值，推理模型很容易又把预算用在推理上。 */
 export const ESCALATED_TOKENS_FLOOR = 3000;
 

@@ -22,15 +22,15 @@ export const MIN_SHOWN = 25;
 /** 报表文件保留份数（更早的自动删除，只在插件自己的目录内）。 */
 export const REPORT_KEEP = 20;
 /** Wilson 区间的 z 值（95%）。 */
-export const WILSON_Z = 1.96;
+const WILSON_Z = 1.96;
 /** 非空格式失败占比超过这个值，才判「解析 / 修复调用」需要动。 */
-export const SCHEMA_FAILURE_SHARE = 0.15;
+const SCHEMA_FAILURE_SHARE = 0.15;
 /** 空输出至少这么多条、且占 schema 失败过半，才判「模型空输出」而不是格式问题。 */
-export const MIN_EMPTY_GENERATIONS = 5;
+const MIN_EMPTY_GENERATIONS = 5;
 /** 空输出占 schema 失败的比例阈值（高于它说明主要矛盾不是解析）。 */
-export const EMPTY_SHARE_THRESHOLD = 0.5;
+const EMPTY_SHARE_THRESHOLD = 0.5;
 /** 空输出的 detail 归一类（service 写入的 `json:empty`）。 */
-export const EMPTY_DETAIL = "json:empty";
+const EMPTY_DETAIL = "json:empty";
 
 /**
  * 逐行解析事件文件（坏行跳过并计数，绝不抛错）。

@@ -18,7 +18,7 @@ import {
 export { CARD_RECORD, DECISION_RECORD, REVEAL_RECORD };
 
 /** 投影键，客户端用 useProjection(PROJECTION_KEY) 读。 */
-export const PROJECTION_KEY = "nextStep";
+const PROJECTION_KEY = "nextStep";
 
 /**
  * 最小 schema 桩：`SessionProjectionRegistry` 在**读取**时会无条件调用

@@ -69,7 +69,7 @@ export function cheapSkipReason(input) {
  * @param {{ answerChars?: number, toolCalls?: number }} input
  * @returns {boolean}
  */
-export function isShortAnswerWithoutTools(input) {
+function isShortAnswerWithoutTools(input) {
   const chars = typeof input.answerChars === "number" ? input.answerChars : 0;
   const tools = typeof input.toolCalls === "number" ? input.toolCalls : 0;
   return chars < MIN_ANSWER_CHARS && tools === 0;

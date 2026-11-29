@@ -38,9 +38,9 @@ export const REASON_MAX = 160;
  */
 export const NEXT_PROMPT_MAX = 150;
 /** 幽灵提示里「关键信息必须出现」的前缀长度。 */
-export const NEXT_PROMPT_HEAD = 60;
+const NEXT_PROMPT_HEAD = 60;
 /** stance 最大字符数。 */
-export const STANCE_MAX = 40;
+const STANCE_MAX = 40;
 /** 一次生成最多保留的建议条数（3 条以上是选择成本，不是信息量）。 */
 export const OPTIONS_MAX = 2;
 /** 修复调用里回贴模型原文的最大长度（避免把上次超长输出再喂回去撑爆上下文）。 */
