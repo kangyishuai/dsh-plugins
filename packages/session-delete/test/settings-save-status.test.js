@@ -381,6 +381,25 @@ function cascadeCheckbox(fiber) {
 }
 
 /** @param {any} hooks @param {number} [times] */
+/**
+ * 轮询等待某个断言成立（固定 sleep 在 CI 负载下会偶发失败：定时器可能晚到）。
+ * @param {() => boolean} predicate
+ * @param {{ timeoutMs?: number, stepMs?: number, onTick?: () => void }} [options]
+ */
+async function waitUntil(predicate, options = {}) {
+  const timeoutMs = options.timeoutMs ?? 3000;
+  const stepMs = options.stepMs ?? 20;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    options.onTick?.();
+    if (predicate()) return true;
+    await sleep(stepMs);
+  }
+  options.onTick?.();
+  return predicate();
+}
+
+/** @param {any} hooks @param {number} [times] */
 async function pump(hooks, times = 3) {
   for (let i = 0; i < times; i += 1) {
     await sleep(4);
@@ -410,9 +429,16 @@ test("session-delete 设置：自动保存后先显示「已保存」，再回�
     assert.equal(statusOf(fiber).props["data-state"], "saved");
     assert.equal(props.prefsStore.getSnapshot().cascadeChildren, true, "乐观更新：勾选要立刻反映");
 
-    await sleep(360);
-    hooks.flush();
-    assert.equal(statusOf(fiber).props["data-state"], "clean");
+    // 300ms 的「已保存」提示会自己回落成「· 已保存」；用轮询等到它发生，
+    // 不依赖「睡 360ms 刚好够」（CI 满载时定时器会晚到，以前偶发红）。
+    const fellBack = await waitUntil(
+      () => {
+        hooks.flush();
+        return statusOf(fiber).props["data-state"] === "clean";
+      },
+      { onTick: () => hooks.flush() },
+    );
+    assert.equal(fellBack, true, "保存提示应当自动回落到 clean");
   } finally {
     booted.__test.settingsSaveTiming.resetMs = previous;
     booted.restore();
