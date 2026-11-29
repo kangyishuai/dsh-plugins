@@ -6414,6 +6414,44 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /** 进度小圆环（SVG 环形 done/total）。纯渲染，P7 第一个试点：先提无状态块、用快照证明结构没变。没有 todo 时调用方**不传**进来——不画 0/0 的空环（没有数据就说没有）。 @param {number} done @param {number} total @returns {any} */
+    function stepRing(done, total) {
+      const size = 18;
+      const stroke = 2;
+      const radius = (size - stroke) / 2;
+      const circumference = 2 * Math.PI * radius;
+      const ratio = total > 0 ? Math.min(1, Math.max(0, done / total)) : 0;
+      return h(
+        "svg",
+        {
+          width: size,
+          height: size,
+          viewBox: `0 0 ${size} ${size}`,
+          style: { display: "block" },
+          "data-projects-step-ring": `${done}/${total}`,
+          "aria-hidden": "true",
+        },
+        h("circle", {
+          cx: size / 2,
+          cy: size / 2,
+          r: radius,
+          fill: "none",
+          stroke: T.border,
+          strokeWidth: stroke,
+        }),
+        h("circle", {
+          cx: size / 2,
+          cy: size / 2,
+          r: radius,
+          fill: "none",
+          stroke: T.accentText,
+          strokeWidth: stroke,
+          strokeLinecap: "round",
+          strokeDasharray: `${(circumference * ratio).toFixed(2)} ${circumference.toFixed(2)}`,
+          transform: `rotate(-90 ${size / 2} ${size / 2})`,
+        }),
+      );
+    }
     /** @param {any} props */
     function ProjectDetail(props) {
       const api = props.api;
@@ -8195,49 +8233,6 @@ window.__ModuleLoader__.load({
           },
         );
       }, [api, data.projectState, load, project.id, project.name, props, setData, setMenuOpen, t]);
-
-      /**
-       * U17 步进环：SVG 环形进度（done/total）。没有 todo 时**不传进来**——行里显示「—」，
-       * 不画 0/0 的空环（硬要求：没有数据就说没有）。
-       * @param {number} done @param {number} total
-       */
-      const stepRing = (done, total) => {
-        const size = 18;
-        const stroke = 2;
-        const radius = (size - stroke) / 2;
-        const circumference = 2 * Math.PI * radius;
-        const ratio = total > 0 ? Math.min(1, Math.max(0, done / total)) : 0;
-        return h(
-          "svg",
-          {
-            width: size,
-            height: size,
-            viewBox: `0 0 ${size} ${size}`,
-            style: { display: "block" },
-            "data-projects-step-ring": `${done}/${total}`,
-            "aria-hidden": "true",
-          },
-          h("circle", {
-            cx: size / 2,
-            cy: size / 2,
-            r: radius,
-            fill: "none",
-            stroke: T.border,
-            strokeWidth: stroke,
-          }),
-          h("circle", {
-            cx: size / 2,
-            cy: size / 2,
-            r: radius,
-            fill: "none",
-            stroke: T.accentText,
-            strokeWidth: stroke,
-            strokeLinecap: "round",
-            strokeDasharray: `${(circumference * ratio).toFixed(2)} ${circumference.toFixed(2)}`,
-            transform: `rotate(-90 ${size / 2} ${size / 2})`,
-          }),
-        );
-      };
 
       /**
        * F27/U12 行解剖：状态点 + 标题 + 副标题（最近 tool/call，没有就留空）+ 右侧元信息
@@ -18756,6 +18751,7 @@ window.__ModuleLoader__.load({
       // 单测把「已保存」短暂态改短，避免真等 2.5s（生产值不变）。
       settingsSaveTiming: SETTINGS_SAVE_TIMING,
       budgetSummaryLine,
+      stepRing,
       formatBytes,
       budgetSummaryParts,
       composerKeyIntent,
