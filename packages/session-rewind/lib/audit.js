@@ -41,8 +41,18 @@ export function createAuditLog(input) {
       await ensureReady();
       // ADR 0027 最小信封：新记录一律带 `ts`（ISO）。历史记录用毫秒 `time`，读侧两者都认——
       // 不改名、不迁移，只是让**新**记录能被跨包按同一组字段筛选。
+      // 本包的 `action` 必填：client 半按它给时间线分类（历史上 `rewind-flow` 漏写，
+      // 导致「被取消的回溯」看成普通回溯）。兜底成 `unknown` 而不抛错——审计失败不该让业务失败。
+      /** @type {Record<string, any>} */
+      const withEnvelope = {
+        ...record,
+        action:
+          typeof record.action === "string" && record.action !== "" ? record.action : "unknown",
+      };
       const withTs =
-        typeof record.ts === "string" ? record : { ...record, ts: new Date().toISOString() };
+        typeof withEnvelope.ts === "string"
+          ? withEnvelope
+          : { ...withEnvelope, ts: new Date().toISOString() };
       const line = `${JSON.stringify(withTs)}\n`;
       // 先补后滚：超上限时把当前文件改名为 `.1`，再从空文件继续写。
       try {

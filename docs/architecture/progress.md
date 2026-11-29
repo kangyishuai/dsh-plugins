@@ -7576,3 +7576,29 @@ node --test packages/casefile/test/*.test.js   # 326 pass（324 + 2）
 pnpm typecheck                                  # 0 error
 pnpm verify                                     # 全绿（架构检查 621 文件）
 ```
+
+## 第 186 轮（2026-11-30）
+
+**目标**：任务池 **W4**（审计记录 schema 收敛）—— 先核实，再把「必填字段」做成两道防线。
+
+### 核实结果：字段漂移**已经修过了**，缺的是守卫
+
+逐点检查 `session-rewind` 的 6 处 `appendAudit` 调用（`service.js` ×5 + `rewind-flow.js` ×1）
+外加 `apply.js`：**全部都有 `action`**。历史上「`rewind-flow` 漏写 action、客户端把被取消的回溯
+显示成普通回溯」那个缺陷已在早前修掉，但**没有任何机制防止它复发**。
+
+### 两道防线
+
+1. **写入点守卫**（`test/audit-action.test.js`）：扫描 4 个文件里所有 `appendAudit({…})` 调用，
+   逐块断言含 `action:` —— 新增调用漏写会立刻红；
+2. **兜底归一化**（`audit.js` 的 `appendAudit`）：缺 `action` 时写成 `"unknown"` 而**不抛错**
+   （审计写失败不该让业务失败），但缺失从此在数据里可查。
+
+负向验证：临时移除 `gc-blobs` 那条的 `action` → 立刻红（`lib/service.js:340`）。
+
+### 验证
+
+```bash
+node --test packages/session-rewind/test/*.test.js   # 335 pass（333 + 2）
+pnpm verify                                           # 全绿
+```
