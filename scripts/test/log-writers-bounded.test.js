@@ -71,17 +71,18 @@ test("不写盘的同类模块要真的没有写操作（防「以为它写盘�
 
 test("builder 会话索引（只增不减的集合）有压缩上限", () => {
   // 它不叫 audit/events/ledger，所以上面的候选规则抓不到；但它同样是「只增不减」的文件。
+  // 实现已搬进 core/builder-sessions.js（第 150 轮），这里同时守住「store 侧仍有对外入口」。
   const source = readFileSync(
-    join(root, "packages", "casefile", "lib", "core", "store.js"),
+    join(root, "packages", "casefile", "lib", "core", "builder-sessions.js"),
     "utf8",
   );
-  assert.ok(/BUILDER_SESSIONS_MAX_BYTES/u.test(source), "builder-sessions.jsonl 必须有字节上限");
+  const store = readFileSync(join(root, "packages", "casefile", "lib", "core", "store.js"), "utf8");
+  assert.ok(/MAX_BYTES = 256 \* 1024/u.test(source), "builder-sessions.jsonl 必须有字节上限");
   assert.ok(
-    /compactBuilderSessions/u.test(source),
-    "builder-sessions.jsonl 超过上限后必须压缩（否则无界增长）",
+    /TARGET_BYTES = 192 \* 1024/u.test(source),
+    "压缩必须压到阈值以下（否则每次追加都要整体重写）",
   );
-  assert.ok(
-    /listBuilderSessions\(\)\.has\(id\)/u.test(source),
-    "同一 id 重复记账必须被跳过（否则重复行也会让文件长大）",
-  );
+  assert.ok(/compact\(\)/u.test(source), "超过上限后必须压缩（否则无界增长）");
+  assert.ok(/readIds\(file\)\.has\(id\)/u.test(source), "同一 id 重复记账必须被跳过");
+  assert.ok(/compactBuilderSessions/u.test(store), "store 侧仍要有对外入口（调用方不感知搬迁）");
 });

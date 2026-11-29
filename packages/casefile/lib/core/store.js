@@ -12,7 +12,6 @@
 //   - 所有路径从 dataRoot 派生，不写死 ~/.dsh（可在临时目录里测）。
 
 import {
-  appendFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -25,6 +24,7 @@ import { basename, dirname, extname, join } from "node:path";
 
 import { writeJsonAtomicSync } from "../fs-atomic.js";
 import { createAuditStore } from "./audit-store.js";
+import { createBuilderSessions } from "./builder-sessions.js";
 import { hashBytes } from "./digest.js";
 import {
   CasefileInputError,
@@ -65,12 +65,6 @@ const RECORD_FILES = /** @type {const} */ ({
 /** 回收站条目名：`<ISO 时间戳（: . 换成 -）>-<projectId>`。只认这个形状，别的条目保留不删。 */
 
 /** 归档单个产物的默认体积上限（64 MiB）：避免把整段录屏/大 HAR 读进主进程内存。 */
-/** builder 会话索引（只增不减的集合）：超过这个字节数就压缩一次。 */
-const BUILDER_SESSIONS_MAX_BYTES = 256 * 1024;
-/** 压缩时保留的最新条数（用途只是拦住还在跑的 builder 会话，不需要全部历史）。 */
-const BUILDER_SESSIONS_MAX_ROWS = 5000;
-/** builder 会话索引文件名（数据根下）。 */
-const BUILDER_SESSIONS_FILE = "builder-sessions.jsonl";
 
 const DEFAULT_MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
 
@@ -108,9 +102,10 @@ export class CaseStore {
     /** 进程内串行化用的 promise 链（按文件路径分键，单进程即可覆盖绝大部分并发）。 @type {Map<string, Promise<void>>} */
     this.locks = new Map();
     /** builder 会话索引文件（数据根级，不分项目）。 */
-    this.builderSessionsFile = join(this.dataRoot, BUILDER_SESSIONS_FILE);
 
     // 项目回收站（搬迁/列表/恢复/彻底删除）见 core/trash.js；这里只把能力注入进去。
+    // builder 会话索引（集合语义 + 有界压缩）见 core/builder-sessions.js。
+    this.builderSessions = createBuilderSessions({ dataRoot: this.dataRoot });
     // 审计落盘（项目内 / 数据根级）见 core/audit-store.js。
     this.auditStore = createAuditStore({
       dataRoot: this.dataRoot,
@@ -135,6 +130,29 @@ export class CaseStore {
   /** 创建数据根与 projects 目录。 */
   ensureRoot() {
     mkdirSync(join(this.dataRoot, "projects"), { recursive: true });
+  }
+
+  /** builder 会话索引文件路径（测试与排障用）。 @returns {string} */
+  get builderSessionsFile() {
+    return this.builderSessions.file;
+  }
+
+  /**
+   * 记录一个 builder 子会话 id（数据根级，不分项目）。
+   * @param {string} sessionId
+   */
+  recordBuilderSession(sessionId) {
+    this.builderSessions.record(sessionId);
+  }
+
+  /** 把 builder 会话索引压回「只留最新 N 条唯一 id」（未超阈值不动文件）。 */
+  compactBuilderSessions() {
+    this.builderSessions.compact();
+  }
+
+  /** 读 builder 会话 id 集合。 @returns {Set<string>} */
+  listBuilderSessions() {
+    return this.builderSessions.list();
   }
 
   /**
@@ -536,90 +554,6 @@ export class CaseStore {
     // 同样的内容只存一份：同一 sha256 已存在就直接复用
     if (!existsSync(target)) writeFileSync(target, bytes);
     return { sha256: digest, bytes: bytes.length, file, originalName: name };
-  }
-
-  /**
-   * 记录一个 builder 子会话 id（数据根级，不分项目）。
-   * builder 只该收到规格包，不该写账本——写类工具遇到它会拒绝。
-   * @param {string} sessionId
-   */
-  recordBuilderSession(sessionId) {
-    const id = String(sessionId ?? "").trim();
-    if (id === "") return;
-    const file = this.builderSessionsFile;
-    // 同一 id 不重复记账：这份索引是「集合」不是「流水」，重复行只会让文件无界增长。
-    if (this.listBuilderSessions().has(id)) return;
-    appendFileSync(
-      file,
-      `${JSON.stringify({ sessionId: id, at: new Date().toISOString() })}\n`,
-      "utf8",
-    );
-    this.compactBuilderSessions();
-  }
-
-  /**
-   * 把 builder 会话索引压回「只留最新 N 条唯一 id」。
-   *
-   * 为什么要压：这份索引是**只增不减**的（每个 builder 会话一行）。长期使用下即使每行很小，
-   * 文件也会无限增长；而它的用途只是「拦住还在跑的 builder 会话」，只需要近期的。
-   * 触发条件用字节数，避免每次写入都重写整个文件。
-   * @returns {void}
-   */
-  compactBuilderSessions() {
-    const file = this.builderSessionsFile;
-    let size = 0;
-    try {
-      size = statSync(file).size;
-    } catch {
-      return;
-    }
-    if (size <= BUILDER_SESSIONS_MAX_BYTES) return;
-    /** @type {Array<{ sessionId: string, at: string }>} */
-    const rows = [];
-    /** @type {Set<string>} */
-    const seen = new Set();
-    let text = "";
-    try {
-      text = readFileSync(file, "utf8");
-    } catch {
-      return;
-    }
-    for (const line of text.split("\n")) {
-      const trimmed = line.trim();
-      if (trimmed === "") continue;
-      try {
-        const record = JSON.parse(trimmed);
-        if (typeof record?.sessionId !== "string" || seen.has(record.sessionId)) continue;
-        seen.add(record.sessionId);
-        rows.push({ sessionId: record.sessionId, at: String(record.at ?? "") });
-      } catch {
-        // 坏行直接丢弃（与 listBuilderSessions 的容错口径一致）。
-      }
-    }
-    const kept = rows.slice(Math.max(0, rows.length - BUILDER_SESSIONS_MAX_ROWS));
-    writeFileSync(file, kept.map((row) => `${JSON.stringify(row)}\n`).join(""), "utf8");
-  }
-
-  /**
-   * 读 builder 会话 id 集合。
-   * @returns {Set<string>}
-   */
-  listBuilderSessions() {
-    const file = join(this.dataRoot, BUILDER_SESSIONS_FILE);
-    if (!existsSync(file)) return new Set();
-    /** @type {Set<string>} */
-    const out = new Set();
-    for (const line of readFileSync(file, "utf8").split("\n")) {
-      const text = line.trim();
-      if (text === "") continue;
-      try {
-        const record = JSON.parse(text);
-        if (typeof record?.sessionId === "string") out.add(record.sessionId);
-      } catch {
-        // 坏行跳过：这份索引是"宁可少拦"的辅助数据，坏了不影响主记录。
-      }
-    }
-    return out;
   }
 
   /**
