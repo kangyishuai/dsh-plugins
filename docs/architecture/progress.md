@@ -6600,3 +6600,47 @@ pnpm verify                                  # 全绿（架构检查 611 文件�
 - **同一条规则在两个地方各判一次**，迟早会分叉；而且分叉时**两边都「有道理」**——
   执行侧认为「没脚本就跳过是合理的」，结构侧认为「缺了就是不合格」。抽成纯函数后，
   把它们合并成一个字段（`required`）是唯一能让两边不可能分叉的做法。
+
+## 第 159 轮（2026-11-29）
+
+**目标**：C6 第三次尝试 —— 用「按精确行号切三段连续纯函数区」的办法拆 `artifacts/lib/store.js`。
+
+### 结果：**第三次回滚**，但这次定位到了真正的根因
+
+这次切得很准（`MAX_BYTES`、类型常量区、`slugify`、`normalizeKind…summarizeArtifacts`、
+`attributionOf/fillAttribution/filterArtifacts`），`node --check` 也过了。**卡在同一个地方**：
+
+```
+ArtifactError  ← 定义在 store，被 meta 侧的 filterArtifacts / resolvePayload 使用
+ArtifactMeta / ArtifactVersion / ArtifactSource  ← typedef 两边都要
+ARTIFACT_KINDS / KIND_INFO / IMAGE_EXT          ← 常量，两边都要
+```
+
+三次尝试（按行号抠 / 按声明分类 / 按连续区段切）**都失败在同一件事**：`artifacts` 包里缺一个
+**共享内核**——常量、typedef、错误类型这三样谁都要用，而它们现在住在 `store.js` 里。
+只要它们还在 store，任何「把纯函数搬出去」的尝试都会变成 `meta → store` 或 `store → meta` 的循环。
+
+### 正确的顺序（下一轮按此执行）
+
+**先建共享内核，再拆两侧**：
+
+1. `lib/artifact-types.js`：`ArtifactError` + 全部 typedef + `ARTIFACT_KINDS` / `KIND_INFO` /
+   `IMAGE_EXT` / `MAX_BYTES` / `META_SCHEMA`（零依赖，谁都可以 import 它）；
+2. `lib/artifact-meta.js`：纯函数（import types，单向）；
+3. `store.js`：有状态部分（import 上面两者）；
+4. store 保留 re-export，调用方零改动。
+
+顺序反了（先拆函数、再处理共享物）就会出现这三轮的局面：**每搬一次都要同时改两边**。
+
+### 本轮的实际产出
+
+把这条根因写进任务池 C6（替换掉原先「整文件重写」的模糊结论）——**这比再试一次更有价值**：
+它说明 C6 不是「文件太大所以要拆」，而是「缺一层共享内核」，拆法随之确定。
+
+### 验证
+
+```bash
+git status --short                       # 干净（改动已回滚）
+node --test packages/artifacts/test/*.test.js   # 111 pass
+pnpm verify                              # 全绿
+```
