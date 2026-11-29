@@ -4,7 +4,7 @@
 // 把 docs/plugin-conventions.md 里的硬性规则变成机器检查。error 让命令失败，warn 只提示。
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, isAbsolute, join } from "node:path";
-import { readSnapshot } from "./host-tokens.mjs";
+import { readSnapshot } from "./lib/host-tokens-snapshot.mjs";
 import { isMain, listPluginDirs, PREFIX, REPO_ROOT, readJson, toCamel } from "./lib/repo.mjs";
 
 /** @typedef {{ level: "error" | "warn", plugin: string, message: string }} Issue */

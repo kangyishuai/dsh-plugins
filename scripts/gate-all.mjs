@@ -49,7 +49,7 @@ import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 
-import { desktopGateVerdict, gateVerdict, parseCounts } from "./gate.mjs";
+import { desktopGateVerdict, gateVerdict, parseCounts } from "./lib/gate-verdict.mjs";
 import { isMain } from "./lib/repo.mjs";
 import {
   canonicalPath,

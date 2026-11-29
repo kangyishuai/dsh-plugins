@@ -32,7 +32,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { buildIndex, collectPackages, fetchPackument } from "./build-index.mjs";
+import { buildIndex, collectPackages, fetchPackument } from "./lib/index-build.mjs";
 import { REPO_ROOT } from "./lib/repo.mjs";
 import {
   isFailedRun,

@@ -246,6 +246,28 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
     }
   }
 
+  // ---- ARCH014 脚本只经由 scripts/lib/ 共享：CLI 入口之间不许互相 import ----
+  // 两个 CLI 互相 import 会把加载顺序、退出码、运行环境要求焊在一起；共享代码放 lib/。
+  // 允许的依赖方向：CLI → lib、lib → lib。反向（lib → CLI）同样禁止。测试文件豁免
+  // （端到端断言会驱动 CLI）。
+  for (const [rel, source] of sources) {
+    if (!rel.startsWith("scripts/") || rel.startsWith("scripts/test/")) continue;
+    const fromLib = rel.startsWith("scripts/lib/");
+    for (const specifier of listSpecifiers(source)) {
+      if (!isRelative(specifier)) continue;
+      const target = resolveTarget(rel, specifier);
+      if (!target.startsWith("scripts/")) continue;
+      const toLib = target.startsWith("scripts/lib/");
+      if (toLib) continue; // 任何方向引用 lib 都合法
+      if (!fromLib && !target.endsWith(".mjs")) continue; // 非共享资源不在此规则内
+      report(
+        "error",
+        "ARCH014",
+        `${rel} import 了 ${target}：脚本之间只许经由 scripts/lib/ 共享（CLI 入口之间、lib 反向依赖 CLI 都不行）`,
+      );
+    }
+  }
+
   for (const plugin of plugins) {
     const base = posix.join("packages", plugin);
     const libFiles = listSourceFiles(root, posix.join(base, "lib"));

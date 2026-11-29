@@ -15,12 +15,13 @@
 // asar 是归档不是文本，这里直接按字节扫 `--dsw-*:` 定义（不解析包结构），
 // 因此对新版本布局不敏感：抽不到就报错要你确认，而不是静默生成一份空快照。
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { isMain, REPO_ROOT } from "./lib/repo.mjs";
+// 快照的读取侧在 lib/host-tokens-snapshot.mjs（生成器与读取者分开）。
+import { readSnapshot, SNAPSHOT_PATH } from "./lib/host-tokens-snapshot.mjs";
+import { isMain } from "./lib/repo.mjs";
 
-/** 快照文件：由 check-plugins.mjs 读取。 */
-export const SNAPSHOT_PATH = join(REPO_ROOT, "scripts", "lib", "host-theme-tokens.json");
+export { readSnapshot, SNAPSHOT_PATH } from "./lib/host-tokens-snapshot.mjs";
 
 /** macOS 上 Electron 应用里 asar 的默认位置。 */
 const DEFAULT_ASAR = "/Applications/DeepSeek Harness.app/Contents/Resources/app.asar";
@@ -48,17 +49,6 @@ export function extractTokens(asarPath) {
     );
   }
   return [...tokens].sort();
-}
-
-/**
- * 读取仓库里的快照。
- * @param {string} [path]
- * @returns {{ meta: Record<string, unknown>, tokens: string[] }}
- */
-export function readSnapshot(path = SNAPSHOT_PATH) {
-  const raw = JSON.parse(readFileSync(path, "utf8"));
-  const tokens = Array.isArray(raw.tokens) ? raw.tokens : [];
-  return { meta: raw._meta ?? {}, tokens };
 }
 
 if (isMain(import.meta.url)) {

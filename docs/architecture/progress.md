@@ -634,3 +634,47 @@ node scripts/check-architecture.mjs   # 481 文件
   或 host-schedule 适配器（15 处裸 `schedule.*`）。
 - **reward `files.js`（2731 行）**：store 的 35 项 API 收敛为 4 组窄接口（审计 W1）。
 - **工具链 T2/T3**（−2.4k 行）需要一次 GUI 冒烟验证。
+
+## 第 15 轮（2026-11-29）
+
+**目标**：工具链分层——「CLI 入口」与「可导入的库」此前混在一起，脚本之间互相 import，把彼此的
+加载顺序、退出码与运行环境要求焊在一起（`check-plugins` import `host-tokens` 时，连「本机装了 DSH」
+这个前提都跟着进了校验路径）。
+
+### 做了什么
+
+1. **`scripts/lib/gate-verdict.mjs`（新，69 行）**：`parseCounts` / `isVacuousPass` /
+   `desktopGateVerdict` / `gateVerdict` / `countedStageVerdict` 从 `gate.mjs` 移出；
+   `gate.mjs` 与 `gate-all.mjs` 都改为从 lib 导入（此前 gate-all import gate）。
+2. **`scripts/lib/host-tokens-snapshot.mjs`（新）**：快照路径与读取侧移出；
+   `check-plugins.mjs` 直接读 lib（生成器 `host-tokens.mjs` 需要 app.asar，只留给手动跑）。
+3. **`scripts/lib/index-build.mjs`（新，约 900 行）+ 瘦 CLI**：索引构建的库部分整体移入 lib；
+   `build-index.mjs` 只剩参数解析、落盘与终端输出（`smoke-index.mjs` 与单测改为直接 import lib）。
+4. **`casefile-png-fixture.mjs` → `scripts/lib/`**：它本来就是纯生成器（无 CLI 行为），
+   被 `smoke-casefile.mjs` 动态 import；放在顶层是错位。
+5. **新增 ARCH014**：脚本之间只许经由 `scripts/lib/` 共享——CLI→CLI 与 lib→CLI 都报错
+   （测试文件豁免，端到端断言会驱动 CLI）。正反两面各一条单测，并做了注入式反证。
+
+### 验证
+
+```bash
+node scripts/check-architecture.mjs            # 484 文件，含 ARCH014
+node --test scripts/test/*.test.js             # 192 pass
+pnpm verify                                    # 全绿（含 build-index --check 的真实 CLI 运行）
+```
+
+### 学到的 / 坑
+
+- 「CLI 互引」的危险不是代码重复，而是**前提泄漏**：`check-plugins` import `host-tokens` 时，
+  后者「需要本机装了 DSH」的环境假设被静默带进了校验路径——虽然它当时没出错，但这种耦合会在
+  某次改动后突然变成「校验在 CI 上跑不起来」。
+- 拆分时最省事的做法不是「把函数搬走再补 export」，而是**把 CLI 主体也当成库的一个函数**
+  （`main` 留在 CLI、但它依赖的库整体移入 lib），这样库不需要为了 CLI 暴露内部细节。
+- 移动文件后必须跑**真实 CLI**（`node scripts/build-index.mjs --check`），单测覆盖不到
+  `isMain` 分支与落盘路径。
+
+### 下一步
+
+- **projects `service.js`（7407 行）**：automation supervisor / host-schedule 适配器（审计 P2/P3）。
+- **rewind `files.js`（2731 行）**：store 的 35 项 API 收敛为 4 组窄接口（W1）。
+- **T12 剩余**：测试里的固定 sleep（已修 1 处，还有 ~22 处）。

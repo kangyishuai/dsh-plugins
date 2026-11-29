@@ -301,6 +301,24 @@ test("ARCH010 临时文件名只许出现在 fs-atomic.js（注释不算）", ()
   }
 });
 
+test("ARCH014 脚本只经由 lib/ 共享（CLI→CLI 与 lib→CLI 都报错）", () => {
+  const fx = fixture({
+    "scripts/lib/shared.mjs": "export const x = 1;\n",
+    "scripts/lib/uses-lib.mjs": 'import { x } from "./shared.mjs";\n',
+    "scripts/a.mjs": 'import { x } from "./lib/shared.mjs";\n',
+    "scripts/b.mjs": 'import "./a.mjs";\n',
+    "scripts/lib/backwards.mjs": 'import "../a.mjs";\n',
+  });
+  try {
+    const issues = rules(fx, "ARCH014");
+    assert.equal(issues.length, 2, JSON.stringify(issues));
+    assert.ok(issues.some((issue) => issue.message.includes("scripts/b.mjs")));
+    assert.ok(issues.some((issue) => issue.message.includes("lib/backwards.mjs")));
+  } finally {
+    fx.cleanup();
+  }
+});
+
 test("ARCH012 声明了但没人调的 Remote 端点报错（基线内的放行）", () => {
   const fx = fixture({
     "packages/one/lib/paths.js": pathsFile(),
