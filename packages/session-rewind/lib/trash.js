@@ -81,7 +81,16 @@ export function createTrash(input) {
     const ops = [];
     for (const id of ids) {
       const manifest = await readJson(path.join(sessionDir, id, "manifest.json"));
-      if (!isRecord(manifest)) continue;
+      if (!isRecord(manifest)) {
+        // ADR 0002 的不变量：**未知/坏掉的条目要保留并告警**，不能静默跳过——
+        // 静默跳过的后果是「面板里少了一条、用户以为已经清干净了」，而目录还占着磁盘。
+        // 三家回收站的口径：session-delete 结构化返回 `unknown[]`、artifacts 走 logger，
+        // 这里跟随 artifacts（本层没有 logger，用 console.warn 与它保持一致）。
+        console.warn(
+          `[session-rewind] skipping unknown trash entry (missing/broken manifest.json): ${path.join(sessionDir, id)}`,
+        );
+        continue;
+      }
       const paths = Array.isArray(manifest.paths) ? manifest.paths : [];
       const listed = paths
         .filter((entry) => isRecord(entry) && typeof entry.path === "string")
