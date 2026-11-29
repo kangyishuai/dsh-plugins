@@ -11,6 +11,8 @@ const serviceSource = readFileSync(join(here, "..", "lib", "service.js"), "utf8"
 const clientSource = readFileSync(join(here, "..", "lib", "client.js"), "utf8");
 // PR 生命周期（openPr / mergePr）在 2026-11-29 抽到独立模块：守卫跟着实现走。
 const prFlowSource = readFileSync(join(here, "..", "lib", "pr-flow.js"), "utf8");
+// 库视图（libraryView）也在 2026-11-29 抽成独立模块：守卫跟着实现走。
+const libraryViewSource = readFileSync(join(here, "..", "lib", "library-view.js"), "utf8");
 
 /**
  * 截出某个方法体（从 `async name(` 起，到下一个顶层方法注释/方法定义前）。
@@ -131,9 +133,9 @@ describe("生命周期保护：在跑/等你的线程不许被回收/归档清�
 
 describe("审查 P1 回归防线", () => {
   it("libraryView 有总调用预算与 partial 标记（空目录不再打爆宿主）", () => {
-    const start = serviceSource.indexOf("async libraryView(");
-    assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 9000);
+    const start = libraryViewSource.indexOf("async function libraryView(");
+    assert.ok(start >= 0, "libraryView 现在在 lib/library-view.js");
+    const region = libraryViewSource.slice(start, start + 9000);
     assert.match(region, /budget\.left <= 0/u);
     assert.match(region, /partial: false/u);
     assert.match(region, /const pathCandidates = \["\.", dir\]/u);
