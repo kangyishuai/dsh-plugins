@@ -5415,3 +5415,50 @@ pnpm verify                                          # 全绿（架构检查 587
 pnpm report:tests              # 合计 294 文件 / 2,710 用例
 pnpm verify                    # 全绿（架构检查 587 文件）
 ```
+
+## 第 131 轮（2026-11-29）
+
+**目标**：T3 boot 引导的剩余块 —— 5 个 web 冒烟脚本各抄一遍「临时 profile 准备」。
+
+### 那段代码里有两个**静默失败点**
+
+5 个脚本（advisor / btw / index / next-step / projects）都做过同样 8 步：
+`mkdir` → `cp` 真实 desktop profile → 删 `node_modules` → 删 `pnpm-lock.yaml` → 改名
+→ 清 `dependencies` → 只留 `@deepseek-ai/*` bundle → 写回。抄写时最容易漏的两点：
+
+1. **不删 `node_modules`/lockfile**：宿主的 pnpm 在临时 DSH_HOME（/var 卷）里换 store，
+   `plugin add` 直接 `ERR_PNPM_UNEXPECTED_STORE` 拒绝；
+2. **不过滤 `dsh.profile.bundles`**：真实 profile 里的第三方 bundle 被继承，冒烟环境不再干净
+   （而「干净宿主」正是这些冒烟的前提）。
+
+### 抽成 `scripts/lib/smoke-profile.mjs`
+
+`prepareSmokeProfile({ profileDir, realProfileDir, profileName })` 负责这 8 步并返回重写后的清单；
+**各脚本的差异部分**（locale 复制、patch 改写、工作区注册）留在脚本里——它们各有前提，不该合并。
+
+净变化：5 个脚本 **−40 行**，新增共享模块 **+45 行**（含把两个失败点写成模块注释）。
+更重要的是：那两个失败点的知识现在只有一处，不会再「抄的时候漏一行」。
+
+### 守卫
+
+`smoke-browser-scripts.test.js` 增加用例：脚本里若出现「自己准备 profile」的痕迹
+（`cp(join(realHome…profiles…)` 或 `rm(join(profile, "pnpm-lock.yaml"…)`）却没用
+`prepareSmokeProfile` → 判红。负向验证：把迁移前的 `smoke-btw.mjs` 复制成 `smoke-zz-probe.mjs`
+→ 立刻报「自己准备临时 profile」。
+
+### 顺带
+
+清掉 round 99 留下的一个 `useTemplate` lint warning（`"x".repeat(...) + "\n"` → 模板字符串）。
+
+### 验证
+
+```bash
+node --test scripts/test/smoke-browser-scripts.test.js   # 5 pass（负向验证过）
+pnpm verify                                              # 全绿（架构检查 588 文件）
+```
+
+### 学到的 / 坑
+
+- **共享的边界是「同样的 8 步」，不是「同样的意图」**：这些脚本的准备流程逐字相同，但后续步骤
+  （locale / patch / 工作区）各不相同——只合并前者，脚本仍然好读。
+- 抽取这类**CI 跑不到**的代码时，守卫比测试更重要：本地跑不了冒烟，就只能靠静态规则防回抄。
