@@ -275,7 +275,8 @@ export function countVisibleMessages(events, shadowedSeqs) {
   for (const seq of seqs) {
     const event = source[seq];
     if (!isRecord(event)) continue;
-    if (event.type === "user/message" && event.data?.source?.kind === "user") {
+    // 边界判定只认 isHumanUserMessageEvent：注入上下文也是 user/message，但 source.kind 不同。
+    if (isHumanUserMessageEvent(event)) {
       count += 1;
       continue;
     }

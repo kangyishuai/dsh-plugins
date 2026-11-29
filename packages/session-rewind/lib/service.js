@@ -40,6 +40,7 @@ import {
   countVisibleMessages,
   cutsOf,
   hasOpenToolCalls,
+  isHumanUserMessageEvent,
   listCandidatesPage,
   targetContent,
 } from "./plan.js";
@@ -771,7 +772,7 @@ export class SessionRewindService extends TypertRemoteService {
         // 注入上下文（runtime-context / system-reminder 等）也是 user/message，
         // 但放回输入框毫无意义，只会把面板刷满噪音；工具结果同理，先不列。
         if (event.type === "user/message") {
-          if (event.data?.source?.kind !== "user") return null;
+          if (!isHumanUserMessageEvent(event)) return null;
           return { kind: "user", text: textOfMessage(message), messageId: message.id };
         }
         if (event.type === "assistant/message") {
