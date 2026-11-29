@@ -4927,3 +4927,39 @@ grep `TODO|FIXME|XXX|HACK` 只有 3 处，全是脚手架模板文案（`new-plu
 node --test scripts/test/ci-covers-verify.test.js   # 2 pass（负向验证过）
 pnpm verify                                          # 全绿（架构检查 578 文件）
 ```
+
+## 第 118 轮（2026-11-29）
+
+**目标**：补上 workflow 的**反向引用**守卫（上一轮只做了 verify → CI 的正向对表）。
+
+### 缺的那一半
+
+已有守卫（`test-conventions`）守的是「**每个脚本都被引用**」——防的是「写了脚本但没人跑」。
+缺的是反向：**workflow 引用了不存在的脚本 / 拼错的任务名**。这类错误平时不会红，
+因为 `nightly.yml` / `index.yml` / `release.yml` **不是每个 PR 都跑**——等它们真跑起来时，
+才发现那条命令从来就是错的。
+
+### 新增（追加到 `scripts/test/ci-covers-verify.test.js`）
+
+扫 `.github/workflows/*.yml`：
+- `node scripts/xxx.mjs` → 文件必须存在；
+- `pnpm <task>` → 必须是 `package.json` 的脚本（或 pnpm 内置任务 `install`/`exec`/`run`/…）。
+
+负向验证：往 `nightly.yml` 塞 `node scripts/does-not-exist.mjs` → 立刻点名。
+
+### 当前状态：5 个 workflow 全部引用有效
+
+`ci.yml`（6 步 verify 对表）、`nightly.yml`（`pnpm verify` + probe + 冒烟）、`index.yml`（构建索引 + jsdelivr 刷新）、
+`release.yml`（changesets）、`automerge-guard.yml`（automerge 机检）——引用的脚本与任务全部存在。
+
+### 验证
+
+```bash
+node --test scripts/test/ci-covers-verify.test.js   # 3 pass（负向验证过）
+pnpm verify                                          # 全绿（架构检查 578 文件）
+```
+
+### 学到的 / 坑
+
+- **「每个东西都被引用」和「每个引用都存在」是两个方向**：这一轮和上一轮是同一个教训的连续应用
+  （上一轮是 verify ↔ CI，这一轮是 workflow ↔ 脚本）。这类守卫应该成对写，否则总有一半是空的。
