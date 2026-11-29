@@ -30,5 +30,6 @@
 | [0023](0023-next-step-grounded-cards.md)                  | next-step：卡片必须落在对话上（落地不变量）           | 已接受 |
 | [0024](0024-casefile-evidence-closure-and-l3-boundary.md) | casefile：证据-义务闭包与 L3 无人值守的边界           | 已接受 |
 | [0025](0025-shared-code-boundary.md)                      | 插件包之间不共享运行时依赖：规范副本 + 逐字节机器锁   | 已接受 |
+| [0026](0026-oversize-file-ratchet-vs-decomposition.md)    | 超限文件棘轮（ARCH006）优先于「文件内拆分」           | 已接受 |
 
 新建：复制 [0000-template.md](0000-template.md)。
