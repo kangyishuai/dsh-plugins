@@ -6,10 +6,12 @@
 // 界面会落到 `error.failed` 兜底——**看起来正常，但用户永远看不到具体原因**，且没有任何测试会红。
 // 这条测试把这个缺口补上：host 发出的 reason ⊆ 客户端映射表 ∪ 明确的兜底集合。
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { FAILURE_REASONS } from "../lib/reasons.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const libDir = join(here, "..", "lib");
@@ -25,14 +27,8 @@ const en = JSON.parse(readFileSync(join(here, "..", "locale", "en.json"), "utf8"
  * 只剩 `service.js`：它返回的是**失败**原因，必须能翻译成用户可读文案。
  */
 function hostReasons() {
-  /** @type {Set<string>} */
-  const found = new Set();
-  for (const name of readdirSync(libDir)) {
-    if (!name.endsWith(".js") || name !== "service.js") continue;
-    const source = readFileSync(join(libDir, name), "utf8");
-    for (const match of source.matchAll(/reason: "([a-z0-9-]+)"/gu)) found.add(match[1]);
-  }
-  return found;
+  // 直接取权威词表（它的合法性由 test/reasons.test.js 守），不再自己扫字面量。
+  return new Set(FAILURE_REASONS);
 }
 
 /**
