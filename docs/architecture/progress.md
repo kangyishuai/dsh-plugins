@@ -1417,3 +1417,37 @@ pnpm verify                                             # 全绿
 - **projects `service.js`（5083 行）**：唤醒生命周期（`maybeWakeCoordinator` 114 + `reconcileWakes` 35 +
   `noteWakeSkip` 28）、`previewDeleteProject`（84）。
 - **T4**：6 份 `settings-save-status` 的「断言清单」文档。
+
+## 第 34 轮（2026-11-29）
+
+**目标**：`projects/service.js` 第十刀——**协调者唤醒**（全插件最复杂的判定链）。
+
+### 做了什么
+
+1. **新增 `lib/coordinator-wake.js`（222 行）**：`maybeWakeCoordinator`（115 行）/ `noteWakeSkip`（25）/
+   `reconcileWakes`（32）。判定链是「单线程步数预算 → 并发闸 → 项目级唤醒闸 → 信封构造 → 投递」，
+   还带**限频留痕**（同一项目 6 小时内不重复写审计）与重启后对账。
+2. `service.js` **5083 → 4930 行**；三个方法变成转调。
+3. **ARCH016 当场发挥作用**：新模块加完后 `pnpm check` 立刻报「`coordinator-wake.js` 没出现在架构地图里」，
+   补进 §2.1 才通过——上一轮立的规矩第一次实战命中。
+4. 收紧 ARCH006 基线：service.js 5083 → 4930。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 848 pass
+pnpm verify                                     # 全绿
+```
+
+### 学到的 / 坑
+
+- **接线顺序会被类型系统抓出来**：`createCoordinatorWake` 依赖 `lastMessages`/`stats`/`wakeSkipAudit`
+  三个字段，我最初把实例化放在它们的赋值之前 → `TS2565 Property 'lastMessages' is used before being assigned`。
+  工厂型 service 的**依赖顺序是隐式契约**，抽模块时正好把它变成显式的（要么挪位置、要么延后构造）。
+- 端口类型要按**真实签名**写：三个 renderer 返回 `string`（不是 Promise）、`wakeGuard` 有
+  `size/reset`（不只是 `shouldInject`）——类型检查一次性指出，避免了运行期 `undefined is not a function`。
+
+### 下一步
+
+- **projects `service.js`（4930 行）**：`previewDeleteProject`（84）、auto-retry/auto-resolve 两个小扫描。
+- **T4**：6 份 `settings-save-status` 的「断言清单」文档。

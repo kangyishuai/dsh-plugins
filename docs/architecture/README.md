@@ -85,6 +85,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 181  | `autopr.js`              | auto PR：档位决策与幂等。纯函数、零 I/O                                                       |
 | 86   | `autoresolve.js`         | F29 自动 resolve：纯函数、零 I/O（服务层负责启动/每日触发与写审计）                           |
 | 155  | `branch-cleanup.js`      | **分支/worktree 清理**：合并之后回收「我们自己的」分支                                        |
+| 222  | `coordinator-wake.js`    | **协调者唤醒**：判定链（步数预算→并发闸→唤醒闸）+ 信封构造 + 限频留痕 + 重启对账              |
 | 190  | `budget.js`              | 项目预算闸：纯函数、零 I/O                                                                    |
 | 164  | `context.js`             | 项目级上下文的渲染：纯函数，便于单测                                                          |
 | 67   | `coordinator-tools.js`   | 协调器工具「挂到 agent 作用域」的唯一实现（不依赖宿主包，可单测）                             |
