@@ -132,6 +132,8 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 325  | `thread-provisioning.js` | **线程 / 协调者创建**：把「建会话 + 隔离 worktree + 应用 preset + 挂上下文」收成两个入口             |
 | 302  | `thread.js`              | 建「隔离线程」：先建 worktree，再建会话（cwd 建后不可变，顺序不能反），最后落归属记录                |
 | 314  | `spec-actions.js`        | **规格包 / 报告 / 打包 / 外部报告摄入**：产物长什么样、写到哪、脱敏在哪一步                          |
+| 202  | `trash-actions.js`       | **回收站**：移入/列出/还原/彻底清空 —— 破坏性操作的唯一实现（ADR 0002）                              |
+| 22   | `core/audit-origin.js`   | 危险操作审计里的「谁发起的」：工具 → agent、UI → user、未传 → unknown                                |
 | 21   | `core/errors.js`         | 案卷业务错误类型（带稳定 code），跨模块共用同一个类                                                  |
 | 88   | `tool-handlers.js`       | 工具动作表：41 条纯转发生成 + 9 条会话语义/改名（tools.js 用到的名字必须齐全，有契约测试）           |
 | 304  | `tools.js`               | 协调器工具篮子：定义与执行映射                                                                       |

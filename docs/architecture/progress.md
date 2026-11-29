@@ -1748,3 +1748,38 @@ pnpm verify                                     # 全绿
 - **casefile 回收站组**（172 行，5 依赖）。
 - **casefile 自主/构建/循环组**（549 行）——需要先看清 `sessions`/`checkers` 的注入形态。
 - **client 半其它类别扫描**。
+
+## 第 42 轮（2026-11-29）
+
+**目标**：`casefile/actions.js` 第二刀 —— **回收站**（破坏性操作的唯一实现）。
+
+### 做了什么
+
+1. **新增 `lib/trash-actions.js`（203 行）**：`archiveProject` / `dropProject` / `listTrash` /
+   `restoreTrash` / `purgeTrash`。依赖面只有 `store` + `requireProject`。
+   这一组是 ADR 0002（破坏性操作默认进回收站、带影响面、可还原）的唯一实现，现在集中在一处。
+2. **`auditOriginOf` 搬到 `lib/core/audit-origin.js`**：审计的「谁发起的」口径（工具 → `agent`、
+   UI → `user`、未传 → `unknown`）原本埋在 1700 行的 actions 里；抽出去之后回收站/规格包等多个
+   动作模块共用同一个口径——**口径一旦分叉，审计字段就不可比**。
+3. `actions.js` **1695 → 1511 行**（两轮共 −470）；合并处新增一行 `...createTrashActions(...)`。
+4. 架构地图补两个模块（ARCH016 要求）。
+
+### 验证
+
+```bash
+node --test packages/casefile/test/*.test.js   # 303 pass
+pnpm verify                                     # 全绿
+```
+
+### 学到的 / 坑
+
+- **合并后的类型要逐个写清**：`listTrash: () => Promise<any>` 让测试里的 `.map((row) => …)` 变 implicit any；
+  改成 `Promise<any[]>` 才对。**返回值形状就是契约的一部分**，`any` 只是把问题推给调用方。
+- 抽「审计来源」这类**跨动作模块的小口径**，判断标准不是行数（只有 12 行），而是
+  **它是否会被多个模块用到**——会，就必须在第一次抽取时就搬走，否则第二次抽取时会复制一份。
+
+### 下一步
+
+- **casefile 自主/构建/循环组**（549 行，6 依赖）——剩余最大块，需先看清 `sessions`/`checkers` 注入形态。
+- **client 半其它类别扫描**。
+- **审计剩余项**：C2 的 Remote 声明对照测试、N1 的 eligibility 模块合并。
