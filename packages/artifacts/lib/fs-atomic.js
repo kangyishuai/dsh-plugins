@@ -15,6 +15,35 @@ import { dirname } from "node:path";
 /** 临时文件序号：同一进程内自增，保证同毫秒/同文件的两次写不会撞名。 */
 let tempCounter = 0;
 
+/** 每个路径的写队列尾巴（值总是已 settle 的 promise，不会把失败传给下一个）。 */
+/** @type {Map<string, Promise<void>>} */
+const TAILS = new Map();
+
+/**
+ * 同一个 path 上的任务按提交顺序串行执行（进程内 single-flight）。
+ * 需要它的场景只有一种：**读-改-写**——先读旧值再写新值时，两个写者交错就会丢更新
+ * （设置、偏好、计数器）。单纯整份替换不需要排队（`writeFileAtomic` 本身是原子的）。
+ * 前一个任务失败不会阻塞后一个；失败照常传回各自的调用方。
+ * @template T
+ * @param {string} path
+ * @param {() => Promise<T>} task
+ * @returns {Promise<T>}
+ */
+export function serializeByPath(path, task) {
+  const previous = TAILS.get(path) ?? Promise.resolve();
+  const run = previous.then(task, task);
+  /** @type {Promise<void>} */
+  const tail = run.then(
+    () => {},
+    () => {},
+  );
+  TAILS.set(path, tail);
+  void tail.then(() => {
+    if (TAILS.get(path) === tail) TAILS.delete(path);
+  });
+  return run;
+}
+
 /**
  * 同目录唯一临时文件路径：`<file>.<pid>-<n>-<hex>.tmp`。
  * 必须与目标同目录——`rename` 只有同文件系统内才原子。对外不导出：临时名的知识只属于本模块，
