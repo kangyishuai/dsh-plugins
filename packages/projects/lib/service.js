@@ -162,7 +162,7 @@ import {
   pendingWakes,
   shouldRecordWakeSkip,
 } from "./wake.js";
-import { planDeleteBranch, shouldDeleteBranchV2 } from "./worktree.js";
+import { planDeleteBranch, shouldDeleteBranch } from "./worktree.js";
 import {
   createPrCore,
   selectModelParams,
@@ -3098,7 +3098,7 @@ export class ProjectsService extends TypertRemoteService {
         ["rev-list", "--count", branch, "--not", "--remotes"],
         repoRoot,
       );
-      const verdict = shouldDeleteBranchV2({
+      const verdict = shouldDeleteBranch({
         branch,
         threadBranch: thread.branch,
         merged,

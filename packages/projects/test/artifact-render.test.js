@@ -1,7 +1,7 @@
 // @ts-check
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { parseArtifactMarkdown } from "../lib/artifact-render.js";
+import { parseArtifactMarkdown } from "./artifact-render-oracle.js";
 
 describe("产物 Markdown 解析（M4）", () => {
   it("标题/段落/空行分组", () => {

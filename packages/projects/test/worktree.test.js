@@ -7,13 +7,11 @@ import {
   BRANCH_PREFIX,
   branchName,
   isCleanStatus,
-  parseMergedBranches,
   parseWorktreeList,
   planCreate,
   planDeleteBranch,
   planRemove,
   shouldDeleteBranch,
-  shouldDeleteBranchV2,
   shouldReclaim,
   slug,
   WORKTREE_DIR,
@@ -193,88 +191,28 @@ describe("回收判据（ADR 0002：宁可留垃圾也不删用户东西）", ()
   });
 });
 
-describe("分支清理（M4 §5）", () => {
-  const merged = ["main", "dsh/payments-1", "dsh/payments-2"];
-
-  it("已合并 + 是我们建的 + 非当前分支 + 无未推送 → 允许删", () => {
-    assert.deepEqual(
-      shouldDeleteBranch({
-        branch: "dsh/payments-1",
-        mergedBranches: merged,
-        currentBranch: "main",
-      }),
-      { ok: true, reason: "" },
-    );
-  });
-
-  it("未合并 → 保留（宁可留垃圾也不丢提交）", () => {
-    assert.equal(
-      shouldDeleteBranch({
-        branch: "dsh/payments-9",
-        mergedBranches: merged,
-        currentBranch: "main",
-      }).reason,
-      "not-merged",
-    );
-  });
-
-  it("不是我们的分支 → 永不删", () => {
-    for (const branch of ["main", "feature/x", ""]) {
-      const result = shouldDeleteBranch({ branch, mergedBranches: merged, currentBranch: "main" });
-      assert.equal(result.ok, false);
-      assert.ok(
-        ["branch-not-ours", "no-branch"].includes(result.reason),
-        `${branch} → ${result.reason}`,
-      );
-    }
-  });
-
-  it("当前分支 / 有未推送提交 → 保留", () => {
-    assert.equal(
-      shouldDeleteBranch({
-        branch: "dsh/payments-1",
-        mergedBranches: merged,
-        currentBranch: "dsh/payments-1",
-      }).reason,
-      "current-branch",
-    );
-    assert.equal(
-      shouldDeleteBranch({
-        branch: "dsh/payments-1",
-        mergedBranches: merged,
-        currentBranch: "main",
-        unpushedCommits: 2,
-      }).reason,
-      "unpushed-commits",
-    );
-  });
-
-  it("parseMergedBranches 去掉 * 前缀与空行", () => {
-    assert.deepEqual(parseMergedBranches("* main\n  dsh/p-1\n\n"), ["main", "dsh/p-1"]);
-    assert.deepEqual(parseMergedBranches(""), []);
-  });
-
-  it("删分支用 -d 而不是 -D（不强删）", () => {
+describe("删分支命令（M4 §5）", () => {
+  it("删分支用 -d 而不是 -D（不强删未合并内容）", () => {
     assert.deepEqual(planDeleteBranch("dsh/p-1"), ["branch", "-d", "dsh/p-1"]);
     assert.ok(!planDeleteBranch("dsh/p-1").includes("-D"));
   });
 });
 
-describe("shouldDeleteBranchV2（规格 §7.7.5：不用 --merged 的三条判据）", () => {
+describe("shouldDeleteBranch（规格 §7.7.5：不用 --merged 的三条判据）", () => {
   const ok = { branch: "dsh/p-1", threadBranch: "dsh/p-1", merged: true, unpushedCommits: 0 };
 
   it("三条全满足才删", () => {
-    assert.deepEqual(shouldDeleteBranchV2(ok), { ok: true, reason: "" });
+    assert.deepEqual(shouldDeleteBranch(ok), { ok: true, reason: "" });
   });
 
   it("没合并 → 保留（哪怕看起来干净）", () => {
-    assert.equal(shouldDeleteBranchV2({ ...ok, merged: false }).reason, "not-merged");
+    assert.equal(shouldDeleteBranch({ ...ok, merged: false }).reason, "not-merged");
   });
 
   it("有未推送提交 → 保留", () => {
-    assert.equal(shouldDeleteBranchV2({ ...ok, unpushedCommits: 1 }).reason, "unpushed-commits");
+    assert.equal(shouldDeleteBranch({ ...ok, unpushedCommits: 1 }).reason, "unpushed-commits");
     assert.equal(
-      shouldDeleteBranchV2({ ...ok, unpushedCommits: Number.NaN }).reason,
+      shouldDeleteBranch({ ...ok, unpushedCommits: Number.NaN }).reason,
       "unpushed-commits",
       "读不出计数时必须拒绝，不能当 0",
     );
@@ -282,11 +220,11 @@ describe("shouldDeleteBranchV2（规格 §7.7.5：不用 --merged 的三条判�
 
   it("不是 dsh/ 前缀 / 与线程记录不符 → 保留", () => {
     assert.equal(
-      shouldDeleteBranchV2({ ...ok, branch: "feature/x", threadBranch: "feature/x" }).reason,
+      shouldDeleteBranch({ ...ok, branch: "feature/x", threadBranch: "feature/x" }).reason,
       "branch-not-ours",
     );
     assert.equal(
-      shouldDeleteBranchV2({ ...ok, threadBranch: "dsh/other" }).reason,
+      shouldDeleteBranch({ ...ok, threadBranch: "dsh/other" }).reason,
       "branch-not-recorded",
     );
   });
@@ -294,7 +232,7 @@ describe("shouldDeleteBranchV2（规格 §7.7.5：不用 --merged 的三条判�
   it("两种已知误判场景：都必须保留", () => {
     // 场景 A：分支刚建、内容已进 HEAD（--merged 会说"已合并"）但线程从未合并 → 不能删
     assert.equal(
-      shouldDeleteBranchV2({
+      shouldDeleteBranch({
         branch: "dsh/fresh",
         threadBranch: "dsh/fresh",
         merged: false,
@@ -304,7 +242,7 @@ describe("shouldDeleteBranchV2（规格 §7.7.5：不用 --merged 的三条判�
     );
     // 场景 B：squash 合并（--merged 会说"未合并"）但记录里 mergedAt 存在且无未推送 → 可以删
     assert.equal(
-      shouldDeleteBranchV2({
+      shouldDeleteBranch({
         branch: "dsh/squashed",
         threadBranch: "dsh/squashed",
         merged: true,

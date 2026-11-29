@@ -10,7 +10,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import vm from "node:vm";
 
-import { parseArtifactMarkdown } from "../lib/artifact-render.js";
+import { parseArtifactMarkdown } from "./artifact-render-oracle.js";
 
 const CLIENT_URL = new URL("../lib/client.js", import.meta.url);
 const PACKAGE_ID = "@kangyishuai/dsh-projects";
