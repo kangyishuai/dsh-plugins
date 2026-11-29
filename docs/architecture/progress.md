@@ -6116,3 +6116,54 @@ pnpm verify                                      # 全绿（架构检查 598 文
 
 - **搬「状态 + 规则」时，把「谁能写」也一起搬**：`lastSkip` 的单一写入者原本只是注释约定，
   现在由容器在结构上保证（外部拿不到 setter 以外的路径）。
+
+## 第 147 轮（2026-11-29）
+
+**目标**：N3 第三步（收尾）—— 生成流水线搬进 `card-pipeline.js`。
+
+### 搬的是什么
+
+`generate()`（133 行）：一次补全调用 → 多层重试（推理块预算升级 → 空输出 JSON-only 修复）→
+宽容解析 → **落地校验**（卡片必须讲得到这段对话）→ 返回建议或失败原因。它**不碰 service 的
+任何状态**，只依赖注入的能力：
+
+```js
+createCardGenerator({ llm, diag, warn, setLastError, routeFor, localeName });
+```
+
+- service 的 `generate()` 变成 3 行委托；**service.js 1,544 → 1,311 行（−233）**；
+- 新增 `card-pipeline.js` 172 行；`next-step` 现在有 24 个领域模块。
+
+### N3 三步走完之后的样子
+
+| 步骤      | 内容                            | service.js 行数      |
+| --------- | ------------------------------- | -------------------- |
+| 起点      | —                               | 1,544                |
+| 第 145 轮 | 纯适配 → `session-view.js`      | 约 1,540             |
+| 第 146 轮 | 诊断状态 → `diagnostics.js`     | 约 1,300（含删方法） |
+| 第 147 轮 | 生成流水线 → `card-pipeline.js` | **1,311**            |
+
+> 注：第 146 轮同时删掉了 5 个方法、第 147 轮又搬走 133 行——两轮合计 −233。
+
+### 三个坑（都是「搬 130 行代码」的典型）
+
+1. 第一次提取时把**方法签名行也删了**（`out = lines[1:]` 漏了首行）→ `await` 报
+   「Unexpected reserved word」；
+2. 第二次把**方法内部的第一个 JSDoc** 当成了方法自身的文档删掉，于是 `const llm/route/locale`
+   整段丢失；
+3. 工厂写成 `return async function generate(...)` 后，闭合括号收错一层（多一个 `};`）。
+
+三处都是 `node --check` 立刻发现的——**搬代码时先跑语法检查，再看类型**。
+
+### 守卫
+
+`card-pipeline.js` 的类型面（`deps` 的 6 个字段）由 JSDoc 固定；既有 307 条测试覆盖行为；
+`ARCH016` 再次在登记的当轮抓到新模块。
+
+### 验证
+
+```bash
+node --test packages/next-step/test/*.test.js   # 307 pass
+pnpm typecheck                                   # 0 error
+pnpm verify                                      # 全绿（架构检查 599 文件）
+```
