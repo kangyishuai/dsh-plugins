@@ -25,6 +25,24 @@ const routineEngineSource = readFileSync(join(here, "..", "lib", "routine-engine
 const provisioningSource = readFileSync(join(here, "..", "lib", "thread-provisioning.js"), "utf8");
 // 协调者唤醒（判定链 + 限频留痕）也是独立模块（2026-11-29）。
 const wakeSource = readFileSync(join(here, "..", "lib", "coordinator-wake.js"), "utf8");
+// 删除项目（预览 + 事务化进回收站）也是独立模块（2026-11-29）。
+const deletionSource = readFileSync(join(here, "..", "lib", "project-deletion.js"), "utf8");
+
+/**
+ * 在 project-deletion 里截出某个函数体。
+ * @param {string} name
+ * @returns {string}
+ */
+function deletionRegion(name) {
+  const start = deletionSource.indexOf(`async function ${name}(`);
+  assert.ok(start >= 0, `找不到 project-deletion 函数 ${name}`);
+  const rest = deletionSource.slice(start + 1);
+  const nextCandidates = [
+    rest.indexOf("\n  async function ", 1),
+    rest.indexOf("\n  return {", 1),
+  ].filter((index) => index > 0);
+  return rest.slice(0, nextCandidates.length > 0 ? Math.min(...nextCandidates) : rest.length);
+}
 
 /**
  * 在 coordinator-wake 里截出某个函数体。
@@ -173,8 +191,8 @@ describe("生命周期保护：在跑/等你的线程不许被回收/归档清�
   });
 
   it("deleteProject 是 async、会拒绝在跑的线程，并把 worktree 写进影响面", () => {
-    const del = methodRegion(serviceSource, "deleteProject");
-    assert.match(del, /threadBusy\(/u);
+    const del = deletionRegion("deleteProject");
+    assert.match(del, /isThreadBusy\(/u);
     assert.match(del, /running\/waiting thread/u);
     assert.match(del, /worktrees: preview\.worktrees/u);
   });
@@ -253,10 +271,15 @@ describe("审查 P1 回归防线", () => {
   });
 
   it("AUD-PROJ-02：pause/archive/delete 都会对账宿主定时任务", () => {
-    for (const name of ["pauseProject", "resumeProject", "archiveProject", "deleteProject"]) {
+    for (const name of ["pauseProject", "resumeProject", "archiveProject"]) {
       const region = methodRegion(serviceSource, name);
       assert.match(region, /reconcileSchedules\(/u, `${name} 必须对账宿主定时`);
     }
+    assert.match(
+      deletionRegion("deleteProject"),
+      /reconcileSchedules\(/u,
+      "deleteProject 必须对账宿主定时",
+    );
     // createRoutine / createReminder / updateRoutine 的项目状态闸
     for (const name of ["createRoutine", "updateRoutine"]) {
       const region = routineRegion(name);
@@ -384,9 +407,9 @@ describe("审查 P2（第四批）回归防线", () => {
 
 describe("审查 P2（第五批）：删除项目的事务顺序", () => {
   it("manifest 先写、内容搬完再删记录；失败路径有回滚", () => {
-    const start = serviceSource.indexOf("  async deleteProject(");
-    assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 7000);
+    const start = deletionSource.indexOf("  async function deleteProject(");
+    assert.ok(start >= 0, "deleteProject 现在在 lib/project-deletion.js");
+    const region = deletionSource.slice(start, start + 7000);
     const manifestAt = region.indexOf("manifest(false)");
     const moveAt = region.indexOf("moveInto(preview.contentDir");
     const removeAt = region.indexOf("store.removeProject(id)");
@@ -398,7 +421,7 @@ describe("审查 P2（第五批）：删除项目的事务顺序", () => {
     assert.match(region, /moveInto\(preview\.workspaceDir/u);
     assert.match(region, /renameSync\(`\$\{trashDir\}\/workspace`, preview\.workspaceDir\)/u);
     // 事务里 detachSession 只跑一次（以前复制粘贴成两遍）
-    assert.equal(region.split("this.detachSession(thread.sessionId)").length - 1, 1);
+    assert.equal(region.split("detachSession(thread.sessionId)").length - 1, 1);
   });
 });
 
@@ -533,7 +556,7 @@ describe("第 3 轮复审 P0/P1 守卫", () => {
   });
 
   it("deleteProject 的 manifest 记录 workspaceDir，回滚先搬回再清回收站", () => {
-    const region = methodRegion(serviceSource, "deleteProject");
+    const region = deletionRegion("deleteProject");
     assert.match(region, /workspaceDir: preview\.workspaceDir/u);
     assert.match(region, /rollbackMoves/u);
     assert.match(region, /movedMoves/u);
@@ -541,7 +564,6 @@ describe("第 3 轮复审 P0/P1 守卫", () => {
 
   it("restoreTrash 把 workspace 搬回去（不是只恢复 content）", () => {
     const start = projectTrashSource.indexOf("  function restoreTrash(");
-    assert.ok(start >= 0);
     assert.ok(start >= 0, "restoreTrash 现在在 lib/project-trash.js");
     const region = projectTrashSource.slice(start, start + 4200);
     assert.match(region, /restoreDir\("workspace"/u);
@@ -712,7 +734,7 @@ describe("复审 F1/F2/F3/F4/F5：契约与顺序修正", () => {
   });
 
   it("F2：deleteProject 先校验（preview/busy）再删宿主定时", () => {
-    const region = methodRegion(serviceSource, "deleteProject");
+    const region = deletionRegion("deleteProject");
     const previewAt = region.indexOf("previewDeleteProject(");
     const busyAt = region.indexOf("busy.length > 0");
     const reconcileAt = region.indexOf('reconcileSchedules(id, "delete")');
@@ -728,7 +750,7 @@ describe("复审 F1/F2/F3/F4/F5：契约与顺序修正", () => {
   });
 
   it("F2：preview 影响面带宿主定时计数", () => {
-    const region = methodRegion(serviceSource, "previewDeleteProject");
+    const region = deletionRegion("previewDeleteProject");
     assert.match(region, /collectHostSchedules\(/u);
     assert.match(region, /hostScheduleCount/u);
   });

@@ -9,7 +9,6 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -76,7 +75,7 @@ import {
   sortRows,
   todoSummary,
 } from "./overview.js";
-import { projectCwd, projectsRoot, projectWorkspaceDir } from "./paths.js";
+import { projectCwd, projectsRoot } from "./paths.js";
 import {
   INHERIT_PRESET,
   inheritOption,
@@ -88,6 +87,7 @@ import { createPrFlow } from "./pr-flow.js";
 import { nextPollDelay, realtimeCiSpec } from "./pr-poll.js";
 import { createPrPollRunner } from "./pr-poll-runner.js";
 import { createPresetApplication } from "./preset-application.js";
+import { createProjectDeletion } from "./project-deletion.js";
 import { INSTRUCTION_CHAR_LIMIT, listMemoryFiles, readProjectFiles } from "./project-files.js";
 import { createProjectTrash } from "./project-trash.js";
 import { createReminderTimers } from "./reminder-timers.js";
@@ -107,7 +107,7 @@ import {
 import { createRoutineEngine } from "./routine-engine.js";
 import { decideRoute } from "./routing.js";
 import { deriveSubtitle, deriveToolState } from "./row-subtitle.js";
-import { checkProjectAcceptsAutomation, collectHostSchedules } from "./schedules.js";
+import { checkProjectAcceptsAutomation } from "./schedules.js";
 import { sessionForProjectDir } from "./session-scope.js";
 import { APPROVAL_CLAIM_TTL_MS, localDateKey, ProjectStore } from "./store.js";
 import {
@@ -119,7 +119,7 @@ import {
 import { reclaimThreadWorktree, reconcileWorktrees } from "./thread.js";
 import { createThreadProvisioning } from "./thread-provisioning.js";
 import { REQUESTABLE_ACTIONS } from "./tools.js";
-import { impactOf, TRASH_DIR, trashDirFor } from "./trash.js";
+import { TRASH_DIR } from "./trash.js";
 import { createInjectionGuard } from "./wake.js";
 import {
   createPrCore,
@@ -193,25 +193,6 @@ function extractText(message) {
     if (block && block.type === "text" && typeof block.text === "string") parts.push(block.text);
   }
   return parts.join("\n").trim();
-}
-
-/**
- * 递归统计目录体积（只用于影响面展示，不追求精确到字节）。
- * @param {string} dir
- * @returns {number}
- */
-function dirSize(dir) {
-  let total = 0;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = `${dir}/${entry.name}`;
-    try {
-      if (entry.isDirectory()) total += dirSize(path);
-      else if (entry.isFile()) total += statSync(path).size;
-    } catch {
-      /* 读不到就跳过，不因为统计失败阻断删除 */
-    }
-  }
-  return total;
 }
 
 /**
@@ -300,6 +281,17 @@ export class ProjectsService extends TypertRemoteService {
       getStore: () => this.requireStore(),
       dataRoot: this.dataRoot,
       sizeOf: (target) => this.sizeOf(target),
+    });
+
+    // 删除项目（预览影响面 + 事务化进回收站，见 lib/project-deletion.js）。
+    this.projectDeletion = createProjectDeletion({
+      getStore: () => this.requireStore(),
+      dataRoot: this.dataRoot,
+      liveSessionFacts: (force, sessionIds) => this.liveSessionFacts(force, sessionIds),
+      isThreadBusy: (thread, states, sessionId) => this.threadBusy(thread, states, sessionId),
+      reconcileSchedules: (/** @type {string} */ projectId, /** @type {string} */ action) =>
+        this.reconcileSchedules(projectId, action),
+      detachSession: (sessionId) => this.detachSession(sessionId),
     });
 
     // 库视图（文件面 / 产物面 / 记忆面）是纯读模型，含取数预算；实现在 lib/library-view.js。
@@ -1964,7 +1956,7 @@ export class ProjectsService extends TypertRemoteService {
     return this.routines.routineHistory(projectId, routineId);
   }
 
-  /** @param {string} projectId @param {"pause"|"resume"|"archive"|"delete"} action */
+  /** @param {string} projectId @param {any} action */
   async reconcileSchedules(projectId, action) {
     return this.routines.reconcileSchedules(projectId, action);
   }
@@ -2108,6 +2100,22 @@ export class ProjectsService extends TypertRemoteService {
    */
   purgeTrash(options) {
     return this.projectTrash.purgeTrash(options);
+  }
+
+  /**
+   * 删除项目的影响面预览（dry-run）。
+   * @param {any} id
+   */
+  async previewDeleteProject(id) {
+    return this.projectDeletion.previewDeleteProject(id);
+  }
+
+  /**
+   * 删除项目：事务化移入回收站（可还原）。
+   * @param {any} id
+   */
+  async deleteProject(id) {
+    return this.projectDeletion.deleteProject(id);
   }
 
   /**
@@ -2321,234 +2329,6 @@ export class ProjectsService extends TypertRemoteService {
     });
     store.save();
     return { ...project, cleanup: null, schedules };
-  }
-
-  /**
-   * dry-run：删除这个项目会影响什么（数量/体积/是否在跑/能否恢复）。
-   * @param {string} id
-   */
-  async previewDeleteProject(id) {
-    const store = this.requireStore();
-    const project = store.getProject(id);
-    if (!project) throw new Error(`projects: unknown project ${id}`);
-    const threads = store.listThreads(id);
-    const contentDir = `${this.dataRoot}/${id}`;
-    let contentBytes = 0;
-    let hasContentDir = false;
-    try {
-      if (existsSync(contentDir)) {
-        hasContentDir = true;
-        contentBytes = dirSize(contentDir);
-      }
-    } catch {
-      hasContentDir = false;
-    }
-    // 无目录项目的会话 cwd 在 dataRoot/workspaces/<id>：也是插件资产，随删除一起进回收站
-    // AUD-PROJ-01：路径只有一个出口（`projectWorkspaceDir`），删/恢复/新建不会各写一份。
-    const workspaceDir = projectWorkspaceDir(this.dataRoot, id);
-    let hasWorkspaceDir = false;
-    try {
-      hasWorkspaceDir = existsSync(workspaceDir);
-    } catch {
-      hasWorkspaceDir = false;
-    }
-    // worktree 不会随删除消失：把它们列进影响面，别让用户以为点了删除就清空了磁盘
-    const worktrees = threads
-      .filter((/** @type {any} */ thread) => String(thread?.worktree ?? "") !== "")
-      .map((/** @type {any} */ thread) => ({
-        sessionId: String(thread.sessionId ?? ""),
-        branch: String(thread.branch ?? ""),
-        worktree: String(thread.worktree),
-      }));
-    // 与 deleteProject 同源的 live busy：预览说「0 个在跑」、点删除却被拒，是复审实测的 P2。
-    const live = await this.liveSessionFacts(
-      false,
-      threads.map((/** @type {any} */ thread) => String(thread.sessionId ?? "")).filter(Boolean),
-    );
-    const liveBusy = threads.filter((/** @type {any} */ thread) =>
-      this.threadBusy(thread, live.states, String(thread?.sessionId ?? "")),
-    ).length;
-    // 复审 F2：影响面要写出「会删几条宿主定时任务」（删除它们不可从回收站恢复）。
-    // 计数只读项目记录（`collectHostSchedules` 是纯函数），不碰宿主、不产生副作用。
-    const hostSchedules = collectHostSchedules(project);
-    const impact = impactOf({
-      threads,
-      contentBytes,
-      hasContentDir,
-      name: project.name,
-      worktrees,
-      hostScheduleCount: hostSchedules.length,
-    });
-    impact.liveThreadCount = liveBusy;
-    if (liveBusy > 0) {
-      impact.summary += ` · ${liveBusy} 个在跑/等你（删除会被拒绝）`;
-    }
-    if (hasWorkspaceDir) {
-      impact.summary += " · 插件工作区（无目录线程的 cwd）会一起移入回收站";
-    }
-    return {
-      projectId: id,
-      name: project.name,
-      impact,
-      worktrees,
-      threads: threads.map((/** @type {any} */ thread) => ({
-        sessionId: thread.sessionId,
-        state: thread.state,
-      })),
-      contentDir,
-      workspaceDir,
-      hasWorkspaceDir,
-      hostSchedules: hostSchedules.map((entry) => ({
-        scheduleId: entry.scheduleId,
-        kind: entry.kind,
-        id: entry.id,
-      })),
-    };
-  }
-
-  /**
-   * 删除项目：记录与内容文件移入回收站（会话日志不动），写审计。
-   * 调用方应先跑 previewDeleteProject 把影响面展示给用户。
-   * @param {string} id
-   */
-  async deleteProject(id) {
-    const store = this.requireStore();
-    // 顺序（复审 F2）：**先做所有可能失败的校验**（preview/busy），再动宿主定时。
-    // 以前先删宿主条目：删除被 busy/preview 拒绝时项目还在，但 routines/提醒的宿主条目
-    // 已经被静默删掉且没有任何地方可恢复。
-    const preview = await this.previewDeleteProject(id);
-    // 在跑的线程：删掉记录后 agent 的结果无法回写，用户会以为任务还在跑（审查实测）
-    const previewThreads = store.listThreads(id);
-    const live = await this.liveSessionFacts(
-      false,
-      previewThreads
-        .map((/** @type {any} */ thread) => String(thread.sessionId ?? ""))
-        .filter(Boolean),
-    );
-    const busy = previewThreads.filter((/** @type {any} */ thread) =>
-      this.threadBusy(thread, live.states, String(thread?.sessionId ?? "")),
-    );
-    if (busy.length > 0) {
-      throw new Error(
-        `projects: project has ${busy.length} running/waiting thread(s); stop them before deleting`,
-      );
-    }
-    // 校验都过了才开始动宿主定时：删不掉就**拒绝删除**——记录没了以后就没有入口再去停
-    // 那批还在到点投递（= 花 token）的条目。宿主根本没有 schedule 服务时不存在投递机制，
-    // 按「无可停」处理并写审计，不让项目卡成不可删（复审 F6a/F7）。
-    const schedules = await this.reconcileSchedules(id, "delete");
-    if (schedules.failures.length > 0) {
-      throw new Error(
-        `projects: ${schedules.failures.length} host scheduled task(s) could not be removed (open the host's Automation tasks page to stop them), then retry deleting this project`,
-      );
-    }
-    if ((schedules.unavailable ?? 0) > 0) {
-      store.appendAudit({
-        action: "project/schedules-unavailable",
-        projectId: id,
-        entries: Number(schedules.unavailable),
-      });
-      store.save();
-    }
-    const trashDir = trashDirFor({ dataRoot: this.dataRoot, projectId: id });
-    const projectRecord = store.getProject(id);
-    const threadRecords = store.listThreads(id);
-    mkdirSync(trashDir, { recursive: true, mode: 0o700 });
-    // 事务顺序（审查指出：以前先 removeProject 再搬内容，搬失败就"记录没了、内容还在"）：
-    // ① 先写 manifest（moved:false，崩溃也能从回收站看懂）→ ② 搬内容 → ③ 改 manifest → ④ 删记录。
-    const manifest = (/** @type {boolean} */ moved) =>
-      `${JSON.stringify(
-        {
-          format: 1,
-          deletedAt: new Date().toISOString(),
-          project: projectRecord,
-          threads: threadRecords,
-          worktrees: preview.worktrees,
-          contentDir: preview.contentDir,
-          workspaceDir: preview.workspaceDir ?? null,
-          // AUD-PROJ-10：removeProject 会把 token 用量桶一起清掉；写进 manifest 才能在
-          // restore 时放回去（桶里是「已删项目的花费」，删了就不该假装从没花过）。
-          usage: store.state?.usage?.[id] ?? null,
-          moved,
-          summary: preview.impact.summary,
-        },
-        null,
-        2,
-      )}\n`;
-    writeFileSync(`${trashDir}/manifest.json`, manifest(false), { mode: 0o600 });
-    const hasContent = preview.impact.hasContentDir && existsSync(preview.contentDir);
-    const hasWorkspace = preview.hasWorkspaceDir === true;
-    /** @type {Array<{ from: string, to: string }>} */
-    const movedMoves = [];
-    const rollbackMoves = () => {
-      // 只把**本次已搬进回收站**的目录搬回原位，再删回收站里的 manifest/空目录。
-      // 以前 catch 里直接 rmSync(trashDir)，会把已经搬成功的 content 一起删掉（复审 P1）。
-      for (const move of movedMoves.reverse()) {
-        try {
-          if (existsSync(move.to)) renameSync(move.to, move.from);
-        } catch {
-          /* 单项回滚失败时保留在回收站，至少没删 */
-        }
-      }
-      try {
-        rmSync(trashDir, { recursive: true, force: true });
-      } catch {
-        /* ignore */
-      }
-    };
-    const moveInto = (
-      /** @type {string} */ from,
-      /** @type {string} */ to,
-      /** @type {string} */ label,
-    ) => {
-      if (!existsSync(from)) return false;
-      try {
-        renameSync(from, to);
-        movedMoves.push({ from, to });
-        return true;
-      } catch (error) {
-        rollbackMoves();
-        throw new Error(
-          `projects: ${label} move failed (${String(/** @type {any} */ (error)?.message ?? error)})`,
-        );
-      }
-    };
-    const movedContent = hasContent
-      ? moveInto(preview.contentDir, `${trashDir}/content`, "content")
-      : false;
-    const movedWorkspace = hasWorkspace
-      ? moveInto(preview.workspaceDir, `${trashDir}/workspace`, "workspace")
-      : false;
-    writeFileSync(`${trashDir}/manifest.json`, manifest(true), { mode: 0o600 });
-    /** @type {any} */
-    let removed;
-    try {
-      removed = store.removeProject(id);
-    } catch (error) {
-      // 删记录失败：把内容搬回去、删掉回收站残留，保持"项目还在、内容也在"
-      try {
-        if (movedContent && existsSync(`${trashDir}/content`)) {
-          renameSync(`${trashDir}/content`, preview.contentDir);
-        }
-        if (movedWorkspace && existsSync(`${trashDir}/workspace`)) {
-          renameSync(`${trashDir}/workspace`, preview.workspaceDir);
-        }
-        rmSync(trashDir, { recursive: true, force: true });
-      } catch {
-        /* 回滚失败时保留回收站目录，至少内容没丢 */
-      }
-      throw error;
-    }
-    for (const thread of removed.threads) this.detachSession(thread.sessionId);
-    store.appendAudit({
-      action: "project/deleted",
-      projectId: id,
-      reason: "trash",
-      trashDir,
-      schedulesRemoved: schedules.handled.length,
-    });
-    store.save();
-    return { deleted: true, trashDir, summary: preview.impact.summary, schedules };
   }
 
   /**
