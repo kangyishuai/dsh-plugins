@@ -6825,3 +6825,38 @@ node --test packages/advisor/test/*.test.js   # 262 pass
 pnpm typecheck                                 # 0 error
 pnpm verify                                    # 全绿（架构检查 616 文件）
 ```
+
+## 第 165 轮（2026-11-30）
+
+**目标**：`session-rewind/lib/service.js`（1,070 行）按 ADR 0028 拆。
+
+### 搬的是 `/rewind` 命令处理（52 行），但**没有新建模块**
+
+解析、`both` 模式的预览/确认/冲突文案、回执格式化**已经在 `lib/command.js` 里**了；只剩
+`handleRewindCommand` 这个「分支决策」还长在 service 上。把它塞进一个新文件是**多造一层**——
+正确的归属就是 `command.js`：解析 + 分支 + 文案是同一件事的四个面，分开后改一条命令语义要在两个
+文件间来回对。
+
+- `command.js` 新增 `createRewindCommandHandler({ preview, executeRewind })`（136 → 201 行）；
+- service 的 `handleRewindCommand()` 变 3 行委托：**1,070 → 1,021 行**；
+- service 里对 `parseRewindCommand` / `formatBoth*` / `formatRewindReceipt` 的 5 个 import 全部删掉
+  （现在只有 handler 用它们）。
+
+### 踩的坑
+
+注入块第一次被插到了**构造函数之外**（`node --check` 立刻报 `Unexpected token '.'`）——按锚点插入时
+必须确认锚点在正确的块内；这轮的锚点 `void this.startupMaintenance();` 在构造函数里，
+而我先把块插到了它的**兜底方法之后**。教训：插入后用 `node --check` + `pnpm typecheck` 双确认。
+
+### 验证
+
+```bash
+node --test packages/session-rewind/test/*.test.js   # 333 pass
+pnpm typecheck                                        # 0 error
+pnpm verify                                           # 全绿（架构检查 616 文件）
+```
+
+### 学到的 / 坑
+
+- **拆出来的东西未必该有新文件**：先问「它的同族逻辑现在住在哪」。`advisor` 的命令处理单独成文件
+  （因为它的同族是 RPC 与装配），`session-rewind` 的命令处理则应当回到 `command.js`。

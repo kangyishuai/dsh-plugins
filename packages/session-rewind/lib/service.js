@@ -13,14 +13,7 @@ import { deriveEventMessage, isAppendSurfaceEvent } from "@deepseek-ai/dsh-sessi
 import { estimateMessage } from "@deepseek-ai/dsh-token-meter/estimate";
 import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import { settleAgent } from "./agent-settle.js";
-import {
-  bothModeBlockedReason,
-  formatBothConflicts,
-  formatBothPreview,
-  formatBothUnavailable,
-  formatRewindReceipt,
-  parseRewindCommand,
-} from "./command.js";
+import { createRewindCommandHandler } from "./command.js";
 import { installFileTracking } from "./file-tracking.js";
 import { createFileStore } from "./files.js";
 import { collectGhost } from "./ghost.js";
@@ -172,6 +165,12 @@ export class SessionRewindService extends TypertRemoteService {
         },
       });
     }
+
+    // `/rewind` 命令处理（解析/分支/文案）在 command.js，这里注入它需要的两个动作。
+    this.rewindCommandHandler = createRewindCommandHandler({
+      preview: (/** @type {any} */ input) => this.preview(input),
+      executeRewind: (/** @type {any} */ input) => this.executeRewind(input),
+    });
     // 启动维护：清一次已删除会话的残留数据 + 清无引用内容（失败只告警，不阻塞插件）。
     void this.startupMaintenance();
   }
@@ -411,60 +410,12 @@ export class SessionRewindService extends TypertRemoteService {
   /**
    * `/rewind @<seq> [chat|both] [confirm]` 命令入口（AUD-REW-09）。
    *
-   * `both` 会写工作区文件：先 preview 回执影响面，必须显式带 `confirm` 才执行；运行中的会话
-   * 一律拒绝（命令没有确认框来解释「会先停止回合」）。`chat` 行为不变。
+   * 解析 / 分支 / 文案都在 `command.js`（`createRewindCommandHandler`），这里只注入两个动作。
    * @param {any} invocation CommandInvocation
    * @returns {Promise<any>}
    */
   async handleRewindCommand(invocation) {
-    const parsed = parseRewindCommand(invocation?.rawInput);
-    if (parsed.ok !== true) return { kind: "error", text: parsed.text };
-    const session = invocation?.agent?.session;
-    if (session === undefined) return { kind: "error", text: "No active session." };
-    const sessionId = session.id;
-    if (parsed.mode === "both") {
-      const status = invocation?.agent?.status;
-      if (typeof status === "string" && status !== "idle") {
-        return {
-          kind: "error",
-          text: "The session is running. Stop the current turn first (Esc), or pick the message in the UI: the dialog stops the turn for you and shows the full impact before writing.",
-        };
-      }
-      if (parsed.confirmed !== true) {
-        let preview;
-        try {
-          preview = await this.preview({ sessionId, targetSeq: parsed.targetSeq });
-        } catch (error) {
-          return {
-            kind: "error",
-            text: error instanceof Error ? error.message : String(error),
-          };
-        }
-        if (Array.isArray(preview?.files?.conflicts) && preview.files.conflicts.length > 0) {
-          return { kind: "error", text: formatBothConflicts(preview) };
-        }
-        const blocked = bothModeBlockedReason(preview);
-        if (blocked !== null) {
-          return { kind: "error", text: formatBothUnavailable(blocked) };
-        }
-        return { kind: "success", text: formatBothPreview(preview, parsed.targetSeq) };
-      }
-    }
-    try {
-      const result = await this.executeRewind({
-        sessionId,
-        targetSeq: parsed.targetSeq,
-        mode: parsed.mode,
-        requestedBy: parsed.mode === "both" ? "command-confirm" : "command",
-      });
-      return {
-        kind: "success",
-        text: formatRewindReceipt(result, parsed.mode),
-        sourceEventSeq: result.markerSeq,
-      };
-    } catch (error) {
-      return { kind: "error", text: error instanceof Error ? error.message : String(error) };
-    }
+    return this.rewindCommandHandler(invocation);
   }
 
   /** @returns {any} */

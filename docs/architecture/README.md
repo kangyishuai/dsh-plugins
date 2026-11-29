@@ -67,13 +67,13 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 - **包之间零依赖**：包与包不许互相 import，也不许第三方运行时依赖（`ARCH001`/`ARCH002`）。
   这条不是洁癖：插件从 profile 里单独加载，跨包引用会让「只装一个插件」直接坏掉。
 
-## 2.1 各包的分层模块清单（2026-11-30 第 164 轮校准）
+## 2.1 各包的分层模块清单（2026-11-30 第 165 轮校准）
 
 这一节是给并行 agent 的「新增功能该放哪」速查表：**先找领域模块，找不到再考虑新建**。
 行数是本轮的实测值（会漂移，以代码为准）；`service.js` 只做 Remote 转发与跨领域编排；
 `client.js` 是宿主要求的单文件 classic script（不可拆）。由 ARCH016 保证每个模块都被列出。
 
-### advisor（27 个领域模块 / 5881 行）
+### advisor（27 个领域模块 / 5871 行）
 
 | 147 | `command-handler.js` | **`/advisor` 命令处理**：子命令解析 → 改设置 / 跑顾问 / 出报告 / 体检 → 拼回执（依赖显式注入） |
 `service.js` · `run-advisor.js` · `decisions.js` · `settings.js` · `ledger.js` · `prompt.js` · `call.js` · `transcript.js` · `guard.js` · `catalog.js` · `tool-schema.js` · `redact.js` · `anchors.js` · `command-text.js` · `route.js` · `budget.js` · `messages.js` · `verifier.js` · `adoption.js` · `deadline.js` · `money.js` · `twopass.js` · `tool-result.js` · `day.js` · `trace.js` · `abort-reason.js`
@@ -224,32 +224,32 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 63   | `receipts.js`        | 删除回执：每次破坏性操作落一份 JSON，供界面展示与事后核对                                     |
 | 62   | `batch.js`           | 批量动作的共享编排：条目解析与上限、逐条执行、结果汇总                                        |
 
-### session-rewind（23 个领域模块 / 7403 行）
+### session-rewind（23 个领域模块 / 7419 行）
 
-| 行数 | 模块                | 职责                                                                                            |
-| ---- | ------------------- | ----------------------------------------------------------------------------------------------- |
-| 1066 | `service.js`        | Typert Remote 包装层：服务名 sessionRewind                                                      |
-| 741  | `file-tracking.js`  | 文件追踪层：把宿主的工具执行事件接到 files.js 的存储上                                          |
-| 615  | `store-io.js`       | 文件引擎的**存储层**：布局（哪个目录放什么）、原子写、blob、entries、审计文件                   |
-| 50   | `workspace-path.js` | 工作区路径原语（`safeRelativePath` / `isInside`）：拒绝越界路径的唯一实现                       |
-| 434  | `plan.js`           | 纯函数层：不 import 任何 @deepseek-ai/*，可以脱离宿主单测                                       |
-| 429  | `restore-plan.js`   | 回溯**计划**层：把 entries + 现场状态算成「要恢复/要移走/要跳过/有冲突」的清单                  |
-| 410  | `capture.js`        | **捕获**层：把一次工具写入翻译成可回溯的 entry（读现状、判跳过、落 blob、写 entries）           |
-| 409  | `gc.js`             | **容量治理**（GC / prune）：把磁盘占用收在软上限内，且**绝不无副本删除数据**                    |
-| 380  | `orphans.js`        | 孤儿数据清理：会话被删除后，`<DSH_HOME>/session-rewind/` 里可能还留着它的                       |
-| 356  | `files.js`          | 文件还原引擎（host 侧、可注入、无宿主依赖）                                                     |
-| 354  | `apply.js`          | **应用**层：按计划把文件写回 / 移入回收站，失败就回滚，并把收尾写进审计                         |
-| 335  | `rescue.js`         | **救援点**层：回溯前先给受影响文件留一份「反悔药」，以及从救援点恢复回去                        |
-| 311  | `operations.js`     | 执行层：把一次 Remote 请求拆成「解析会话 → 校验 → 规划 → 追加 marker」的同步逻辑                |
-| 255  | `tool.js`           | 只读 agent 工具 `session_rewind_candidates`：让模型自己看清「能退回到哪几步、退回去会丢什么」   |
-| 245  | `trash.js`          | **回收站**：回溯时被移走的文件暂存在这里，可以逐个恢复，也可以彻底清理                          |
-| 244  | `rewind-flow.js`    | 一次回溯的编排状态机（可注入、可单测，AUD-REW-10）                                              |
-| 186  | `health.js`         | 诊断（doctor）检查项构造：把宿主/文件引擎的事实拼成 checks，**不 import 任何 @deepseek-ai/***， |
-| 137  | `command.js`        | `/rewind @<seq> [chat                                                                           | both] [confirm]` 的解析与回执（纯函数、可单测，AUD-REW-09） |
-| 109  | `agent-settle.js`   | 回溯前把运行中的回合停下来：取消（保留 inbox）→ 等 idle → 丢弃尚未投递的 steering               |
-| 91   | `ghost.js`          | 幽灵历史：把每次回溯遮蔽掉的消息还原成可读列表（只读，不改任何状态）                            |
-| 73   | `audit.js`          | 审计日志（`audit.jsonl`，append-only）：谁在什么时候做了什么、失败了什么原因                    |
-| 72   | `state-changes.js`  | 「被撤回区间里改过哪些会话状态」的提示                                                          |
+| 行数 | 模块                | 职责                                                                                                                               |
+| ---- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 1066 | `service.js`        | Typert Remote 包装层：服务名 sessionRewind                                                                                         |
+| 741  | `file-tracking.js`  | 文件追踪层：把宿主的工具执行事件接到 files.js 的存储上                                                                             |
+| 615  | `store-io.js`       | 文件引擎的**存储层**：布局（哪个目录放什么）、原子写、blob、entries、审计文件                                                      |
+| 50   | `workspace-path.js` | 工作区路径原语（`safeRelativePath` / `isInside`）：拒绝越界路径的唯一实现                                                          |
+| 434  | `plan.js`           | 纯函数层：不 import 任何 @deepseek-ai/*，可以脱离宿主单测                                                                          |
+| 429  | `restore-plan.js`   | 回溯**计划**层：把 entries + 现场状态算成「要恢复/要移走/要跳过/有冲突」的清单                                                     |
+| 410  | `capture.js`        | **捕获**层：把一次工具写入翻译成可回溯的 entry（读现状、判跳过、落 blob、写 entries）                                              |
+| 409  | `gc.js`             | **容量治理**（GC / prune）：把磁盘占用收在软上限内，且**绝不无副本删除数据**                                                       |
+| 380  | `orphans.js`        | 孤儿数据清理：会话被删除后，`<DSH_HOME>/session-rewind/` 里可能还留着它的                                                          |
+| 356  | `files.js`          | 文件还原引擎（host 侧、可注入、无宿主依赖）                                                                                        |
+| 354  | `apply.js`          | **应用**层：按计划把文件写回 / 移入回收站，失败就回滚，并把收尾写进审计                                                            |
+| 335  | `rescue.js`         | **救援点**层：回溯前先给受影响文件留一份「反悔药」，以及从救援点恢复回去                                                           |
+| 311  | `operations.js`     | 执行层：把一次 Remote 请求拆成「解析会话 → 校验 → 规划 → 追加 marker」的同步逻辑                                                   |
+| 255  | `tool.js`           | 只读 agent 工具 `session_rewind_candidates`：让模型自己看清「能退回到哪几步、退回去会丢什么」                                      |
+| 245  | `trash.js`          | **回收站**：回溯时被移走的文件暂存在这里，可以逐个恢复，也可以彻底清理                                                             |
+| 244  | `rewind-flow.js`    | 一次回溯的编排状态机（可注入、可单测，AUD-REW-10）                                                                                 |
+| 186  | `health.js`         | 诊断（doctor）检查项构造：把宿主/文件引擎的事实拼成 checks，**不 import 任何 @deepseek-ai/***，                                    |
+| 202  | `command.js`        | `/rewind` 命令：解析、`both` 模式的预览/确认/冲突文案、回执格式化，以及 `createRewindCommandHandler`（注入 preview/executeRewind） |
+| 109  | `agent-settle.js`   | 回溯前把运行中的回合停下来：取消（保留 inbox）→ 等 idle → 丢弃尚未投递的 steering                                                  |
+| 91   | `ghost.js`          | 幽灵历史：把每次回溯遮蔽掉的消息还原成可读列表（只读，不改任何状态）                                                               |
+| 73   | `audit.js`          | 审计日志（`audit.jsonl`，append-only）：谁在什么时候做了什么、失败了什么原因                                                       |
+| 72   | `state-changes.js`  | 「被撤回区间里改过哪些会话状态」的提示                                                                                             |
 
 ## 3. 机器可执行的架构规则
 

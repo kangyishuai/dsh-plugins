@@ -134,3 +134,68 @@ export function formatRewindReceipt(result, mode) {
   if (result.cancelledTurn === true) text += " The running turn was stopped first.";
   return `${text}.`;
 }
+
+/**
+ * 构造 `/rewind` 命令处理函数（AUD-REW-09）。
+ *
+ * 为什么在这里而不是 service 里：解析、文案格式化、**分支决策**本来就是同一件事的四个面——
+ * 三者分居两处时，改一条命令语义要在两个文件间来回对。依赖只有两个动作（`preview` /
+ * `executeRewind`），显式注入。
+ *
+ * 规则（与 UI 一致）：`both` 会写工作区文件，先给 preview 回执，必须显式 `confirm`；
+ * 运行中的会话一律拒绝（命令行没有确认框来解释「会先停止回合」）。
+ * @param {{
+ *   preview: (input: { sessionId: string, targetSeq: number }) => Promise<any>,
+ *   executeRewind: (input: { sessionId: string, targetSeq: number, mode: "chat" | "both", requestedBy: string }) => Promise<any>,
+ * }} deps
+ * @returns {(invocation: any) => Promise<{ kind: "success" | "error", text: string, sourceEventSeq?: number }>}
+ */
+export function createRewindCommandHandler(deps) {
+  return async function handleRewindCommand(invocation) {
+    const parsed = parseRewindCommand(invocation?.rawInput);
+    if (parsed.ok !== true) return { kind: "error", text: parsed.text };
+    const session = invocation?.agent?.session;
+    if (session === undefined) return { kind: "error", text: "No active session." };
+    const sessionId = session.id;
+    if (parsed.mode === "both") {
+      const status = invocation?.agent?.status;
+      if (typeof status === "string" && status !== "idle") {
+        return {
+          kind: "error",
+          text: "The session is running. Stop the current turn first (Esc), or pick the message in the UI: the dialog stops the turn for you and shows the full impact before writing.",
+        };
+      }
+      if (parsed.confirmed !== true) {
+        let preview;
+        try {
+          preview = await deps.preview({ sessionId, targetSeq: parsed.targetSeq });
+        } catch (error) {
+          return { kind: "error", text: error instanceof Error ? error.message : String(error) };
+        }
+        if (Array.isArray(preview?.files?.conflicts) && preview.files.conflicts.length > 0) {
+          return { kind: "error", text: formatBothConflicts(preview) };
+        }
+        const blocked = bothModeBlockedReason(preview);
+        if (blocked !== null) {
+          return { kind: "error", text: formatBothUnavailable(blocked) };
+        }
+        return { kind: "success", text: formatBothPreview(preview, parsed.targetSeq) };
+      }
+    }
+    try {
+      const result = await deps.executeRewind({
+        sessionId,
+        targetSeq: parsed.targetSeq,
+        mode: parsed.mode,
+        requestedBy: parsed.mode === "both" ? "command-confirm" : "command",
+      });
+      return {
+        kind: "success",
+        text: formatRewindReceipt(result, parsed.mode),
+        sourceEventSeq: result.markerSeq,
+      };
+    } catch (error) {
+      return { kind: "error", text: error instanceof Error ? error.message : String(error) };
+    }
+  };
+}
