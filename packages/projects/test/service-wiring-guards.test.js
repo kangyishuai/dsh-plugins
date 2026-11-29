@@ -19,6 +19,26 @@ const branchCleanupSource = readFileSync(join(here, "..", "lib", "branch-cleanup
 const projectTrashSource = readFileSync(join(here, "..", "lib", "project-trash.js"), "utf8");
 // PR 轮询的一次性遍历也已抽成独立模块（2026-11-29）。
 const prPollRunnerSource = readFileSync(join(here, "..", "lib", "pr-poll-runner.js"), "utf8");
+// Routine 引擎（宿主 schedule.* 的唯一入口）也是独立模块（2026-11-29）。
+const routineEngineSource = readFileSync(join(here, "..", "lib", "routine-engine.js"), "utf8");
+
+/**
+ * 在 routine 引擎里截出某个函数体（它们是 `async function name(` 形态）。
+ * @param {string} name
+ * @returns {string}
+ */
+function routineRegion(name) {
+  const asyncAt = routineEngineSource.indexOf(`async function ${name}(`);
+  const start = asyncAt >= 0 ? asyncAt : routineEngineSource.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, `找不到 routine-engine 函数 ${name}`);
+  const rest = routineEngineSource.slice(start + 1);
+  const nextCandidates = [
+    rest.indexOf("\n  async function ", 1),
+    rest.indexOf("\n  function ", 1),
+    rest.indexOf("\n  return {", 1),
+  ].filter((index) => index > 0);
+  return rest.slice(0, nextCandidates.length > 0 ? Math.min(...nextCandidates) : rest.length);
+}
 
 /**
  * 截出某个方法体（从 `async name(` 起，到下一个顶层方法注释/方法定义前）。
@@ -163,10 +183,16 @@ describe("审查 P1 回归防线", () => {
 
   it("AUD-PROJ-01：协调者/定时/提醒的 cwd 都走 projectCwd，不再回落 this.dataRoot", () => {
     // 4 条路径：createCoordinator / updateRoutine / createRoutine / createReminder。
-    for (const name of ["createCoordinator", "updateRoutine", "createRoutine", "createReminder"]) {
+    // 其中 routine 两条在 lib/routine-engine.js（2026-11-29 抽出），其余仍在 service。
+    for (const name of ["createCoordinator", "createReminder"]) {
       const region = methodRegion(serviceSource, name);
       assert.match(region, /projectCwd\(project, this\.dataRoot\)/u, `${name} 的 cwd 必须同源`);
       assert.doesNotMatch(region, /: this\.dataRoot/u, `${name} 不能回落数据根`);
+    }
+    for (const name of ["updateRoutine", "createRoutine"]) {
+      const region = routineRegion(name);
+      assert.match(region, /projectCwd\(project, dataRoot\)/u, `${name} 的 cwd 必须同源`);
+      assert.doesNotMatch(region, /: dataRoot/u, `${name} 不能回落数据根`);
     }
     assert.doesNotMatch(
       serviceSource,
@@ -184,17 +210,22 @@ describe("审查 P1 回归防线", () => {
       assert.match(region, /reconcileSchedules\(/u, `${name} 必须对账宿主定时`);
     }
     // createRoutine / createReminder / updateRoutine 的项目状态闸
-    for (const name of ["createRoutine", "createReminder", "updateRoutine"]) {
-      const region = methodRegion(serviceSource, name);
+    for (const name of ["createRoutine", "updateRoutine"]) {
+      const region = routineRegion(name);
       assert.match(region, /checkProjectAcceptsAutomation\(/u, `${name} 必须检查项目状态`);
     }
+    assert.match(
+      methodRegion(serviceSource, "createReminder"),
+      /checkProjectAcceptsAutomation\(/u,
+      "createReminder 必须检查项目状态",
+    );
   });
 
   it("AUD-PROJ-02 回归修正：暂停/归档项目下建自动档 routine 是「建但按住」，不是硬拒绝", () => {
     // 硬拒绝会让用户在建完之后看不到任何行（web 冒烟 B4：routineRow=null）。
     // 唯一正确的收口是「建完立刻按成 paused」：条目可回读/可停用/可删除，但不会到点投递。
     for (const name of ["createRoutine", "updateRoutine"]) {
-      const region = methodRegion(serviceSource, name);
+      const region = routineRegion(name);
       assert.match(region, /holdSchedulePaused\(/u, `${name} 建完要按住宿主条目`);
       assert.doesNotMatch(
         region,
@@ -203,7 +234,7 @@ describe("审查 P1 回归防线", () => {
       );
     }
     // 按住之后必须回读宿主 status（只看「没抛错」是假成功）
-    const helper = methodRegion(serviceSource, "holdSchedulePaused");
+    const helper = routineRegion("holdSchedulePaused");
     assert.match(helper, /hostActivePatch\("pause"\)/u);
     assert.match(helper, /classifyHostScheduleResult\(/u);
     assert.match(helper, /outcome\.status !== "paused"/u);
@@ -350,7 +381,7 @@ describe("剩余审查项", () => {
   it("routine 更新：按宿主**真实契约**判失败（{code:schedule_not_found|conflict} / 抛错），不写本地", () => {
     // 复审 F1：宿主从不用 {ok:false} 表达失败（失败是抛错或返回 {code}），
     // 以前那两条 `ok === false` 断言保护的是一个永远不成立的分支。
-    const region = methodRegion(serviceSource, "updateRoutine");
+    const region = routineRegion("updateRoutine");
     assert.match(region, /classifyHostScheduleResult\(/u);
     assert.match(region, /create-rejected/u);
     assert.match(region, /schedule-rejected/u);
@@ -621,10 +652,11 @@ describe("复审 F1/F2/F3/F4/F5：契约与顺序修正", () => {
     const schedulesSource = readFileSync(join(here, "..", "lib", "schedules.js"), "utf8");
     assert.doesNotMatch(schedulesSource, /patch:\s*\{\s*status:/u);
     // 唯一的启停写入口是 hostActivePatch（防止再手写一份 patch 字面量）
-    assert.match(serviceSource, /hostActivePatch\(/u);
+    assert.doesNotMatch(routineEngineSource, /patch:\s*\{\s*status:/u);
+    assert.match(routineEngineSource, /hostActivePatch\(/u);
     assert.match(schedulesSource, /hostActivePatch\(/u);
     // 反向契约：宿主不用 {ok:false} 表达失败，改用分类函数
-    const updateRoutine = methodRegion(serviceSource, "updateRoutine");
+    const updateRoutine = routineRegion("updateRoutine");
     assert.match(updateRoutine, /classifyHostScheduleResult\(/u);
     assert.doesNotMatch(updateRoutine, /edited\.ok === false/u);
   });
@@ -705,7 +737,7 @@ describe("复审 nit：可预授权动作清单不能漂移", () => {
 
 describe("第 2 轮复审（N1/N5/N11）：契约与文案", () => {
   it("N1：runRoutineNow 任何宿主 code 都不算成功（含 schedule_execution_pending）", () => {
-    const region = methodRegion(serviceSource, "runRoutineNow");
+    const region = routineRegion("runRoutineNow");
     assert.match(region, /ranOutcome\.code !== ""/u, "任何 code 都不是任务条目");
     assert.match(region, /run-failed/u, "没投递就不能写 run-now 成功历史");
   });
