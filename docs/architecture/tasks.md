@@ -292,4 +292,11 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 - **`projects` 的 `sessionHandles` 淘汰**（第 106 轮）：它存的是**宿主活句柄**，淘汰仍在使用的句柄
   会打断协调者流程，比内存增长严重。需要的是「会话真正结束」的生命周期 seam，宿主目前没有。
 
+- **`session-delete/lib/operations.js`（1,200 行）再拆**（第 162 轮评估）：它是这个包的**组合根**——
+  `capability.js` / `refs.js` / `plan.js` / `trash.js` / `restore.js` / `recovery.js` / `receipts.js` /
+  `batch.js` 等 22 个模块都在这里被装配成一组「破坏性会话操作」，并承载**能力刷新 + 引用适配器原地重建**
+  这条贯穿式不变量（`refreshHost()` 的签名比较与 `refs.length = 0; refs.push(...)` 是它的核心复杂度）。
+  把这层再拆开，等于把「谁在什么时机重建引用」散到多个文件——**复杂度会扩散到所有调用方**，
+  正是 Deletion Test 要拦的情形。它也在 ARCH006 的 2,000 行上限之内。
+
 > 拆壳类任务（N3 / D4 / C4）已于第 142–153 轮完成，判据沉淀在 [ADR 0028](../adr/0028-module-extraction-criteria.md)。
