@@ -380,7 +380,6 @@ function cascadeCheckbox(fiber) {
   return found;
 }
 
-/** @param {any} hooks @param {number} [times] */
 /**
  * 轮询等待某个断言成立（固定 sleep 在 CI 负载下会偶发失败：定时器可能晚到）。
  * @param {() => boolean} predicate
