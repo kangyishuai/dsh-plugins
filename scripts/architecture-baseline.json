@@ -22,10 +22,10 @@
   "oversizeAdjustments": {
     "packages/projects/lib/client.js": [
       {
-        "delta": 40,
+        "delta": 21,
         "at": "2026-11-30",
-        "reason": "B-1b 合并授权 UI：合并按钮改为「点击即授权」（去掉 danger.autoMerge 门控）+ 新增「以后不再询问」按钮与三处状态（mergeQuiet / 文案）",
-        "adr": "docs/architecture/tasks.md §0.1 的 B-1b；审计 audit-2026-11-30"
+        "reason": "B-1b 合并授权 UI（点击即授权 + 「以后不再询问」按钮）的净增量；Stage 1 拆出 client.interaction.js 已抵掉一部分",
+        "adr": "docs/architecture/tasks.md §0.1 的 B-1b / ADR 0030"
       }
     ]
   }

@@ -232,7 +232,8 @@ try {
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(5000);
   const probe = await page.evaluate(() => window.__dshChunkProbe ?? null);
-  console.log("PROBE:" + JSON.stringify(probe));
+  const chunks = await page.evaluate(() => window.__dshClientChunks ?? null);
+  console.log("PROBE:" + JSON.stringify({ probe, chunks }));
 } catch (error) {
   console.log("PROBE:" + JSON.stringify({ error: String((error && error.message) || error) }));
 } finally {
@@ -251,12 +252,20 @@ if (at < 0) {
   process.exit(1);
 }
 const result = JSON.parse(text.slice(at + "PROBE:".length).split("\n")[0]);
-if (result?.loaded !== true) {
+// 两种证据：注入探针的返回值，或 client.js 自己在 `window.__dshClientChunks` 里记的就绪状态
+// （ADR 0030 约定的诊断全局）。任一成立即通过；都没有就是真的没加载。
+const probeOk = result?.probe?.loaded === true;
+const diagnostics = result?.chunks;
+const chunksOk =
+  diagnostics !== null &&
+  typeof diagnostics === "object" &&
+  Object.values(diagnostics).every((value) => value === true);
+if (!probeOk && !chunksOk) {
   console.error(`FAIL ${plugin}: chunk 没有加载成功 → ${JSON.stringify(result)}`);
   process.exit(1);
 }
 console.log(
-  `PASS ${plugin}: ${injected ? "注入的探针 chunk" : `chunk ${chunks.join(", ")}`} 加载成功 → ${result.value}`,
+  `PASS ${plugin}: ${probeOk ? `探针 ${result.probe.value}` : `chunks ${JSON.stringify(diagnostics)}`}`,
 );
 const leftovers = await (async () => {
   try {

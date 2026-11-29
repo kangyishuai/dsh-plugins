@@ -75,6 +75,31 @@ window.__ModuleLoader__.load({
 - **未验证**：Electron 桌面版的「换文件 + 刷新仍跑旧 bundle」（runtime §8.2）对 chunk 缓存的影响——
   拆真实代码前先在桌面版上手工刷新一次确认。
 
+## Stage 1 落地（2026-11-30）
+
+第一个真实拆分：`projects` 的两块「用户交互之后才用到」的代码搬进 `lib/client.interaction.js`：
+
+| 搬走的                | 原来在哪                     | 为什么安全                                                                     |
+| --------------------- | ---------------------------- | ------------------------------------------------------------------------------ |
+| `modalFocusables`     | `client.js` 的弹层焦点陷阱   | 只在该弹层打开（用户点击）时才调用；chunk 未到就不装陷阱（弹层本身照常可用）   |
+| `routineDeleteImpact` | `client.js` 的删除例程确认框 | 只在确认框渲染时调用；`text` 作为参数传入（不搬 locale）；未到则影响面文案留空 |
+
+`client.js` 只留装载与降级守卫（约 23 行），净减 **19 行**（18,620 → 18,601）。
+`ARCH006` 的有效上限按「基线 + 已登记增量」计算：基线 18,580 + 增量 21（B-1b UI 净增量）= 18,601。
+
+验证：`pnpm probe:client-chunk --plugin projects` → `PASS projects: chunks {"interaction":true}`
+（真机装包、真宿主、真页面）。**但 Stage 1 的 UI 只读回归仍需在桌面版上手跑一次**——probe 只证明
+「chunk 到了」，不证明「焦点陷阱与影响面文案真的按原样工作」（那两条由 `client-ui.test.js` 的
+vm 测试覆盖，chunk 也参与该测试：test runtime 现在会真加载同包 chunk）。
+
+### 一条测试基础设施的改动（必要）
+
+`scripts/lib/client-test-runtime.mjs` 与 `client-ui.test.js` 的 loader 现在支持 chunk：
+
+- `require.async` 在测试里返回**同步 thenable**（立刻回调），使 vm 测试看到「chunk 已在首帧前就绪」——
+  与真机一致，避免所有测试都走降级分支；
+- 按 id 记录所有 `__ModuleLoader__.load`（主 client 半 + chunk），测试能取到 chunk 的导出。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；
