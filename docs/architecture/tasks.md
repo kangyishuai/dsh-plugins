@@ -70,12 +70,14 @@
 - 选项 C：阶段性 push + 开一个大 PR（保留单分支开发体验）。
 - **建议 C**：先让 CI 在远端验证一遍（`verify` × 2 个 Node 版本 + 私密检查），再决定是否拆。
 
-**B-5 `artifacts` 审计要不要落盘**
+**B-5 `artifacts` 审计要不要**额外**落盘**
 
-- 现状：`artifacts` 的审计**只进 `ctx.logger`**（ADR 0002 §4 允许）；另外两个包都已落盘（带 2 MB 滚动）。
-- 选项 A：维持 logger。代价 = 进程退出后审计不可追溯（取证能力缺口）。
-- 选项 B：落盘（复用已建立的滚动 + 最小信封模式）。成本 ≈ 40 行 + 3 条测试。
-- **建议 B**：它与「删除/清空回收站」有关（破坏性操作），而破坏性操作的留痕在 ADR 0002 里是硬要求。
+- 现状：`artifacts` 的审计**只进 `ctx.logger`** —— 这正是 [ADR 0002](../adr/0002-destructive-operations.md) §4
+  规定的机制（「写审计日志：通过 `ctx.logger` 记录操作对象、结果和失败原因」），**规范上是达标的**。
+  另外两个包（`session-delete` / `session-rewind`）额外写了 JSONL 文件（带 2 MB 滚动）。
+- 选项 A：维持 logger。代价 = 进程退出后审计不可追溯（取证能力**增强**项，不是合规缺口）。
+- 选项 B：额外落盘（复用已建立的滚动 + 最小信封模式）。成本 ≈ 40 行 + 3 条测试。
+- **建议 B，但属于增强而非修补**：破坏性操作的留痕要求已被 logger 满足；落盘的价值在「宿主日志被轮转/清掉之后仍能取证」。
 
 ## 1. 跨包横切概念（顺序即优先级）
 
@@ -212,6 +214,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | T27 | RPC 契约反方向守卫（第 108 轮）：`scripts/test/client-rpc-declared.test.js` —— 客户端 `call(ctx, "x")` 的每个 x 都必须在 host 半 `declareRemote`（负向验证过）。`artifacts` 走「遍历方法集」声明，给显式 allowlist + 配套断言（改成逐条声明时该断言会红）                                                                                                                                                                                                                 | 已完成                                 |
 | T28 | 数字口径（第 112 轮）：新增 `pnpm report:tests`（只读快照，逐包文件数/用例数）；`docs/testing/index.md §0.0` 明确「文档数字当历史看、现状以 `report:tests` / `verify` 为准」；修正三处最离谱的写死数字。**不给「禁止写死数字」加规则**：历史批次数字本就该反映当时                                                                                                                                                                                                        | 已完成                                 |
 | T29 | 规则表一致性守卫（第 113 轮）：`scripts/test/arch-rules-documented.test.js` —— 检查器报的 ARCH 规则集合必须与 README §3 表格完全一致（双向），且每条规则都在 `check-architecture.test.js` 里出现过（负向验证过）                                                                                                                                                                                                                                                          | 已完成                                 |
+| T30 | ADR 索引与状态守卫（第 114 轮）：`scripts/test/adr-index.test.js` —— 每个 ADR 文件都在索引里有一行、索引没有死条目、每个 ADR 都有合法的「- 状态：」行（负向验证过）。顺带修正 tasks §0.1 里对 ADR 0002 §4 的误述（其规定的机制就是 ctx.logger，故 artifacts 只进 logger 是合规、落盘属增强）                                                                                                                                                                              | 已完成                                 |
 | T25 | 内存侧只增不减（第 103–106 轮）：**已完成 8 张表** —— `advisor.turnOf`（512）、`next-step.impressionsSeen`（4096）、`projects` 的 stats/views/lastMessages/currentTools/pendingArtifactCalls/diffCache（512）。额度来自删除死方法 `threadStats`（31 行，零调用且已非 Remote）——`service.js` 4,623 → **4,617**（基线收紧）。`memory-tracking-bounded.test.js` 要求**淘汰调用点**存在。**剩余**：`sessionHandles`（宿主活句柄，需生命周期 seam 而非淘汰，PENDING 里附原因） | 已完成（1 张按设计保留）               |
 | T24 | 只增不减资源的边界（第 102 轮）：`casefile` 的 `builder-sessions.jsonl` 改为**去重 + 256 KiB 上限压缩**（保留最新 5000 条唯一 id），`log-writers-bounded.test.js` 增加「按性质」的第三条用例盯住这类文件                                                                                                                                                                                                                                                                  | 已完成                                 |
 | T23 | 日志上限的机器守卫（第 101 轮）：`scripts/test/log-writers-bounded.test.js` —— 「模块名像日志 + 源码真的写盘」就必须有 `*MAX_BYTES*` 与滚动；另有一条用例盯住纯函数模块（一旦开始写盘就得补上限）。当前 5 个落盘模块全部达标（负向验证过）                                                                                                                                                                                                                                | 已完成                                 |

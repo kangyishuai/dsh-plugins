@@ -4765,3 +4765,48 @@ README §3 表格 16 行、数量一致。**但 ARCH011 那一行排在 ARCH017 
 node --test scripts/test/arch-rules-documented.test.js   # 2 pass（负向验证过）
 pnpm verify                                              # 全绿（架构检查 575 文件）
 ```
+
+## 第 114 轮（2026-11-29）
+
+**目标**：核对 ADR 之间的事实一致性（上一轮核对的是规则表，这一轮核对决策记录）。
+
+### 发现一处**我自己写错的判断**
+
+我在第 109 轮的 `tasks §0.1` 里把 B-5 写成「破坏性操作的留痕在 ADR 0002 里是硬要求，所以
+`artifacts` 应落盘」。回查 [ADR 0002](../adr/0002-destructive-operations.md) 原文：
+
+> 4. **写审计日志**：通过 `ctx.logger` 记录操作对象、结果和失败原因。
+
+—— ADR 0002 §4 规定的机制**就是** `ctx.logger`。所以：
+
+- `artifacts` 只进 logger **是合规的**，不是缺口；
+- `session-delete` / `session-rewind` 额外写 JSONL 属于**增强**（宿主日志被轮转/清掉后仍能取证）；
+- B-5 的正确表述是「要不要做这项**增强**」，而不是「补一个不合规缺口」。
+
+已修正 `tasks §0.1` 的措辞，并在 [ADR 0027](../adr/0027-audit-record-envelope.md) 里加了一节「前置澄清」，
+把这个区分写死在决策记录里（否则下一轮我又会照着误述去「修缺口」）。
+
+### 顺手加了 ADR 索引守卫
+
+`docs/adr/README.md` 是决策清单的唯一入口，但**新增 ADR 时漏登记不会报错**——`check:docs` 只校验
+已有链接是否有效，不校验「有没有漏条目」。
+
+`scripts/test/adr-index.test.js`（2 条）：
+1. 每个 `docs/adr/NNNN-*.md` 都在索引里有一行，且索引没有死条目（双向）；
+2. 每个 ADR 都有 `- 状态：` 行，且用词在允许集合里（提议中/已接受/已废弃/被 ADR-xxxx 取代）。
+
+负向验证：临时删掉 0027 的索引行 → 立刻报「索引缺：0027-audit-record-envelope.md」。
+
+### 验证
+
+```bash
+node --test scripts/test/adr-index.test.js   # 2 pass（负向验证过）
+pnpm check:docs                               # 146 Markdown、444 条链接/锚点，0 错误
+pnpm verify                                   # 全绿（架构检查 576 文件）
+```
+
+### 学到的 / 坑
+
+- **写给「做决定的人」的摘要里一旦有事实错误，代价比代码 bug 大**：它会把决策引向错误的方向。
+  B-5 那条如果照原样交出去，对方会以为「不落盘就是不合规」，从而批准一项其实不必要的工作。
+- 结论：**写摘要也要回查原文**，尤其是引用其他 ADR 的条款时。

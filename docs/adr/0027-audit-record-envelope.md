@@ -4,6 +4,14 @@
 - 日期：2026-11-29
 - 相关：任务池 B-5 / C-4、[ADR 0002](0002-destructive-operations.md)、`docs/architecture/cross-cutting.md`
 
+## 前置澄清：`artifacts` 只进 logger 是**合规**的
+
+[ADR 0002](0002-destructive-operations.md) §4 对留痕的规定是「通过 `ctx.logger` 记录操作对象、结果和失败原因」——
+按字面就**不要求落盘**。所以 `session-delete` / `session-rewind` 额外写 JSONL 属于**增强**
+（宿主日志被轮转/清掉之后仍能取证），而 `artifacts` 只进 logger 属于**达标**。
+
+这一点在写本文档时核对过：不要把「没落盘」当成不合规的缺口去修。
+
 ## 背景
 
 三个包都会「留痕」（ADR 0002 §4），但落地形态不同：
