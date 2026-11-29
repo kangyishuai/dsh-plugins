@@ -7783,3 +7783,37 @@ node --test scripts/test/ratchet-table-freshness.test.js   # pass（负向验证
 node --test scripts/test/guards-inventory.test.js          # 守卫已登记
 pnpm verify                                                # 全绿（架构检查 624 文件）
 ```
+
+## 第 192 轮（2026-11-30）
+
+**目标**：把第 191 轮的判据推广到审计文档 —— **凡文档里抄了机器可算的数字，都该有一条反向守卫**。
+
+### 新守卫：`audit-numbers-freshness.test.js`
+
+`docs/architecture/audit-2026-11-30.md` 的「一眼看数」表有 8 个数字，其中 6 个可以现算：
+
+| 行                     | 现算方式                                                                         |
+| ---------------------- | -------------------------------------------------------------------------------- |
+| 源文件（架构检查覆盖） | 跑 `node scripts/check-architecture.mjs`，取最后一行「N 个源文件」——**唯一权威** |
+| 契约守卫               | `scripts/test/*.test.js` 文件数                                                  |
+| 包内测试               | `packages/*/test/*.test.js` 文件数                                               |
+| 跨包规范副本           | `cross-cutting.md` 里 `canonical:start` 的**去重**数量                           |
+| ADR                    | `docs/adr/00NN-*.md` 篇数                                                        |
+| 发布包                 | `packages/*/package.json` 数量                                                   |
+
+（「全部用例」依赖 `pnpm report:tests` 的全量跑数，守卫里不算它——由该命令自己作为快照口径。）
+
+守卫当场抓到两处过期（源文件 624→625、守卫 50→51），改完即绿。负向验证：把 ADR 改成 29 篇 → 立刻红。
+
+### 一个「自指」细节
+
+新增守卫文件本身**也是一个源文件**，所以架构检查的计数会 +1。写守卫时先按改动前的数写、
+跑一次发现差 1，再校正——这类自指计数只能在跑过之后确定。
+
+### 验证
+
+```bash
+node --test scripts/test/audit-numbers-freshness.test.js   # pass（负向验证过）
+node --test scripts/test/guards-inventory.test.js           # 守卫已登记
+pnpm verify                                                 # 全绿（架构检查 625 文件）
+```
