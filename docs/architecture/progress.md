@@ -3184,3 +3184,45 @@ pnpm verify                                      # 全绿（架构检查 549 文
   要不要 `activationFailures`），但**地址正则**是逐字重复的。切这一块既安全又真省事。
 - 顺手又一次撞上 ARCH006：加一行 import 就让 `smoke-projects.mjs` 超基线 1 行。
   这次的做法是**在别处折掉两行注释**（而不是放宽基线），基线反而收紧到 6476。
+
+## 第 76 轮（2026-11-29）
+
+**目标**：P8 收尾 —— 把「只在本文件用」的导出清到 **0**，并把口径变成机器约束。
+
+### 复核：剩下的是两类，性质完全不同
+
+用「引用面 = 同包其它 lib + 本包测试 + scripts + templates + docs」重新扫：
+- **10 个是真实公开面**：`SETTINGS_FILE` / `SETTINGS_SCHEMA_VERSION`（`settings-schema` 契约测试按源码名断言）、
+  `BUDGET_FILE` / `LEDGER_FILE` / `ADVISOR_SYSTEM_PROMPT`（文档按名字引用）、
+  `readSettingsFile`（`smoke-next-step.mjs` 用）、`normalizePolicy` / `normalizeThreadDefaults`（测试文档引用）；
+- **其余（advisor 7 个 + artifacts 2 个）无任何调用方** → 去掉 `export`。
+
+### 踩到一个自己挖的坑
+
+第一遍给 artifacts 去 export 时，我的「真·import 检查」只认 `import { x } from "./y.js"`，
+**漏了 `index.js` 的 `export { x } from "./y.js"` 转发**——于是把 11 个真正的公开 API 去掉了 export，
+`tsc` 立刻报 `TS2459`，全部恢复。
+
+> 教训：**`index.js` 的 re-export 就是插件公开面**。判定「有没有人用」必须把
+> `export … from` 算作引用，否则会删掉对外契约（TypeScript 这次救了我，但它只是碰巧会检查）。
+
+### 结果与防回归
+
+- 全仓「只在本文件用」的导出：**0**（累计处理 202 个）。
+- 新增 **`scripts/test/export-surface.test.js`**：同一口径扫描，违反就红；10 个真实公开面写进显式
+  `allow` 清单（带用途注释）。负向验证：往 `artifacts/tool.js` 塞一个 `PROBE_UNUSED_EXPORT`，立刻红。
+
+### 验证
+
+```bash
+node --test scripts/test/export-surface.test.js   # 1 pass（负向验证过）
+node --test packages/advisor/test/*.test.js        # 260 pass
+node --test packages/artifacts/test/*.test.js      # 105 pass
+pnpm verify                                         # 全绿（架构检查 550 文件）
+```
+
+### 下一步
+
+- **W6**：rewind 会话投影的单一入口（3 份投影 / 3 份影响面）。
+- **W2**：rewind preview/execute 合流（行为敏感，需先建基线）。
+- **C-3/C-4**：回收站与审计的跨包不变量对齐（部分阻塞于产品决策）。
