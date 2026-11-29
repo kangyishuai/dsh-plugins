@@ -2051,3 +2051,39 @@ pnpm verify   # 全绿
 - **T16**：源码文本断言 → 行为断言（4 个测试文件约 40 处）。
 - **B-6**：artifacts 界面双语（等决策）。
 - **T3/T5/T6**：scripts 的宿主 boot / browser-helpers / workspace seed 共享。
+
+## 第 49 轮（2026-11-29）
+
+**目标**：T10 的两条**工具链机器检查**（原来只有人工约定）。
+
+### 新增两条约束（`scripts/test/test-conventions.test.js`）
+
+1. **每个 `scripts/*.mjs` 都必须有入口**：被 `package.json`、`.github/workflows`、任何脚本/测试的
+   import，或被文档提到（手动工具如 `ego-cleanup` / `register-test-workspace` 属于这一类）。
+   没有入口的脚本 = 死代码；**做过负向验证**：临时放一个 `zz-orphan-probe.mjs`，测试立刻红并点名它。
+2. **顶层 `scripts/*.mjs` 不许互相 import**（共享逻辑只能走 `scripts/lib/`）——
+   否则 `lib/` 会退化成摆设，依赖图重新变成网。
+
+现状盘点：38 个脚本全部有入口，0 处顶层互相 import（规则加得晚但没欠账）。
+
+### 踩到的一个并发坑
+
+第一次跑 `pnpm verify` 时检查失败，报出一个**我没写过的脚本** `.check-browser-advisor-34313.mjs`：
+`check-smoke-browser-scripts` 的测试会**并发创建临时探针文件**，我的扫描把它当成了真脚本。
+修法：扫描时跳过 `.` 开头的文件（约定：点号开头 = 临时/隐藏）。
+
+这条本身是个好教训：**扫描仓库的检查必须对「并发测试留下的临时文件」免疫**，
+否则会在全量跑时偶发红——和固定 `sleep` 是同一类不稳定性，只是来源不同。
+
+### 验证
+
+```bash
+node --test "scripts/test/**/*.test.js"   # 202 pass
+pnpm verify                                # 全绿
+```
+
+### 下一步
+
+- **T16**：源码文本断言 → 行为断言（4 个测试文件约 40 处）。
+- **T3/T5/T6**：scripts 的宿主 boot / browser-helpers / workspace seed 共享。
+- **B-6**：artifacts 界面双语（等决策）。
