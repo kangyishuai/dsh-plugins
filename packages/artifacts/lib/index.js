@@ -25,7 +25,6 @@ export {
   MAX_BYTES,
   normalizeKind,
   normalizeMeta,
-  resolveDataRoot,
   slugify,
   sniffImageMime,
   summarizeArtifacts,

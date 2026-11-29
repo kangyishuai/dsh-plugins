@@ -8,6 +8,26 @@
 https://cdn.jsdelivr.net/npm/@kangyishuai/dsh-plugin-index/index.json
 ```
 
+## 0.0 数字口径（先看这条，再看各包的「N pass / 0 fail」）
+
+各包文档里的 `pass / 0 fail` 数字都是**当批实测的历史记录**，随批次增长必然与现状不符
+（第 111 轮实测就发现 `docs/testing/advisor.md` 写着 233、实际 260）。所以：
+
+- **当前数字**：跑 `pnpm report:tests`（只读快照）或看 `pnpm verify` 的末尾输出；
+- **文档里的数字**：当历史看，不要当作现状引用；
+- 新写文档时，与其写死数字，不如写「以 `pnpm verify` / `pnpm report:tests` 输出为准」。
+
+```
+$ pnpm report:tests
+advisor          37 文件        260 用例
+artifacts        12 文件        107 用例
+...
+```
+
+## 0. 跨包对照表
+
+- [settings-save-status.md](settings-save-status.md)：7 个包同一条「保存状态」约定的**对照表**（状态机 + 断言清单 + 各包差异 + 计时器断言必须轮询）。
+
 ## 1. 自动化
 
 | 命令                                                                   | 覆盖什么                                                                                                                                                                                                                                    | 前置                            |

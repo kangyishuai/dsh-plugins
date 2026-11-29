@@ -19,22 +19,19 @@
 //     `missing-counts` 失败。桌面同理（可见会话有运行中的回合时脚本按设计 SKIP 也算失败）。
 //   - 只有显式 --skip-desktop 才跳过桌面端，且结束时会大声提示「门禁不完整」。
 //   - 每个插件缺哪个脚本就跳过哪一步（并在输出里说明），不假装跑过。
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { buildStages, inspectStructure } from "./lib/gate-plan.mjs";
+import { countedStageVerdict, parseCounts } from "./lib/gate-verdict.mjs";
+import { runPnpm } from "./lib/pnpm-run.mjs";
 import { isMain } from "./lib/repo.mjs";
 
 const REPO = resolve(import.meta.dirname, "..");
 
-/**
- * @typedef {object} Stage
- * @property {string} title
- * @property {string[]} args
- * @property {boolean} [optional] 没有对应脚本时跳过而不是失败
- * @property {boolean} [missing] 本应有脚本却缺失（跳过也算失败）
- */
+/** @typedef {import("./lib/gate-plan.mjs").Stage} Stage */
 
 /**
  * 读取根 package.json 的 scripts（用于判断某个插件有没有对应冒烟/桌面脚本）。
@@ -77,66 +74,25 @@ const main = async () => {
     return;
   }
   const scripts = await readScripts();
-  const webSmoke = `smoke:${plugin}`;
-  const desktopSmoke = `smoke:${plugin}-desktop`;
-
+  const client = await hasClientHalf(plugin);
+  // 步骤推导是纯逻辑（规则见 scripts/lib/gate-plan.mjs，测试见 scripts/test/gate-plan.test.js）。
   /** @type {Stage[]} */
-  const stages = [
-    { title: "单测 + lint + 类型 + 规范（pnpm verify）", args: ["verify"] },
-    { title: "宿主能力体检（pnpm probe:runtime）", args: ["probe:runtime"] },
-  ];
-  if (scripts[webSmoke] !== undefined) {
-    stages.push({ title: `web 端到端冒烟（pnpm ${webSmoke}）`, args: [webSmoke] });
-  } else {
-    stages.push({
-      title: `web 端到端冒烟（pnpm ${webSmoke}）—— 未定义，跳过`,
-      args: [],
-      optional: true,
-    });
-  }
-  const hasDesktop = scripts[desktopSmoke] !== undefined;
-  if (values["skip-desktop"] !== true) {
-    if (hasDesktop) {
-      stages.push({
-        title: "桌面只读回归（需要调试端口）",
-        args: [desktopSmoke, "--require"],
-      });
-      if (values.deep === true) {
-        /** @type {string[]} */
-        const extra = [desktopSmoke, "--require", "--deep"];
-        if (typeof values.workspace === "string") extra.push("--workspace", values.workspace);
-        stages.push({ title: "桌面 --deep 端到端", args: extra });
-      }
-    } else if (await hasClientHalf(plugin)) {
-      stages.push({
-        title: `桌面回归（pnpm ${desktopSmoke}）—— 有 client 半但脚本缺失`,
-        args: [],
-        optional: true,
-        missing: true,
-      });
-    } else {
-      stages.push({
-        title: `桌面回归（pnpm ${desktopSmoke}）—— 无 client 半，跳过`,
-        args: [],
-        optional: true,
-      });
-    }
-  }
+  const stages = buildStages({
+    plugin,
+    scripts,
+    skipDesktop: values["skip-desktop"] === true,
+    deep: values.deep === true,
+    workspace: typeof values.workspace === "string" ? values.workspace : null,
+    hasClientHalf: client,
+  });
 
   if (values["dry-run"] === true) {
     // 结构校验：必需步骤没有对应脚本就算失败。
     // 桌面端对「有 client 半」的插件是必需的（见 docs/plugin-conventions.md §6）。
-    const client = await hasClientHalf(plugin);
-    let missing = 0;
-    let index = 0;
-    for (const stage of stages) {
-      index += 1;
-      const hasScript = stage.args.length > 0;
-      const isDesktop = String(stage.args[0] ?? "").endsWith("-desktop");
-      const mark = hasScript ? "ok  " : isDesktop && !client ? "n/a " : "MISS";
-      if (!hasScript && !(isDesktop && !client)) missing += 1;
-      console.log(`${mark} [${index}/${stages.length}] ${stage.title}`);
-    }
+    const { missing, rows } = inspectStructure(stages, { hasClientHalf: client });
+    console.log(
+      rows.map((row, index) => `${row.mark} [${index + 1}/${rows.length}] ${row.title}`).join("\n"),
+    );
     if (missing > 0) {
       console.error(`FAIL ${plugin}: 有 ${missing} 个必需门禁步骤没有对应脚本（见 MISS）`);
       if (client) {
@@ -184,7 +140,8 @@ const main = async () => {
   for (const stage of stages) {
     index += 1;
     if (stage.args.length === 0) {
-      if (stage.missing === true) {
+      // 执行侧口径与结构侧一致：**必需步骤**缺脚本就是失败（required 由推导侧决定）。
+      if (stage.required) {
         records.push({
           title: stage.title,
           status: "missing",
@@ -195,7 +152,7 @@ const main = async () => {
         await finish("fail");
         console.error(`\nFAIL ${plugin}: ${stage.title}`);
         console.error(
-          "      有 client 半的插件必须提供桌面端自动化测试（docs/plugin-conventions.md §6）。",
+          "      必需门禁步骤没有对应脚本：web 冒烟见 plugin-conventions §6.1；有 client 半的插件还必须提供桌面端自动化测试。",
         );
         process.exitCode = 1;
         return;
@@ -208,7 +165,7 @@ const main = async () => {
     console.log("");
     console.log(`▶ [${index}/${stages.length}] ${stage.title}`);
     const stageStart = Date.now();
-    const { code, output } = await run(stage.args);
+    const { code, output } = await runPnpm(stage.args, { cwd: REPO });
     const countsForStage = parseCounts(output);
     if (code !== 0) {
       records.push({
@@ -293,7 +250,8 @@ const main = async () => {
   if (skipped > 0) {
     console.log(`注意：有 ${skipped} 步因为脚本未定义被跳过（见上面的 "- " 行）。`);
   }
-  if (values.deep !== true && hasDesktop) {
+  // 桌面脚本定义了才算「能跑 deep」：这一判断原先内联在步骤推导里，现在由步骤表推出来。
+  if (values.deep !== true && stages.some((stage) => stage.args[0] === `smoke:${plugin}-desktop`)) {
     console.log("提示：没跑 --deep 就不包含桌面写文件类 e2e（需要 --workspace 指定测试目录）。");
   }
 };
@@ -340,102 +298,10 @@ async function writeGateReport(plugin, verdict, records, meta) {
  * @param {string[]} args
  * @returns {Promise<number>}
  */
-/**
- * 从冒烟输出里取最后一条 `N PASS / M SKIP / K FAIL` 计数行。
- * 冒烟脚本的约定输出格式见各 `scripts/smoke-*.mjs` 的收尾行。
- * @param {string} output
- * @returns {{ pass: number, skip: number, fail: number } | undefined}
- */
-export function parseCounts(output) {
-  // 用 String.fromCharCode(27) 构造 ESC，避免在正则字面量里出现控制字符
-  // （biome 的 noControlCharactersInRegex 会拦）。
-  const esc = String.fromCharCode(27);
-  const plain = String(output ?? "")
-    .split(`${esc}[`)
-    .reduce((acc, part, at) => {
-      if (at === 0) return part;
-      // 去掉 `[0;32m` 这类 ANSI 参数与结尾的 m
-      return acc + part.replace(/^[0-9;]*m/u, "");
-    }, "");
-  /** @type {{ pass: number, skip: number, fail: number } | undefined} */
-  let last;
-  for (const match of plain.matchAll(/(\d+)\s+PASS\s*\/\s*(\d+)\s+SKIP\s*\/\s*(\d+)\s+FAIL/gu)) {
-    last = { pass: Number(match[1]), skip: Number(match[2]), fail: Number(match[3]) };
-  }
-  return last;
-}
-
-/**
- * 桌面端阶段是否「跑过但什么都没断言」——用于识别假绿。
- * @param {{ pass: number, skip: number, fail: number } | undefined} counts
- * @returns {boolean}
- */
-export function isVacuousPass(counts) {
-  return counts !== undefined && counts.pass === 0 && counts.fail === 0;
-}
-
-/**
- * 桌面阶段的放行判定（2026-11-20 起）。
- *
- * - `missing-counts`：脚本没打印 `N PASS / M SKIP / K FAIL`。没有计数行就无法区分
- *   「全绿」与「一条断言都没跑」——按假绿处理，判失败并提示补计数行。
- * - `vacuous`：有计数行，但 0 PASS / 0 FAIL（全 SKIP 或根本没断言），同样是假绿。
- * - `ok`：确实执行过断言。
- * @param {{ pass: number, skip: number, fail: number } | undefined} counts
- * @returns {"ok" | "missing-counts" | "vacuous"}
- */
-export function desktopGateVerdict(counts) {
-  if (counts === undefined) return "missing-counts";
-  return isVacuousPass(counts) ? "vacuous" : "ok";
-}
-
-/**
- * web 与桌面阶段共用的放行判定（2026-11-20 起 web 冒烟也要打印计数行）。
- * @param {{ pass: number, skip: number, fail: number } | undefined} counts
- * @returns {"ok" | "missing-counts" | "vacuous"}
- */
-export const gateVerdict = desktopGateVerdict;
-
-/**
- * 需要计数的阶段（web 冒烟 / 桌面回归）的判定；其它阶段（verify/probe）只认退出码。
- *
- * 2026-11-28 之前只有桌面阶段走 `desktopGateVerdict()`，web 阶段只看退出码——于是
- * 「缺 dsh / ego-browser 时打印 SKIP 就 return」的早退路径被显示成 ✓（AUD-XCT-05）。
- * 现在 web 冒烟早退也打印 `0 PASS / N SKIP / 0 FAIL`，这里把它接进同一套判定。
- * @param {string | undefined} scriptName pnpm 脚本名（`smoke:<plugin>` / `smoke:<plugin>-desktop`）
- * @param {{ pass: number, skip: number, fail: number } | undefined} counts
- * @returns {"ok" | "missing-counts" | "vacuous"}
- */
-export function countedStageVerdict(scriptName, counts) {
-  if (typeof scriptName !== "string" || !scriptName.startsWith("smoke:")) return "ok";
-  return gateVerdict(counts);
-}
 
 /**
  * 跑一个 pnpm 脚本：输出照常透传，同时缓存下来供断言计数解析。
  * @param {string[]} args
  * @returns {Promise<{ code: number, output: string }>}
  */
-function run(args) {
-  return new Promise((done) => {
-    const child = spawn("pnpm", args, {
-      cwd: REPO,
-      stdio: ["inherit", "pipe", "pipe"],
-      env: process.env,
-    });
-    /** @type {string[]} */
-    const chunks = [];
-    child.stdout?.on("data", (chunk) => {
-      process.stdout.write(chunk);
-      chunks.push(String(chunk));
-    });
-    child.stderr?.on("data", (chunk) => {
-      process.stderr.write(chunk);
-      chunks.push(String(chunk));
-    });
-    child.on("close", (code) => done({ code: code ?? 1, output: chunks.join("") }));
-    child.on("error", () => done({ code: 1, output: chunks.join("") }));
-  });
-}
-
 if (isMain(import.meta.url)) await main();

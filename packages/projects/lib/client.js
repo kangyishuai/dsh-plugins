@@ -1934,11 +1934,6 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 浮层 z-index 分档（AUD-projects-ui-18）：以前 40/60/61/70/80/90 散落在各组件里，
-     * 产物查看器(40) 会被 popover(70) 盖住。统一从这里取档，别再写裸数字。
-     * panel < sticky < notice < popover < viewer < drawer < modal < toast。
-     */
-    /**
      * 设置分节「已保存」短暂态保留时长（ms）。生产 2500；单测通过
      * `__test.settingsSaveTiming.resetMs` 改短（[plugin-conventions §7.2.6]）。
      */
@@ -2005,6 +2000,34 @@ window.__ModuleLoader__.load({
       if (key === "Enter") return "send";
       return "noop";
     }
+
+    // 单行省略：`minWidth: 0` + overflow/textOverflow/whiteSpace 四行在渲染点重复出现，
+    // 抽成一份并保持同样的属性（顺序也一致，避免 diff 噪音）。见 ADR 0026 的「等价删减」。
+    // 无边框图标按钮的基础四行（border/background/color/fontSize）重复 4 次。
+    var ghostButtonBase = {
+      border: "none",
+      background: "transparent",
+      color: T.text,
+      fontSize: "13px",
+    };
+    // 左列文本块：既要不被挤（minWidth:0），又要纵向堆叠（6 处）。
+    var minWidthStack = { minWidth: 0, display: "flex", flexDirection: "column" };
+    var oneLineEllipsis = {
+      minWidth: 0,
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+      whiteSpace: "nowrap",
+    };
+
+    // 纵向 flex 栈（`display/flexDirection/gap: 6px` 三行）在渲染点重复 15 次；
+    // 抽一份，后面的属性（padding/marginTop/border…）各点保留。
+    var stackColumn6 = { display: "flex", flexDirection: "column", gap: "6px" };
+
+    // 横向 flex 行的三种固定组合（gap/对齐方式不同，语义不同，各抽一份）。
+    var rowGap6 = { display: "flex", gap: "6px", alignItems: "center" };
+    var rowGap8 = { display: "flex", alignItems: "center", gap: "8px" };
+    var inlineRowGap4 = { display: "inline-flex", alignItems: "center", gap: "4px" };
+    var inlineCenter = { display: "inline-flex", alignItems: "center", justifyContent: "center" };
 
     var styles = {
       // —— B2：协调者区 / thread chip / 展开面板 ——
@@ -2075,19 +2098,6 @@ window.__ModuleLoader__.load({
         minWidth: 0,
         cursor: "pointer",
       },
-      threadChip: {
-        display: "inline-flex",
-        alignItems: "center",
-        gap: "6px",
-        maxWidth: "220px",
-        padding: "2px 8px 2px 6px",
-        borderRadius: "999px",
-        border: `1px solid ${T.border}`,
-        background: "transparent",
-        color: T.text,
-        fontSize: "11.5px",
-        minWidth: 0,
-      },
       chipDot: {
         display: "inline-block",
         width: "6px",
@@ -2095,11 +2105,8 @@ window.__ModuleLoader__.load({
         borderRadius: "999px",
         flex: "none",
       },
-      chipMeta: { color: T.dim, fontVariantNumeric: "tabular-nums", flex: "none" },
       threadDetail: {
-        display: "flex",
-        flexDirection: "column",
-        gap: "6px",
+        ...stackColumn6,
         marginTop: "6px",
         padding: "8px 10px",
         border: `1px solid ${T.borderSoft}`,
@@ -2120,9 +2127,7 @@ window.__ModuleLoader__.load({
         minWidth: 0,
       },
       inlineChip: {
-        display: "inline-flex",
-        alignItems: "center",
-        gap: "4px",
+        ...inlineRowGap4,
         padding: "1px 8px",
         borderRadius: "6px",
         border: `1px solid ${T.border}`,
@@ -2191,9 +2196,7 @@ window.__ModuleLoader__.load({
         padding: "6px 0",
       },
       iconButton: {
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
+        ...inlineCenter,
         width: "28px",
         height: "28px",
         padding: 0,
@@ -2204,9 +2207,7 @@ window.__ModuleLoader__.load({
         cursor: "pointer",
       },
       primaryButton: {
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
+        ...inlineCenter,
         // 窄容器（右栏展开面板 375px）里按钮不许被压成逐字换行
         whiteSpace: "nowrap",
         flexShrink: 0,
@@ -2220,9 +2221,7 @@ window.__ModuleLoader__.load({
         cursor: "pointer",
       },
       secondaryButton: {
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
+        ...inlineCenter,
         whiteSpace: "nowrap",
         flexShrink: 0,
         padding: "6px 12px",
@@ -2254,32 +2253,21 @@ window.__ModuleLoader__.load({
       },
       name: {
         fontWeight: 500,
-        minWidth: 0,
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
+        ...oneLineEllipsis,
       },
       goal: {
         color: T.dim,
         fontSize: "12px",
-        minWidth: 0,
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
+        ...oneLineEllipsis,
       },
       meta: {
         // 小字用 secondary（faint 在浅色下约 3.2:1，达不到可读标准）
         color: T.dim,
         fontSize: "12.5px",
-        minWidth: 0,
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
+        ...oneLineEllipsis,
       },
       dirBadge: {
-        display: "inline-flex",
-        alignItems: "center",
-        gap: "4px",
+        ...inlineRowGap4,
         maxWidth: "200px",
         minWidth: 0,
         color: T.faint,
@@ -2334,9 +2322,7 @@ window.__ModuleLoader__.load({
         fontSize: "13px",
       },
       entryIcon: {
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
+        ...inlineCenter,
         width: "32px",
         height: "32px",
         borderRadius: "8px",
@@ -2367,9 +2353,7 @@ window.__ModuleLoader__.load({
         pointerEvents: "auto",
       },
       toast: {
-        display: "flex",
-        alignItems: "center",
-        gap: "8px",
+        ...rowGap8,
         padding: "10px 12px",
         borderRadius: "10px",
         background: T.card,
@@ -2425,7 +2409,6 @@ window.__ModuleLoader__.load({
       error: { color: T.danger, fontSize: "12px", marginTop: "6px" },
       bar: { display: "flex", gap: "8px", marginTop: "12px", marginBottom: "12px" },
       // —— 详情页（两列：主列 + 右栏）——
-      detailHead: { display: "flex", alignItems: "center", gap: "6px", minWidth: 0 },
       detailTitle: {
         flex: "1 1 auto",
         minWidth: 0,
@@ -2445,9 +2428,7 @@ window.__ModuleLoader__.load({
       },
       detailGridNarrow: { display: "flex", flexDirection: "column", gap: "24px" },
       mainCol: {
-        minWidth: 0,
-        display: "flex",
-        flexDirection: "column",
+        ...minWidthStack,
         gap: "12px",
       },
       // 浅色：面板是"白色圆角卡片 + 阴影"浮在页面上（Claude 浅色帧的结构）
@@ -2458,9 +2439,7 @@ window.__ModuleLoader__.load({
         paddingRight: "6px",
       },
       panelColLight: {
-        minWidth: 0,
-        display: "flex",
-        flexDirection: "column",
+        ...minWidthStack,
         gap: "12px",
         // 与深色 panelCol 同一盒模型（此前 padding/border 不同导致切主题整体位移 18px）
         padding: "0 16px 12px",
@@ -2470,18 +2449,14 @@ window.__ModuleLoader__.load({
         background: "#FAFAFB",
       },
       panelColNarrow: {
-        minWidth: 0,
-        display: "flex",
-        flexDirection: "column",
+        ...minWidthStack,
         gap: "10px",
         paddingTop: "16px",
         borderTop: `1px solid ${T.borderSoft}`,
       },
       // 右列：Threads 面板（Claude 结构）——与左列用 1px 分割线隔开，不铺卡片
       panelCol: {
-        minWidth: 0,
-        display: "flex",
-        flexDirection: "column",
+        ...minWidthStack,
         gap: "12px",
         // 右栏铺满视口高度（参考图面板是全高，不是一小条）
         minHeight: "calc(100vh - 170px)",
@@ -2515,9 +2490,7 @@ window.__ModuleLoader__.load({
         gap: "2px",
       },
       railSection: {
-        display: "flex",
-        flexDirection: "column",
-        gap: "6px",
+        ...stackColumn6,
         padding: "12px 0",
         borderTop: `1px solid ${T.borderSoft}`,
       },
@@ -2558,10 +2531,7 @@ window.__ModuleLoader__.load({
         flex: "1 1 auto",
         minWidth: 0,
         padding: 0,
-        border: "none",
-        background: "transparent",
-        color: T.text,
-        fontSize: "13px",
+        ...ghostButtonBase,
         fontWeight: 500,
         textAlign: "left",
         cursor: "pointer",
@@ -2586,9 +2556,7 @@ window.__ModuleLoader__.load({
       },
       // —— B1：Overview 药丸条 / 分组 / 行解剖 / Welcome 头 ——
       badge: {
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
+        ...inlineCenter,
         minWidth: "18px",
         height: "18px",
         padding: "0 5px",
@@ -2681,10 +2649,7 @@ window.__ModuleLoader__.load({
         display: "inline-flex",
         alignItems: "center",
         gap: "6px",
-        border: "none",
-        background: "transparent",
-        color: T.text,
-        fontSize: "13px",
+        ...ghostButtonBase,
         fontWeight: 600,
         padding: "2px 4px",
         borderRadius: "6px",
@@ -2710,18 +2675,12 @@ window.__ModuleLoader__.load({
       rowTitle: {
         fontWeight: 500,
         fontSize: "15px",
-        minWidth: 0,
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
+        ...oneLineEllipsis,
       },
       rowSub: {
         color: T.dim,
         fontSize: "13.5px",
-        minWidth: 0,
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
+        ...oneLineEllipsis,
       },
       rowRight: {
         display: "inline-flex",
@@ -2735,30 +2694,21 @@ window.__ModuleLoader__.load({
       stepRing: { flex: "none", display: "inline-block" },
       switchList: { display: "flex", flexDirection: "column", gap: "2px", minWidth: "220px" },
       switchRow: {
-        display: "flex",
-        alignItems: "center",
-        gap: "8px",
+        ...rowGap8,
         padding: "6px 8px",
         borderRadius: "6px",
-        border: "none",
-        background: "transparent",
-        color: T.text,
-        fontSize: "13px",
+        ...ghostButtonBase,
         cursor: "pointer",
         textAlign: "left",
         minWidth: 0,
       },
       emptyCta: {
-        display: "flex",
-        flexDirection: "column",
-        gap: "6px",
+        ...stackColumn6,
         alignItems: "flex-start",
         padding: "10px 2px",
       },
       composerCardLight: {
-        display: "flex",
-        flexDirection: "column",
-        gap: "6px",
+        ...stackColumn6,
         padding: "12px 14px",
         borderRadius: "14px",
         border: "1px solid rgba(0,0,0,0.16)",
@@ -2768,9 +2718,7 @@ window.__ModuleLoader__.load({
         zIndex: 3,
       },
       composerCard: {
-        display: "flex",
-        flexDirection: "column",
-        gap: "6px",
+        ...stackColumn6,
         padding: "10px 12px",
         borderRadius: "14px",
         background: T.panel,
@@ -2813,10 +2761,6 @@ window.__ModuleLoader__.load({
       chevron: hostIcon(["IconChevronRightRegular", "IconChevronRight"]),
     };
 
-    /**
-     * 图标节点：宿主的 Icon* 跟随主题 icon set；取不到就用一行字形兜底（不引 SVG 资源）。
-     * @param {string} kind @param {string} fallback @param {number} [size]
-     */
     /**
      * 当前宿主配色（light/dark）：宿主把"外观"落成 `color-scheme`，读它比 matchMedia 可靠。
      * 每秒轮询一次（设置里切换外观时无需刷新页面）。
@@ -3414,19 +3358,20 @@ window.__ModuleLoader__.load({
     }
 
     var menuItemStyle = {
-      display: "flex",
-      alignItems: "center",
-      gap: "8px",
+      ...rowGap8,
       width: "100%",
       padding: "8px 10px",
       borderRadius: "6px",
-      border: "none",
-      background: "transparent",
-      color: T.text,
-      fontSize: "13px",
+      ...ghostButtonBase,
       textAlign: "left",
       cursor: "pointer",
     };
+
+    // 菜单项按钮属性（type/role/style 三行）重复 13 次：抽一份（必须声明在 menuItemStyle 之后）。
+    var menuItemProps = { type: "button", role: "menuitem", style: menuItemStyle };
+
+    // 小号「胶囊按钮」（在 secondaryButton 基础上收窄间距与字号）重复 7 次。
+    var chipButton = { ...styles.secondaryButton, padding: "1px 8px", fontSize: "11.5px" };
 
     /**
      * toast 栈：面板内自绘（右下角），3.5s 自动消失、可点 × 关、最多 3 条。
@@ -3468,12 +3413,6 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /**
-     * 新建项目模态。
-     * **始终挂载、关闭时 display:none**：桌面只读回归会查 `[data-projects-create-input]`
-     * 是否存在（它不点开模态），卸载会让那条断言变成假失败（锚点语义保留）。
-     * @param {any} props
-     */
     /**
      * 首启引导（F63/U21）：一次性说明「项目现在是一段对话」+ 4 条 bullet。
      * 排在宿主自己的「预览版说明」之后：宿主对话框关掉、面板渲染出来后才可能走到这里；
@@ -4521,9 +4460,7 @@ window.__ModuleLoader__.load({
           h(
             "button",
             {
-              type: "button",
-              role: "menuitem",
-              style: menuItemStyle,
+              ...menuItemProps,
               "data-projects-row-menu-edit": project.id,
               onClick: () => {
                 setOpenMenu("");
@@ -4541,9 +4478,7 @@ window.__ModuleLoader__.load({
           h(
             "button",
             {
-              type: "button",
-              role: "menuitem",
-              style: menuItemStyle,
+              ...menuItemProps,
               "data-projects-row-menu-archive": project.id,
               onClick: () => setArchived(project, project.state !== "archived"),
             },
@@ -4907,9 +4842,7 @@ window.__ModuleLoader__.load({
                 {
                   style: {
                     ...styles.error,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
+                    ...rowGap8,
                   },
                   "data-projects-error": "",
                 },
@@ -5201,11 +5134,6 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 项目详情：线程 / 记忆 / 审计三个页签（conventions §7.3：页签 ≤3）。
-     * 只读；写操作留给后续里程碑。
-     * @param {{api: any, t: any, project: any, onBack: () => void, onDeleted?: () => void, onChanged?: () => void, onToast?: (message: string) => void, onEditDetails?: (project: any) => void}} props
-     */
-    /**
      * 面板级回收站（只在"一个项目都没有"时出现）。
      * 为什么需要它：回收站原先只挂在项目详情页里，删掉最后一个项目后就再也进不去详情页，
      * 恢复入口自锁——这是 0.6.0 验收时发现的死锁。这里给一条不依赖项目的出路。
@@ -5318,9 +5246,7 @@ window.__ModuleLoader__.load({
             borderRadius: "8px",
             padding: "8px 10px",
             marginTop: "10px",
-            display: "flex",
-            flexDirection: "column",
-            gap: "6px",
+            ...stackColumn6,
           },
         },
         h("div", { style: styles.name }, text(t, "detail.trashTitle")),
@@ -5387,9 +5313,6 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /**
-     * @param {{api: any, t: any, project: any, onBack: () => void, onDeleted?: () => void, onChanged?: () => void, onToast?: (message: string) => void, onEditDetails?: (project: any) => void}} props
-     */
     /** B5：字节数的紧凑写法（计量行用；不引入依赖）。 @param {unknown} value */
     function formatBytes(value) {
       var bytes = Number(value);
@@ -5911,9 +5834,7 @@ window.__ModuleLoader__.load({
               "span",
               {
                 style: {
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "4px",
+                  ...inlineRowGap4,
                   color: T.faint,
                   fontSize: "11px",
                   flex: "none",
@@ -6437,6 +6358,44 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /** 进度小圆环（SVG 环形 done/total）。纯渲染，P7 第一个试点：先提无状态块、用快照证明结构没变。没有 todo 时调用方**不传**进来——不画 0/0 的空环（没有数据就说没有）。 @param {number} done @param {number} total @returns {any} */
+    function stepRing(done, total) {
+      const size = 18;
+      const stroke = 2;
+      const radius = (size - stroke) / 2;
+      const circumference = 2 * Math.PI * radius;
+      const ratio = total > 0 ? Math.min(1, Math.max(0, done / total)) : 0;
+      return h(
+        "svg",
+        {
+          width: size,
+          height: size,
+          viewBox: `0 0 ${size} ${size}`,
+          style: { display: "block" },
+          "data-projects-step-ring": `${done}/${total}`,
+          "aria-hidden": "true",
+        },
+        h("circle", {
+          cx: size / 2,
+          cy: size / 2,
+          r: radius,
+          fill: "none",
+          stroke: T.border,
+          strokeWidth: stroke,
+        }),
+        h("circle", {
+          cx: size / 2,
+          cy: size / 2,
+          r: radius,
+          fill: "none",
+          stroke: T.accentText,
+          strokeWidth: stroke,
+          strokeLinecap: "round",
+          strokeDasharray: `${(circumference * ratio).toFixed(2)} ${circumference.toFixed(2)}`,
+          transform: `rotate(-90 ${size / 2} ${size / 2})`,
+        }),
+      );
+    }
     /** @param {any} props */
     function ProjectDetail(props) {
       const api = props.api;
@@ -6579,6 +6538,12 @@ window.__ModuleLoader__.load({
         return () => clearInterval(timer);
       }, [load]);
       const [threadAction, setThreadAction] = useState({ pending: "", message: "", ok: null });
+
+      // 线程操作的两种终态（原先每个调用点手写 4 行对象）：只改状态，不改语义。
+      const setThreadOk = (/** @type {string} */ message) =>
+        setThreadAction({ pending: "", ok: true, message });
+      const setThreadFail = (/** @type {string} */ message) =>
+        setThreadAction({ pending: "", ok: false, message });
       const reclaimDir = useCallback(
         (/** @type {string} */ sessionId) => {
           setThreadAction({ pending: sessionId, message: "", ok: null });
@@ -6842,13 +6807,6 @@ window.__ModuleLoader__.load({
       const purgeState = useState({ phase: "idle", eligible: 0, kept: 0, message: "" });
       const purge = purgeState[0];
       const setPurge = purgeState[1];
-      /** 体积格式化（回收站行里用；host 侧的同名逻辑不跨进程，这里单独实现） */
-      const formatBytes = (/** @type {number} */ bytes) => {
-        const n = Number.isFinite(bytes) ? Math.max(0, Number(bytes)) : 0;
-        if (n < 1024) return `${n} B`;
-        if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-        return `${(n / 1024 / 1024).toFixed(1)} MB`;
-      };
       const trashState = useState({ entries: [], loaded: false, message: "" });
       const trash = trashState[0];
       const setTrash = trashState[1];
@@ -7130,30 +7088,21 @@ window.__ModuleLoader__.load({
                 }),
               });
             }
-            if (created?.warning) {
+            // 看结构化字段（promptFailed / promptFailureReason），**不解析 warning 文案前缀**：
+            // 前缀一改解析就静默失效，界面会把「任务没送达」误报成「隔离降级」。
+            if (created?.promptFailed === true) {
+              const why = String(created.promptFailureReason ?? created.warning ?? "");
+              setThreadFail(text(t, "detail.threadPromptFailed", { reason: why.slice(0, 120) }));
+            } else if (created?.warning) {
               const warning = String(created.warning);
-              if (warning.startsWith("prompt-failed:")) {
-                setThreadAction({
-                  pending: "",
-                  ok: false,
-                  message: text(t, "detail.threadPromptFailed", {
-                    reason: warning.slice("prompt-failed:".length).trim(),
-                  }),
-                });
-              } else {
-                setThreadAction({
-                  pending: "",
-                  ok: true,
-                  message: text(t, "detail.threadIsolationHint", { reason: warning }),
-                });
-                setTimeout(() => {
-                  setThreadAction((/** @type {any} */ prev) =>
-                    prev?.message === text(t, "detail.threadIsolationHint", { reason: warning })
-                      ? { pending: "", ok: null, message: "" }
-                      : prev,
-                  );
-                }, 6000);
-              }
+              setThreadOk(text(t, "detail.threadIsolationHint", { reason: warning }));
+              setTimeout(() => {
+                setThreadAction((/** @type {any} */ prev) =>
+                  prev?.message === text(t, "detail.threadIsolationHint", { reason: warning })
+                    ? { pending: "", ok: null, message: "" }
+                    : prev,
+                );
+              }, 6000);
             }
           },
           (error) => {
@@ -7343,11 +7292,7 @@ window.__ModuleLoader__.load({
             },
             (/** @type {any} */ error) => {
               setBusyAction("");
-              setThreadAction({
-                pending: "",
-                ok: false,
-                message: String(error?.message ?? error).slice(0, 200),
-              });
+              setThreadFail(String(error?.message ?? error).slice(0, 200));
             },
           );
         },
@@ -7394,11 +7339,7 @@ window.__ModuleLoader__.load({
             },
             (/** @type {any} */ error) => {
               setBusyAction("");
-              setThreadAction({
-                pending: "",
-                ok: false,
-                message: String(error?.message ?? error).slice(0, 200),
-              });
+              setThreadFail(String(error?.message ?? error).slice(0, 200));
             },
           );
         },
@@ -7438,11 +7379,7 @@ window.__ModuleLoader__.load({
             },
             (/** @type {any} */ error) => {
               setBusyAction("");
-              setThreadAction({
-                pending: "",
-                ok: false,
-                message: String(error?.message ?? error).slice(0, 200),
-              });
+              setThreadFail(String(error?.message ?? error).slice(0, 200));
             },
           );
         },
@@ -7477,11 +7414,7 @@ window.__ModuleLoader__.load({
             },
             (/** @type {any} */ error) => {
               setBusyAction("");
-              setThreadAction({
-                pending: "",
-                ok: false,
-                message: String(error?.message ?? error).slice(0, 200),
-              });
+              setThreadFail(String(error?.message ?? error).slice(0, 200));
             },
           );
         },
@@ -7583,11 +7516,7 @@ window.__ModuleLoader__.load({
           () => {
             setCoordPillOpen(false);
             setCoordPick(null);
-            setThreadAction({
-              pending: "",
-              ok: true,
-              message: text(t, "detail.coordinatorSaved"),
-            });
+            setThreadOk(text(t, "detail.coordinatorSaved"));
             load();
           },
           (/** @type {any} */ error) =>
@@ -8227,49 +8156,6 @@ window.__ModuleLoader__.load({
       }, [api, data.projectState, load, project.id, project.name, props, setData, setMenuOpen, t]);
 
       /**
-       * U17 步进环：SVG 环形进度（done/total）。没有 todo 时**不传进来**——行里显示「—」，
-       * 不画 0/0 的空环（硬要求：没有数据就说没有）。
-       * @param {number} done @param {number} total
-       */
-      const stepRing = (done, total) => {
-        const size = 18;
-        const stroke = 2;
-        const radius = (size - stroke) / 2;
-        const circumference = 2 * Math.PI * radius;
-        const ratio = total > 0 ? Math.min(1, Math.max(0, done / total)) : 0;
-        return h(
-          "svg",
-          {
-            width: size,
-            height: size,
-            viewBox: `0 0 ${size} ${size}`,
-            style: { display: "block" },
-            "data-projects-step-ring": `${done}/${total}`,
-            "aria-hidden": "true",
-          },
-          h("circle", {
-            cx: size / 2,
-            cy: size / 2,
-            r: radius,
-            fill: "none",
-            stroke: T.border,
-            strokeWidth: stroke,
-          }),
-          h("circle", {
-            cx: size / 2,
-            cy: size / 2,
-            r: radius,
-            fill: "none",
-            stroke: T.accentText,
-            strokeWidth: stroke,
-            strokeLinecap: "round",
-            strokeDasharray: `${(circumference * ratio).toFixed(2)} ${circumference.toFixed(2)}`,
-            transform: `rotate(-90 ${size / 2} ${size / 2})`,
-          }),
-        );
-      };
-
-      /**
        * F27/U12 行解剖：状态点 + 标题 + 副标题（最近 tool/call，没有就留空）+ 右侧元信息
        * （步进 n/m、PR 徽章、通知数、时长）+ 行内菜单（resolve/未读/回收/移除）。
        * 既有锚点（thread-row / -state / -dot / -pill / -stats / -worktree / -menu /
@@ -8442,9 +8328,7 @@ window.__ModuleLoader__.load({
               style: {
                 ...styles.dot,
                 marginTop: "5px",
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
+                ...inlineCenter,
                 background:
                   state === "working" || state === "resolved" ? "transparent" : stateColor,
                 boxShadow: row.unread === true ? `0 0 0 3px ${T.accent}` : "none",
@@ -8510,9 +8394,7 @@ window.__ModuleLoader__.load({
                   "span",
                   {
                     style: {
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "4px",
+                      ...inlineRowGap4,
                       color: T.text,
                       fontSize: "12px",
                       paddingLeft: "10px",
@@ -8674,9 +8556,7 @@ window.__ModuleLoader__.load({
                       "div",
                       {
                         style: {
-                          minWidth: 0,
-                          display: "flex",
-                          flexDirection: "column",
+                          ...minWidthStack,
                           gap: "1px",
                         },
                       },
@@ -8846,9 +8726,7 @@ window.__ModuleLoader__.load({
                               key: String(item?.id ?? ""),
                               style: {
                                 ...styles.inlineChip,
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "4px",
+                                ...inlineRowGap4,
                                 maxWidth: "160px",
                               },
                               "data-projects-thread-artifact-chip": String(item?.id ?? ""),
@@ -8974,9 +8852,7 @@ window.__ModuleLoader__.load({
                     {
                       // 右栏只有 400px：模型/档位/应用一行放不下时要能换行，不能把「模型」裁成「模…」
                       style: {
-                        display: "flex",
-                        gap: "6px",
-                        alignItems: "center",
+                        ...rowGap6,
                         flexWrap: "wrap",
                       },
                       "data-projects-thread-model-row": row.sessionId,
@@ -9127,9 +9003,7 @@ window.__ModuleLoader__.load({
                           "div",
                           {
                             style: {
-                              display: "flex",
-                              gap: "6px",
-                              alignItems: "center",
+                              ...rowGap6,
                               border: `1px solid ${T.borderSoft}`,
                               borderRadius: "10px",
                               padding: "3px 6px 3px 10px",
@@ -9239,9 +9113,7 @@ window.__ModuleLoader__.load({
                             "div",
                             {
                               style: {
-                                display: "flex",
-                                alignItems: "center",
-                                gap: "8px",
+                                ...rowGap8,
                                 minWidth: 0,
                               },
                             },
@@ -9265,9 +9137,7 @@ window.__ModuleLoader__.load({
                             "div",
                             {
                               style: {
-                                display: "flex",
-                                gap: "6px",
-                                alignItems: "center",
+                                ...rowGap6,
                                 flexWrap: "wrap",
                               },
                             },
@@ -9277,19 +9147,13 @@ window.__ModuleLoader__.load({
                                   {
                                     type: "button",
                                     style: {
-                                      ...styles.secondaryButton,
-                                      padding: "1px 8px",
-                                      fontSize: "11.5px",
+                                      ...chipButton,
                                     },
                                     "data-projects-thread-pr-copy": row.sessionId,
                                     onClick: () => {
                                       try {
                                         navigator.clipboard?.writeText?.(String(pr.url));
-                                        setThreadAction({
-                                          pending: "",
-                                          ok: true,
-                                          message: text(t, "detail.prCard.copied"),
-                                        });
+                                        setThreadOk(text(t, "detail.prCard.copied"));
                                       } catch {
                                         /* 剪贴板不可用就什么都不承诺 */
                                       }
@@ -9313,9 +9177,7 @@ window.__ModuleLoader__.load({
                               {
                                 type: "button",
                                 style: {
-                                  ...styles.secondaryButton,
-                                  padding: "1px 8px",
-                                  fontSize: "11.5px",
+                                  ...chipButton,
                                 },
                                 "data-projects-thread-pr-continue": row.sessionId,
                                 disabled: busyAction !== "",
@@ -9334,9 +9196,7 @@ window.__ModuleLoader__.load({
                                 {
                                   type: "button",
                                   style: {
-                                    ...styles.secondaryButton,
-                                    padding: "1px 8px",
-                                    fontSize: "11.5px",
+                                    ...chipButton,
                                     opacity: dangerOn ? 1 : 0.6,
                                   },
                                   "data-projects-thread-pr-merge": row.sessionId,
@@ -9512,9 +9372,7 @@ window.__ModuleLoader__.load({
               "span",
               {
                 style: {
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "4px",
+                  ...inlineRowGap4,
                   border: `1px solid ${steps === null ? "transparent" : T.borderSoft}`,
                   borderRadius: "999px",
                   padding: steps === null ? "0" : "1px 7px 1px 5px",
@@ -9726,9 +9584,7 @@ window.__ModuleLoader__.load({
                 h(
                   "button",
                   {
-                    type: "button",
-                    role: "menuitem",
-                    style: menuItemStyle,
+                    ...menuItemProps,
                     "data-projects-thread-resolve": row.sessionId,
                     "data-projects-thread-resolve-target":
                       state === "resolved" ? "reopen" : "resolve",
@@ -9740,9 +9596,7 @@ window.__ModuleLoader__.load({
                 h(
                   "button",
                   {
-                    type: "button",
-                    role: "menuitem",
-                    style: menuItemStyle,
+                    ...menuItemProps,
                     "data-projects-thread-remind": row.sessionId,
                     onClick: () => {
                       setThreadMenu("");
@@ -9786,9 +9640,7 @@ window.__ModuleLoader__.load({
                 h(
                   "button",
                   {
-                    type: "button",
-                    role: "menuitem",
-                    style: menuItemStyle,
+                    ...menuItemProps,
                     "data-projects-thread-unread-toggle": row.sessionId,
                     onClick: () => markUnread(row.sessionId, row.manualUnread !== true),
                   },
@@ -9812,9 +9664,7 @@ window.__ModuleLoader__.load({
                   ? h(
                       "button",
                       {
-                        type: "button",
-                        role: "menuitem",
-                        style: menuItemStyle,
+                        ...menuItemProps,
                         "data-projects-thread-reclaim": row.sessionId,
                         onClick: () => {
                           setThreadMenu("");
@@ -9836,9 +9686,7 @@ window.__ModuleLoader__.load({
                 h(
                   "button",
                   {
-                    type: "button",
-                    role: "menuitem",
-                    style: menuItemStyle,
+                    ...menuItemProps,
                     "data-projects-thread-copy": row.sessionId,
                     onClick: () => {
                       try {
@@ -10151,9 +9999,7 @@ window.__ModuleLoader__.load({
                       {
                         key: view.id,
                         style: {
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "8px",
+                          ...rowGap8,
                           fontSize: "12.5px",
                         },
                         "data-projects-saved-view": view.id,
@@ -10164,9 +10010,7 @@ window.__ModuleLoader__.load({
                         {
                           type: "button",
                           style: {
-                            ...styles.secondaryButton,
-                            padding: "1px 8px",
-                            fontSize: "11.5px",
+                            ...chipButton,
                           },
                           "data-projects-saved-view-apply": view.id,
                           onClick: () => {
@@ -10182,9 +10026,7 @@ window.__ModuleLoader__.load({
                         {
                           type: "button",
                           style: {
-                            ...styles.secondaryButton,
-                            padding: "1px 8px",
-                            fontSize: "11.5px",
+                            ...chipButton,
                           },
                           "data-projects-saved-view-delete": view.id,
                           onClick: () => deleteView(view.id),
@@ -10458,9 +10300,7 @@ window.__ModuleLoader__.load({
                       h(
                         "button",
                         {
-                          type: "button",
-                          role: "menuitem",
-                          style: menuItemStyle,
+                          ...menuItemProps,
                           "data-projects-group-collapse-all": "",
                           onClick: () => {
                             setGroupMenu("");
@@ -10472,9 +10312,7 @@ window.__ModuleLoader__.load({
                       h(
                         "button",
                         {
-                          type: "button",
-                          role: "menuitem",
-                          style: menuItemStyle,
+                          ...menuItemProps,
                           "data-projects-group-expand-all": "",
                           onClick: () => {
                             setGroupMenu("");
@@ -10486,9 +10324,7 @@ window.__ModuleLoader__.load({
                       h(
                         "button",
                         {
-                          type: "button",
-                          role: "menuitem",
-                          style: menuItemStyle,
+                          ...menuItemProps,
                           "data-projects-group-only": group.id,
                           onClick: () => {
                             setGroupMenu("");
@@ -10594,10 +10430,7 @@ window.__ModuleLoader__.load({
                   "span",
                   {
                     style: {
-                      minWidth: 0,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
+                      ...oneLineEllipsis,
                     },
                   },
                   project.name,
@@ -10635,10 +10468,7 @@ window.__ModuleLoader__.load({
                         "span",
                         {
                           style: {
-                            minWidth: 0,
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
+                            ...oneLineEllipsis,
                           },
                         },
                         String(candidate.name),
@@ -10783,9 +10613,7 @@ window.__ModuleLoader__.load({
                 h(
                   "button",
                   {
-                    type: "button",
-                    role: "menuitem",
-                    style: menuItemStyle,
+                    ...menuItemProps,
                     "data-projects-row-menu-edit": "",
                     onClick: () => {
                       setMenuOpen(false);
@@ -10797,9 +10625,7 @@ window.__ModuleLoader__.load({
                 h(
                   "button",
                   {
-                    type: "button",
-                    role: "menuitem",
-                    style: menuItemStyle,
+                    ...menuItemProps,
                     "data-projects-toggle-archive": "",
                     onClick: toggleArchive,
                   },
@@ -11335,10 +11161,7 @@ window.__ModuleLoader__.load({
                             "span",
                             {
                               style: {
-                                minWidth: 0,
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                                whiteSpace: "nowrap",
+                                ...oneLineEllipsis,
                                 fontSize: "12.5px",
                               },
                             },
@@ -11408,9 +11231,7 @@ window.__ModuleLoader__.load({
                     "label",
                     {
                       style: {
-                        display: "flex",
-                        gap: "6px",
-                        alignItems: "center",
+                        ...rowGap6,
                         fontSize: "11.5px",
                         color: T.dim,
                         marginLeft: "auto",
@@ -11461,9 +11282,7 @@ window.__ModuleLoader__.load({
                       {
                         type: "button",
                         style: {
-                          ...styles.secondaryButton,
-                          padding: "1px 8px",
-                          fontSize: "11.5px",
+                          ...chipButton,
                           whiteSpace: "nowrap",
                         },
                         "data-projects-coordinator-model-pill": "",
@@ -11489,9 +11308,7 @@ window.__ModuleLoader__.load({
                               borderRadius: "8px",
                               boxShadow: "0 8px 24px rgba(0,0,0,0.3)",
                               padding: "8px",
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: "6px",
+                              ...stackColumn6,
                               color: T.text,
                             },
                             "data-projects-coordinator-model-menu": "",
@@ -11719,9 +11536,7 @@ window.__ModuleLoader__.load({
                       style: {
                         ...styles.meta,
                         flex: 1,
-                        minWidth: 0,
-                        display: "flex",
-                        flexDirection: "column",
+                        ...minWidthStack,
                         gap: "1px",
                       },
                     },
@@ -11738,9 +11553,7 @@ window.__ModuleLoader__.load({
                     border: `1px solid ${T.borderSoft}`,
                     borderRadius: "10px",
                     padding: "10px",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "6px",
+                    ...stackColumn6,
                   },
                 },
                 h("div", { style: styles.name }, text(t, "detail.approvalsTitle")),
@@ -11835,9 +11648,7 @@ window.__ModuleLoader__.load({
                           "data-panel-slash-active":
                             slashMatches[slashIndex]?.key === command.key ? "true" : "false",
                           style: {
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "8px",
+                            ...rowGap8,
                             border: "none",
                             background:
                               slashMatches[slashIndex]?.key === command.key
@@ -12083,13 +11894,9 @@ window.__ModuleLoader__.load({
                   {
                     type: "button",
                     style: {
-                      ...styles.secondaryButton,
-                      padding: "1px 8px",
-                      fontSize: "11.5px",
+                      ...chipButton,
                       minHeight: "24px",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "4px",
+                      ...inlineRowGap4,
                     },
                     "data-composer-model": "",
                     "data-composer-model-label": composerModelLabel,
@@ -12115,9 +11922,7 @@ window.__ModuleLoader__.load({
                           borderRadius: "8px",
                           boxShadow: "0 8px 24px rgba(0,0,0,0.3)",
                           padding: "8px",
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: "6px",
+                          ...stackColumn6,
                           color: T.text,
                         },
                         "data-composer-model-menu": "",
@@ -12290,9 +12095,7 @@ window.__ModuleLoader__.load({
                 "label",
                 {
                   style: {
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "4px",
+                    ...inlineRowGap4,
                     border:
                       colorScheme === "light"
                         ? "1px solid rgba(0,0,0,0.12)"
@@ -12339,9 +12142,7 @@ window.__ModuleLoader__.load({
                     padding: "2px 6px",
                     minWidth: "26px",
                     minHeight: "26px",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
+                    ...inlineCenter,
                     cursor: "pointer",
                   },
                   "data-panel-settings-open": "",
@@ -12594,9 +12395,7 @@ window.__ModuleLoader__.load({
               "div",
               {
                 style: {
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
+                  ...rowGap8,
                   paddingBottom: "8px",
                 },
               },
@@ -13218,9 +13017,7 @@ window.__ModuleLoader__.load({
                                 key: entry.entryId,
                                 "data-projects-trash-row": entry.entryId,
                                 style: {
-                                  display: "flex",
-                                  gap: "6px",
-                                  alignItems: "center",
+                                  ...rowGap6,
                                   justifyContent: "space-between",
                                   flexWrap: "wrap",
                                 },
@@ -14149,9 +13946,7 @@ window.__ModuleLoader__.load({
           "div",
           {
             style: {
-              display: "flex",
-              flexDirection: "column",
-              gap: "6px",
+              ...stackColumn6,
               border: `1px solid ${T.borderSoft}`,
               borderRadius: "10px",
               padding: "8px 10px",
@@ -14801,9 +14596,7 @@ window.__ModuleLoader__.load({
         "div",
         {
           style: {
-            display: "flex",
-            flexDirection: "column",
-            gap: "6px",
+            ...stackColumn6,
             border: `1px solid ${T.borderSoft}`,
             borderRadius: "10px",
             padding: "8px 10px",
@@ -14885,9 +14678,7 @@ window.__ModuleLoader__.load({
               "div",
               {
                 style: {
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "6px",
+                  ...stackColumn6,
                   border: `1px solid ${T.border}`,
                   borderRadius: "10px",
                   padding: "8px 10px",
@@ -15499,9 +15290,7 @@ window.__ModuleLoader__.load({
         {
           "data-projects-nav-icon": "",
           style: {
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
+            ...inlineCenter,
             width: size,
             height: size,
             fontSize: size - 2,
@@ -15517,8 +15306,8 @@ window.__ModuleLoader__.load({
     /**
      * 设置分节：诊断 + 数据根。
      * @param {{api: any, t: any}} props
+     * 六个危险开关的键（与 lib/store.js 的 DEFAULT_DANGER 一致）。
      */
-    /** 六个危险开关的键（与 lib/store.js 的 DEFAULT_DANGER 一致）。 */
     var DANGER_KEYS = [
       "forcePushOwnBranch",
       "pushProtectedBranch",
@@ -15855,10 +15644,6 @@ window.__ModuleLoader__.load({
           draft: { ...(prev.draft || {}), [key]: value },
         }));
       };
-      /**
-       * 显式保存预算：无改动时按钮 disabled（§7.2.5）；结果统一进状态行（§7.2.6），
-       * 失败保留草稿与原因，可重试。
-       */
       /**
        * 保存某项目的预算 patch。projectId 显式传入；成功时恢复既有「预算已保存：{summary}」
        * 回执（`data-projects-settings-b3-result`，smoke-projects 有断言），同时更新统一状态行。
@@ -16574,10 +16359,7 @@ window.__ModuleLoader__.load({
               {
                 style: {
                   color: T.dim,
-                  minWidth: 0,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
+                  ...oneLineEllipsis,
                 },
                 title: String(describe.dataRoot ?? ""),
                 "data-projects-settings-root": "",
@@ -16773,9 +16555,7 @@ window.__ModuleLoader__.load({
                 "div",
                 {
                   style: {
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "6px",
+                    ...stackColumn6,
                     marginTop: "6px",
                   },
                 },
@@ -16852,9 +16632,7 @@ window.__ModuleLoader__.load({
                       "label",
                       {
                         style: {
-                          display: "flex",
-                          gap: "6px",
-                          alignItems: "center",
+                          ...rowGap6,
                           color: T.dim,
                         },
                       },
@@ -17584,9 +17362,7 @@ window.__ModuleLoader__.load({
           "div",
           {
             style: paneStyle("environment", {
-              display: "flex",
-              flexDirection: "column",
-              gap: "6px",
+              ...stackColumn6,
             }),
             "data-projects-folder-auth": "",
           },
@@ -17594,9 +17370,7 @@ window.__ModuleLoader__.load({
             "span",
             {
               style: {
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
+                ...rowGap8,
                 justifyContent: "space-between",
               },
             },
@@ -17638,9 +17412,7 @@ window.__ModuleLoader__.load({
                       border: `1px solid ${T.borderSoft}`,
                       borderRadius: "10px",
                       padding: "8px 10px",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "6px",
+                      ...stackColumn6,
                     },
                     "data-projects-folder-card": dir,
                     "data-projects-folder-mode": mode || "unset",
@@ -17767,9 +17539,7 @@ window.__ModuleLoader__.load({
             "label",
             {
               style: {
-                display: "flex",
-                gap: "6px",
-                alignItems: "center",
+                ...rowGap6,
                 fontSize: "12px",
                 color: T.dim,
               },
@@ -17804,9 +17574,7 @@ window.__ModuleLoader__.load({
             "label",
             {
               style: {
-                display: "flex",
-                gap: "6px",
-                alignItems: "center",
+                ...rowGap6,
                 fontSize: "12px",
                 color: T.dim,
               },
@@ -17908,9 +17676,7 @@ window.__ModuleLoader__.load({
             "label",
             {
               style: {
-                display: "flex",
-                gap: "6px",
-                alignItems: "center",
+                ...rowGap6,
                 fontSize: "12px",
                 color: T.dim,
               },
@@ -17942,9 +17708,7 @@ window.__ModuleLoader__.load({
             "label",
             {
               style: {
-                display: "flex",
-                gap: "6px",
-                alignItems: "center",
+                ...rowGap6,
                 fontSize: "12px",
                 color: T.dim,
               },
@@ -18213,9 +17977,7 @@ window.__ModuleLoader__.load({
                 {
                   key: fragment.slug,
                   style: {
-                    display: "flex",
-                    gap: "6px",
-                    alignItems: "center",
+                    ...rowGap6,
                     minWidth: 0,
                     flexWrap: "wrap",
                   },
@@ -18375,9 +18137,7 @@ window.__ModuleLoader__.load({
           : h(
               "button",
               {
-                type: "button",
-                role: "menuitem",
-                style: menuItemStyle,
+                ...menuItemProps,
                 "data-projects-thread-rename": sessionId,
                 onClick: () => patch({ renaming: true }),
               },
@@ -18790,6 +18550,8 @@ window.__ModuleLoader__.load({
       // 单测把「已保存」短暂态改短，避免真等 2.5s（生产值不变）。
       settingsSaveTiming: SETTINGS_SAVE_TIMING,
       budgetSummaryLine,
+      stepRing,
+      formatBytes,
       budgetSummaryParts,
       composerKeyIntent,
       isImeConfirmKey,

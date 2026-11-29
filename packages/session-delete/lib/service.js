@@ -46,6 +46,20 @@ function rethrow(error) {
   });
 }
 
+/**
+ * 把一次业务调用包成「异常一律翻译成 RemoteError」的形式。
+ *
+ * 为什么需要：宿主只认 `RemoteError`（普通 Error 会被网关吞成 `internal`，界面看不到 code）。
+ * 以前每个方法都写一遍 try/catch 样板——17 份拷贝，漏写一份就让那个端点的错误不可诊断。
+ * 现在收敛成一个包装。
+ * @template T
+ * @param {() => Promise<T>} run
+ * @returns {Promise<T>}
+ */
+function asRemote(run) {
+  return run().catch((error) => rethrow(error));
+}
+
 export class SessionDeleteService extends TypertRemoteService {
   /**
    * @param {any} ctx host 上下文
@@ -277,11 +291,7 @@ export class SessionDeleteService extends TypertRemoteService {
    * 存宿主侧而不是 localStorage —— Web 的 origin 带随机端口，换端口就丢。
    */
   async getPrefs() {
-    try {
-      return await this.ops.getPrefs();
-    } catch (error) {
-      rethrow(error);
-    }
+    return asRemote(() => this.ops.getPrefs());
   }
 
   /**
@@ -289,15 +299,13 @@ export class SessionDeleteService extends TypertRemoteService {
    * @param {{ cascadeChildren?: boolean }} [request]
    */
   async setPrefs(request) {
-    try {
-      return await this.ops.setPrefs({
+    return asRemote(() =>
+      this.ops.setPrefs({
         ...(typeof request?.cascadeChildren === "boolean"
           ? { cascadeChildren: request.cascadeChildren }
           : {}),
-      });
-    } catch (error) {
-      rethrow(error);
-    }
+      }),
+    );
   }
 
   /**
@@ -305,11 +313,7 @@ export class SessionDeleteService extends TypertRemoteService {
    * @param {{ sessionId: string }} request
    */
   async plan(request) {
-    try {
-      return await this.ops.plan(request?.sessionId);
-    } catch (error) {
-      rethrow(error);
-    }
+    return asRemote(() => this.ops.plan(request?.sessionId));
   }
 
   /**
@@ -317,11 +321,7 @@ export class SessionDeleteService extends TypertRemoteService {
    * @param {{ workspaceId: string }} request
    */
   async planWorkspace(request) {
-    try {
-      return await this.ops.planWorkspace(request?.workspaceId);
-    } catch (error) {
-      rethrow(error);
-    }
+    return asRemote(() => this.ops.planWorkspace(request?.workspaceId));
   }
 
   /**
@@ -329,15 +329,13 @@ export class SessionDeleteService extends TypertRemoteService {
    * @param {{ workspaceId: string, digest?: string, cascade?: boolean }} request
    */
   async trashWorkspace(request) {
-    try {
-      return await this.ops.trashWorkspace(request?.workspaceId, {
+    return asRemote(() =>
+      this.ops.trashWorkspace(request?.workspaceId, {
         digest: request?.digest,
         cascade: request?.cascade === true,
         operator: "ui",
-      });
-    } catch (error) {
-      rethrow(error);
-    }
+      }),
+    );
   }
 
   /**
@@ -345,24 +343,18 @@ export class SessionDeleteService extends TypertRemoteService {
    * @param {{ sessionId: string, digest?: string, title?: string | null, cascade?: boolean }} request
    */
   async trash(request) {
-    try {
-      return await this.ops.trash(request?.sessionId, {
+    return asRemote(() =>
+      this.ops.trash(request?.sessionId, {
         digest: request?.digest,
         title: request?.title,
         cascade: request?.cascade === true,
         operator: "ui",
-      });
-    } catch (error) {
-      rethrow(error);
-    }
+      }),
+    );
   }
 
   async list() {
-    try {
-      return await this.ops.list();
-    } catch (error) {
-      rethrow(error);
-    }
+    return asRemote(() => this.ops.list());
   }
 
   /**
@@ -370,11 +362,7 @@ export class SessionDeleteService extends TypertRemoteService {
    * @param {{ entryId: string }} request
    */
   async restore(request) {
-    try {
-      return await this.ops.restore(request?.entryId, { operator: "ui" });
-    } catch (error) {
-      rethrow(error);
-    }
+    return asRemote(() => this.ops.restore(request?.entryId, { operator: "ui" }));
   }
 
   /**
@@ -382,14 +370,12 @@ export class SessionDeleteService extends TypertRemoteService {
    * @param {{ sessionId?: string, receiptId?: string }} [request]
    */
   async recheckRestore(request) {
-    try {
-      return await this.ops.recheckRestore({
+    return asRemote(() =>
+      this.ops.recheckRestore({
         sessionId: typeof request?.sessionId === "string" ? request.sessionId : undefined,
         receiptId: typeof request?.receiptId === "string" ? request.receiptId : undefined,
-      });
-    } catch (error) {
-      rethrow(error);
-    }
+      }),
+    );
   }
 
   /**
@@ -397,22 +383,14 @@ export class SessionDeleteService extends TypertRemoteService {
    * @param {{ entryId: string }} request
    */
   async purge(request) {
-    try {
-      return await this.ops.purge(request?.entryId, { operator: "ui" });
-    } catch (error) {
-      rethrow(error);
-    }
+    return asRemote(() => this.ops.purge(request?.entryId, { operator: "ui" }));
   }
 
   /**
    * @param {{ limit?: number }} [request]
    */
   async audit(request) {
-    try {
-      return await this.ops.auditLog(request?.limit ?? 100);
-    } catch (error) {
-      rethrow(error);
-    }
+    return asRemote(() => this.ops.auditLog(request?.limit ?? 100));
   }
 
   /**
@@ -420,11 +398,7 @@ export class SessionDeleteService extends TypertRemoteService {
    * @param {{ entryIds?: string[] }} request
    */
   async restoreMany(request) {
-    try {
-      return await this.ops.restoreMany({ entryIds: request?.entryIds, operator: "ui" });
-    } catch (error) {
-      rethrow(error);
-    }
+    return asRemote(() => this.ops.restoreMany({ entryIds: request?.entryIds, operator: "ui" }));
   }
 
   /**
@@ -432,11 +406,7 @@ export class SessionDeleteService extends TypertRemoteService {
    * @param {{ entryIds?: string[] }} request
    */
   async purgeMany(request) {
-    try {
-      return await this.ops.purgeMany({ entryIds: request?.entryIds, operator: "ui" });
-    } catch (error) {
-      rethrow(error);
-    }
+    return asRemote(() => this.ops.purgeMany({ entryIds: request?.entryIds, operator: "ui" }));
   }
 
   /**
@@ -444,21 +414,15 @@ export class SessionDeleteService extends TypertRemoteService {
    * @param {{ limit?: number }} [request]
    */
   async receipts(request) {
-    try {
-      return await this.ops.receipts(request?.limit ?? 50);
-    } catch (error) {
-      rethrow(error);
-    }
+    return asRemote(() => this.ops.receipts(request?.limit ?? 50));
   }
 
   /** 全库体检：只读。 */
   async healthScan() {
-    try {
+    return asRemote(async () => {
       const report = await this.ops.scanHealth();
       return Object.assign({}, report, { agentTool: this.agentToolRegistered === true });
-    } catch (error) {
-      rethrow(error);
-    }
+    });
   }
 
   /**
@@ -466,22 +430,14 @@ export class SessionDeleteService extends TypertRemoteService {
    * @param {{ classes?: string[] }} [request]
    */
   async cleanHealth(request) {
-    try {
-      return await this.ops.cleanHealth({ classes: request?.classes, operator: "ui" });
-    } catch (error) {
-      rethrow(error);
-    }
+    return asRemote(() => this.ops.cleanHealth({ classes: request?.classes, operator: "ui" }));
   }
 
   /**
    * @param {{ sessionId: string }} request
    */
   async reconcile(request) {
-    try {
-      return { checks: await this.ops.reconcile(request?.sessionId) };
-    } catch (error) {
-      rethrow(error);
-    }
+    return asRemote(async () => ({ checks: await this.ops.reconcile(request?.sessionId) }));
   }
 }
 

@@ -6,195 +6,21 @@
 // `data-projects-settings-status` 的 clean → dirty → saved 与 error → retry 两条路径，
 // 以及预算保存按钮在 clean 时 disabled（§7.2.5）。
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import {
+  createHooks,
+  findElement,
+  loadClientModule,
+  waitUntilForTest,
+} from "../../../scripts/lib/client-test-runtime.mjs";
 
 const CLIENT = join(dirname(fileURLToPath(import.meta.url)), "..", "lib", "client.js");
 const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** 迷你 hooks 运行时。 */
-function createHooks() {
-  /** @type {any} */
-  let current = null;
-  let index = 0;
-  /** @type {(() => void)[]} */
-  let queued = [];
-  /** @type {Set<any>} */
-  const dirty = new Set();
-
-  /** @param {any} a @param {any} b */
-  const sameDeps = (a, b) =>
-    Array.isArray(a) &&
-    Array.isArray(b) &&
-    a.length === b.length &&
-    a.every((value, at) => Object.is(value, b[at]));
-
-  /** @param {any} fiber */
-  function render(fiber) {
-    current = fiber;
-    index = 0;
-    queued = [];
-    fiber.element = fiber.Component(fiber.props);
-    const effects = queued;
-    queued = [];
-    for (const run of effects) run();
-  }
-
-  function flush() {
-    let guard = 0;
-    while (dirty.size > 0 && guard < 100) {
-      guard += 1;
-      const list = [...dirty];
-      dirty.clear();
-      for (const fiber of list) if (fiber.mounted) render(fiber);
-    }
-  }
-
-  /** @param {Function} fn @param {any[] | undefined} deps */
-  function scheduleEffect(fn, deps) {
-    const fiber = current;
-    const slot = index++;
-    const previous = fiber.hooks[slot];
-    if (previous !== undefined && previous.kind === "effect" && sameDeps(previous.deps, deps)) {
-      return;
-    }
-    queued.push(() => {
-      if (
-        previous !== undefined &&
-        previous.kind === "effect" &&
-        typeof previous.cleanup === "function"
-      ) {
-        previous.cleanup();
-      }
-      const cleanup = fn();
-      fiber.hooks[slot] = {
-        kind: "effect",
-        deps: deps === undefined ? undefined : [...deps],
-        cleanup: typeof cleanup === "function" ? cleanup : undefined,
-      };
-    });
-  }
-
-  const React = {
-    /**
-     * @param {any} type
-     * @param {any} props
-     * @param {...any} children
-     */
-    createElement(type, props, ...children) {
-      return { type, props: { ...(props || {}), children } };
-    },
-    Fragment: "Fragment",
-    /** @param {any} initial */
-    useState(initial) {
-      const fiber = current;
-      const slot = index++;
-      if (!(slot in fiber.hooks)) {
-        fiber.hooks[slot] = {
-          kind: "state",
-          value: typeof initial === "function" ? initial() : initial,
-        };
-      }
-      const hook = fiber.hooks[slot];
-      /** @param {any} next */
-      const set = (next) => {
-        const value = typeof next === "function" ? next(hook.value) : next;
-        if (Object.is(value, hook.value)) return;
-        hook.value = value;
-        dirty.add(fiber);
-      };
-      return [hook.value, set];
-    },
-    /** @param {any} value */
-    useRef(value) {
-      const fiber = current;
-      const slot = index++;
-      if (!(slot in fiber.hooks)) fiber.hooks[slot] = { kind: "ref", ref: { current: value } };
-      return fiber.hooks[slot].ref;
-    },
-    /** @param {Function} fn @param {any[]} [deps] */
-    useEffect(fn, deps) {
-      scheduleEffect(fn, deps);
-    },
-    /** @param {Function} fn @param {any[]} [deps] */
-    useLayoutEffect(fn, deps) {
-      scheduleEffect(fn, deps);
-    },
-    /** @param {Function} fn @param {any[]} [deps] */
-    useCallback(fn, deps) {
-      const fiber = current;
-      const slot = index++;
-      const previous = fiber.hooks[slot];
-      if (previous === undefined || !sameDeps(previous.deps, deps)) {
-        fiber.hooks[slot] = { kind: "callback", deps: deps ? [...deps] : undefined, fn };
-      }
-      return fiber.hooks[slot].fn;
-    },
-  };
-
-  return {
-    React,
-    /** @param {Function} Component @param {any} props */
-    mount(Component, props) {
-      const fiber = { Component, props, hooks: [], mounted: true, element: null };
-      render(fiber);
-      flush();
-      return fiber;
-    },
-    flush,
-  };
-}
-
 /** 极简浏览器全局。 */
-function installGlobals() {
-  /** @type {any} */
-  let loaded = null;
-  Object.defineProperty(globalThis, "window", {
-    configurable: true,
-    writable: true,
-    value: {
-      __ModuleLoader__: {
-        /** @param {any} definition */
-        load(definition) {
-          loaded = definition;
-        },
-      },
-      addEventListener() {},
-      removeEventListener() {},
-      setTimeout,
-      clearTimeout,
-      location: { search: "" },
-      localStorage: { getItem: () => null, setItem: () => {} },
-    },
-  });
-  Object.defineProperty(globalThis, "document", {
-    configurable: true,
-    writable: true,
-    value: {
-      documentElement: { dataset: {} },
-      visibilityState: "visible",
-      head: { appendChild() {} },
-      addEventListener() {},
-      removeEventListener() {},
-      querySelector() {
-        return null;
-      },
-      createElement() {
-        return { dataset: {}, textContent: "", remove() {} };
-      },
-    },
-  });
-  return {
-    definition: () => loaded,
-    restore() {
-      Reflect.deleteProperty(globalThis, "window");
-      Reflect.deleteProperty(globalThis, "document");
-    },
-  };
-}
-
 /** 一份项目夹具（settings 组件只读 fields，不需要完整形状）。 */
 function projectFixture(id = "p1", name = "P1") {
   return {
@@ -223,15 +49,8 @@ function projectFixture(id = "p1", name = "P1") {
  * @param {any} hooks
  */
 function bootSettings(hooks) {
-  const browser = installGlobals();
+  const { module, browser } = loadClientModule(CLIENT, hooks);
   try {
-    new Function(readFileSync(CLIENT, "utf8"))();
-    const definition = browser.definition();
-    assert.ok(definition !== null, "client.js 没有向 window.__ModuleLoader__ 注册");
-    const module = definition.factory((/** @type {string} */ name) => {
-      if (name === "react") return hooks.React;
-      throw new Error(`未预期的 require：${name}`);
-    });
     /** @type {{method: string, request: any}[]} */
     const calls = [];
     /** @type {any} */
@@ -342,21 +161,6 @@ function bootSettings(hooks) {
 }
 
 /** @param {any} element @param {(element: any) => boolean} predicate @returns {any} */
-function findElement(element, predicate) {
-  if (element === null || element === undefined) return undefined;
-  if (Array.isArray(element)) {
-    for (const child of element) {
-      const found = findElement(child, predicate);
-      if (found !== undefined) return found;
-    }
-    return undefined;
-  }
-  if (typeof element !== "object") return undefined;
-  if (predicate(element)) return element;
-  const children = element.props?.children;
-  return findElement(Array.isArray(children) ? children : [children], predicate);
-}
-
 /** @param {any} element @returns {string} */
 function textOf(element) {
   if (element === null || element === undefined) return "";
@@ -424,7 +228,7 @@ test("projects 设置：clean 时预算保存 disabled、状态「· 已保存�
   const hooks = createHooks();
   const booted = bootSettings(hooks);
   const previous = booted.timing.resetMs;
-  booted.timing.resetMs = 300;
+  booted.timing.resetMs = 800;
   try {
     const props = Object.assign({}, booted.inject);
     const fiber = hooks.mount(booted.Component, props);
@@ -447,7 +251,7 @@ test("projects 设置：预算改动 → dirty；保存成功 → saved → 回�
   const hooks = createHooks();
   const booted = bootSettings(hooks);
   const previous = booted.timing.resetMs;
-  booted.timing.resetMs = 300;
+  booted.timing.resetMs = 800;
   try {
     const fiber = hooks.mount(booted.Component, Object.assign({}, booted.inject));
     await pump(hooks);
@@ -463,9 +267,12 @@ test("projects 设置：预算改动 → dirty；保存成功 → saved → 回�
     assert.equal(statusOf(fiber).props["data-state"], "saved");
     assert.equal(budgetSaveButton(fiber).props.disabled, true, "保存后草稿清空 → 再次 disabled");
 
-    await sleep(360);
-    hooks.flush();
-    assert.equal(statusOf(fiber).props["data-state"], "clean");
+    // 300ms 的「已保存」会自行回落；轮询等待，别用「睡 360ms 刚好够」。
+    const fellBack = await waitUntilForTest(() => {
+      hooks.flush();
+      return statusOf(fiber).props["data-state"] === "clean";
+    });
+    assert.equal(fellBack, true, "保存提示应当自动回落到 clean");
   } finally {
     booted.timing.resetMs = previous;
     booted.browser.restore();
@@ -476,7 +283,7 @@ test("projects 设置：策略开关自动保存 → saved", async () => {
   const hooks = createHooks();
   const booted = bootSettings(hooks);
   const previous = booted.timing.resetMs;
-  booted.timing.resetMs = 300;
+  booted.timing.resetMs = 800;
   try {
     const fiber = hooks.mount(booted.Component, Object.assign({}, booted.inject));
     await pump(hooks);
@@ -500,7 +307,7 @@ test("projects 设置：预算保存失败显示「保存失败：原因」，�
   const hooks = createHooks();
   const booted = bootSettings(hooks);
   const previous = booted.timing.resetMs;
-  booted.timing.resetMs = 300;
+  booted.timing.resetMs = 800;
   try {
     const fiber = hooks.mount(booted.Component, Object.assign({}, booted.inject));
     await pump(hooks);
@@ -547,7 +354,7 @@ test("projects 设置：策略自动保存失败后切项目 → 旧 pending 作
   const hooks = createHooks();
   const booted = bootSettings(hooks);
   const previous = booted.timing.resetMs;
-  booted.timing.resetMs = 300;
+  booted.timing.resetMs = 800;
   try {
     const fiber = hooks.mount(booted.Component, Object.assign({}, booted.inject));
     await pump(hooks);
@@ -585,7 +392,7 @@ test("projects 设置：预算保存失败后切项目 → 旧草稿/重试作�
   const hooks = createHooks();
   const booted = bootSettings(hooks);
   const previous = booted.timing.resetMs;
-  booted.timing.resetMs = 300;
+  booted.timing.resetMs = 800;
   try {
     const fiber = hooks.mount(booted.Component, Object.assign({}, booted.inject));
     await pump(hooks);

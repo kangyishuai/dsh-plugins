@@ -9,13 +9,16 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/pr
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { sleep } from "./lib/async-utils.mjs";
 import { NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
+import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   isFailedRun,
   reclaimTimedOutTaskSpace,
   reportBrowserFailureHint,
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
+import { fail } from "./lib/smoke-report.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -23,11 +26,6 @@ const SHOTS_OUT = join(tmpdir(), "dsh-smoke-shots");
 const PKG_DIR = join(REPO, "packages", "session-delete");
 
 /** @param {string} message */
-function fail(message) {
-  console.error(`FAIL ${message}`);
-  process.exitCode = 1;
-}
-
 /** @param {string} cmd @param {string[]} args @param {import("node:child_process").SpawnOptions} [opts] */
 async function run(cmd, args, opts = {}) {
   const { stdout, stderr } = await exec(cmd, args, { maxBuffer: 8 * 1024 * 1024, ...opts });
@@ -45,7 +43,6 @@ async function hasCommand(cmd) {
 }
 
 /** @param {number} ms */
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** @param {string} file @returns {Promise<string>} */
 async function readIfExists(file) {
@@ -65,10 +62,10 @@ async function waitForBoot(logPath, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const text = await readIfExists(logPath);
-    const match = text.match(/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([A-Za-z0-9_-]+)/u);
-    if (match) {
+    const boot = parseBootUrl(text);
+    if (boot) {
       const activationFailures = (text.match(/did not activate/gu) ?? []).length;
-      return { port: Number(match[1]), token: match[2], activationFailures, text };
+      return { port: boot.port, token: boot.token, activationFailures, text };
     }
     if (/error:/u.test(text)) break;
     await sleep(500);
@@ -78,10 +75,6 @@ async function waitForBoot(logPath, timeoutMs) {
   );
 }
 
-/**
- * ego-browser 里跑的脚本：返回 { ok, checks }。
- * @param {string} url
- */
 /**
  * ego-browser 里跑的脚本：返回 { ok, checks }，并把关键状态截图存到 SHOTS。
  * @param {string} url

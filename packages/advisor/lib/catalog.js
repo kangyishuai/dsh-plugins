@@ -16,7 +16,7 @@ import { toUsd } from "./money.js";
  * 键是模型 id 的小写匹配片段，按**从长到短**匹配，避免 `deepseek-v4` 抢走 `deepseek-v4.1-flash`。
  * @type {ReadonlyArray<{ match: string, rank: number }>}
  */
-export const MODEL_RANKS = Object.freeze([
+const MODEL_RANKS = Object.freeze([
   { match: "deepseek-v4.1-flash", rank: 3 },
   { match: "deepseek-v4.1", rank: 5 },
   { match: "deepseek-v4-pro", rank: 6 },
@@ -41,7 +41,7 @@ export const MODEL_RANKS = Object.freeze([
  * 价格（USD / 百万 token），只用于「估算」。缺失即未知。
  * @type {ReadonlyArray<{ match: string, input: number, output: number }>}
  */
-export const MODEL_PRICES = Object.freeze([
+const MODEL_PRICES = Object.freeze([
   { match: "deepseek-v4.1-flash", input: 0.1, output: 0.3 },
   { match: "deepseek-v4-pro", input: 0.6, output: 2.4 },
   { match: "deepseek-v4.1", input: 0.3, output: 1.2 },

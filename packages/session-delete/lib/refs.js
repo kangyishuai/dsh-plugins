@@ -1,8 +1,6 @@
 // @ts-check
 // 7 处引用的适配器表。每一处都实现同一组动作：snapshot / remove / restore / inspect。
 // tier 决定它在 plan 里被标成「可自动处理」还是「未知，仅报告」。
-import { join } from "node:path";
-import { trashRoot } from "./paths.js";
 import { readPinnedFlag } from "./workspace-state.js";
 
 /**
@@ -382,22 +380,4 @@ export async function restoreAllRefs(refs, sessionId, snapshot, options = {}) {
     }
   }
   return results;
-}
-
-/**
- * 回收站自身的一致性检查（meta 与实际数据是否对得上）。
- * @param {string} dataRoot
- * @param {{ entryId: string, bytes: number }[]} entries
- * @returns {{ id: string, label: string, status: "ok" | "failed" | "skipped", detail: string }[]}
- */
-export function describeTrashRoot(dataRoot, entries) {
-  void entries;
-  return [
-    {
-      id: "trash-root",
-      label: "回收站目录",
-      status: "ok",
-      detail: join(trashRoot(dataRoot)),
-    },
-  ];
 }

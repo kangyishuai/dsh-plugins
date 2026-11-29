@@ -15,6 +15,7 @@
 // 这时调模型必然产出「没有对话内容，请贴回来」的空卡。对话是空的就不要发请求。
 
 import { MIN_CONTEXT_CHARS } from "./prompt.js";
+import { QUEUED_MESSAGE_LIMIT, shouldSkipForQueue } from "./queue-gate.js";
 
 /** 回答短于这个字符数、且本轮没有任何工具调用，就不出卡：没有足够上下文，生成的建议必然是空话。 */
 export const MIN_ANSWER_CHARS = 80;
@@ -25,6 +26,7 @@ export const MIN_ANSWER_CHARS = 80;
  *   enabled: boolean, cardEnabled: boolean, pauseUntil: number, now: number,
  *   queued: number, cardsForTurn: boolean, shownCardsInSession: number, maxCards: number,
  *   endKind?: string, answerChars?: number, toolCalls?: number, contextChars?: number,
+ *   queuedLimit?: number,
  * }} input
  * @returns {{ reason: string, detail: string } | null} 需要跳过时返回原因，否则 null
  */
@@ -40,8 +42,9 @@ export function cheapSkipReason(input) {
       detail: `transcript has ${input.contextChars} chars; nothing to base a card on`,
     };
   }
-  // 用户已经排了 ≥2 条消息：他马上要说的话比任何建议都准。
-  if (input.queued >= 2)
+  // 用户已经排了 ≥ `queuedLimit` 条消息：他马上要说的话比任何建议都准。
+  // 阈值归 queue-gate.js 管（唯一权威），这里不再写死数字。
+  if (shouldSkipForQueue(input.queued, input.queuedLimit ?? QUEUED_MESSAGE_LIMIT))
     return { reason: "queued", detail: "the user already has queued messages" };
   if (input.cardsForTurn) return { reason: "duplicate", detail: "this turn already has a card" };
   if (input.shownCardsInSession >= input.maxCards) {
@@ -66,7 +69,7 @@ export function cheapSkipReason(input) {
  * @param {{ answerChars?: number, toolCalls?: number }} input
  * @returns {boolean}
  */
-export function isShortAnswerWithoutTools(input) {
+function isShortAnswerWithoutTools(input) {
   const chars = typeof input.answerChars === "number" ? input.answerChars : 0;
   const tools = typeof input.toolCalls === "number" ? input.toolCalls : 0;
   return chars < MIN_ANSWER_CHARS && tools === 0;

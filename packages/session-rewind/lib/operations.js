@@ -100,7 +100,6 @@ export class RewindRequestError extends Error {
  * @property {boolean} available 宿主是否提供了 sessions/agents 服务
  * @property {(targetSeq: number, extra?: {mode?: string, auditId?: string}) => any} createMarkerMessage 构造 marker 消息
  * @property {Set<string>} [inflight] 每会话的进行中标记（防重入）
- * @property {(sessionId: string, targetSeq: number) => {fileCount?: number} | undefined} [summarizeFiles] 每个目标之后的文件改动摘要
  */
 
 /**
@@ -221,11 +220,8 @@ export function resolveSession(deps, sessionId, options = {}) {
 /**
  * 构造 marker 的消息输入（交给 `createUserMessage` 的入参）。
  * @param {number} targetSeq
- * @returns {{content: Array<{type: string, text: string}>, source: {kind: string, targetSeq: number}}}
- */
-/**
- * @param {number} targetSeq
  * @param {{mode?: string, auditId?: string}} [extra]
+ * @returns {{content: Array<{type: string, text: string}>, source: {kind: string, targetSeq: number}}}
  */
 export function createMarkerMessageInput(targetSeq, extra = {}) {
   return {

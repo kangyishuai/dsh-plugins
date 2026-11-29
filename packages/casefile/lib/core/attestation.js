@@ -15,7 +15,7 @@ import { nowIso } from "./model.js";
 export const CLEAN_ROOM_CLAUSE = "不要读取或寻找原始目标";
 
 /** 兼容英文表述（若有人用英文 prompt 覆盖）。 */
-export const CLEAN_ROOM_CLAUSE_EN = "Do not read or look for the original target";
+const CLEAN_ROOM_CLAUSE_EN = "Do not read or look for the original target";
 
 /**
  * 生成一条 attestation。
@@ -64,7 +64,7 @@ export function buildAttestation(input) {
  * @param {Array<Record<string, any>>} attestations
  * @returns {Record<string, any> | null}
  */
-export function latestAttestation(attestations) {
+function latestAttestation(attestations) {
   const list = [...(attestations ?? [])].sort((a, b) =>
     String(a.at ?? "").localeCompare(String(b.at ?? "")),
   );

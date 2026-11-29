@@ -17,7 +17,7 @@
 //
 // 这个模块不读设置、不写会话、不调宿主：所有副作用都通过 `callModel` / `warn` 注入。
 
-import { emptyOutputSummary, recoveryFor } from "./generation-budget.js";
+import { DEFAULT_BASE_TOKENS, emptyOutputSummary, recoveryFor } from "./generation-budget.js";
 
 /**
  * 一次补全的返回：适配器把宿主 stream 归约成文本 + 结束原因 + usage。
@@ -70,9 +70,6 @@ import { emptyOutputSummary, recoveryFor } from "./generation-budget.js";
  * @property {number} lastBudget 最后一次补全实际使用的预算（可能高于设置值）
  * @property {number} calls 实际发起的补全次数（1–3）
  */
-
-/** 设置不可用时的兜底预算（与 `recoveryFor` 的口径一致）。 */
-const FALLBACK_BASE_TOKENS = 500;
 
 /**
  * 解析失败 → service 写进 `lastError` / error 事件的 detail（报告按它分桶，见 `report.js` 的
@@ -159,7 +156,7 @@ export async function runWithRecovery(input) {
   const warn = typeof input.warn === "function" ? input.warn : () => {};
   const transcript = typeof input.transcript === "string" ? input.transcript : "";
   const baseRaw = Number(input.baseMaxTokens);
-  const base = Number.isFinite(baseRaw) && baseRaw > 0 ? Math.round(baseRaw) : FALLBACK_BASE_TOKENS;
+  const base = Number.isFinite(baseRaw) && baseRaw > 0 ? Math.round(baseRaw) : DEFAULT_BASE_TOKENS;
 
   let calls = 0;
   /** @type {string | null} */

@@ -1104,7 +1104,8 @@ window.__ModuleLoader__.load({
       );
     }
 
-    exports.inject = ["slots", "locale", "connection", "sidebarRightTabs", "sidebarRight"];
+    // 不注入 `locale`：这个插件的界面文案目前全在客户端内联（见 B-6，迁移后再加回来）。
+    exports.inject = ["slots", "connection", "sidebarRightTabs", "sidebarRight"];
     exports.apply = apply;
     // 单测入口（test/client.test.js 用 node:vm 执行真实源码）：只暴露纯函数、行组件与库视图。
     // 仅测试用、生产无副作用：不挂 window 全局、不暴露服务/数据，宿主只消费 inject/apply；

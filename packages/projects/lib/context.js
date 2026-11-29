@@ -20,11 +20,11 @@ export const PROJECT_CONTEXT_ORDER = 120;
  * F38：注入包裹标签。宿主 `dsh-agent-instructions` 注入 AGENTS.md 时也会带自己的边界，
  * 这里给项目上下文一个明确边界，模型能分清「哪段是项目注入的」。
  */
-export const PROJECT_CONTEXT_OPEN = "<project-context>";
-export const PROJECT_CONTEXT_CLOSE = "</project-context>";
+const PROJECT_CONTEXT_OPEN = "<project-context>";
+const PROJECT_CONTEXT_CLOSE = "</project-context>";
 
 /** 去重时忽略过短的行（一句话的巧合相同不代表重复，别把有用规则吃掉）。 */
-export const DEDUPE_MIN_CHARS = 24;
+const DEDUPE_MIN_CHARS = 24;
 
 /** 使用约定（F40：明确「这是项目记忆，不是 AGENTS.md」）。 */
 export const USAGE_CONVENTIONS = [

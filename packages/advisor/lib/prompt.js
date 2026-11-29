@@ -10,11 +10,11 @@ import { randomBytes } from "node:crypto";
 /** 建议正文的硬上限（字符）。超过就截断并标注。 */
 export const ADVICE_MAX = 900;
 /** 风险/验收条目的数量与长度上限。 */
-export const LIST_MAX_ITEMS = 5;
-export const LIST_ITEM_MAX = 240;
+const LIST_MAX_ITEMS = 5;
+const LIST_ITEM_MAX = 240;
 
 /** 严重度闭集。缺失或非法一律按最低档处理，不新增第四档。 */
-export const SEVERITIES = Object.freeze(/** @type {const} */ (["nit", "concern", "blocker"]));
+const SEVERITIES = Object.freeze(/** @type {const} */ (["nit", "concern", "blocker"]));
 
 /**
  * 工具描述：模型看到的「什么时候该调用 advisor」。

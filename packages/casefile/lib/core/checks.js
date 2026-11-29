@@ -7,10 +7,10 @@
 //   - 失败必须留 detail，便于下一轮只修失败项。
 
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { promisify } from "node:util";
 
+import { hashFile } from "./digest.js";
 import { assessPngInformation, comparePng, decodePng } from "./png.js";
 
 /**
@@ -25,7 +25,7 @@ const execFileAsync = promisify(execFile);
  * @param {{ cwd?: string, timeoutMs?: number }} [options]
  * @returns {Promise<{ exitCode: number | null, stdout: string, stderr: string, killed?: boolean }>}
  */
-export const defaultRunner = async (command, options = {}) => {
+const defaultRunner = async (command, options = {}) => {
   const cwd = options.cwd ?? process.cwd();
   const timeout = options.timeoutMs ?? 10 * 60 * 1000;
   try {
@@ -270,7 +270,7 @@ function sha256OfFile(path) {
   try {
     const stat = statSync(path);
     if (!stat.isFile()) return "";
-    return createHash("sha256").update(readFileSync(path)).digest("hex");
+    return hashFile(path);
   } catch {
     return "";
   }

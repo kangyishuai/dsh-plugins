@@ -3,10 +3,12 @@
 // **纯模块**（不 import 宿主包），便于单测直接引用——service.js 会 import 宿主 RPC 协议，
 // 在 node --test 里解析不到。
 
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { serializeByPath, writeJsonAtomic } from "./fs-atomic.js";
 import { LIMITS } from "./limits.js";
+import { btwRoot } from "./paths.js";
 
 /** 设置文件名（位于 <dataRoot>/btw/ 下）。 */
 export const SETTINGS_FILE = "settings.json";
@@ -35,7 +37,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
 
 /** @param {string} dataRoot @returns {string} */
 export function settingsPath(dataRoot) {
-  return join(dataRoot, "btw", SETTINGS_FILE);
+  // 目录名走 paths.js 的唯一权威（见 PLUGIN_DIR）。
+  return join(btwRoot(dataRoot), SETTINGS_FILE);
 }
 
 /**
@@ -144,13 +147,12 @@ export async function readHistoryLimit(dataRoot) {
  * @returns {Promise<{ schemaVersion: number, allowedTools: string[], historyLimit: number, echoAnswer: boolean, boundedContext: boolean }>}
  */
 export async function saveSettings(dataRoot, patch) {
-  const current = await loadSettings(dataRoot);
-  const merged = sanitizeSettings({ ...current, ...(patch ?? {}) });
   const file = settingsPath(dataRoot);
-  await mkdir(dirname(file), { recursive: true });
-  // 临时名带随机后缀：同进程/同毫秒的两次保存不会撞同一个临时文件（AUD-BTW-05 同源问题）。
-  const temp = `${file}.${process.pid}.${Date.now().toString(36)}.${randomUUID().slice(0, 8)}.tmp`;
-  await writeFile(temp, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
-  await rename(temp, file);
-  return merged;
+  // 读-改-写整段串行：两个面板同时保存时，后写的不能把先写的字段吞掉。
+  return serializeByPath(file, async () => {
+    const current = await loadSettings(dataRoot);
+    const merged = sanitizeSettings({ ...current, ...(patch ?? {}) });
+    await writeJsonAtomic(file, merged);
+    return merged;
+  });
 }

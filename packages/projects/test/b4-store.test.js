@@ -2,11 +2,17 @@
 // B4 落盘单测：F52 preset / F36 routines / F30 reminders 三个字段的读写往返与上限。
 // 仓储是「写→回读」的证据链起点：UI 上看到的东西必须能从磁盘再读回来。
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+
+/**
+ * 轮询等待条件成立（异步写盘/定时器在 CI 满载时会晚到）。
+ * @param {() => boolean} predicate
+ * @param {number} [timeoutMs]
+ */
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-
+import { waitUntilForTest } from "../../../scripts/lib/client-test-runtime.mjs";
 import { MAX_ROUTINES } from "../lib/routines.js";
 import { ProjectStore } from "../lib/store.js";
 
@@ -321,8 +327,8 @@ describe("saveSoon：合并写盘", () => {
       store.saveSoon(40);
       store.saveSoon(40);
       store.saveSoon(40);
-      // 300ms 内文件应已出现（紧凑 JSON：只有一行、无缩进）
-      await new Promise((resolve) => setTimeout(resolve, 120));
+      // 等合并写真的落盘（轮询到上限；固定 120ms 在满载时会偶发失败）
+      await waitUntilForTest(() => existsSync(join(root, "projects.json")), { timeoutMs: 3000 });
       const raw = readFileSync(join(root, "projects.json"), "utf8");
       assert.ok(raw.includes('"coalesce"'), "文件应已落盘");
       assert.ok(!raw.includes("\n  "), "应为紧凑 JSON（不含两空格缩进）");
@@ -368,7 +374,7 @@ describe("saveSoon：写盘失败不再静默", () => {
       store.onSaveError = (/** @type {any} */ error) => seen.push(String(error?.message ?? error));
       chmodSync(root, 0o500);
       store.saveSoon(10);
-      await new Promise((resolve) => setTimeout(resolve, 80));
+      await waitUntilForTest(() => store.lastSaveError !== "", { timeoutMs: 3000 });
       assert.notEqual(store.lastSaveError, "");
       assert.equal(seen.length > 0, true);
     } finally {

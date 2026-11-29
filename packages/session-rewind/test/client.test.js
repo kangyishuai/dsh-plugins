@@ -10,6 +10,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { remoteFailureOf } from "../lib/operations.js";
+import { fixturesForSeed } from "./seed-cuts-fixture.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientPath = path.join(here, "..", "lib", "client.js");
@@ -2999,33 +3000,19 @@ describe("cold-start visibility (USIM-U3-01)", () => {
     const harness = applyHarness(data);
     harness.api.seedCuts("s1");
     await flush();
-    // 第一次失败（宿主还没 resume 完），此时还没成功。
-    assert.equal(harness.calls.filter((/** @type {any} */ call) => call.name === "cuts").length, 1);
-    // 等退避重试（300ms 起步）跑完。
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    // 不能断言「恰好一次」：并行跑测试时 `await flush()` 期间 300ms 退避可能已到，第二次也发出了。
+    assert.ok(harness.calls.some((/** @type {any} */ call) => call.name === "cuts"));
+    // 等退避重试（300ms 起步）。用轮询而不是固定 sleep：`pnpm -r` 并行跑测试时定时器可能被
+    // 拖后，固定 700ms 会偶发假红（2026-11-29 实测）。
+    const deadline = Date.now() + 5000;
+    while (
+      harness.calls.filter((/** @type {any} */ call) => call.name === "cuts").length < 2 &&
+      Date.now() < deadline
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
     const cutCalls = harness.calls.filter((/** @type {any} */ call) => call.name === "cuts");
     assert.ok(cutCalls.length >= 2, `expected a retry, got ${cutCalls.length}`);
     for (const call of cutCalls) assert.deepEqual(call.request, { sessionId: "s1" });
   });
 });
-
-/** seedCuts 重试测试用的最小夹具（第一次失败、第二次成功）。 */
-function fixturesForSeed() {
-  return {
-    cuts: [
-      { __fail: "session-rewind/not-found", __message: "session not resumed yet" },
-      { cuts: [{ targetSeq: 9, markerSeq: 21 }] },
-    ],
-    candidates: { sessionId: "s1", candidates: [], nextCursor: null },
-    preview: undefined,
-    rewind: undefined,
-    ghost: { cuts: [], nextCursor: null },
-    audit: { entries: [] },
-    rescues: { rescues: [] },
-    trash: { operations: [] },
-    restoreRescue: { restored: [], failed: [] },
-    restoreTrash: { restored: [], failed: [], safetyRescueId: null },
-    clearTrash: { dryRun: true, files: 0, bytes: 0, paths: [] },
-    health: { ok: true, version: 1, checks: [], usage: {} },
-  };
-}

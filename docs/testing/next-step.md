@@ -292,7 +292,7 @@ pnpm smoke:next-step-desktop --require
 ```
 
 默认**只读**：只切会话、读 DOM、开关卡片（不点胶囊、不发模型请求、不写文件），可以直接跑在真实 profile 上。
-当前脚本的 **12 项断言**：
+当前脚本的断言（**数量以脚本末尾打印的 pass/fail 为准**；写作时约 60 次 `check()` 调用，含循环展开）：
 
 1. 连上桌面 UI（CDP）
 2. 插件 client 半已加载：`style[data-plugin="@kangyishuai/dsh-next-step"]`

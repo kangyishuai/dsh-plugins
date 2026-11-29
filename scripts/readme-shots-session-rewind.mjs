@@ -18,13 +18,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { zstdCompressSync } from "node:zlib";
-import { NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
+import { sleep } from "./lib/async-utils.mjs";
+import { NOTICE_DISMISS_SOURCE, PURGE_LOOPBACK_COOKIES_SOURCE } from "./lib/browser-helpers.mjs";
+import { bootUrlOf, parseBootUrl } from "./lib/host-boot.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
 const PKG = join(REPO, "packages/session-rewind");
 const OUT = join(REPO, "packages/session-rewind/assets");
-const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const WORKSPACE_PATH = "/tmp/atlas-shots-workspace";
 const SESSION_ID = "session-6f1b0c3a-2c4d-4f0e-9a11-7b2c5d8e4a10";
@@ -223,9 +224,9 @@ const main = async () => {
   while (Date.now() < deadline) {
     await flush();
     const text = chunks.join("");
-    const match = text.match(/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([A-Za-z0-9_-]+)/u);
-    if (match) {
-      url = `http://127.0.0.1:${match[1]}/?token=${match[2]}`;
+    const boot = parseBootUrl(text);
+    if (boot) {
+      url = bootUrlOf(boot.port, boot.token);
       break;
     }
     await sleep(400);
@@ -245,28 +246,7 @@ const task = await taskSpace("dsh readme shots");
 const page = (await task.pages())[0] ?? (await task.newPage());
 const OUT = ${JSON.stringify(join(work, "shots"))};
 // 只清掉本脚本自己那个临时宿主留下的 loopback cookie；清空整个浏览器会毁掉用户真实登录态。
-const purgeLoopbackCookies = async () => {
-  try {
-    await page.cdp("Network.enable");
-    const all = await page.cdp("Network.getAllCookies");
-    const cookies = Array.isArray(all) ? all : all?.cookies ?? [];
-    const loopback = cookies.filter((c) => {
-      const domain = String(c.domain || "").replace(/^./u, "");
-      return domain === "127.0.0.1" || domain === "localhost" || domain === "[::1]";
-    });
-    for (const cookie of loopback) {
-      await page.cdp("Network.deleteCookies", {
-        name: cookie.name,
-        domain: cookie.domain,
-        path: cookie.path || "/",
-      }).catch(() => {});
-    }
-    return { removed: loopback.length, total: cookies.length };
-  } catch (_error) {
-    return { removed: 0, total: 0 };
-  }
-};
-await purgeLoopbackCookies();
+${PURGE_LOOPBACK_COOKIES_SOURCE}await purgeLoopbackCookies();
 await page.goto(${JSON.stringify(url)});
 await page.waitForTimeout(5000);
 ${NOTICE_DISMISS_SOURCE}await dismissNoticesOn(page);

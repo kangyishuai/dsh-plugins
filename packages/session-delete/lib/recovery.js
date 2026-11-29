@@ -6,12 +6,15 @@
 //   unresolved  两边都在或两边都不在，解释不了 → **什么都不动**，保留记录供人工核对。
 // 数据安全优先：任何分支都不删唯一副本；补做失败也不会把现场改坏。
 import { stat } from "node:fs/promises";
+
+import { messageOf } from "./errors.js";
 import { finishOperation, listPending } from "./journal.js";
 import { directorySize, locateSession } from "./locate.js";
 import { requireSessionId } from "./paths.js";
 import { writeReceipt } from "./receipts.js";
-import { removeAllRefs, restoreAllRefs } from "./refs.js";
+import { removeAllRefs } from "./refs.js";
 import { describeRestoreSummary, restoreSummary, verifyRestored } from "./restore.js";
+import { finishRestoreRefs, restoredSnapshotOf, restoreReceiptOf } from "./restore-finish.js";
 import {
   entryDataDir,
   entryDir,
@@ -25,10 +28,6 @@ import {
 /** @typedef {"completed" | "rolled-back" | "unresolved" | "failed"} RecoveryOutcome */
 
 /** @param {unknown} error @returns {string} */
-function messageOf(error) {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** @param {string} path @returns {Promise<boolean>} */
 async function isDirectory(path) {
   try {
@@ -235,33 +234,35 @@ export function createRecovery({ dataRoot, refs, logger, audit, reconcile }) {
       };
     }
     // 数据已搬回、条目目录还在 = 移动完成，只差引用恢复与条目清理。
-    const snapshot = {
-      workspaceIds: Array.isArray(meta.workspaceIds) ? meta.workspaceIds : [],
-      pinned: typeof meta.pinned === "boolean" ? meta.pinned : null,
-    };
-    const restoredRefs = await restoreAllRefs(refs, sessionId, snapshot);
+    // 快照归一与引用恢复走共享实现（restore-finish.js）；对账层没有 refreshHost，保持单次尝试。
+    const snapshot = restoredSnapshotOf(meta);
+    const restoredRefs = await finishRestoreRefs({
+      refs,
+      snapshot,
+      sessionId,
+      retry: false,
+    });
     const checks = await verifyRestored({
       refs,
       sessionId,
       restoredTo: meta.originPath,
       meta,
     });
-    await finalizeRestoreEntry({ dataRoot, entryId, meta, restoredTo: meta.originPath });
+    await finalizeRestoreEntry({ dataRoot, entryId });
     const summary = restoreSummary(restoredRefs, checks);
     await writeReceipt(dataRoot, {
-      action: "restore",
-      at: new Date().toISOString(),
-      sessionId,
-      entryId,
-      title: meta.title,
-      restoredTo: meta.originPath,
+      ...restoreReceiptOf({
+        sessionId,
+        entryId,
+        title: meta.title,
+        restoredTo: meta.originPath,
+        refs: restoredRefs,
+        checks,
+        summary,
+        snapshot,
+      }),
+      // 对账补做的标记：与用户手动恢复区分（界面/报表据此说明「重启后自动补完」）。
       recovered: true,
-      refs: restoredRefs,
-      checks,
-      partial: summary.partial,
-      // 重检（recheckRestore）要用回执里这份快照；条目已随恢复清理。
-      expected: snapshot,
-      failures: summary.failures,
     });
     return {
       outcome: summary.partial ? "unresolved" : "completed",

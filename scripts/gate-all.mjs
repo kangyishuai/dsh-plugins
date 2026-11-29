@@ -43,13 +43,13 @@
 //   - web 冒烟逐条串行（它们都要打真实模型/起临时宿主），失败也继续跑完其余插件，
 //     最后给总表——一次操作看到全部结论，而不是「第一条就停，剩下的不知道」。
 //   - 退出码：任一插件门禁失败即 1；参数/前置错误 2（与单插件 gate 一致）。
-import { spawn } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
-
-import { desktopGateVerdict, gateVerdict, parseCounts } from "./gate.mjs";
+import { sleep } from "./lib/async-utils.mjs";
+import { desktopGateVerdict, gateVerdict, parseCounts } from "./lib/gate-verdict.mjs";
+import { runPnpm } from "./lib/pnpm-run.mjs";
 import { isMain } from "./lib/repo.mjs";
 import {
   canonicalPath,
@@ -104,8 +104,6 @@ export const DEEP_MANUAL_ONLY = Object.freeze({
 /** `--repeat` 的取值范围（深链只跑一次，不随它重复）。 */
 const MIN_REPEAT = 1;
 const MAX_REPEAT = 3;
-
-const sleep = (/** @type {number} */ ms) => new Promise((done) => setTimeout(done, ms));
 
 /**
  * 参数/前置用法错误（退出码 2）：与「门禁跑红」（退出码 1）区分开。
@@ -658,32 +656,6 @@ export function buildPlan(options) {
   return plan;
 }
 
-/**
- * @param {string[]} args
- * @returns {Promise<{ code: number, output: string }>}
- */
-function run(args) {
-  return new Promise((done) => {
-    const child = spawn("pnpm", args, {
-      cwd: REPO,
-      stdio: ["inherit", "pipe", "pipe"],
-      env: process.env,
-    });
-    /** @type {string[]} */
-    const chunks = [];
-    child.stdout?.on("data", (chunk) => {
-      process.stdout.write(chunk);
-      chunks.push(String(chunk));
-    });
-    child.stderr?.on("data", (chunk) => {
-      process.stderr.write(chunk);
-      chunks.push(String(chunk));
-    });
-    child.on("close", (code) => done({ code: code ?? 1, output: chunks.join("") }));
-    child.on("error", () => done({ code: 1, output: chunks.join("") }));
-  });
-}
-
 /** @param {number} port */
 async function connect(port) {
   const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
@@ -929,7 +901,7 @@ const main = async () => {
   const started = Date.now();
   if (!options.skipVerify) {
     console.log("\n▶ [1] pnpm verify");
-    const verify = await run(["verify"]);
+    const verify = await runPnpm(["verify"], { cwd: REPO });
     if (verify.code !== 0) {
       console.error("\nFAIL 门禁中止：pnpm verify 失败");
       process.exitCode = 1;
@@ -938,7 +910,7 @@ const main = async () => {
     console.log("✓ pnpm verify");
   }
   console.log("\n▶ [2] pnpm probe:runtime");
-  const probe = await run(["probe:runtime"]);
+  const probe = await runPnpm(["probe:runtime"], { cwd: REPO });
   if (probe.code !== 0) {
     console.error("\nFAIL 门禁中止：pnpm probe:runtime 失败");
     process.exitCode = 1;
@@ -982,7 +954,7 @@ const main = async () => {
   for (const plugin of plugins) {
     index += 1;
     console.log(`\n▶ [3.${index}] pnpm smoke:${plugin}`);
-    const web = await run([`smoke:${plugin}`]);
+    const web = await runPnpm([`smoke:${plugin}`], { cwd: REPO });
     const webOk = web.code === 0;
     const webCounts = parseCounts(web.output);
     const webVerdict = gateVerdict(webCounts);
@@ -1016,7 +988,7 @@ const main = async () => {
       for (let runIndex = 1; runIndex <= repeat; runIndex += 1) {
         const suffix = repeat > 1 ? `（第 ${runIndex}/${repeat} 次）` : "";
         console.log(`\n▶ [4.${index}] pnpm smoke:${plugin}-desktop --require${suffix}`);
-        const desktop = await run([`smoke:${plugin}-desktop`, "--require"]);
+        const desktop = await runPnpm([`smoke:${plugin}-desktop`, "--require"], { cwd: REPO });
         const counts = parseCounts(desktop.output);
         const verdict = desktopGateVerdict(counts);
         const countsText =
@@ -1064,13 +1036,16 @@ const main = async () => {
         console.log(
           `\n▶ [4.${index}-deep] pnpm smoke:${plugin}-desktop --require --deep --workspace ${deepPlan.workspace}`,
         );
-        const deep = await run([
-          `smoke:${plugin}-desktop`,
-          "--require",
-          "--deep",
-          "--workspace",
-          String(deepPlan.workspace),
-        ]);
+        const deep = await runPnpm(
+          [
+            `smoke:${plugin}-desktop`,
+            "--require",
+            "--deep",
+            "--workspace",
+            String(deepPlan.workspace),
+          ],
+          { cwd: REPO },
+        );
         const counts = parseCounts(deep.output);
         const countsText = formatCounts(counts);
         const verdict = classifyDeepStage({ code: deep.code, counts });

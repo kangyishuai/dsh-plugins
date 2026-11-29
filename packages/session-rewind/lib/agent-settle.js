@@ -9,7 +9,7 @@
 //   - agent.inbox.nextStep: 待投递的插话消息；agent.inbox.remove(id)
 
 /** 默认等待 idle 的超时（毫秒）。 */
-export const DEFAULT_CANCEL_TIMEOUT_MS = 15_000;
+const DEFAULT_CANCEL_TIMEOUT_MS = 15_000;
 
 /**
  * @typedef {object} SettleResult

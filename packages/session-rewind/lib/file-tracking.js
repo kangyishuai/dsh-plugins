@@ -399,6 +399,9 @@ export function latestHumanUserSeq(session, cache) {
   let seq = 0;
   for (let index = events.length - 1; index >= 0; index--) {
     const event = events[index];
+    // 与 plan.js 的 isHumanUserMessageEvent 同一语义。本模块**刻意不 import 任何东西**
+    // （见文件头：为了脱离宿主与 files.js 单测），所以这里保留一份等价判定；
+    // test/user-source-single-source.test.js 把它列为白名单并要求语义一致。
     if (!isRecord(event) || event.type !== "user/message" || !isRecord(event.data)) continue;
     const source = event.data.source;
     if (!isRecord(source) || source.kind !== "user") continue;

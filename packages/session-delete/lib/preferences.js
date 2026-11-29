@@ -3,12 +3,14 @@
 // 为什么落在宿主侧而不是 localStorage：DSH Web 以 127.0.0.1:<随机端口> 作为 origin，
 // 端口一变 localStorage 就是另一份，用户会看到「明明上次勾了却又没勾」。
 // 放的规则：坏文件、坏字段一律静默回落到默认值 —— 偏好永远不该阻断一次删除。
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+
+import { serializeByPath, writeJsonAtomic } from "./fs-atomic.js";
 import { requireInside, trashRoot } from "./paths.js";
 
 /** 偏好文件版本号。加字段是兼容的；改语义必须递增，读到不认识的版本直接回落默认值。 */
-export const PREFERENCES_VERSION = 1;
+const PREFERENCES_VERSION = 1;
 
 /**
  * 默认偏好。级联删除默认关闭：ADR 0003 要求「删不删子会话由用户决定」，
@@ -79,12 +81,12 @@ export async function readPreferences(dataRoot, logger) {
  * @returns {Promise<{ version: number, cascadeChildren: boolean }>}
  */
 export async function writePreferences(dataRoot, patch, logger) {
-  const current = await readPreferences(dataRoot, logger);
-  const next = normalizePreferences({ ...current, ...(patch ?? {}) });
   const file = preferencesPath(dataRoot);
-  await mkdir(trashRoot(dataRoot), { recursive: true });
-  const tmp = `${file}.tmp`;
-  await writeFile(tmp, `${JSON.stringify(next, null, 2)}\n`, "utf8");
-  await rename(tmp, file);
-  return next;
+  // 读-改-写整段串行：同一进程里两个面板同时改偏好时，后写的不能丢先写的字段。
+  return serializeByPath(file, async () => {
+    const current = await readPreferences(dataRoot, logger);
+    const next = normalizePreferences({ ...current, ...(patch ?? {}) });
+    await writeJsonAtomic(file, next);
+    return next;
+  });
 }

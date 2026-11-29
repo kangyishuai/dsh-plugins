@@ -38,12 +38,17 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, zstdDecompressSync } from "node:zlib";
-import { NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
+import { sleep } from "./lib/async-utils.mjs";
+import { NOTICE_DISMISS_SOURCE, PURGE_LOOPBACK_COOKIES_SOURCE } from "./lib/browser-helpers.mjs";
+import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   reclaimTimedOutTaskSpace,
   reportBrowserFailureHint,
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
+import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
+import { fail } from "./lib/smoke-report.mjs";
+import { seedTestWorkspace } from "./lib/workspace-register.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -57,11 +62,6 @@ const WORKSPACE_TITLE = "next-step-smoke";
 const WORKSPACE_ID = "11111111-2222-4333-8444-555555555555";
 
 /** @param {string} message */
-function fail(message) {
-  console.error(`FAIL ${message}`);
-  process.exitCode = 1;
-}
-
 /** @param {string} cmd @param {string[]} args @param {import("node:child_process").SpawnOptions} [opts] */
 async function run(cmd, args, opts = {}) {
   const { stdout, stderr } = await exec(cmd, args, { maxBuffer: 16 * 1024 * 1024, ...opts });
@@ -79,7 +79,6 @@ async function hasCommand(cmd) {
 }
 
 /** @param {number} ms */
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** @param {string} file @returns {Promise<string>} */
 async function readIfExists(file) {
@@ -99,10 +98,10 @@ async function waitForBoot(logPath, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const text = await readIfExists(logPath);
-    const match = text.match(/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([A-Za-z0-9_-]+)/u);
-    if (match) {
+    const boot = parseBootUrl(text);
+    if (boot) {
       const activationFailures = (text.match(/did not activate/gu) ?? []).length;
-      return { port: Number(match[1]), token: match[2], activationFailures, text };
+      return { port: boot.port, token: boot.token, activationFailures, text };
     }
     if (/error:/u.test(text)) break;
     await sleep(500);
@@ -304,28 +303,7 @@ const describeCards = (cards) => JSON.stringify((cards || []).map((c) => ({ turn
 // ego-browser 的 profile 会跨任务累积每个临时宿主的 dsh-auth cookie；请求头超限会返回 HTTP 431，
 // 而 Chromium 统一报成 net::ERR_HTTP_RESPONSE_CODE_FAILURE（看起来像「页面挂了」）。
 // 绝不能清空整个浏览器（那是用户真实 profile），只删 host 是 loopback 的 cookie。
-const purgeLoopbackCookies = async () => {
-  try {
-    await page.cdp("Network.enable");
-    const all = await page.cdp("Network.getAllCookies");
-    const cookies = Array.isArray(all) ? all : all?.cookies ?? [];
-    const loopback = cookies.filter((c) => {
-      const domain = String(c.domain || "").replace(/^./u, "");
-      return domain === "127.0.0.1" || domain === "localhost" || domain === "[::1]";
-    });
-    for (const cookie of loopback) {
-      await page.cdp("Network.deleteCookies", {
-        name: cookie.name,
-        domain: cookie.domain,
-        path: cookie.path || "/",
-      }).catch(() => {});
-    }
-    return { removed: loopback.length, total: cookies.length };
-  } catch (_error) {
-    return { removed: 0, total: 0 };
-  }
-};
-const cookieScope = await purgeLoopbackCookies();
+${PURGE_LOOPBACK_COOKIES_SOURCE}const cookieScope = await purgeLoopbackCookies();
 console.log("SMOKE_COOKIES " + JSON.stringify(cookieScope));
 await page.goto(${JSON.stringify(url)});
 await page.waitForTimeout(5000);
@@ -1737,28 +1715,13 @@ const main = async () => {
     const workspaceDirRaw = join(work, "workspace");
     await mkdir(workspaceDirRaw, { recursive: true });
     const workspaceDir = await realpath(workspaceDirRaw);
-    await mkdir(profile, { recursive: true });
-    await cp(join(realHome, ".dsh", "profiles", "desktop"), profile, { recursive: true });
-    // 宿主的 pnpm 在临时 DSH_HOME（/var 卷）里会改用 /private/tmp 的 store，而真实 profile 的
-    // node_modules 是从 ~/Library/pnpm/store 链过来的：`plugin add` 会以 ERR_PNPM_UNEXPECTED_STORE
-    // 直接拒绝。丢掉复制来的 node_modules 与 lockfile，让下面的 `plugin install` 按 package.json
-    // 重新解析（走本机 pnpm 缓存，实测 1.5s，不需要联网下载新包）。
-    await rm(join(profile, "node_modules"), { recursive: true, force: true });
-    await rm(join(profile, "pnpm-lock.yaml"), { force: true });
-
-    const profileJson = JSON.parse(await readFile(join(profile, "package.json"), "utf8"));
-    profileJson.name = `dsh-profile-${PROFILE}-smoke`;
-    // 临时 profile 只保留宿主 bundle + 待测插件：用户装的第三方插件的副作用（例如把数据写到
-    // 真实 HOME、进而被 DSH 文件沙箱判成只读）与本插件无关，却能让整个冒烟死在宿主启动阶段。
-    // 让冒烟跑在「干净宿主 + next-step」上，和真实 profile 解耦。
-    profileJson.dependencies = {};
-    if (Array.isArray(profileJson.dsh?.profile?.bundles)) {
-      profileJson.dsh.profile.bundles = profileJson.dsh.profile.bundles.filter(
-        (/** @type {unknown} */ entry) =>
-          typeof entry === "string" && entry.startsWith("@deepseek-ai/"),
-      );
-    }
-    await writeFile(join(profile, "package.json"), `${JSON.stringify(profileJson, null, 2)}\n`);
+    // 「删 node_modules/lockfile、只留 @deepseek-ai/* bundle」这两步的**原因**见
+    // scripts/lib/smoke-profile.mjs 的模块注释（写在这里容易漏，抄写更容易漏）。
+    await prepareSmokeProfile({
+      profileDir: profile,
+      realProfileDir: join(realHome, ".dsh", "profiles", "desktop"),
+      profileName: PROFILE,
+    });
     // 用户的 desktop profile 里可能已经装了正式版 next-step（例如 0.1.1）：
     // 复制过来后必须**彻底摘掉**再装待测 tgz，否则同一个包会以两种来源同时存在于组合里，
     // 宿主启动时组合失败、页面直接返回 HTTP 错误（表现为 page.goto ERR_HTTP_RESPONSE_CODE_FAILURE）。
@@ -1782,46 +1745,13 @@ const main = async () => {
     }
 
     // 只放**一个**工作区，指向临时目录：脚本绝不碰用户真实项目。
-    await mkdir(join(home, "storages"), { recursive: true });
-    const realWorkspaceFile = join(realHome, ".dsh", "storages", "workspace.json");
-    /** @type {any} */
-    let unit = { name: "workspace", version: 2 };
-    try {
-      const real = JSON.parse(await readFile(realWorkspaceFile, "utf8"));
-      if (real?.unit) unit = real.unit;
-    } catch (_error) {
-      /* 没有真实 storages 时用默认 unit */
-    }
-    const now = new Date().toISOString();
-    await writeFile(
-      join(home, "storages", "workspace.json"),
-      `${JSON.stringify(
-        {
-          unit,
-          global: {
-            initialized: true,
-            defaultWorkspaceId: WORKSPACE_ID,
-            workspaceIds: [WORKSPACE_ID],
-            archivedSessionIds: [],
-            pinnedSessionIds: [],
-          },
-          tables: {
-            workspaces: {
-              [WORKSPACE_ID]: {
-                path: workspaceDir,
-                title: WORKSPACE_TITLE,
-                sessionIds: [],
-                createdAt: now,
-                updatedAt: now,
-              },
-            },
-          },
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
+    await seedTestWorkspace({
+      home,
+      workspaceId: WORKSPACE_ID,
+      workspacePath: workspaceDir,
+      workspaceTitle: WORKSPACE_TITLE,
+      realHome,
+    });
 
     // 模型凭据：有环境变量或真实 .credentials.yaml 才跑卡片断言。
     const envKeys = ["DEEPSEEK_API_KEY", "ZHINAO_API_KEY"].filter(

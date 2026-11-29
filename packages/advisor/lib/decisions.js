@@ -11,14 +11,14 @@
 import { join } from "node:path";
 
 import { signalsOf } from "./adoption.js";
-import { appendJsonLine, readJsonLines, serializeByPath, writeTextAtomic } from "./fs-atomic.js";
-import { LEDGER_DIR } from "./ledger.js";
+import { appendJsonLine, readJsonLines, serializeByPath, writeFileAtomic } from "./fs-atomic.js";
+import { pluginDataDir } from "./paths.js";
 import { isInjectedContext, textOf, toolCallsOf } from "./transcript.js";
 
 /** 决策日志文件名（与 usage.jsonl / advice.jsonl 同目录）。 */
-export const DECISIONS_FILE = "decisions.jsonl";
+const DECISIONS_FILE = "decisions.jsonl";
 /** 滚动阈值：与账本一致，超过就改名保留一份。 */
-export const DECISIONS_MAX_BYTES = 2 * 1024 * 1024;
+const DECISIONS_MAX_BYTES = 2 * 1024 * 1024;
 
 /**
  * 没征询时的原因码。**从主模型视角分类**，而不是按内部函数名：
@@ -141,7 +141,7 @@ export function outcomeOf(advice, nextUserText) {
  * @param {string[]} signals
  * @returns {string|null} 命中的信号；没有则 null
  */
-export function matchSignalIn(payload, signals) {
+function matchSignalIn(payload, signals) {
   const text = typeof payload === "string" ? payload : "";
   if (text === "") return null;
   for (const signal of Array.isArray(signals) ? signals : []) {
@@ -253,7 +253,7 @@ export function readDecisions(path) {
  * @param {{ home: string, logger?: any }} options
  */
 export function createDecisionLog(options) {
-  const dir = join(options.home, LEDGER_DIR);
+  const dir = pluginDataDir(options.home);
   const path = join(dir, DECISIONS_FILE);
 
   // 进行中的写操作计数 + `flush()`：调用方（尤其是测试）可以**确定性地**等到落盘，
@@ -337,7 +337,7 @@ export function createDecisionLog(options) {
               }
             }
             if (!changed) return false;
-            await writeTextAtomic(
+            await writeFileAtomic(
               path,
               `${records.map((item) => JSON.stringify(item)).join("\n")}\n`,
             );

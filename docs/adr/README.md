@@ -29,5 +29,10 @@
 | [0022](0022-btw-bounded-context-cost.md)                  | btw：超大会话的 bounded-context（草案）               | 提议中 |
 | [0023](0023-next-step-grounded-cards.md)                  | next-step：卡片必须落在对话上（落地不变量）           | 已接受 |
 | [0024](0024-casefile-evidence-closure-and-l3-boundary.md) | casefile：证据-义务闭包与 L3 无人值守的边界           | 已接受 |
+| [0025](0025-shared-code-boundary.md)                      | 插件包之间不共享运行时依赖：规范副本 + 逐字节机器锁   | 已接受 |
+| [0026](0026-oversize-file-ratchet-vs-decomposition.md)    | 超限文件棘轮（ARCH006）优先于「文件内拆分」           | 已接受 |
+| [0027](0027-audit-record-envelope.md)                     | 审计记录的最小信封：不改名迁移，新记录带同一组字段    | 已接受 |
 
 新建：复制 [0000-template.md](0000-template.md)。
+| [0028](0028-module-extraction-criteria.md) | 拆壳的三条判据与两个坑（依赖方向 / 门面是否契约 / 状态与写入者一起搬） | 已接受 |
+| [0029](0029-merge-verdict-kernel-vs-authorization.md) | 抽合并判定内核、但不合并授权：重复与差别要分开处置 | 已接受 |

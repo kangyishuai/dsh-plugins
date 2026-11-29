@@ -9,11 +9,12 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { dayKey } from "./day.js";
-import { serializeByPath, writeTextAtomic } from "./fs-atomic.js";
+import { localDateKey } from "./day.js";
+import { serializeByPath, writeFileAtomic } from "./fs-atomic.js";
 import { toUsd } from "./money.js";
+import { pluginDataDir } from "./paths.js";
 
-export { dayKey };
+export { localDateKey };
 
 /** 预算池文件名（位于数据根下的 advisor/ 目录）。 */
 export const BUDGET_FILE = "budget.json";
@@ -72,12 +73,12 @@ export function checkPool(pool, settings, estimatedCostUsd = 0) {
  * @returns {{ read: () => Promise<{ day: string, calls: number, costUsd: number }>, add: (input: { calls?: number, costUsd?: number }) => Promise<{ day: string, calls: number, costUsd: number }>, path: string }}
  */
 export function createBudgetPool(options) {
-  const dir = join(options.home, "advisor");
+  const dir = pluginDataDir(options.home);
   const path = join(dir, BUDGET_FILE);
 
   /** @returns {Promise<{ day: string, calls: number, costUsd: number }>} */
   const read = async () => {
-    const today = dayKey();
+    const today = localDateKey();
     try {
       const text = await readFile(path, "utf8");
       return normalizePool(JSON.parse(text), today);
@@ -98,7 +99,7 @@ export function createBudgetPool(options) {
         costUsd: current.costUsd + Math.max(0, Number(input?.costUsd ?? 0) || 0),
       };
       try {
-        await writeTextAtomic(path, `${JSON.stringify(next, null, 2)}\n`);
+        await writeFileAtomic(path, `${JSON.stringify(next, null, 2)}\n`);
       } catch (error) {
         options.logger?.warn?.(`[advisor] 写预算池失败：${String(error)}`);
       }

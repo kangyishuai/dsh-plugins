@@ -10,8 +10,9 @@
 import { Remote, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import { describeAudit, formatAudit } from "./audit.js";
 import { createArtifactLibrary, LIBRARY_METHODS } from "./library.js";
+import { resolveDataRoot } from "./paths.js";
 import { createRouteHandler } from "./route.js";
-import { createArtifactStore, resolveDataRoot } from "./store.js";
+import { createArtifactStore } from "./store.js";
 import { createToolDefinition } from "./tool.js";
 
 /** 路由前缀：GET /artifacts/<id>[?v=N][&download=1]。 */
@@ -159,24 +160,38 @@ export class ArtifactsService extends TypertRemoteService {
   }
 
   /**
+   * 危险操作的**统一审计**：即使契约层意外抛出（真实 bug / 宿主序列化失败），审计也要落一条（ADR 0002）。
+   *
+   * 结果与异常都放进**本次调用的局部变量**——并发调用不会读到彼此的状态。
+   * 以前 archive / remove / restore / purge 各写一遍这段 try/catch/finally，改一处要同步四处。
+   * @param {string} method
+   * @param {() => Promise<any>} run
+   * @returns {Promise<any>}
+   */
+  audited(method, run) {
+    /** @type {{ result?: any, failure?: unknown }} */
+    const call = {};
+    // 写成 promise 链而不是 async 函数：`remote-declarations.test.js` 的契约是
+    //「service 上每个 async 方法都必须是 Remote」——这个内部助手不该被算成端点。
+    return run()
+      .then((/** @type {any} */ result) => {
+        call.result = result;
+        return result;
+      })
+      .catch((/** @type {unknown} */ error) => {
+        call.failure = error;
+        throw error;
+      })
+      .finally(() => this.audit(describeAudit(method, call.result, call.failure)));
+  }
+
+  /**
    * 归档/取消归档：`{ ids?, projectId?, archived?, dryRun? }`。
    * @param {any} [request]
    * @returns {Promise<any>}
    */
   async archive(request) {
-    // try/finally：即使契约层意外抛出（真实 bug / 宿主序列化失败），审计也要落一条。
-    // 结果与异常都是**本次调用的局部变量**——并发调用不会读到彼此的状态。
-    /** @type {{ result?: any, failure?: unknown }} */
-    const call = {};
-    try {
-      call.result = await this.library.archive(request ?? {});
-      return call.result;
-    } catch (error) {
-      call.failure = error;
-      throw error;
-    } finally {
-      this.audit(describeAudit("archive", call.result, call.failure));
-    }
+    return this.audited("archive", () => this.library.archive(request ?? {}));
   }
 
   /**
@@ -185,19 +200,7 @@ export class ArtifactsService extends TypertRemoteService {
    * @returns {Promise<any>}
    */
   async remove(request) {
-    // try/finally：即使契约层意外抛出（真实 bug / 宿主序列化失败），审计也要落一条。
-    // 结果与异常都是**本次调用的局部变量**——并发调用不会读到彼此的状态。
-    /** @type {{ result?: any, failure?: unknown }} */
-    const call = {};
-    try {
-      call.result = await this.library.remove(request ?? {});
-      return call.result;
-    } catch (error) {
-      call.failure = error;
-      throw error;
-    } finally {
-      this.audit(describeAudit("remove", call.result, call.failure));
-    }
+    return this.audited("remove", () => this.library.remove(request ?? {}));
   }
 
   /**
@@ -206,19 +209,7 @@ export class ArtifactsService extends TypertRemoteService {
    * @returns {Promise<any>}
    */
   async restore(request) {
-    // try/finally：即使契约层意外抛出（真实 bug / 宿主序列化失败），审计也要落一条。
-    // 结果与异常都是**本次调用的局部变量**——并发调用不会读到彼此的状态。
-    /** @type {{ result?: any, failure?: unknown }} */
-    const call = {};
-    try {
-      call.result = await this.library.restore(request ?? {});
-      return call.result;
-    } catch (error) {
-      call.failure = error;
-      throw error;
-    } finally {
-      this.audit(describeAudit("restore", call.result, call.failure));
-    }
+    return this.audited("restore", () => this.library.restore(request ?? {}));
   }
 
   /**
@@ -235,19 +226,7 @@ export class ArtifactsService extends TypertRemoteService {
    * @returns {Promise<any>}
    */
   async purge(request) {
-    // try/finally：即使契约层意外抛出（真实 bug / 宿主序列化失败），审计也要落一条。
-    // 结果与异常都是**本次调用的局部变量**——并发调用不会读到彼此的状态。
-    /** @type {{ result?: any, failure?: unknown }} */
-    const call = {};
-    try {
-      call.result = await this.library.purge(request ?? {});
-      return call.result;
-    } catch (error) {
-      call.failure = error;
-      throw error;
-    } finally {
-      this.audit(describeAudit("purge", call.result, call.failure));
-    }
+    return this.audited("purge", () => this.library.purge(request ?? {}));
   }
 }
 

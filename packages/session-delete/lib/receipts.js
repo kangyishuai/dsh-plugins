@@ -2,14 +2,16 @@
 // 删除回执：每次破坏性操作落一份 JSON，供界面展示与事后核对。
 // 位于 <data-root>/session-trash/receipts/，与回收站条目分开，条目被彻底删除也不影响回执。
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+
+import { writeJsonAtomic } from "./fs-atomic.js";
 import { requireInside, trashRoot } from "./paths.js";
 
-export const RECEIPT_SCHEMA = 1;
+const RECEIPT_SCHEMA = 1;
 
 /** @param {string} dataRoot @returns {string} */
-export function receiptsDir(dataRoot) {
+function receiptsDir(dataRoot) {
   return join(trashRoot(dataRoot), "receipts");
 }
 
@@ -27,12 +29,7 @@ export async function writeReceipt(dataRoot, record) {
       : `${Date.now().toString(36)}-${randomUUID().slice(0, 6)}`;
   const file = join(dir, `${id}.json`);
   requireInside(dataRoot, file);
-  await mkdir(dir, { recursive: true });
-  await writeFile(
-    `${file}.tmp`,
-    JSON.stringify({ ...record, schema: RECEIPT_SCHEMA, id }, null, 2),
-  );
-  await rename(`${file}.tmp`, file);
+  await writeJsonAtomic(file, { ...record, schema: RECEIPT_SCHEMA, id });
   return id;
 }
 

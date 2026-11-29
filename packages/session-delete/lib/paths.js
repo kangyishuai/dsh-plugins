@@ -1,31 +1,33 @@
 // @ts-check
-// 路径解析与安全校验。所有函数都接受显式 dataRoot，方便在 mkdtemp 里测试。
+// 路径解析与安全校验。数据根解析是跨包规范副本（见 docs/architecture/cross-cutting.md）；
+// 其余是本包自己的目录布局与安全校验。所有函数都接受显式 dataRoot，方便在 mkdtemp 里测试。
 // 目录布局与命名编码来自 DSH 0.2.1-rc.5 的 JSONL 后端，见 docs/runtime/0.2.1-rc.5.md §6.2。
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
+
+// >>> canonical:start data-root
+/**
+ * 数据根：config.dataRoot → $DSH_HOME → ~/.dsh。永远返回绝对路径，不创建目录。
+ * @param {{ dataRoot?: unknown } | Record<string, unknown> | undefined} [config] 插件配置。
+ * @param {NodeJS.ProcessEnv} [env] 环境变量（测试可注入）。
+ * @param {string} [home] 用户主目录（测试可注入）。
+ * @returns {string} 绝对路径。
+ */
+export function resolveDataRoot(config, env = process.env, home = homedir()) {
+  const configured =
+    config && typeof config === "object" && "dataRoot" in config ? config.dataRoot : undefined;
+  if (typeof configured === "string" && configured.trim() !== "") return resolve(configured.trim());
+  const fromEnv = typeof env?.DSH_HOME === "string" ? env.DSH_HOME.trim() : "";
+  if (fromEnv !== "") return resolve(fromEnv);
+  return resolve(home, ".dsh");
+}
+// <<< canonical:end data-root
 
 /**
  * 会话 id 的传输安全形态。首字符必须是字母或数字，从而排除 "."、".." 与绝对路径。
  * 与宿主自身生成的 id（`session-<uuid>` / 裸 uuid）一致。
  */
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_$.-]{0,127}$/u;
-
-/**
- * 解析数据根。优先级：配置 dataRoot → 环境变量 DSH_HOME → ~/.dsh。
- * 永远返回绝对路径；不创建目录（创建由调用方负责）。
- *
- * @param {{ dataRoot?: unknown } | undefined} [config] 插件配置。
- * @param {NodeJS.ProcessEnv} [env] 环境变量（测试可注入）。
- * @param {string} [home] 用户主目录（测试可注入）。
- * @returns {string} 绝对路径。
- */
-export function resolveDataRoot(config, env = process.env, home = homedir()) {
-  const configured = typeof config?.dataRoot === "string" ? config.dataRoot.trim() : "";
-  if (configured) return resolve(configured);
-  const fromEnv = typeof env?.DSH_HOME === "string" ? env.DSH_HOME.trim() : "";
-  if (fromEnv) return resolve(fromEnv);
-  return resolve(join(home, ".dsh"));
-}
 
 /** @param {string} dataRoot @returns {string} */
 export function sessionsRoot(dataRoot) {

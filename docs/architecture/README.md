@@ -1,0 +1,408 @@
+# 架构：地图、规则与治理
+
+> 这份目录回答三个问题：**这个仓库由什么组成**（地图）、**什么不许做**（规则）、**正在往哪走**（任务池与轮次记录）。
+>
+> 规则不是口号：能机器判定的一律写进 [`scripts/check-architecture.mjs`](../../scripts/check-architecture.mjs)，
+> 在 `pnpm verify`（= CI 的 verify）里跑。改架构规则的唯一方式是改这个脚本 + 更新本文。
+
+| 文档                                                 | 内容                                                              |
+| ---------------------------------------------------- | ----------------------------------------------------------------- |
+| 本文件                                               | 组成地图、模块边界、依赖方向、机器可执行的规则                    |
+| [cross-cutting.md](cross-cutting.md)                 | 跨包横切概念的**唯一规格**（数据根解析 / 原子写等），带锁定代码块 |
+| [tasks.md](tasks.md)                                 | 优化任务池：已发现、已排序、待执行、被阻塞的事项                  |
+| [progress.md](progress.md)                           | 轮次记录：每轮做了什么、验证了什么、下一步                        |
+| [../adr/](../adr/README.md)                          | 架构决策记录：为什么是这样                                        |
+| [../plugin-conventions.md](../plugin-conventions.md) | 插件包结构 / 命名 / UI 约定（打包层面的硬规则）                   |
+
+---
+
+## 1. 组成地图
+
+```
+packages/<plugin>/            8 个独立发布的 npm 包，彼此零依赖
+  lib/index.js                host 半入口（Cordis 插件类），只导出 service 类
+  lib/service.js              host 半接线层：Remote 声明 + 工具注册 + 编排
+  lib/<domain>.js             host 半领域模块（纯逻辑、可单测、不 import 宿主 RPC 之外的东西）
+  lib/paths.js                路径与数据根解析（跨包规范副本，见 cross-cutting.md）
+  lib/fs-atomic.js            原子写原语（跨包规范副本，见 cross-cutting.md）
+  lib/client.js               client 半：浏览器 classic script（window.__ModuleLoader__.load）
+  locale/{en,zh}.json         界面文案
+  cordis.patch.yml            宿主接线（bundle patch）
+  test/*.test.js              node --test，一个包一个套件
+scripts/                      仓库级工具链（门禁、冒烟、检查、发版）
+  lib/                        脚本之间共享的小模块（repo / browser-helpers / smoke-failure …）
+  test/                       工具链自己的单测
+docs/                         公开文档（约定、运行时勘察、ADR、测试清单、架构）
+templates/plugin/             `pnpm new` 的脚手架（新插件必须从它生成）
+types/                        宿主类型声明的**手写**子集（只写已验证成员）
+```
+
+每个包都是「一个宿主插件 = host 半 + client 半」：
+
+```
+       浏览器（client 半）                          Node（host 半）
+  lib/client.js  ── rpc.call("/api", "<svc>/<method>") ──▶  lib/service.js  (@Remote 方法)
+        ▲                                                        │
+        └──────────────── Remote 返回值 ─────────────────────────┘
+                                                                  ▼
+                                                     lib/<domain>.js（纯逻辑）
+                                                                  ▼
+                                                     lib/paths.js → 数据根 → 磁盘
+```
+
+**两半之间唯一的通道是 Remote 线缆**：client 半不能 import host 半的任何东西，反之亦然
+（host 半不 import client.js，也不 import client 专属宿主包）。这条边界是 `ARCH003`/`ARCH004` 强制的。
+
+## 2. 依赖方向（每个包内部）
+
+```
+index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: 内置模块
+   │             │
+   │             └──▶ 宿主 seam（@deepseek-ai/dsh-*，运行时由宿主提供，不进 dependencies）
+   └── 只导出，不 import 包内任何模块
+```
+
+- **入口是叶子**：任何模块都不许 `import "./index.js"`（`ARCH004`）。
+- **接线层唯一**：只有 `index.js` 可以 import `service.js`；domain 模块反向 import 接线层就是分层倒置（`ARCH005`）。
+- **包之间零依赖**：包与包不许互相 import，也不许第三方运行时依赖（`ARCH001`/`ARCH002`）。
+  这条不是洁癖：插件从 profile 里单独加载，跨包引用会让「只装一个插件」直接坏掉。
+
+## 2.1 各包的分层模块清单（2026-11-30 第 197 轮校准）
+
+这一节是给并行 agent 的「新增功能该放哪」速查表：**先找领域模块，找不到再考虑新建**。
+行数是本轮的实测值（会漂移，以代码为准）；`service.js` 只做 Remote 转发与跨领域编排；
+`client.js` 是宿主要求的单文件 classic script（不可拆）。由 ARCH016 保证每个模块都被列出。
+
+### advisor（27 个领域模块 / 5871 行）
+
+| 22 | `format.js` | **可读性格式化**：成本行的 token 数（K/M 两档，`1234.0k` 这种该进位没进位的写法被单测挡住） |
+| 147 | `command-handler.js` | **`/advisor` 命令处理**：子命令解析 → 改设置 / 跑顾问 / 出报告 / 体检 → 拼回执（依赖显式注入） |
+`service.js` · `run-advisor.js` · `decisions.js` · `settings.js` · `ledger.js` · `prompt.js` · `call.js` · `transcript.js` · `guard.js` · `catalog.js` · `tool-schema.js` · `redact.js` · `anchors.js` · `command-text.js` · `route.js` · `budget.js` · `messages.js` · `verifier.js` · `adoption.js` · `deadline.js` · `money.js` · `twopass.js` · `tool-result.js` · `day.js` · `trace.js` · `abort-reason.js`
+
+### artifacts（9 个领域模块 / 2840 行）
+
+| 110 | `artifact-types.js` | **共享内核**：`ArtifactError` + 全部结构 typedef + 类型常量（零依赖，纯函数层与有状态层都只 import 它） |
+| 405 | `artifact-meta.js` | **纯函数层**：类型/扩展名/MIME 判定、meta 规整、字节统计、归属、筛选、写入载荷解码（不碰任何状态） |
+`store.js` · `library.js` · `tool.js` · `service.js` · `cover.js` · `route.js` · `audit.js`
+
+### btw（18 个领域模块 / 3295 行）
+
+`markdown.js` · `handle.js` · `service.js` · `threads.js` · `subagent.js` · `bounded.js` · `settings.js` · `live.js` · `messages.js` · `notice.js` · `history.js` · `cost-hint.js` · `prompts.js` · `followup-queue.js` · `format.js` · `limits.js` · `badge.js` · `config.js`
+
+### casefile（35 个领域模块 / 9064 行）
+
+| 行数 | 模块                       | 职责                                                                                         |
+| ---- | -------------------------- | -------------------------------------------------------------------------------------------- |
+| 1076 | `tools.js`                 | tools.js：模型可调用的 12 个 casefile 工具                                                   |
+| 766  | `actions.js`               | actions.js：casefile 的全部业务动作（纯 Node，不 import 宿主包，可单测）                     |
+| 245  | `obligation-actions.js`    | **义务与检查**：增改、检查记录、关闭/重开闸门、陈旧刷新（原 actions.js 里 200 行）           |
+| 848  | `core/store.js`            | core/store.js：项目文件的读写、版本守卫、审计。纯 Node，可单测                               |
+| 98   | `core/records.js`          | **项目内 JSONL 记录**：文件表是唯一权威 + 同一 id 后者胜（文件仍 append-only）               |
+| 38   | `core/errors.js`           | **两种错误类型**（存储层 `CaseStoreError` / 业务层 `CasefileActionError`）的唯一定义处       |
+| 235  | `core/projects.js`         | **项目库**：建/读/改/归档 + 列表 + 「最近打开」（写入原子、更新走锁、列表可降级）            |
+| 105  | `core/builder-sessions.js` | **builder 会话索引**：集合语义（重复不记账）+ 按字节压缩 + 与读取同一套坏行容错              |
+| 92   | `core/audit-store.js`      | **审计落盘**：项目内 / 数据根级 `audit.jsonl` 的唯一读写处（两种读法原本各抄一份）           |
+| 278  | `core/trash.js`            | **项目回收站**：搬迁/列表/恢复/彻底删除 + 条目名与路径的唯一生成处（不认识的条目保留并计数） |
+| 735  | `service.js`               | service.js：casefile 的 Host 半。**薄桥接**：数据根解析 + Remote 声明 + 工具注册             |
+| 616  | `autonomy-actions.js`      | **自主度 / 构建者 / 构建循环**：把「案子推进到下一步」的自动化编排                           |
+| 512  | `core/report.js`           | core/report.js：覆盖率、关闭闸门与报告渲染。纯 Node，可单测                                  |
+| 488  | `core/checks.js`           | core/checks.js：build / cli 两类 checker。纯 Node；命令执行通过注入的 runner，便于单测       |
+| 446  | `core/model.js`            | core/model.js：实体构造、校验与常量。纯 Node，不 import 任何宿主包（可脱离 DSH 单测）        |
+| 327  | `spec-actions.js`          | **规格包 / 报告 / 打包 / 外部报告摄入**：把案子导出成可交付物，或把外部报告读进案子          |
+| 311  | `core/brief.js`            | core/brief.js：规格包（SpecPack）生成、脱敏与 Markdown 渲染。纯 Node，可单测                 |
+| 220  | `core/ingest.js`           | core/ingest.js：外部 agent 产出报告的**通用摄入契约**                                        |
+| 213  | `core/runs.js`             | core/runs.js：构建/验收运行记录与循环停止条件。纯 Node，可单测                               |
+| 204  | `trash-actions.js`         | **回收站**：把案子移入回收站（可还原）、列出、还原、彻底清空                                 |
+| 188  | `core/png.js`              | core/png.js：极简 PNG 解码 + 像素比对。纯 Node（node:zlib），不引第三方依赖                  |
+| 184  | `core/login-wait.js`       | core/login-wait.js：等用户完成登录（轮询 CDP 页面就绪条件）                                  |
+| 144  | `core/autonomy.js`         | core/autonomy.js：自主性阶梯（L0–L3）的解锁与预算判定                                        |
+| 142  | `core/bundle.js`           | core/bundle.js：机器可读的「证据包」——给另一个 agent 读，也给自己复盘                        |
+| 132  | `core/digest.js`           | core/digest.js：内容寻址。纯 Node，可单测                                                    |
+| 118  | `core/manifest.js`         | core/manifest.js：REA 能力清单与契约测试用的纯逻辑                                           |
+| 116  | `core/app-bundle.js`       | core/app-bundle.js：macOS .app 的一屏摘要（勘察第一跳）                                      |
+| 112  | `core/ingest-craft.js`     | core/ingest-craft.js：把 Craft Anything 的报告映射成 casefile 的通用摄入契约                 |
+| 96   | `core/attestation.js`      | core/attestation.js：净室 attestation —— 记录「builder 到底收到了什么、被要求了什么」        |
+| 88   | `tool-handlers.js`         | 工具动作表：tools.js 的每个工具靠这张表拿到实现                                              |
+| 20   | `core/audit-origin.js`     | core/audit-origin.js：审计记录的「来源」归一（谁发起：模型/命令/开关），纯 Node              |
+| 81   | `core/overview.js`         | core/overview.js：跨项目总览（只读聚合）。纯 Node，可单测                                    |
+| 80   | `core/closure.js`          | core/closure.js：证据闭包的**策略原语**（ADR 0024 的「结论必须有时效」）                     |
+| 67   | `core/provenance.js`       | core/provenance.js：把"当时用的哪套工具"锚进项目                                             |
+| 39   | `tool-schema.js`           | tool-schema.js：工具输出的公共 schema 与渲染器                                               |
+
+### next-step（24 个领域模块 / 5071 行）
+
+`service.js` · `session-view.js` · `diagnostics.js` · `card-pipeline.js` · `reasons.js` · `prompt.js` · `report.js` · `events.js` · `generation-recovery.js` · `settings.js` · `followup.js` · `card-data.js` · `inflight.js` · `build-info.js` · `generate-status.js` · `projection.js` · `gates.js` · `scheme.js` · `generation-budget.js` · `session-records.js` · `turn-dispatch.js` · `abort-reason.js` · `write-plan.js` · `queue-gate.js`
+
+### projects（66 个领域模块 / 18844 行）
+
+| 行数 | 模块                     | 职责                                                                                                                            |
+| ---- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| 4624 | `service.js`             | host 半的 Typert Remote Service：项目 CRUD、会话归属、上下文注入的挂载点                                                        |
+| 41   | `actions.js`             | **动作词表的唯一权威**：危险动作全集 + 可预授权子集 + 文件夹闸门子集（申请面/执行面共用，含安全不变量）                         |
+| 642  | `projects-model.js`      | **元数据模型层（纯函数）**：校验、归一、策略/视图/线程/通知/预算/规则/提醒/例程/路由的形状定义、`normalize()`、`newProjectId()` |
+| 127  | `project-content.js`     | **项目内容**：`instructions.md` / `MEMORY.md` / 审计尾巴的读写（含只读视图与字符上限）                                          |
+| 24   | `message-text.js`        | **消息 → 纯文本**的唯一读数器（原 `overview.assistantText` / `service.extractText` 两份同体副本）                               |
+| 1763 | `store.js`               | 项目仓储：元数据的唯一真源                                                                                                      |
+| 928  | `execute.js`             | 危险动作的「执行分支」：从 service 抽出，好处是**不依赖宿主包**，可以在单测里直接驱动                                           |
+| 767  | `routine-engine.js`      | **Routine（定时任务）引擎**：把「六档频率」的项目 routine 映射成宿主的 `schedule`，并负责执行                                   |
+| 639  | `overview.js`            | Overview 状态机：纯函数、零 I/O                                                                                                 |
+| 467  | `executor.js`            | 危险动作执行器：闸门与命令计划。纯函数、零 I/O                                                                                  |
+| 135  | `merge-flow.js`          | **合并判定内核**：读 PR / 允许合并方式 / 判据 / mergeable 有界重试；UI 按钮与审批执行共用（授权前置仍各自拥有）                 |
+| 421  | `pr-flow.js`             | **PR 生命周期**：开 PR / 合并 PR 的编排（决策 → 执行 → 写回线程状态）                                                           |
+| 398  | `routines.js`            | F36 Routines：把「六档频率」翻译成宿主 `schedule` 的 timing                                                                     |
+| 332  | `reminders.js`           | F30 提醒（双模式）：timer（本机计时，免费）与 schedule（宿主定时任务，会跑模型）                                                |
+| 325  | `thread-provisioning.js` | **线程 / 协调者创建**：把「建会话 + 隔离 worktree + 应用 preset + 挂上下文」收成两个入口                                        |
+| 310  | `project-trash.js`       | **项目回收站**：看（listTrash）/ 清单条（deleteTrashEntry）/ 还原（restoreTrash）/ 按保留期清                                   |
+| 304  | `tools.js`               | 协调器工具篮子：定义与执行映射                                                                                                  |
+| 302  | `thread.js`              | 建「隔离线程」：先建 worktree，再建会话（cwd 建后不可变，顺序不能反），最后落归属记录                                           |
+| 288  | `project-deletion.js`    | **删除项目**：影响面预览 + 事务化进回收站（manifest 先写 → 搬内容 → 改 manifest → 删记录，失败回滚）                            |
+| 256  | `schedules.js`           | 宿主定时任务（`ctx.schedule`）与项目生命周期的**对账**（审计 AUD-PROJ-02）                                                      |
+| 249  | `memory.js`              | 项目记忆的写入逻辑：纯函数、零 I/O，方便单测；真正的写盘在 service 里                                                           |
+| 244  | `approvals.js`           | 待审批队列：追加 / 分页 / 占位（claim）/ 过期收回 / 决议 / 已执行                                                               |
+| 244  | `wake.js`                | wake 信封：纯函数、零 I/O                                                                                                       |
+| 240  | `permission-narrow.js`   | F52 权限**收窄**开关：把宿主 `permissionPresets` 的 {sandbox, approval} 组合翻译成人话                                          |
+| 227  | `preset-application.js`  | **Preset 应用**：把「权限/工具/模型」预设真正作用到会话句柄上，并记录应用结果                                                   |
+| 224  | `write-paths.js`         | 面板写路径的「核心」：发一句话 / steering / 换模型 / 开 PR                                                                      |
+| 223  | `coordinator-wake.js`    | **协调者唤醒**：判定链（步数预算→并发闸→唤醒闸）+ 信封构造 + 限频留痕 + 重启对账                                                |
+| 219  | `library-view.js`        | **库视图**（`libraryView`）：把项目的「文件面 / 产物面 / 记忆面」收成一份只读视图                                               |
+| 202  | `memory-store.js`        | F37/F3：记忆碎片的磁盘读写（**根目录可注入**，service 与测试共用同一套实现）                                                    |
+| 196  | `observability.js`       | 可观测（规格 §7.7.3）：从**持久会话事件**推导「这一步花了什么、改了什么」                                                       |
+| 192  | `worktree.js`            | worktree 隔离的纯逻辑：命名、命令计划、判据。**不做 I/O**——                                                                     |
+| 190  | `budget.js`              | 项目预算闸：纯函数、零 I/O                                                                                                      |
+| 183  | `automation.js`          | **后台自动化**：auto-resolve / auto-retry / PR 轮询 / 提醒 arm 的启停与扫描（定时器纪律集中在一处）                             |
+| 181  | `autopr.js`              | auto PR：档位决策与幂等。纯函数、零 I/O                                                                                         |
+| 172  | `pr-poll-runner.js`      | **PR 轮询的一次性遍历**：按项目 → 按仓库分组跑 `gh pr list`，把 CI 状态写回线程                                                 |
+| 168  | `library.js`             | F33/F34/U15：Library 的纯逻辑层（不碰宿主服务，便于单测）                                                                       |
+| 164  | `context.js`             | 项目级上下文的渲染：纯函数，便于单测                                                                                            |
+| 157  | `pr-poll.js`             | F21 auto-fix / PR 状态轮询：纯函数、零 I/O                                                                                      |
+| 156  | `routing.js`             | 路由：规则优先、模型兜底。纯函数、零 I/O                                                                                        |
+| 155  | `branch-cleanup.js`      | **分支/worktree 清理**：合并之后回收「我们自己的」分支                                                                          |
+| 142  | `settings.js`            | 规格 §7.5 行 5a：模型可以申请「改本插件自己的配置」，但**不能**改安全约束本身                                                   |
+| 136  | `github.js`              | F4：GitHub 连接检查。宿主没有 GitHub App 授权面，所以「连接检查」只能做**只读**的                                               |
+| 124  | `reminder-timers.js`     | **提醒的定时器生命周期**：把「到点要发生的事」挂成宿主进程内的 timer，并负责到点写回                                            |
+| 122  | `folder-auth.js`         | F55 / U20：本地文件夹授权卡的三键语义                                                                                           |
+| 115  | `approval-view.js`       | 危险动作审批卡片要展示的「影响面」投影（审计 AUD-PROJ-07）                                                                      |
+| 115  | `git-push.js`            | 推送类危险动作的纯逻辑：命令形状 + 硬前提判定（规格 §7.5 行 1 / 行 2）                                                          |
+| 114  | `template.js`            | 一键建项目模板（规格 §7.7.6）：决定"要写哪些文件、写什么"，写盘由 service 做                                                    |
+| 113  | `attach.js`              | 把一个已归属项目的会话接上项目上下文                                                                                            |
+| 112  | `autofix.js`             | auto-fix 循环：轮数上限、无进展即停、不碰测试断言。纯函数、零 I/O                                                               |
+| 110  | `host-instructions.js`   | F38：读取宿主 `dsh-agent-instructions` **也会注入**的 AGENTS.md / CLAUDE.md 正文                                                |
+| 110  | `notify.js`              | 通知的判定逻辑：纯函数、零 I/O                                                                                                  |
+| 101  | `mentions.js`            | F62：`@` 提及 provider 的数据面。宿主 client 半有 `ctx.inputTriggers.registerSourc                                              |
+| 99   | `untrusted.js`           | 不可信输入隔离：纯函数、零 I/O                                                                                                  |
+| 98   | `purge.js`               | 回收站保留期清理的纯逻辑（规格 §7.5 行 4c）：只挑「已在回收站且超保留期」的条目，                                               |
+| 97   | `trash.js`               | 删除项目的安全逻辑：回收站路径、影响面汇总、可恢复性判定。纯函数、零 I/O                                                        |
+| 91   | `artifact-ref.js`        | F33 产物归属：从 artifacts 工具的 `tool/result` 里取出可记录的产物引用                                                          |
+| 90   | `model-choice.js`        | 模型目录（`sessionController.modelCatalog`）的**判定与提示**（审计 AUD-PROJ-24）                                                |
+| 88   | `project-files.js`       | 项目内容文件（人可读、可 git 管理）的读取                                                                                       |
+| 86   | `autoresolve.js`         | F29 自动 resolve：纯函数、零 I/O（服务层负责启动/每日触发与写审计）                                                             |
+| 81   | `memory-layout.js`       | 项目记忆的**磁盘布局**：唯一权威来源                                                                                            |
+| 79   | `auto-retry.js`          | 失败自动重试的判定：只在线程「以失败结束」时再发一句「继续」，生命周期内最多 2 次                                               |
+| 67   | `coordinator-tools.js`   | 协调器工具「挂到 agent 作用域」的唯一实现（不依赖宿主包，可单测）                                                               |
+| 65   | `views.js`               | 自定义视图（对齐 Claude 的 "+ Add view"）：名字 + 当前状态过滤 + 关键词，存进项目记录                                           |
+| 61   | `exec.js`                | 子进程调用的薄封装：统一 stdout/stderr/exit code，**永远不抛**（失败也返回 code）                                               |
+| 50   | `persona.js`             | 协调器人格：纯函数、零 I/O                                                                                                      |
+| 37   | `row-subtitle.js`        | 线程行的副标题/工具态投影（纯函数）                                                                                             |
+| 32   | `session-scope.js`       | 项目目录 ↔ 会话作用域的映射（**纯函数**）                                                                                       |
+
+### session-delete（19 个领域模块 / 4727 行）
+
+| 行数 | 模块                 | 职责                                                                                          |
+| ---- | -------------------- | --------------------------------------------------------------------------------------------- |
+| 1201 | `operations.js`      | 操作编排层：不依赖 typert，可在单元测试里用假 ctx 跑（真实宿主交互全部经 capability.js 探测） |
+| 40   | `errors.js`          | 错误原语（`messageOf` / `failure`）：把宿主异常归一成可展示的失败行                           |
+| 506  | `service.js`         | Typert Remote 包装层：把 operations 的方法暴露给浏览器，一条 /api 通道                        |
+| 479  | `recovery.js`        | 启动对账（AUD-SD-01）：journal 里的 intent 只说明「打算做什么」，真相在磁盘上                 |
+| 384  | `refs.js`            | 7 处引用的适配器表。每一处都实现同一组动作：snapshot / remove / restore / inspect             |
+| 380  | `trash.js`           | 回收站：原子移动 + meta.json + 恢复 + 彻底删除                                                |
+| 276  | `health.js`          | session-delete 的「体检」（只读扫描 + 清理失效引用）                                          |
+| 210  | `agent-tool.js`      | 模型工具的两段式控制器：先 plan 拿一次性 token，再 delete                                     |
+| 210  | `plan.js`            | plan 是纯函数：输入一份事实快照，输出可展示、可比对的影响面对象                               |
+| 188  | `restore.js`         | 恢复之后的校验（AUD-SD-02）：光把目录搬回来不算「恢复成功」——                                 |
+| 177  | `journal.js`         | 两阶段提交日志：先写 intent（打算做什么），执行，最后标记 done                                |
+| 130  | `locate.js`          | 定位一个会话在磁盘上的目录。优先用后端的 locate()（官方给出的路径），                         |
+| 113  | `capability.js`      | 宿主能力探测。整个插件对宿主内部契约的依赖只在这里出现一次，                                  |
+| 94   | `audit.js`           | 审计日志：append-only JSONL，一次操作一行。进程内串行写入，单行保持在 4KB 内，                |
+| 93   | `preferences.js`     | 界面偏好的持久化：目前只有一项 —— 删除确认框里「同时删除子会话」的初值                        |
+| 92   | `restore-finish.js`  | 「一次恢复做完收尾」的共享实现：快照 → 引用恢复（可选重试）→ 回执形状                         |
+| 64   | `workspace-state.js` | 工作区存储的只读快照。归档/置顶集合**没有公开的读接口**，只能读 storages/workspace.json：     |
+| 63   | `receipts.js`        | 删除回执：每次破坏性操作落一份 JSON，供界面展示与事后核对                                     |
+| 62   | `batch.js`           | 批量动作的共享编排：条目解析与上限、逐条执行、结果汇总                                        |
+
+### session-rewind（23 个领域模块 / 7431 行）
+
+| 行数 | 模块                | 职责                                                                                                                               |
+| ---- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 1066 | `service.js`        | Typert Remote 包装层：服务名 sessionRewind                                                                                         |
+| 741  | `file-tracking.js`  | 文件追踪层：把宿主的工具执行事件接到 files.js 的存储上                                                                             |
+| 615  | `store-io.js`       | 文件引擎的**存储层**：布局（哪个目录放什么）、原子写、blob、entries、审计文件                                                      |
+| 50   | `workspace-path.js` | 工作区路径原语（`safeRelativePath` / `isInside`）：拒绝越界路径的唯一实现                                                          |
+| 434  | `plan.js`           | 纯函数层：不 import 任何 @deepseek-ai/*，可以脱离宿主单测                                                                          |
+| 429  | `restore-plan.js`   | 回溯**计划**层：把 entries + 现场状态算成「要恢复/要移走/要跳过/有冲突」的清单                                                     |
+| 410  | `capture.js`        | **捕获**层：把一次工具写入翻译成可回溯的 entry（读现状、判跳过、落 blob、写 entries）                                              |
+| 409  | `gc.js`             | **容量治理**（GC / prune）：把磁盘占用收在软上限内，且**绝不无副本删除数据**                                                       |
+| 380  | `orphans.js`        | 孤儿数据清理：会话被删除后，`<DSH_HOME>/session-rewind/` 里可能还留着它的                                                          |
+| 356  | `files.js`          | 文件还原引擎（host 侧、可注入、无宿主依赖）                                                                                        |
+| 354  | `apply.js`          | **应用**层：按计划把文件写回 / 移入回收站，失败就回滚，并把收尾写进审计                                                            |
+| 335  | `rescue.js`         | **救援点**层：回溯前先给受影响文件留一份「反悔药」，以及从救援点恢复回去                                                           |
+| 311  | `operations.js`     | 执行层：把一次 Remote 请求拆成「解析会话 → 校验 → 规划 → 追加 marker」的同步逻辑                                                   |
+| 255  | `tool.js`           | 只读 agent 工具 `session_rewind_candidates`：让模型自己看清「能退回到哪几步、退回去会丢什么」                                      |
+| 245  | `trash.js`          | **回收站**：回溯时被移走的文件暂存在这里，可以逐个恢复，也可以彻底清理                                                             |
+| 244  | `rewind-flow.js`    | 一次回溯的编排状态机（可注入、可单测，AUD-REW-10）                                                                                 |
+| 186  | `health.js`         | 诊断（doctor）检查项构造：把宿主/文件引擎的事实拼成 checks，**不 import 任何 @deepseek-ai/***，                                    |
+| 202  | `command.js`        | `/rewind` 命令：解析、`both` 模式的预览/确认/冲突文案、回执格式化，以及 `createRewindCommandHandler`（注入 preview/executeRewind） |
+| 109  | `agent-settle.js`   | 回溯前把运行中的回合停下来：取消（保留 inbox）→ 等 idle → 丢弃尚未投递的 steering                                                  |
+| 91   | `ghost.js`          | 幽灵历史：把每次回溯遮蔽掉的消息还原成可读列表（只读，不改任何状态）                                                               |
+| 73   | `audit.js`          | 审计日志（`audit.jsonl`，append-only）：谁在什么时候做了什么、失败了什么原因                                                       |
+| 72   | `state-changes.js`  | 「被撤回区间里改过哪些会话状态」的提示                                                                                             |
+
+## 3. 机器可执行的架构规则
+
+`node scripts/check-architecture.mjs`（`pnpm verify` 的一部分）逐条检查：
+
+| 规则    | 不变量                                                                                                                  | 违规的典型后果                                      |
+| ------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| ARCH001 | 包之间不互相 import；脚本不 import 插件的入口/接线层                                                                    | 单包装载失败；冒烟绕过真实链路                      |
+| ARCH002 | 只允许 `node:` 内置模块、`@deepseek-ai/*` 宿主 seam、`react`                                                            | 装线上环境解析不到依赖，插件激活失败                |
+| ARCH003 | host 半不许出现 `@deepseek-ai/dsh-client-*` / `require("react")`                                                        | host 进程加载浏览器专用包，启动即崩                 |
+| ARCH004 | 入口文件是叶子，谁都不许 import                                                                                         | 循环依赖 / 双份模块状态（`Server` 被初始化两次）    |
+| ARCH005 | 只有 `index.js` 能 import `service.js`                                                                                  | 领域逻辑反向依赖 RPC 接线层，无法单测               |
+| ARCH006 | 文件行数棘轮：超过 2000 行的文件只能变小，新文件不许超限                                                                | 单文件膨胀成「谁都不敢改」的上帝模块                |
+| ARCH007 | 每个包必须有 `lib/paths.js` 并导出 `resolveDataRoot`                                                                    | 数据根在多个文件里各算一遍（已发生过 8 份 4 语义）  |
+| ARCH008 | `paths.js` 里的 `canonical:data-root` 块与 [cross-cutting.md](cross-cutting.md) **逐字节相同**                          | 同一概念在不同包里悄悄分叉                          |
+| ARCH009 | `paths.js` 之外不许出现 `DSH_HOME`（棘轮，基线只减不增）                                                                | 新代码继续自算数据根                                |
+| ARCH010 | 临时文件名（`.tmp`）的知识只属于 `lib/fs-atomic.js`                                                                     | 固定临时名 → 并发写互相截断（已发生过 3 次）        |
+| ARCH012 | 声明的 Remote 端点必须被 client 半或冒烟脚本引用（棘轮）                                                                | 死线缆面：端点声明了但没人调，改线缆契约时跟着漂    |
+| ARCH014 | 脚本之间只经由 `scripts/lib/` 共享（CLI→CLI、lib→CLI 都禁止）                                                           | 两个 CLI 互相 import 会焊死加载顺序/退出码/环境要求 |
+| ARCH011 | client 半不许用 `node:` 内置模块或 `process.*`                                                                          | 浏览器里直接抛 `process is not defined`             |
+| ARCH015 | 禁止堆叠 JSDoc（一段多行注释结束后紧跟另一段 `/**`）；`@typedef` 声明块例外                                             | 孤儿文档让「注释说的」与「代码做的」不一致          |
+| ARCH016 | 每个领域模块必须出现在本文件 §2.1 的模块清单里（新增/改名后同步架构地图）                                               | 过期的地图会让并行 agent 按旧结构找位置             |
+| ARCH017 | 每个 `declareRemote(类, "名")` 必须有同名方法（宿主网关只 claim 声明+实现的端点，缺方法会让整批 `/api/<plugin>/*` 404） | 这类漂移本地单测全绿、只有真机才暴露                |
+
+> **验收审计**：七条工程属性与八条验收标准 ←→ 可复算证据的对照表，见
+> [audit-2026-11-30.md](audit-2026-11-30.md)（含「仍未收口」清单）。
+
+### 3.1 契约守卫清单
+
+> 守卫的**可信度分层**（结构型 / 契约型 / 文本型）与「必须做一次负向验证」的要求见
+> [plugin-conventions §7.8.1](../plugin-conventions.md#781-防回归守卫的三个可信度层级以及必须做的负向验证)。
+> （`scripts/test/*.test.js`）
+
+上表是**架构规则**（`check-architecture.mjs`，在 `pnpm check` 里跑）；下面这张表是**仓库级契约守卫**
+（`pnpm test` 里的 `scripts/test/*.test.js`）。共同点：它们防的都是「本地全绿、远端才炸」
+或「静默丢失」的失败，而不是代码风格。
+
+| 守卫文件                                    | 防什么                                                                                                                              |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `adr-index.test.js`                         | ADR 文件都在索引里、索引无死条目、状态用词合法（双向）                                                                              |
+| `advisor-review.test.js`                    | advisor-review 脚本的解析/仲裁逻辑                                                                                                  |
+| `arch-rules-documented.test.js`             | 检查器实现的 ARCH 规则 == 文档表格（双向）                                                                                          |
+| `atomic-write-conformance.test.js`          | 各包 fs-atomic 实现符合 atomic-write 规范副本                                                                                       |
+| `audit-envelope-covered.test.js`            | 两个落盘审计的最小信封（action + 时间戳）                                                                                           |
+| `automerge-guard.test.js`                   | automerge 标签机检的白名单判定                                                                                                      |
+| `changeset-packages.test.js`                | changeset 包名/bump 合法、正文非空                                                                                                  |
+| `check-architecture.test.js`                | 16 条 ARCH 规则各自的单测                                                                                                           |
+| `check-docs.test.js`                        | 文档链接/锚点/版本引用一致性                                                                                                        |
+| `check-plugins.test.js`                     | 包构成、exports、locale、files、README 清单                                                                                         |
+| `check-public.test.js`                      | 公开边界：notes 不入库、绝对路径、token 形态                                                                                        |
+| `ci-covers-verify.test.js`                  | verify 每步都有 CI 对应 + workflow 引用的脚本/任务存在（双向）                                                                      |
+| `client-hook-runtime-single-source.test.js` | 小 hooks 运行时与遍历/轮询助手只有一份实现                                                                                          |
+| `client-rpc-declared.test.js`               | client 调用的每个 RPC 都在 host 半声明                                                                                              |
+| `client-test-runtime.test.js`               | 共享 client 测试运行时（hooks/浏览器桩）自身行为                                                                                    |
+| `cross-half-constants.test.js`              | 跨半手抄常量必须有 parity 对照测试                                                                                                  |
+| `data-layout-single-source.test.js`         | 数据目录名只在 paths.js 出现                                                                                                        |
+| `deep-delete-gate.test.js`                  | gate --deep 的前置与白名单                                                                                                          |
+| `destructive-ui-autofocus.test.js`          | 破坏性确认框的焦点契约（两种合规实现）                                                                                              |
+| `docs-anchors.test.js`                      | docs/testing 里的插件锚点都在 client 半存在                                                                                         |
+| `docs-module-inventory.test.js`             | 架构地图列出的模块都真实存在（文件→地图由 ARCH016 守）                                                                              |
+| `ego-cleanup.test.js`                       | ego TaskSpace 清理只清 agent 所有权                                                                                                 |
+| `export-surface.test.js`                    | lib 导出都有调用方（无死导出）                                                                                                      |
+| `gate-all.test.js`                          | gate:all 的插件清单、阶段顺序、判定                                                                                                 |
+| `gate-plan.test.js`                         | 单插件门禁的**步骤推导规则**：skip-desktop / deep±workspace / 缺 web 冒烟 / 有 client 半却缺桌面脚本→MISS / 无 client 半→n/a        |
+| `silent-catch-reasons.test.js`              | 吞错的 catch 必须写明理由：块内既无语句也无注释的空 catch 判失败；例外进 ALLOWED 并说明（当前仅 session-delete/client.js 棘轮文件） |
+| `ratchet-table-freshness.test.js`           | `tasks.md §2` 棘轮表写的行数必须与真实文件一致（过期即红，负向验证过）                                                              |
+| `audit-numbers-freshness.test.js`           | `audit-*.md`「一眼看数」表里的数字必须与仓库现状一致（源文件数取架构检查的输出、守卫/包内测试/概念/ADR/发布包各自现算）             |
+| `baseline-tightness.test.js`                | ARCH006 基线不许「松」：每个超限文件的行数余量 ≤ 25 行（负向验证过）；松动的额度会让棘轮失效                                        |
+| `audit-doc-linked.test.js`                  | 每篇 `docs/architecture/audit-*.md` 必须被 README 链接，且含「七条属性→证据」「仍未收口」两节（负向验证过）                         |
+| `gate-coverage.test.js`                     | 每个发布插件被 gate/冒烟/文档三处覆盖 + 桌面脚本支持 --require                                                                      |
+| `gate.test.js`                              | 单插件门禁的判定（真绿/假绿）                                                                                                       |
+| `guards-inventory.test.js`                  | 本清单与 `scripts/test/` 目录双向一致                                                                                               |
+| `host-boot.test.js`                         | 启动地址解析与 boot URL 单一实现                                                                                                    |
+| `host-tokens.test.js`                       | 宿主主题 token 快照与抽取值一致                                                                                                     |
+| `index-build.test.js`                       | 索引生成器与校验器                                                                                                                  |
+| `locale-keys-used.test.js`                  | locale 键都被代码引用（meta 为宿主读）                                                                                              |
+| `log-writers-bounded.test.js`               | 落盘日志必须有限制与滚动；只增不减的集合索引必须压缩                                                                                |
+| `memory-tracking-bounded.test.js`           | 每会话内存表必须淘汰（要求调用点存在）                                                                                              |
+| `no-dead-methods.test.js`                   | 服务类无零调用方法、client 样式表无死键                                                                                             |
+| `prepare-dsh-surface.test.js`               | 宿主 surface 准备脚本                                                                                                               |
+| `probe-runtime.test.js`                     | 宿主 API/slot/seam 体检                                                                                                             |
+| `publish.test.js`                           | 发版脚本的版本推导                                                                                                                  |
+| `readme-verified-badge.test.js`             | README 徽章文字版本 == 链接的 runtime 文档                                                                                          |
+| `register-test-workspace.test.js`           | 测试工作区注册脚本                                                                                                                  |
+| `remote-contract-codes.test.js`             | artifacts 错误码与 §8.4 表格双向一致                                                                                                |
+| `runtime-versions-evidenced.test.js`        | README 提到的 DSH 版本都有勘察记录、记录都被引用（双向）                                                                            |
+| `save-status-contract.test.js`              | 保存状态约定每类用例都在（按钮/自动/只读）                                                                                          |
+| `scaffold-and-check.test.js`                | 模板生成的新插件能通过 check（含 labeler/下拉登记）                                                                                 |
+| `settings-schema.test.js`                   | settings 结构版本与默认值                                                                                                           |
+| `smoke-browser-scripts.test.js`             | 冒烟脚本的浏览器助手单一实现                                                                                                        |
+| `test-conventions.test.js`                  | 任务池状态合法性、脚本被引用、文件命名等仓库约定                                                                                    |
+| `worktree.test.js`                          | worktree 创建/删除与 notes 链接                                                                                                     |
+
+> 这张表与目录**双向**同步：新增 `scripts/test/*.test.js` 时必须在本表登记一行（
+> `guards-inventory.test.js` 会把漏登记的判红），删掉文件时也要删本表的行。
+
+**棘轮（ratchet）怎么用**：已知的超限文件登记在
+[`scripts/architecture-baseline.json`](../../scripts/architecture-baseline.json)。
+它只允许两种改动：
+
+1. **变小**：把文件拆小后，删掉对应基线条目（脚本会 warn 提醒）；
+2. **新增**：确实需要时显式加一条，并在 PR 描述里写清理由——这行 diff 本身就是评审点。
+
+禁止为了过检查而调高 `fileLineCeiling`：上限是治理目标，不是障碍。
+
+## 4. 一个概念的权威实现放在哪
+
+| 概念                              | 唯一权威位置                                                                        | 强制方式                           |
+| --------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------- |
+| 数据根解析                        | [cross-cutting.md](cross-cutting.md) 的块                                           | ARCH007 + ARCH008（逐字节）        |
+| 原子写文件                        | [cross-cutting.md](cross-cutting.md) 的块                                           | ARCH007 + ARCH008 + ARCH010        |
+| 宿主 seam 用法 / 类型             | `types/*.d.ts` + `docs/runtime/<版本>.md`                                           | `pnpm typecheck` + `probe:runtime` |
+| 插件打包 / 入口 / 图标 / locale   | `package.json` + `scripts/check-plugins.mjs`                                        | `pnpm check`                       |
+| 破坏性操作（trash / 确认 / 审计） | [ADR 0002](../adr/0002-destructive-operations.md)                                   | 人工评审 + 单测                    |
+| UI 分节 / 页签 / 状态行           | [plugin-conventions §7](../plugin-conventions.md#7-界面ui约定)                      | `pnpm check`（分节 order / 锚点）  |
+| 测试与门禁                        | [plugin-conventions §6](../plugin-conventions.md#6-测试与验证) + `scripts/gate.mjs` | `pnpm gate` / CI                   |
+
+还没规范化的横切概念（原子写、回收站、审计、设置持久化）列在
+[cross-cutting.md §待规范化](cross-cutting.md#待规范化已知缺口)，任务在 [tasks.md](tasks.md)。
+
+## 5. 给并行 agent 的边界
+
+同一个仓库里多个 agent 并行时，按**包**或**文档/工具链**切分写入范围：
+
+- 一个 agent 只改 `packages/<一个插件>/`：包之间零依赖，互不冲突。
+- 改 `scripts/`、`docs/`、根配置、`templates/` 的 agent 单独一个，且不碰任何 `packages/`。
+- 跨包改动（例如横切概念规范化）必须**一次改完所有副本**，否则 ARCH008 会拦住半成品：
+  `node scripts/check-architecture.mjs` 会列出所有需要同步的文件。
+- 每个提交只碰一个插件的目录，或只碰仓库级文件（见 [AGENTS.md §提交约定](../../AGENTS.md)）。
+
+## 6. 怎样做一轮熵审计（可复用的方法）
+
+一轮审计 = 对一组包回答固定的 7 个问题，**每条结论都要能落到 `文件:符号`**，
+并且「死代码」必须用全仓 `grep` 验证（包括 `test/` 与 `scripts/`），不能靠印象。
+
+1. **模块图**：每个 `lib/*.js` 的职责一句话、行数、fan-in（谁 import 它）、fan-out（它 import 谁），
+   然后聚成簇。fan-in=1 的文件通常是「为了可测性抽出来的批次」，不是独立领域——这是拆分的线索。
+2. **职责重叠**：哪几个模块在做同一件事？谁是 canonical？关键判据是**漂移证据**
+   （默认值不同、阈值不同、字段不同、两套词表），不是「看起来像」。
+3. **包内重复的横切关注点**：数据根/路径、原子写、trash、audit、settings、i18n、错误分类、
+   预算记账。同一概念在一个包里出现两次，优先于跨包重复处理（改动面更小）。
+4. **死面**：零 importer 的模块、零调用的导出/RPC/flag。**先删，再谈抽象。**
+5. **上帝模块**：超过 400 行的文件，逐段列出职责，并给出「删除测试」通过的切分边界
+   （切完之后调用方的接口是不是更简单了？只是把代码搬家不算）。
+6. **环与分层**：import 环、分层倒置（持久化依赖呈现层、领域依赖 RPC 层）、
+   「因为 import 了宿主包所以整块无法单测」的可测性倒置。
+7. **最高价值重构**：按「风险调整后可消除的复杂度」排序，每项写清：改什么、验证用哪个测试、
+   影响面大小、是否需要产品决策。需要产品决策的一律进 [tasks.md §0](tasks.md)，不阻塞其它项。
+
+禁止项：为了目录整齐搬文件、把语义不同的概念合并、为了行数牺牲可读性、
+在没有 parity 测试的情况下手抄两份契约。

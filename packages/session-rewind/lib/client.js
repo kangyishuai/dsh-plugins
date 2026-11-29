@@ -22,6 +22,10 @@ window.__ModuleLoader__.load({
     let cloneElement = React.cloneElement;
     let isValidElement = React.isValidElement;
 
+    // 异步数据的「空状态」三件套（loading/errorKey/errorParams）在 13 处重复：
+    // 语义就是「没在加载、没有错误」，各点再补自己的字段（list/data/entries/errorPaths…）。
+    let EMPTY_ASYNC_STATUS = { loading: false, errorKey: null, errorParams: null };
+
     /** 官方 UI 原语：缺失时安全降级（Tooltip 用 title 属性代替）。 */
     /** @type {any} */
     let primitives = {};
@@ -1135,8 +1139,8 @@ window.__ModuleLoader__.load({
      * 未知/缺字段一律退化，保证 RPC 升级期也渲染得出来。
      * @param {any} value
      * @returns {any}
+     * 会话状态变更提示（plan/goal/todo/模型…）。 @param {any} value
      */
-    /** 会话状态变更提示（plan/goal/todo/模型…）。 @param {any} value */
     function normalizeStateChanges(value) {
       /** @type {any[]} */
       let out = [];
@@ -3256,9 +3260,7 @@ window.__ModuleLoader__.load({
       let api = props.api;
       let t = props.t;
       let trash = data.trash || {
-        loading: false,
-        errorKey: null,
-        errorParams: null,
+        ...EMPTY_ASYNC_STATUS,
         list: [],
       };
 
@@ -3757,14 +3759,10 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 「设置 → 会话回溯」分节：偏好 + 诊断。
-     * 只放全局/用户级的东西（偏好、宿主诊断）；回溯记录与救援点是会话级数据，留在抽屉里。
-     */
-    /**
      * 设置分节依赖：settings.section 的注册方式与其它槽位不同（宿主直接渲染组件、
      * 不经过 inject 合并 props），所以依赖在 apply() 里挂到模块级，组件自己取。
+     * @type {{ prefsStore?: any, healthStore?: any, saveStore?: any, api?: any, t?: any } | null}
      */
-    /** @type {{ prefsStore?: any, healthStore?: any, saveStore?: any, api?: any, t?: any } | null} */
     let settingsSectionDeps = null;
 
     function RewindSettingsSection() {
@@ -4334,9 +4332,7 @@ window.__ModuleLoader__.load({
       /** 设置分节用的两个 store：偏好与诊断（不与抽屉状态耦合）。 */
       let prefsStore = createStore(prefs);
       let settingsHealthStore = createStore({
-        loading: false,
-        errorKey: null,
-        errorParams: null,
+        ...EMPTY_ASYNC_STATUS,
         data: null,
       });
       /**
@@ -4414,9 +4410,7 @@ window.__ModuleLoader__.load({
         resend: false,
         busy: false,
         executing: false,
-        loading: false,
-        errorKey: null,
-        errorParams: null,
+        ...EMPTY_ASYNC_STATUS,
         errorPaths: [],
         // 抽屉
         drawer: createDrawerState(),
@@ -4955,9 +4949,7 @@ window.__ModuleLoader__.load({
           resend: false,
           busy: false,
           executing: false,
-          loading: false,
-          errorKey: null,
-          errorParams: null,
+          ...EMPTY_ASYNC_STATUS,
           errorPaths: [],
         });
         fetchCandidates(sessionId, { reset: true, q: "" });
@@ -5051,9 +5043,7 @@ window.__ModuleLoader__.load({
           resend: false,
           busy: busy,
           executing: false,
-          loading: false,
-          errorKey: null,
-          errorParams: null,
+          ...EMPTY_ASYNC_STATUS,
           errorPaths: [],
         });
         call("preview", { sessionId: sessionId, targetSeq: candidate.seq })
@@ -5125,9 +5115,7 @@ window.__ModuleLoader__.load({
           resend: false,
           busy: false,
           executing: false,
-          loading: false,
-          errorKey: null,
-          errorParams: null,
+          ...EMPTY_ASYNC_STATUS,
           errorPaths: [],
         });
       }
@@ -5144,9 +5132,7 @@ window.__ModuleLoader__.load({
           resend: false,
           busy: false,
           executing: false,
-          loading: false,
-          errorKey: null,
-          errorParams: null,
+          ...EMPTY_ASYNC_STATUS,
           errorPaths: [],
         });
       }
@@ -5274,9 +5260,7 @@ window.__ModuleLoader__.load({
           resend: false,
           busy: false,
           executing: false,
-          loading: false,
-          errorKey: null,
-          errorParams: null,
+          ...EMPTY_ASYNC_STATUS,
           errorPaths: [],
         });
         // AUD-REW-20：失败/跳过时「查看」直接打开回溯记录（带完整清单），否则看已撤回。
@@ -5488,9 +5472,7 @@ window.__ModuleLoader__.load({
         call("audit", { sessionId: sessionId, limit: 50 })
           .then((/** @type {any} */ value) => {
             patchDrawer("audit", {
-              loading: false,
-              errorKey: null,
-              errorParams: null,
+              ...EMPTY_ASYNC_STATUS,
               entries: normalizeAuditEntries(value),
             });
           })
@@ -5519,9 +5501,7 @@ window.__ModuleLoader__.load({
         call("rescues", { sessionId: sessionId })
           .then((/** @type {any} */ value) => {
             patchDrawer("rescues", {
-              loading: false,
-              errorKey: null,
-              errorParams: null,
+              ...EMPTY_ASYNC_STATUS,
               list: normalizeRescues(value),
             });
           })
@@ -5532,9 +5512,7 @@ window.__ModuleLoader__.load({
           .then((/** @type {any} */ value) => {
             patchDrawer("rescues", () => ({
               trash: {
-                loading: false,
-                errorKey: null,
-                errorParams: null,
+                ...EMPTY_ASYNC_STATUS,
                 list: normalizeTrashOps(value),
               },
             }));
@@ -5723,9 +5701,7 @@ window.__ModuleLoader__.load({
         call("health", {})
           .then((/** @type {any} */ value) => {
             settingsHealthStore.set({
-              loading: false,
-              errorKey: null,
-              errorParams: null,
+              ...EMPTY_ASYNC_STATUS,
               data: normalizeHealth(value),
             });
           })
@@ -5749,9 +5725,7 @@ window.__ModuleLoader__.load({
           .then((/** @type {any} */ value) => {
             patchDrawer("settings", {
               health: {
-                loading: false,
-                errorKey: null,
-                errorParams: null,
+                ...EMPTY_ASYNC_STATUS,
                 data: normalizeHealth(value),
               },
             });

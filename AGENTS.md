@@ -1,6 +1,6 @@
 # AGENTS.md — 在本仓库开发 DSH 插件的工作约定
 
-本文件由 DSH 自动加载（Claude Code 通过 `CLAUDE.md` 引用本文件）。**先读这里，再读 [docs/plugin-conventions.md](docs/plugin-conventions.md)，再读目标版本的 [docs/runtime/](docs/runtime/) 勘察记录。**
+本文件由 DSH 自动加载（Claude Code 通过 `CLAUDE.md` 引用本文件）。**先读这里，再读 [docs/plugin-conventions.md](docs/plugin-conventions.md)，再读 [docs/architecture/](docs/architecture/README.md)（组成地图 + 机器规则 + 任务池），再读目标版本的 [docs/runtime/](docs/runtime/) 勘察记录。**
 
 ## 仓库性质
 
@@ -16,7 +16,8 @@
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm new <name> [描述]`    | 从 `templates/plugin` 生成新插件（**不要手抄文件**）                                                                                                             |
 | `pnpm verify`               | lint + typecheck + 规范检查 + 测试，**交付前必须通过**                                                                                                           |
-| `pnpm check`                | 插件规范 + 索引 meta 一致性（`check-plugins.mjs`、`build-index.mjs --check`）                                                                                    |
+| `pnpm check`                | 插件规范 + 索引 meta 一致性 + **架构规则**（`check-plugins.mjs`、`build-index.mjs --check`、`check-architecture.mjs`）                                           |
+| `pnpm check:arch`           | 只跑架构检查（包隔离 / 依赖白名单 / 半分割 / 规范副本锁 / 文件体积棘轮）                                                                                         |
 | `pnpm tokens:host`          | DSH 升级后重抽宿主主题 token 快照（`--check` 只比对）                                                                                                            |
 | `pnpm check:public`         | 公开边界检查（见「公开边界」一节）                                                                                                                               |
 | `pnpm wt <branch>`          | 新建分支 + worktree（并行开发用，见下文）                                                                                                                        |
@@ -89,7 +90,7 @@ git clone https://github.com/kangyishuai/dsh-plugins-notes.git notes
 6. 每个插件必须有 `README.md`（英文）和 `README.zh-CN.md`（中文），写清楚做什么、怎么装、有什么副作用和风险、在哪个 DSH 版本上验证过。
 7. **数据根目录必须可注入**，不能在模块顶层写死 `~/.dsh`；文件系统相关逻辑在 `mkdtemp` 临时目录里测试。
 8. 宿主类型声明（`types/*.d.ts`）只写已验证的成员。新发现的 API、slot、坑记到 `docs/runtime/<版本>.md`，不要写进 `plugin-conventions.md`。
-9. 重要的取舍写成 ADR（`docs/adr/`）。
+9. 重要的取舍写成 ADR（`docs/adr/`）；跨包的横切概念（数据根解析等）的唯一规格在 `docs/architecture/cross-cutting.md`，各包只留逐字节副本（`pnpm check:arch` 校验）。
 10. **界面遵循 [plugin-conventions §7](docs/plugin-conventions.md#7-界面ui约定)**：设置进 `settings.section` 独立分节（首屏 ≤3 行）、面板单页优先（页签 ≤3）、破坏性操作一行影响面 + 默认聚焦 + 分批、列表行文本块 `min-width: 0`、关键节点给 `data-*` 锚点。视觉形态不强制统一。
 11. **有 client 半的插件必须做 DSH 桌面版的自动化测试**（`pnpm smoke:<name>-desktop`，走 CDP、
     支持 `--require`、默认只读）。`pnpm check` / `pnpm gate` / CI `--dry-run` 都会拦这条，

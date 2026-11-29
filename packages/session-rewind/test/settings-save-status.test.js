@@ -6,253 +6,30 @@
 // `data-session-rewind-settings-status` 的 clean → saved → clean 与 error → retry 两条路径。
 // 失败注入方式：`localStorage.setItem` 抛错（隐私模式 / 配额满），这是该插件唯一的持久化失败源。
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import {
+  createHooks,
+  findElement,
+  loadClientModule,
+  waitUntilForTest,
+} from "../../../scripts/lib/client-test-runtime.mjs";
 
 const CLIENT = join(dirname(fileURLToPath(import.meta.url)), "..", "lib", "client.js");
 const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** 迷你 hooks 运行时：额外支持 useSyncExternalStore（订阅 store 变化重渲染）。 */
-function createHooks() {
-  /** @type {any} */
-  let current = null;
-  let index = 0;
-  /** @type {(() => void)[]} */
-  let queued = [];
-  /** @type {Set<any>} */
-  const dirty = new Set();
-
-  /** @param {any} a @param {any} b */
-  const sameDeps = (a, b) =>
-    Array.isArray(a) &&
-    Array.isArray(b) &&
-    a.length === b.length &&
-    a.every((value, at) => Object.is(value, b[at]));
-
-  /**
-   * 无 hooks 的子组件（如 SettingsTab 这种纯渲染函数）就地展开成元素树，方便断言。
-   * 只展开 `function` 类型且不是宿主字符串标签的节点；展开深度用一个上限兜底。
-   * @param {any} element @param {number} [depth]
-   * @returns {any}
-   */
-  function expandTree(element, depth = 0) {
-    if (depth > 8 || element === null || element === undefined) return element;
-    if (Array.isArray(element)) return element.map((child) => expandTree(child, depth));
-    if (typeof element !== "object") return element;
-    if (typeof element.type === "function") {
-      return expandTree(element.type(element.props), depth + 1);
-    }
-    const children = element.props?.children;
-    if (children === undefined) return element;
-    return {
-      ...element,
-      props: { ...element.props, children: expandTree(children, depth) },
-    };
-  }
-
-  /** @param {any} fiber */
-  function render(fiber) {
-    current = fiber;
-    index = 0;
-    queued = [];
-    fiber.element = expandTree(fiber.Component(fiber.props));
-    const effects = queued;
-    queued = [];
-    for (const run of effects) run();
-  }
-
-  function flush() {
-    let guard = 0;
-    while (dirty.size > 0 && guard < 100) {
-      guard += 1;
-      const list = [...dirty];
-      dirty.clear();
-      for (const fiber of list) if (fiber.mounted) render(fiber);
-    }
-  }
-
-  /** @param {Function} fn @param {any[] | undefined} deps */
-  function scheduleEffect(fn, deps) {
-    const fiber = current;
-    const slot = index++;
-    const previous = fiber.hooks[slot];
-    if (previous !== undefined && previous.kind === "effect" && sameDeps(previous.deps, deps)) {
-      return;
-    }
-    queued.push(() => {
-      if (
-        previous !== undefined &&
-        previous.kind === "effect" &&
-        typeof previous.cleanup === "function"
-      ) {
-        previous.cleanup();
-      }
-      const cleanup = fn();
-      fiber.hooks[slot] = {
-        kind: "effect",
-        deps: deps === undefined ? undefined : [...deps],
-        cleanup: typeof cleanup === "function" ? cleanup : undefined,
-      };
-    });
-  }
-
-  const React = {
-    /**
-     * @param {any} type
-     * @param {any} props
-     * @param {...any} children
-     */
-    createElement(type, props, ...children) {
-      return { type, props: { ...(props || {}), children } };
-    },
-    /** @param {any} initial */
-    useState(initial) {
-      const fiber = current;
-      const slot = index++;
-      if (!(slot in fiber.hooks)) {
-        fiber.hooks[slot] = {
-          kind: "state",
-          value: typeof initial === "function" ? initial() : initial,
-        };
-      }
-      const hook = fiber.hooks[slot];
-      /** @param {any} next */
-      const set = (next) => {
-        const value = typeof next === "function" ? next(hook.value) : next;
-        if (Object.is(value, hook.value)) return;
-        hook.value = value;
-        dirty.add(fiber);
-      };
-      return [hook.value, set];
-    },
-    /** @param {any} value */
-    useRef(value) {
-      const fiber = current;
-      const slot = index++;
-      if (!(slot in fiber.hooks)) fiber.hooks[slot] = { kind: "ref", ref: { current: value } };
-      return fiber.hooks[slot].ref;
-    },
-    /** @param {Function} fn @param {any[]} [deps] */
-    useEffect(fn, deps) {
-      scheduleEffect(fn, deps);
-    },
-    /** @param {Function} fn @param {any[]} [deps] */
-    useLayoutEffect(fn, deps) {
-      scheduleEffect(fn, deps);
-    },
-    /** @param {Function} fn @param {any[]} [deps] */
-    useCallback(fn, deps) {
-      const fiber = current;
-      const slot = index++;
-      const previous = fiber.hooks[slot];
-      if (previous === undefined || !sameDeps(previous.deps, deps)) {
-        fiber.hooks[slot] = { kind: "callback", deps: deps ? [...deps] : undefined, fn };
-      }
-      return fiber.hooks[slot].fn;
-    },
-    /**
-     * @param {(listener: () => void) => () => void} subscribe
-     * @param {() => any} getSnapshot
-     */
-    useSyncExternalStore(subscribe, getSnapshot) {
-      const fiber = current;
-      scheduleEffect(() => {
-        const unsubscribe = subscribe(() => dirty.add(fiber));
-        return typeof unsubscribe === "function" ? unsubscribe : () => {};
-      }, []);
-      return getSnapshot();
-    },
-  };
-
-  return {
-    React,
-    /** @param {Function} Component @param {any} props */
-    mount(Component, props) {
-      const fiber = { Component, props, hooks: [], mounted: true, element: null };
-      render(fiber);
-      flush();
-      return fiber;
-    },
-    flush,
-  };
-}
-
 /** 极简浏览器全局：localStorage 可切换成抛错，document 只用于样式注入。 */
-function installGlobals() {
-  /** @type {any} */
-  let loaded = null;
-  /** @type {Map<string, string>} */
-  const storage = new Map();
-  /** @type {{ fail: boolean }} */
-  const storageState = { fail: false };
-  Object.defineProperty(globalThis, "window", {
-    configurable: true,
-    writable: true,
-    value: {
-      __ModuleLoader__: {
-        /** @param {any} definition */
-        load(definition) {
-          loaded = definition;
-        },
-      },
-      addEventListener() {},
-      removeEventListener() {},
-      setTimeout,
-      clearTimeout,
-      navigator: { clipboard: { writeText: async () => {} } },
-      localStorage: {
-        /** @param {string} key */
-        getItem: (key) => (storage.has(key) ? String(storage.get(key)) : null),
-        /** @param {string} key @param {string} value */
-        setItem: (key, value) => {
-          if (storageState.fail) throw new Error("QuotaExceededError");
-          storage.set(key, value);
-        },
-      },
-    },
-  });
-  Object.defineProperty(globalThis, "document", {
-    configurable: true,
-    writable: true,
-    value: {
-      documentElement: { dataset: {} },
-      head: { appendChild() {} },
-      querySelector() {
-        return null;
-      },
-      createElement() {
-        return { dataset: {}, textContent: "", remove() {} };
-      },
-    },
-  });
-  return {
-    definition: () => loaded,
-    storage,
-    storageState,
-    restore() {
-      Reflect.deleteProperty(globalThis, "window");
-      Reflect.deleteProperty(globalThis, "document");
-    },
-  };
-}
-
 /**
  * 载入真实 client 源码 → 跑 apply() → 拿到 settings.section 注册组件。
  * @param {any} hooks
  */
 function bootSettings(hooks) {
-  const browser = installGlobals();
+  const { module, browser } = loadClientModule(CLIENT, hooks, {
+    requires: { "@deepseek-ai/dsh-client-ui-primitives": {} },
+  });
   try {
-    new Function(readFileSync(CLIENT, "utf8"))();
-    const definition = browser.definition();
-    assert.ok(definition !== null, "client.js 没有向 window.__ModuleLoader__ 注册");
-    const module = definition.factory((/** @type {string} */ name) => {
-      if (name === "react") return hooks.React;
-      if (name === "@deepseek-ai/dsh-client-ui-primitives") return {};
-      throw new Error(`未预期的 require：${name}`);
-    });
     /** @type {{descriptor: any, Component: any}[]} */
     const slots = [];
     /** @param {string} key @param {any} [params] */
@@ -321,21 +98,6 @@ function bootSettings(hooks) {
 }
 
 /** @param {any} element @param {(element: any) => boolean} predicate @returns {any} */
-function findElement(element, predicate) {
-  if (element === null || element === undefined) return undefined;
-  if (Array.isArray(element)) {
-    for (const child of element) {
-      const found = findElement(child, predicate);
-      if (found !== undefined) return found;
-    }
-    return undefined;
-  }
-  if (typeof element !== "object") return undefined;
-  if (predicate(element)) return element;
-  const children = element.props?.children;
-  return findElement(Array.isArray(children) ? children : [children], predicate);
-}
-
 /** @param {any} element @returns {string} */
 function textOf(element) {
   if (element === null || element === undefined) return "";
@@ -389,7 +151,7 @@ test("session-rewind 设置：自动保存后先显示「已保存」，再回�
   const hooks = createHooks();
   const booted = bootSettings(hooks);
   const previous = booted.__test.settingsSaveTiming.resetMs;
-  booted.__test.settingsSaveTiming.resetMs = 300;
+  booted.__test.settingsSaveTiming.resetMs = 800;
   try {
     const fiber = hooks.mount(booted.Component, booted.props);
     await pump(hooks);
@@ -407,9 +169,12 @@ test("session-rewind 设置：自动保存后先显示「已保存」，再回�
     const stored = JSON.parse(String(booted.browser.storage.get("dsh-session-rewind.prefs.v1")));
     assert.equal(stored.defaultMode, "both", "自动保存必须真的把偏好写进 localStorage");
 
-    await sleep(360);
-    hooks.flush();
-    assert.equal(statusOf(fiber).props["data-state"], "clean");
+    // 300ms 的「已保存」会自行回落；轮询等待，别用「睡 360ms 刚好够」。
+    const fellBack = await waitUntilForTest(() => {
+      hooks.flush();
+      return statusOf(fiber).props["data-state"] === "clean";
+    });
+    assert.equal(fellBack, true, "保存提示应当自动回落到 clean");
   } finally {
     booted.__test.settingsSaveTiming.resetMs = previous;
     booted.browser.restore();
@@ -420,7 +185,7 @@ test("session-rewind 设置：localStorage 写失败显示「保存失败：原�
   const hooks = createHooks();
   const booted = bootSettings(hooks);
   const previous = booted.__test.settingsSaveTiming.resetMs;
-  booted.__test.settingsSaveTiming.resetMs = 300;
+  booted.__test.settingsSaveTiming.resetMs = 800;
   try {
     const fiber = hooks.mount(booted.Component, booted.props);
     await pump(hooks);

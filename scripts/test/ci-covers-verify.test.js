@@ -1,0 +1,126 @@
+// @ts-check
+// 契约：**`pnpm verify` 的每一个步骤，CI 里都必须真的跑**。
+//
+// 为什么：CI 不是一个 `pnpm verify`，而是把它的步骤抄了一遍（为了并行与缓存）。
+// 于是一旦有人在 `verify` 里加一步（比如新的守卫脚本），CI **不会自动跟着跑**——
+// 本地全绿、远端也全绿，但远端其实没检查那件事。这类漂移只有对表才能发现。
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, "..", "..");
+
+/**
+ * `verify` 里的步骤 → CI 里对应的命令片段。
+ * 新增 verify 步骤时**必须**同时在这里补映射，否则本测试会红（这是故意的）。
+ */
+
+/**
+ * 取 workflow 里**真正会执行**的命令行（`- run: xxx` 与 `run: |` 块），不含注释。
+ *
+ * 为什么不能直接 `ci.includes(...)`：把 `- run: pnpm test` 注释成 `# - run: pnpm test` 之后，
+ * 子串依然在文件里，守卫会误判为「CI 覆盖了」。这是第 172 轮负向验证抓到的**假绿**。
+ * @param {string} text
+ * @returns {string}
+ */
+function executedCommands(text) {
+  /** @type {string[]} */
+  const out = [];
+  let inBlock = false;
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.replace(/\s+$/u, "");
+    if (inBlock) {
+      if (/^\s*\S/u.test(line) && !/^\s*#/u.test(line)) {
+        out.push(line.trim());
+        continue;
+      }
+      inBlock = false;
+    }
+    const single = /^\s*-?\s*run:\s*(\S.*)$/u.exec(line);
+    if (single !== null && !/^\s*#/u.test(line)) {
+      out.push(single[1].trim());
+      continue;
+    }
+    if (/^\s*-?\s*run:\s*[|>]\s*$/u.test(line) && !/^\s*#/u.test(line)) inBlock = true;
+  }
+  return out.join("\n");
+}
+
+const CI_EQUIVALENT = {
+  // lint 在 CI 里用 `biome ci --error-on-warnings`：比本地 `biome check` 更严格（会拦 warning）。
+  lint: "biome ci --error-on-warnings",
+  typecheck: "pnpm typecheck",
+  check: "pnpm check",
+  "check:docs": "pnpm check:docs",
+  "check:public": "pnpm check:public",
+  test: "pnpm test",
+};
+
+test("package.json 的 verify 步骤都被 CI 覆盖", () => {
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const verify = String(pkg.scripts.verify);
+  const steps = [...verify.matchAll(/pnpm ([a-z:]+)/gu)].map((match) => String(match[1]));
+  assert.ok(steps.length >= 5, `verify 只有 ${steps.length} 步，解析可能失效`);
+  const ci = readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8");
+  const executed = executedCommands(ci);
+  /** @type {string[]} */
+  const problems = [];
+  for (const step of steps) {
+    const equivalent = CI_EQUIVALENT[step];
+    if (equivalent === undefined) {
+      problems.push(
+        `verify 有 ${step}，但本测试的 CI_EQUIVALENT 里没有它的 CI 对应命令（请补映射并确认 CI 真的跑了）`,
+      );
+      continue;
+    }
+    if (!executed.includes(equivalent))
+      problems.push(`verify 的 ${step} 在 CI 里找不到对应命令「${equivalent}」`);
+  }
+  assert.deepEqual(problems, [], problems.join("\n"));
+});
+
+test("CI_EQUIVALENT 的键不能比 verify 多（防止映射表腐烂）", () => {
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const verify = String(pkg.scripts.verify);
+  const steps = new Set([...verify.matchAll(/pnpm ([a-z:]+)/gu)].map((match) => String(match[1])));
+  const stale = Object.keys(CI_EQUIVALENT).filter((key) => !steps.has(key));
+  assert.deepEqual(stale, [], `这些映射已无用（verify 里没有对应步骤）：${stale.join(", ")}`);
+});
+
+test("workflow 里调用的脚本与 pnpm 任务都真实存在", () => {
+  // 反向漏检：`每个脚本都被引用` 已由 test-conventions 守住，但「workflow 引用了不存在的脚本」
+  // 没人查。它平时不会红——直到 nightly / index / release 那个作业真的跑起来（那些不是每个 PR 都跑）。
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const scripts = new Set(Object.keys(pkg.scripts ?? {}));
+  const builtinTasks = new Set([
+    "install",
+    "exec",
+    "run",
+    "dlx",
+    "why",
+    "list",
+    "outdated",
+    "pack",
+    "publish",
+  ]);
+  const workflowsDir = join(root, ".github", "workflows");
+  /** @type {string[]} */
+  const problems = [];
+  for (const name of readdirSync(workflowsDir)) {
+    if (!name.endsWith(".yml") && !name.endsWith(".yaml")) continue;
+    const text = readFileSync(join(workflowsDir, name), "utf8");
+    for (const match of text.matchAll(/node (scripts\/[\w./-]+\.mjs)/gu)) {
+      const rel = String(match[1]);
+      if (!existsSync(join(root, rel))) problems.push(`${name}: 引用了不存在的脚本 ${rel}`);
+    }
+    for (const match of text.matchAll(/pnpm ([\w:-]+)/gu)) {
+      const task = String(match[1]);
+      if (builtinTasks.has(task) || scripts.has(task)) continue;
+      problems.push(`${name}: pnpm ${task} 不是 package.json 里的任务`);
+    }
+  }
+  assert.deepEqual(problems, [], problems.join("\n"));
+});

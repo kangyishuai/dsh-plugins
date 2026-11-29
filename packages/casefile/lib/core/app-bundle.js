@@ -44,7 +44,7 @@ export function summarizeInfoPlist(plist) {
     category:
       typeof value.LSApplicationCategoryType === "string" ? value.LSApplicationCategoryType : null,
     uiElement: value.LSUIElement === true,
-    sandboxed: value["MMKit_sandboxed"] === true || value.NSSandboxed === true || null,
+    sandboxed: value.MMKit_sandboxed === true || value.NSSandboxed === true || null,
     allowsArbitraryLoads:
       ats && typeof ats === "object" ? ats.NSAllowsArbitraryLoads === true : null,
     urlSchemes: [...new Set(urlSchemes)],

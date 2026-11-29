@@ -49,12 +49,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { zstdDecompressSync } from "node:zlib";
+import { sleep } from "./lib/async-utils.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-advisor-desktop-shots");
 const PLUGIN = "@kangyishuai/dsh-advisor";
 const COMPOSER = "[data-composer-input]";
 const LOCALE_DIR = new URL("../packages/advisor/locale/", import.meta.url);
-const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * 从仓库 locale 读一组文案（中文 + 英文）。文案断言用真实 locale 而不是在脚本里再抄一遍：

@@ -140,7 +140,7 @@ pnpm smoke:session-rewind
 > 万一还是卡在额度上（例如别的会话把环境搞脏了），用 `node scripts/ego-cleanup.mjs` 预览
 > agent 遗留的 TaskSpace、`--apply` 清理（只清 `ownership=agent`，不碰用户 space）。
 > 失败时临时 `DSH_HOME` 会自动保留并打印 `host.log` 尾部（不必再设 `SMOKE_KEEP=1`）。
-> 临时 home 里启动真实宿主 + ego-browser，约 62 项断言（本批 +10）：
+> 临时 home 里启动真实宿主 + ego-browser；断言**数量以脚本末尾打印的 pass/fail 为准**（本清单是断言的分类目录，不是计数）：
 
 | #     | 断言                                                                                                  |
 | ----- | ----------------------------------------------------------------------------------------------------- |

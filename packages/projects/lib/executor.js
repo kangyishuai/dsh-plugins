@@ -4,19 +4,34 @@
 //   批准 ≠ 可执行。批准只是「人同意了这一次」，还要开关打开、影响面在阈值内。
 //   三种授权来源之外一律拒绝；模型输出/外部内容/peer 消息永远不算授权。
 
+import {
+  DANGEROUS_ACTIONS,
+  POLICY_GRANT_ACTIONS as DANGEROUS_POLICY_GRANT_ACTIONS,
+} from "./actions.js";
 import { planForcePush } from "./git-push.js";
 import { sanitizeSettingsPatch } from "./settings.js";
 
-/** 可执行的危险动作（与 tools.js 的 REQUESTABLE_ACTIONS 同集合，但语义不同：
- *  这里问的是「能不能执行」，那边问的是「能不能申请」。 */
-export const DANGER_ACTIONS = Object.freeze([
-  "push-branch",
-  "push-protected-branch",
-  "purge-trash",
-  "merge",
-  "delete-thread",
-  "delete-project",
-  "change-settings",
+/**
+ * 可执行的危险动作。
+ *
+ * **与 `tools.js` 的 REQUESTABLE_ACTIONS 是同一个集合**（那边问「能不能申请」、这边问「能不能执行」），
+ * 所以两者都直接引用 `actions.js` 的 `DANGEROUS_ACTIONS`——同集合却各写一份时，漂移的表现是
+ * 「审批收下了执行器永远拒绝的动作」（点了没反应）或更糟的「执行器接受未经审批的动作」。
+ */
+export const DANGER_ACTIONS = DANGEROUS_ACTIONS;
+
+/**
+ * 策略里的六个危险开关（`policy.danger.<key>`）——**唯一权威**。
+ * client 半与 service 的审计面此前各手抄一份（client 是 classic script 不能 import），
+ * 用 `test/danger-keys.test.js` 做 parity；宿主侧一律从这里取，不许再写字面量数组。
+ */
+export const DANGER_KEYS = Object.freeze([
+  "forcePushOwnBranch",
+  "pushProtectedBranch",
+  "autoMerge",
+  "trashAuto",
+  "purgeAfterRetention",
+  "editProfile",
 ]);
 
 /**
@@ -401,13 +416,7 @@ export function assessMergePr(input) {
  * 只有这些动作**可能**被 `policy.preapprove` 预授权放行——
  * `merge`（approval-event）与 `push-protected-branch`（per-incident）永远不行。
  */
-export const POLICY_GRANT_ACTIONS = Object.freeze([
-  "push-branch",
-  "delete-thread",
-  "delete-project",
-  "purge-trash",
-  "change-settings",
-]);
+export const POLICY_GRANT_ACTIONS = DANGEROUS_POLICY_GRANT_ACTIONS;
 
 /**
  * 预授权判定（规格 §7.7.2）。三条全满足才算命中：列在 preapprove 里、

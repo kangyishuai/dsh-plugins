@@ -12,36 +12,24 @@
 //   - `llm/stream` 会看见我们自己的调用 ⇒ 一律按 `purpose:"advisor"` 过滤（递归防护）；
 //   - `session/event` 监听器里**同步** append 会撞重入保护 ⇒ 一律异步一拍再写。
 
-import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { appendPluginRecord, pluginRecordOf } from "@deepseek-ai/dsh-session";
 import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import { summarizeAdoption } from "./adoption.js";
-import { applyAnchorVerdict, buildIndex, verifyAnchors } from "./anchors.js";
-import { checkPool, createBudgetPool } from "./budget.js";
-import { callAdvisor } from "./call.js";
+import { createBudgetPool } from "./budget.js";
 import { checkAllowlist, effectivePrice } from "./catalog.js";
-import {
-  COMMAND_NAME,
-  commandReply,
-  effectiveLine,
-  effectiveStateOf,
-  formatStatusText,
-} from "./command-text.js";
+import { createCommandHandler } from "./command-handler.js";
+import { COMMAND_NAME, effectiveLine, effectiveStateOf, formatStatusText } from "./command-text.js";
 import { createDecisionLog, createDecisionTracker } from "./decisions.js";
-import {
-  checkBudget,
-  estimateCostUsd,
-  fingerprint,
-  immuneActive,
-  isHollowAdvice,
-  rememberFingerprint,
-} from "./guard.js";
+import { serializeByPath } from "./fs-atomic.js";
+import { checkBudget, fingerprint, rememberFingerprint } from "./guard.js";
 import { createLedger } from "./ledger.js";
 import { FALLBACK, loadMessagesSync, pickLanguage } from "./messages.js";
 import { formatMoney, fromUsd } from "./money.js";
-import { parseAdvice, summarizeAdvice, TOOL_DESCRIPTION } from "./prompt.js";
-import { pairingCheck, resolveRoute } from "./route.js";
+import { resolveDataRoot } from "./paths.js";
+import { TOOL_DESCRIPTION } from "./prompt.js";
+import { resolveRoute } from "./route.js";
+import { ADVICE_RECORD, createRunAdvisor } from "./run-advisor.js";
 import {
   isConfigured,
   loadSettings,
@@ -49,17 +37,32 @@ import {
   saveSettings,
   settingsPath,
 } from "./settings.js";
-import { exposeSkip } from "./tool-result.js";
 import { renderToolOutput, TOOL_NAME, TOOL_OUTPUT_SCHEMA, TOOL_PARAMETERS } from "./tool-schema.js";
-import { buildTracePreview } from "./trace.js";
 import { buildTranscript } from "./transcript.js";
-import { runEvidencePass } from "./twopass.js";
 
 /** plugin record 类型（必须匹配 ^plugin:[a-z0-9][a-z0-9._-]*(/[...])*$）。 */
-export const ADVICE_RECORD = "plugin:advisor/advice";
 
 /** 命令名：`/advisor`（定义在 command-text.js，这里重导出保持对外入口不变）。 */
 export { COMMAND_NAME };
+
+/**
+ * 进程内「每会话一张表」的上限。宿主没有会话关闭事件可挂，这类表只能靠淘汰兜底——
+ * 超过就删最旧的键（Map 保插入顺序）。
+ */
+const MAX_TRACKED_SESSIONS = 512;
+
+/**
+ * 把「每会话一张表」压回上限以内。
+ * @param {Map<string, unknown>} map
+ * @returns {void}
+ */
+function trimTrackedSessions(map) {
+  while (map.size > MAX_TRACKED_SESSIONS) {
+    const oldest = map.keys().next();
+    if (oldest.done === true) return;
+    map.delete(oldest.value);
+  }
+}
 
 /**
  * 与 session-rewind / next-step 相同的原因：运行时不支持装饰器语法，用命令式方式登记 Remote。
@@ -85,26 +88,6 @@ function declareRemote(Proto, method) {
 }
 
 /**
- * 数据根：config.dataRoot > $DSH_HOME > ~/.dsh。
- * @param {any} config
- * @returns {string}
- */
-export function resolveDataRoot(config) {
-  if (config && typeof config.dataRoot === "string" && config.dataRoot.trim() !== "") {
-    return config.dataRoot;
-  }
-  const fromEnv = process.env.DSH_HOME;
-  if (typeof fromEnv === "string" && fromEnv.trim() !== "") return fromEnv;
-  return joinHome();
-}
-
-/** @returns {string} */
-function joinHome() {
-  const env = process.env.HOME ?? process.env.USERPROFILE ?? "";
-  return env === "" ? ".dsh" : `${env}/.dsh`;
-}
-
-/**
  * 包内 locale 目录：npm 包随 `files` 发布，安装路径里可能有空格，
  * 所以用 `fileURLToPath(new URL(...))` 而不是手拼字符串。
  * @returns {string}
@@ -119,6 +102,7 @@ function localeDirOf() {
  * @param {string} name
  * @returns {any}
  */
+// >>> canonical:start host-service-lookup
 function serviceOf(ctx, name) {
   try {
     if (typeof ctx?.get === "function") return ctx.get(name);
@@ -131,6 +115,7 @@ function serviceOf(ctx, name) {
     return undefined;
   }
 }
+// <<< canonical:end host-service-lookup
 
 /**
  * 子代理会话判定（shadow 只在顶层会话跑，避免多份顾问调用叠加）。
@@ -184,6 +169,28 @@ export class AdvisorService extends TypertRemoteService {
       this.warn("cannot load advisor locale messages", error);
     }
     this.ledger = createLedger({ home: this.dataRoot, logger: this.logger });
+
+    // `/advisor` 命令处理搬进 command-handler.js：显式注入它真正用到的能力。
+    this.commandHandler = createCommandHandler({
+      deps: {
+        messages: this.messages,
+        ledger: this.ledger,
+        adviceState: this.adviceState,
+        currentSettings: () => this.currentSettings(),
+        writeSettings: (/** @type {any} */ patch) => this.writeSettings(patch),
+        statusText: (/** @type {any} */ settings, /** @type {string} */ sessionId) =>
+          this.statusText(settings, sessionId),
+        setModel: (/** @type {any} */ input) => this.setModel(input),
+        runAdvisor: (/** @type {any} */ input) => this.runAdvisor(input),
+        reportText: (/** @type {any} */ session) => this.reportText(session),
+        previewText: (/** @type {any} */ session, /** @type {any} */ settings) =>
+          this.previewText(session, settings),
+        doctorChecks: (/** @type {string} */ sessionId) => this.doctorChecks(sessionId),
+        describeResult: (/** @type {any} */ result) => this.describeResult(result),
+        localeName: () => this.localeName(),
+        toolDefinition: () => this.toolDefinition(),
+      },
+    });
     // 决策日志：一个回合一行，回答「该征询的时候有没有征询」，与钱的账本分开。
     this.decisions = createDecisionLog({ home: this.dataRoot, logger: this.logger });
     // 回合跟踪器：事件 → 特征 → 决策行 → outcome 回填（逻辑在 decisions.js，可单测）。
@@ -192,22 +199,56 @@ export class AdvisorService extends TypertRemoteService {
     void this.ledger.ready();
     /** @type {{ at: number, value: any }} */
     this.settingsCache = { at: 0, value: null };
-    /** 每会话回合序号（工具路径拿不到 turn，自己数）。 @type {Map<string, number>} */
+    /**
+     * 每会话回合序号（工具路径拿不到 turn，自己数）。
+     *
+     * **有上限**：宿主没有会话结束事件可挂，这张表只增不减；长跑进程里会话数会慢慢累积，
+     * 所以超过 `MAX_TRACKED_SESSIONS` 时按插入顺序淘汰最旧的（Map 保序，删第一个键即可）。
+     * 淘汰只会让「刚打开的旧会话」回合号从 0 重数，不影响正确性——真机里回合号优先取事件里的绝对值。
+     * @type {Map<string, number>}
+     */
     this.turnOf = new Map();
-    /** 在途征询（cancel 用）。 @type {Map<string, AbortController>} */
-    this.inflight = new Map();
-    /** 去重表（被动投递用：shadow / post-answer）。 @type {Map<string, number>} */
-    this.seen = new Map();
-    /** 每会话最近一次被动投递所在的回合（免疫窗口用）。 @type {Map<string, number>} */
-    this.lastDeliveryTurn = new Map();
-    /** 最近一次结果（status / 工具卡 / 诊断）。 @type {any} */
-    this.lastResult = null;
-    /** 每会话已投递的建议条数（sessionCap 用）。 @type {Map<string, number>} */
-    this.delivered = new Map();
-    /** 每会话最近一次「为什么没征询」。 @type {Map<string, string>} */
-    this.lastSkip = new Map();
-    /** @type {{ calls: number, failures: number, skipped: number, shadow: number }} */
-    this.counters = { calls: 0, failures: 0, skipped: 0, shadow: 0 };
+    /**
+     * 征询流程的**可变状态**（一次征询里被读写的全部字段）。
+     *
+     * 为什么收成一个容器：这些字段原本是 service 的 7 个独立字段，`runAdvisor`（557 行）里
+     * 要读写它们、并且 `lastResult` / `seen` 会被**整体重新赋值**。收成一个对象后，
+     * 征询流程可以整体搬进 host-free 模块（只拿到这一个引用），而不需要 7 个 getter/setter 桥。
+     */
+    this.adviceState = {
+      /** 在途征询（cancel 用）。 @type {Map<string, AbortController>} */
+      inflight: new Map(),
+      /** 去重表（被动投递用：shadow / post-answer）。 @type {Map<string, number>} */
+      seen: /** @type {Map<string, number>} */ (new Map()),
+      /** 每会话最近一次被动投递所在的回合（免疫窗口用）。 @type {Map<string, number>} */
+      lastDeliveryTurn: new Map(),
+      /** 最近一次结果（status / 工具卡 / 诊断）。 @type {any} */
+      lastResult: /** @type {any} */ (null),
+      /** 每会话已投递的建议条数（sessionCap 用）。 @type {Map<string, number>} */
+      delivered: new Map(),
+      /** 每会话最近一次「为什么没征询」。 @type {Map<string, string>} */
+      lastSkip: new Map(),
+      /** @type {{ calls: number, failures: number, skipped: number, shadow: number }} */
+      counters: { calls: 0, failures: 0, skipped: 0, shadow: 0 },
+    };
+
+    // 征询流程的编排在 host-free 的 lib/run-advisor.js（依赖注入，见该文件头部）：
+    // 状态只传 adviceState 一个容器；宿主交互（会话记录）走 recordAdvice 端口。
+    this.runAdvisorFlow = createRunAdvisor({
+      state: this.adviceState,
+      currentSettings: () => this.currentSettings(),
+      mainModelOf: (session) => this.mainModelOf(session),
+      sessionCwd: (session) => this.sessionCwd(session),
+      llm: () => this.llm(),
+      localeName: () => this.localeName(),
+      logger: this.logger,
+      warn: (message, error) => this.warn(message, error),
+      pool: this.pool,
+      ledger: this.ledger,
+      decisionTracker: this.decisionTracker,
+      turnOf: this.turnOf,
+      recordAdvice: (session, payload) => appendPluginRecord(session, ADVICE_RECORD, payload),
+    });
 
     this.installTool();
     this.installCommand();
@@ -236,11 +277,16 @@ export class AdvisorService extends TypertRemoteService {
    * @returns {Promise<any>}
    */
   async writeSettings(patch) {
-    const current = await this.currentSettings();
-    const next = mergeSettings(current, patch);
-    const saved = await saveSettings({ home: this.dataRoot, settings: next });
-    this.settingsCache = { at: Date.now(), value: saved };
-    return saved;
+    const file = settingsPath(this.dataRoot);
+    // 读-改-写整段串行：设置页、命令、模型选择器都走这里，交错写会丢字段
+    // （currentSettings 还有 1s 缓存，并发时更容易读到旧值）。
+    return serializeByPath(file, async () => {
+      const current = await this.currentSettings();
+      const next = mergeSettings(current, patch);
+      const saved = await saveSettings({ home: this.dataRoot, settings: next });
+      this.settingsCache = { at: Date.now(), value: saved };
+      return saved;
+    });
   }
 
   // ---- 宿主服务代理（客户端不直接碰 llm） --------------------------------
@@ -390,566 +436,15 @@ export class AdvisorService extends TypertRemoteService {
   // ---- 核心：一次征询 ----------------------------------------------------
 
   /**
-   * 跑一次顾问征询。所有失败都返回结构化结果，绝不抛。
+   * 一次征询（编排在 host-free 的 lib/run-advisor.js）：判定 → 调用 → 校验 → 回灌 → 记账。
+   * 所有失败都返回结构化结果，绝不抛。
    * @param {{ session: any, trigger: "tool"|"shadow"|"manual"|"post-answer", focus?: string, signal?: AbortSignal }} input
    * @returns {Promise<any>}
    */
-  async runAdvisor(input) {
-    const { session, trigger } = input;
-    const settings = await this.currentSettings();
-    const sessionId = typeof session?.id === "string" ? session.id : "";
-
-    /**
-     * 记一条内部跳过：`lastSkip` 留真实原因（状态面板/诊断用），
-     * 返回给调用方的 code/reason 走 {@link exposeSkip} —— 工具触发时内部开关状态
-     * 不进模型上下文（审计 USIM-U1-11）。
-     * @param {string} reason @param {string} [code]
-     */
-    const skip = (reason, code = "skipped") => {
-      if (sessionId !== "") this.lastSkip.set(sessionId, reason);
-      this.counters.skipped += 1;
-      const exposed = exposeSkip({ trigger, code, reason });
-      return {
-        status: "skipped",
-        code: exposed.code,
-        reason: exposed.reason,
-        advice: "",
-        severity: "nit",
-        risks: [],
-        acceptance: [],
-        evidence: [],
-      };
-    };
-
-    if (settings.mode === "off") return skip("顾问已关闭（/advisor on 打开）", "disabled");
-    if (!isConfigured(settings)) return skip("还没配置顾问模型（/advisor 选择）", "not_configured");
-    // shadow 的语义是「只记账、不回灌」。模型主动征询时同样不给建议，
-    // 否则它照样会把建议吃进上下文，shadow 就名不副实。
-    if (trigger === "tool" && settings.mode === "shadow") {
-      return skip(
-        "shadow 模式只记账，不把建议回灌给模型（/advisor on 切到 advisory）",
-        "shadow_mode",
-      );
-    }
-
-    const mainModel = this.mainModelOf(session);
-    const resolved = resolveRoute({ settings, mainModel });
-    if (resolved.route.provider === "" || resolved.route.model === "") {
-      return skip("没有可用的模型路由", "no_route");
-    }
-
-    const pairing = pairingCheck({
-      tiers: settings.tiers,
-      main: mainModel ?? { provider: "unknown", model: "unknown" },
-      advisor: resolved.route,
-      enforcement: settings.pairingEnforcement,
-    });
-    if (!pairing.allowed) return skip(`配对校验未通过：${pairing.message}`, "pairing_rejected");
-
-    const allow = checkAllowlist(settings.allowedModels, resolved.route);
-    if (!allow.allowed) return skip(`白名单拦截：${allow.reason}`, "not_allowed");
-
-    // 跨 provider 首次征询需要显式确认（数据会离开本机去另一家）。
-    const mainProvider = typeof mainModel?.provider === "string" ? mainModel.provider : "";
-    if (mainProvider !== "" && mainProvider !== resolved.route.provider) {
-      const confirmed =
-        Array.isArray(settings.confirmedHosts) &&
-        settings.confirmedHosts.includes(resolved.route.provider);
-      if (!confirmed) {
-        return {
-          status: "skipped",
-          code: "needs_confirmation",
-          reason: `跨 provider 首次征询需要确认：会话内容会发送到「${resolved.route.provider}」。运行 /advisor confirm 允许，或 /advisor preview 先看会发什么`,
-          advice: "",
-          severity: "nit",
-          risks: [],
-          acceptance: [],
-          evidence: [],
-        };
-      }
-    }
-
-    const turn = this.turnOf.get(sessionId) ?? 0;
-    const now = Date.now();
-    const counters = this.ledger.counters(sessionId, now);
-
-    // 上下文：包含工具调用与结果（这是与「只发文本」的关键区别）。
-    const messages = typeof session?.deriveMessages === "function" ? session.deriveMessages() : [];
-    const transcript = buildTranscript(messages, {
-      scope: settings.privacyScope,
-      redactSecrets: settings.redact,
-      maxChars: settings.maxInputChars,
-    });
-    if (transcript.text.trim() === "") return skip("会话里还没有可发送的内容", "empty_transcript");
-
-    // 有效单价（用户声明 > 内置表 > 不算钱）与本次**预计**花费：日预算与工作区池都用它做
-    // 「这笔会不会顶到」的预判，而不是等超了才拦（审计 AUD-ADV-11）。
-    const price = effectivePrice(settings, resolved.route.model);
-    const estimatedCost = estimateCostUsd({
-      inputTokens: Math.ceil(transcript.text.length / 3),
-      outputTokens: settings.maxTokens / 2,
-      priceInputPerMTok: price.input,
-      priceOutputPerMTok: price.output,
-      priceCacheReadPerMTok: price.cacheRead,
-      priceCacheWritePerMTok: price.cacheWrite,
-    });
-
-    /** 预算金额按设置币种显示；内部账本始终是 USD。 @param {number} usd @param {number} digits */
-    const money = (usd, digits) =>
-      formatMoney(fromUsd(usd, settings.currency, settings.usdToCny), settings.currency, digits);
-
-    const budget = checkBudget({ settings, counters, now, estimatedCostUsd: estimatedCost });
-    if (!budget.ok) {
-      this.counters.skipped += 1;
-      // 拒绝可能来自「已花完」也可能是「这一笔会顶到」：后者报 used < limit，不能再说
-      // 「今日预算已用完」（复审 F4 —— 否则用户看到 $0.01/$0.10 会以为账本错了）。
-      /** @type {string} */
-      let reason;
-      if (budget.code === "day_budget") {
-        // 分开写是为了拿到 only-on-day_budget 的 estimatedCostUsd（钱花完了 vs 这一笔会顶到）。
-        reason =
-          budget.used >= budget.limit
-            ? `今日预算已用完（${money(budget.used, 4)}/${money(budget.limit, 2)}）`
-            : `本次调用预计超出今日预算（已花 ${money(budget.used, 4)} / 上限 ${money(
-                budget.limit,
-                2,
-              )} / 预计 ${money(budget.estimatedCostUsd, 4)}），已取消发送`;
-      } else if (budget.code === "turn_limit") {
-        reason = `本回合已达上限（${budget.used}/${budget.limit}）`;
-      } else if (budget.code === "session_limit") {
-        reason = `本会话已达上限（${budget.used}/${budget.limit}）`;
-      } else {
-        reason = `本小时已达上限（${budget.used}/${budget.limit}）`;
-      }
-      if (sessionId !== "") this.lastSkip.set(sessionId, reason);
-      return {
-        status: "skipped",
-        code: "budget_exhausted",
-        reason,
-        advice: "",
-        severity: "nit",
-        risks: [],
-        acceptance: [],
-        evidence: [],
-      };
-    }
-
-    // 工作区级共享预算池（跨会话累计，按本地日滚动；写入串行，见 budget.js）。
-    const pool = await this.pool.read();
-    const poolCheck = checkPool(pool, settings, estimatedCost);
-    if (!poolCheck.ok) {
-      const reason =
-        poolCheck.code === "workspace_calls"
-          ? `工作区今日调用已达上限（${poolCheck.used}/${poolCheck.limit}）`
-          : poolCheck.used >= poolCheck.limit
-            ? `工作区今日预算已用完（${money(poolCheck.used, 4)}/${money(poolCheck.limit, 2)}）`
-            : `本次调用预计超出工作区今日预算（已花 ${money(
-                poolCheck.used,
-                4,
-              )} / 上限 ${money(poolCheck.limit, 2)} / 预计 ${money(
-                poolCheck.estimatedCostUsd,
-                4,
-              )}），已取消发送`;
-      if (sessionId !== "") this.lastSkip.set(sessionId, reason);
-      this.counters.skipped += 1;
-      return {
-        status: "skipped",
-        code: poolCheck.code,
-        reason,
-        advice: "",
-        severity: "nit",
-        risks: [],
-        acceptance: [],
-        evidence: [],
-      };
-    }
-
-    // 只存首尾预览；tracePrompt=off 时连预览都不落盘（requestChars 仍记）。
-    const trace = settings.tracePrompt === "preview" ? buildTracePreview(transcript.text) : null;
-
-    const controller = new AbortController();
-    if (sessionId !== "") this.inflight.set(sessionId, controller);
-    const signal =
-      input.signal === undefined
-        ? controller.signal
-        : typeof AbortSignal.any === "function"
-          ? AbortSignal.any([input.signal, controller.signal])
-          : controller.signal;
-
-    const started = Date.now();
-    let call;
-    try {
-      call = await callAdvisor({
-        llm: this.llm(),
-        route: resolved.route,
-        settings,
-        transcript: transcript.text,
-        canRequestEvidence: settings.advisorTools === true,
-        focus: input.focus,
-        locale: this.localeName(),
-        sessionId,
-        signal,
-        logger: this.logger,
-      });
-    } finally {
-      if (sessionId !== "" && this.inflight.get(sessionId) === controller)
-        this.inflight.delete(sessionId);
-    }
-
-    /** @param {any} usage @returns {number} */
-    const costOf = (usage) =>
-      call.ok && usage !== undefined
-        ? estimateCostUsd({
-            inputTokens: usage.inputTokens,
-            outputTokens: usage.outputTokens,
-            cacheReadTokens: usage.cacheReadTokens,
-            cacheWriteTokens: usage.cacheWriteTokens,
-            priceInputPerMTok: price.input,
-            priceOutputPerMTok: price.output,
-            priceCacheReadPerMTok: price.cacheRead,
-            priceCacheWritePerMTok: price.cacheWrite,
-          })
-        : 0;
-
-    /**
-     * @param {any} usage
-     * @param {number} cost
-     * @param {number} ms
-     * @returns {string}
-     */
-    const usageLineOf = (usage, cost, ms) => {
-      const parts = [
-        `${formatTokens(usage?.inputTokens ?? 0)} in`,
-        `${formatTokens(usage?.outputTokens ?? 0)} out`,
-      ];
-      if ((usage?.cacheReadTokens ?? 0) > 0) {
-        parts.push(`${formatTokens(usage.cacheReadTokens)} cache read`);
-      }
-      if ((usage?.cacheWriteTokens ?? 0) > 0) {
-        parts.push(`${formatTokens(usage.cacheWriteTokens)} cache write`);
-      }
-      parts.push(formatMs(ms));
-      if (cost > 0) {
-        parts.push(
-          `≈${formatMoney(fromUsd(cost, settings.currency, settings.usdToCny), settings.currency, 4)}`,
-        );
-      }
-      if (
-        ((usage?.cacheReadTokens ?? 0) > 0 || (usage?.cacheWriteTokens ?? 0) > 0) &&
-        price.cacheSource === "none"
-      ) {
-        parts.push("缓存未计价");
-      }
-      return parts.join(" / ");
-    };
-
-    let costUsd = costOf(call.usage);
-    let usageLine = call.ok
-      ? usageLineOf(call.usage, costUsd, call.ms)
-      : `${formatMs(Date.now() - started)}`;
-
-    const baseResult = {
-      status: /** @type {string} */ ("unavailable"),
-      code: call.code ?? "error",
-      reason: call.message ?? "",
-      advice: "",
-      severity: "nit",
-      risks: [],
-      acceptance: [],
-      evidence: [],
-      model: `${resolved.route.provider}/${resolved.route.model}`,
-      effort: call.effort ?? "",
-      usage: usageLine,
-      pairing: { kind: pairing.kind, message: pairing.message },
-      sameAsMain: resolved.sameAsMain,
-      truncated: transcript.stats.truncated,
-      redactions: transcript.stats.redactions,
-    };
-
-    if (!call.ok) {
-      this.counters.failures += 1;
-      this.lastResult = baseResult;
-      await this.ledger.record({
-        at: new Date().toISOString(),
-        sessionId,
-        trigger,
-        provider: resolved.route.provider,
-        model: resolved.route.model,
-        effort: call.effort ?? "",
-        verdict: "unavailable",
-        inputTokens: 0,
-        outputTokens: 0,
-        cacheReadTokens: 0,
-        cacheWriteTokens: 0,
-        costUsd: 0,
-        ms: Date.now() - started,
-        code: baseResult.code,
-      });
-      return baseResult;
-    }
-
-    const parsed = parseAdvice(call.text ?? "");
-    let usage = call.usage;
-
-    // 记一次调用（调用数与最终成本）：两阶段取证的额外 usage 合并后再记，避免只记第一轮。
-    // 预算池的 add 是读-改-写，必须 await：并发会话各自 fire-and-forget 会互相覆盖丢更新
-    // （审计 AUD-ADV-02）。
-    const charge = async () => {
-      this.ledger.noteCall(sessionId, { turn, costUsd, at: Date.now() });
-      await this.pool.add({ calls: 1, costUsd });
-      this.counters.calls += 1;
-    };
-
-    if (!parsed.ok) {
-      await charge();
-      const result = { ...baseResult, status: "unavailable", code: `advice_${parsed.reason}` };
-      this.counters.failures += 1;
-      this.lastResult = result;
-      await this.ledger.record({
-        at: new Date().toISOString(),
-        sessionId,
-        trigger,
-        provider: resolved.route.provider,
-        model: resolved.route.model,
-        effort: call.effort ?? "",
-        verdict: "unavailable",
-        inputTokens: usage?.inputTokens ?? 0,
-        outputTokens: usage?.outputTokens ?? 0,
-        cacheReadTokens: usage?.cacheReadTokens ?? 0,
-        cacheWriteTokens: usage?.cacheWriteTokens ?? 0,
-        costUsd,
-        ms: Date.now() - started,
-        code: result.code,
-      });
-      return result;
-    }
-
-    let advice = parsed.advice;
-    let verification = null;
-    if (settings.advisorTools === true) {
-      const pass = await runEvidencePass({
-        advice,
-        root: this.sessionCwd(session),
-        settings: { advisorTools: true },
-        parseAdvice,
-        callSecond: async (block) =>
-          callAdvisor({
-            llm: this.llm(),
-            route: resolved.route,
-            settings,
-            transcript: transcript.text,
-            extra: block,
-            canRequestEvidence: false,
-            locale: this.localeName(),
-            sessionId,
-            signal,
-            logger: this.logger,
-          }),
-      });
-      advice = pass.advice;
-      verification = pass.verification;
-      if (pass.extraUsage !== null && call.usage !== undefined) {
-        call.usage = {
-          inputTokens: call.usage.inputTokens + pass.extraUsage.inputTokens,
-          outputTokens: call.usage.outputTokens + pass.extraUsage.outputTokens,
-          cacheReadTokens: call.usage.cacheReadTokens + pass.extraUsage.cacheReadTokens,
-          cacheWriteTokens: call.usage.cacheWriteTokens + pass.extraUsage.cacheWriteTokens,
-          reasoningTokens: call.usage.reasoningTokens + pass.extraUsage.reasoningTokens,
-        };
-      }
-    }
-
-    // 两阶段可能追加了 usage：用合并后的 token 重算成本/展示，再记这一次调用。
-    usage = call.usage;
-    costUsd = costOf(usage);
-    usageLine = usageLineOf(usage, costUsd, call.ms);
-    baseResult.usage = usageLine;
-    await charge();
-
-    const hollow = advice.verdict === "reviewed" && isHollowAdvice(advice.advice);
-
-    // 证据锚点校验：顾问说「刚才那次失败/这个文件」时，回头核对它引用的东西是否真的存在。
-    const index = buildIndex(messages);
-    const anchors = verifyAnchors(advice.evidence, index, transcript.text);
-    const verdict = applyAnchorVerdict(
-      { severity: advice.severity, advice: advice.advice },
-      anchors,
-    );
-    advice.severity = verdict.severity;
-    advice.advice = verdict.advice;
-
-    // 被动投递（shadow / post-answer）才需要「别重复、别连着烦」；模型主动征询永远放行。
-    const passive = trigger === "shadow" || trigger === "post-answer";
-    if (passive && advice.verdict === "reviewed" && !hollow) {
-      const fingerprintId = fingerprint(advice.advice);
-      const lastTurn = this.lastDeliveryTurn.get(sessionId);
-      if (
-        lastTurn !== undefined &&
-        immuneActive({
-          lastDeliveryTurn: lastTurn,
-          currentTurn: turn,
-          immuneTurns: settings.immuneTurns,
-        })
-      ) {
-        this.counters.skipped += 1;
-        if (sessionId !== "") this.lastSkip.set(sessionId, "免疫窗口内（上一条建议刚投递过）");
-        return {
-          ...baseResult,
-          status: "skipped",
-          code: "immune",
-          reason: `免疫窗口：上一条建议在第 ${lastTurn} 轮投递，${settings.immuneTurns} 轮内不再打扰`,
-        };
-      }
-      if (settings.dedupe === true) {
-        const remembered = rememberFingerprint(this.seen, fingerprintId, Date.now());
-        this.seen = remembered.table;
-        if (remembered.duplicate) {
-          this.counters.skipped += 1;
-          if (sessionId !== "") this.lastSkip.set(sessionId, "重复建议（24h 内说过）");
-          return {
-            ...baseResult,
-            status: "skipped",
-            code: "duplicate",
-            reason: "同一建议 24h 内已投递过",
-          };
-        }
-      }
-    }
-
-    // 会话级投递上限：到顶后只放 blocker（长任务真出大事时仍然能说话）。
-    const delivered = this.delivered.get(sessionId) ?? 0;
-    if (
-      advice.verdict === "reviewed" &&
-      !hollow &&
-      settings.sessionCap > 0 &&
-      delivered >= settings.sessionCap &&
-      advice.severity !== "blocker"
-    ) {
-      await this.ledger.record({
-        at: new Date().toISOString(),
-        sessionId,
-        trigger,
-        provider: resolved.route.provider,
-        model: resolved.route.model,
-        effort: call.effort ?? "",
-        verdict: "declined",
-        severity: advice.severity,
-        inputTokens: usage?.inputTokens ?? 0,
-        outputTokens: usage?.outputTokens ?? 0,
-        cacheReadTokens: usage?.cacheReadTokens ?? 0,
-        cacheWriteTokens: usage?.cacheWriteTokens ?? 0,
-        costUsd,
-        ms: Date.now() - started,
-        code: "session_cap",
-      });
-      const capped = {
-        ...baseResult,
-        status: "skipped",
-        code: "session_cap",
-        reason: `本会话已投递 ${delivered} 条建议（上限 ${settings.sessionCap}），仅 blocker 会继续投递`,
-      };
-      this.lastResult = capped;
-      if (sessionId !== "") this.lastSkip.set(sessionId, "已达会话投递上限");
-      this.counters.skipped += 1;
-      return capped;
-    }
-    const adviceId = `adv_${randomBytes(4).toString("hex")}`;
-    const result = {
-      ...baseResult,
-      adviceId,
-      status: advice.verdict === "declined" || hollow ? "declined" : "reviewed",
-      code: "ok",
-      advice: advice.advice,
-      severity: advice.severity,
-      risks: advice.risks,
-      acceptance: advice.acceptance,
-      evidence: advice.evidence,
-      ...(verification === null ? {} : { verification }),
-      anchors: {
-        checked: anchors.checks.length,
-        verified: anchors.verified,
-        unverified: anchors.unverified,
-        downgraded: verdict.downgraded,
-      },
-      summary: summarizeAdvice(advice),
-    };
-    this.lastResult = result;
-
-    // 决策日志：本回合确实征询了，记下结果（回合结束时消费，用来算征询率与采纳率）。
-    if (this.lastResult === result && result.status === "reviewed") {
-      this.decisionTracker.noteAdvice(sessionId, {
-        adviceId,
-        severity: result.severity,
-        trigger,
-        costUsd,
-        adviceText: result.advice,
-        // 证据 ref 也是可追踪信号：模型回头读了同一处，就算「照着建议做了」。
-        evidence: result.evidence,
-      });
-    }
-
-    // 落一条 plugin record：turnTail 的「顾问线」与 /advisor report 都读它（不占模型可见 surface）。
-    try {
-      appendPluginRecord(session, ADVICE_RECORD, {
-        adviceId,
-        turn,
-        at: Date.now(),
-        status: result.status,
-        severity: result.severity,
-        advice: result.advice,
-        summary: result.summary ?? "",
-        model: result.model,
-        usage: result.usage,
-        trigger,
-        requestChars: transcript.text.length,
-        ...(trace === null
-          ? {}
-          : {
-              requestPreview: trace.preview,
-              requestPreviewTruncated: trace.truncated,
-            }),
-        anchors: result.anchors,
-        ...(verification === null ? {} : { verification }),
-      });
-    } catch (error) {
-      this.warn("cannot append advice record", error);
-    }
-    void this.ledger.recordAdvice({
-      at: new Date().toISOString(),
-      sessionId,
-      adviceId,
-      turn,
-      severity: result.severity,
-      status: result.status,
-      model: result.model,
-      trigger,
-      anchors: result.anchors,
-    });
-
-    await this.ledger.record({
-      at: new Date().toISOString(),
-      sessionId,
-      trigger,
-      provider: resolved.route.provider,
-      model: resolved.route.model,
-      effort: call.effort ?? "",
-      verdict: result.status === "reviewed" ? "reviewed" : "declined",
-      severity: result.severity,
-      inputTokens: usage?.inputTokens ?? 0,
-      outputTokens: usage?.outputTokens ?? 0,
-      cacheReadTokens: usage?.cacheReadTokens ?? 0,
-      cacheWriteTokens: usage?.cacheWriteTokens ?? 0,
-      costUsd,
-      ms: Date.now() - started,
-    });
-    if (result.status === "reviewed" && settings.sessionCap > 0 && sessionId !== "") {
-      this.delivered.set(sessionId, (this.delivered.get(sessionId) ?? 0) + 1);
-    }
-    if (result.status === "reviewed" && passive && sessionId !== "") {
-      this.lastDeliveryTurn.set(sessionId, turn);
-    }
-    if (trigger === "shadow") this.counters.shadow += 1;
-    return result;
+  runAdvisor(input) {
+    // 不用 async：advisor 的契约是「service 上每个 async 方法都必须是 Remote」
+    // （test/remote-declarations.test.js），内部编排不该长得像端点。
+    return this.runAdvisorFlow.runAdvisor(input);
   }
 
   /**
@@ -1035,133 +530,16 @@ export class AdvisorService extends TypertRemoteService {
   }
 
   /**
-   * @param {{ agent: any, rawInput?: string }} invocation
+   * `/advisor` 命令处理（实现在 command-handler.js：子命令解析 → 改设置 / 跑顾问 / 出报告 / 体检）。
+   * @param {any} invocation
    * @returns {Promise<any>}
    */
   async handleCommand(invocation) {
-    const raw = typeof invocation?.rawInput === "string" ? invocation.rawInput.trim() : "";
-    const session = invocation?.agent?.session;
-    const sessionId = typeof session?.id === "string" ? session.id : "";
-    const settings = await this.currentSettings();
-    /**
-     * 所有回执的第一行都是**原始命令行**（审计 USIM-U2-07）：宿主的通用命令卡片只显示
-     * 命令名（`advisor`）、不显示用户敲的子命令；单行 summary 还会被 CSS 省略号截断。
-     * 所以文本本身必须自带「我敲了什么」，插件自己的命令卡片再把正文完整展开。
-     * @param {"success" | "error"} kind
-     * @param {string} text
-     * @returns {{ kind: "success" | "error", text: string }}
-     */
-    const reply = (kind, text) => ({ kind, text: commandReply(raw, text) });
-
-    if (raw === "" || raw === "status") {
-      return reply("success", await this.statusText(settings, sessionId));
-    }
-    if (raw === "on") {
-      // 没配模型时**不写 mode**：旧实现先把保存值改成 advisory 再报错，结果是设置页
-      // 显示「模式：顾问」、实际生效是 off（审计 USIM-U2-08 的根因）。
-      if (!isConfigured(settings)) {
-        return reply(
-          "error",
-          "还没有选顾问模型。用 /advisor 打开选择器，或 /advisor <provider>/<model> 直接指定。",
-        );
-      }
-      const next = await this.writeSettings({ mode: "advisory" });
-      return reply("success", `顾问已开启（${next.provider}/${next.model}）。`);
-    }
-    if (raw === "off") {
-      await this.writeSettings({ mode: "off" });
-      return reply("success", "顾问已关闭（/advisor on 重新开启）。");
-    }
-    if (raw === "shadow") {
-      await this.writeSettings({ mode: "shadow" });
-      return reply("success", "已切到 shadow 模式：照常调用并记账，但不把建议回灌给模型。");
-    }
-    if (raw === "ask") {
-      if (session === undefined) return reply("error", "当前没有会话。");
-      const result = await this.runAdvisor({ session, trigger: "manual" });
-      return reply(result.status === "reviewed" ? "success" : "error", this.describeResult(result));
-    }
-    if (raw === "cancel") {
-      const controller = this.inflight.get(sessionId);
-      if (controller === undefined) return reply("error", "没有在途的顾问征询。");
-      try {
-        controller.abort(new Error("user cancelled"));
-      } catch (_error) {
-        /* 已中止 */
-      }
-      return reply("success", "已取消本次顾问征询。");
-    }
-    if (raw === "confirm") {
-      if (!isConfigured(settings)) return reply("error", "还没选顾问模型。");
-      const list = Array.isArray(settings.confirmedHosts) ? settings.confirmedHosts : [];
-      const next = list.includes(settings.provider) ? list : [...list, settings.provider];
-      await this.writeSettings({ confirmedHosts: next });
-      return reply(
-        "success",
-        `已允许把会话内容发送到「${settings.provider}」（可随时在设置里清空 confirmedHosts）。`,
-      );
-    }
-    if (raw === "preview") {
-      const preview = await this.previewText(session, settings);
-      return reply("success", preview);
-    }
-    if (raw === "report all") {
-      const totals = await this.ledger.adviceTotals();
-      if (totals.total === 0) return reply("success", "还没有任何建议记录。");
-      /** @param {Record<string, number>} map */
-      const fmt = (map) =>
-        Object.entries(map)
-          .map(([key, value]) => `${key} ${value}`)
-          .join(" · ");
-      const days = Object.entries(totals.byDay)
-        .sort((a, b) => (a[0] < b[0] ? 1 : -1))
-        .slice(0, 7);
-      return reply(
-        "success",
-        [
-          "顾问报告（跨会话）",
-          `累计 ${totals.total} 条建议`,
-          `严重度：${fmt(totals.bySeverity)}`,
-          `模型：${fmt(totals.byModel)}`,
-          `最近 7 天：${days.map(([day, count]) => `${day} ${count}`).join(" · ")}`,
-          `账本：${this.ledger.advicePath}`,
-        ].join("\n"),
-      );
-    }
-    if (raw === "report") {
-      return reply("success", await this.reportText(session));
-    }
-    if (raw === "doctor") {
-      const checks = await this.doctorChecks(sessionId);
-      return reply(
-        "success",
-        checks.map((check) => `${iconOf(check.status)} ${check.message}`).join("\n"),
-      );
-    }
-
-    // <provider>/<model> [effort]
-    const parts = raw.split(/\s+/u);
-    const routePart = parts[0] ?? "";
-    const slash = routePart.indexOf("/");
-    if (slash <= 0) {
-      return reply(
-        "error",
-        `无法识别的参数：${raw}。可用：status / on / off / shadow / ask / cancel / report / doctor / confirm / preview / <provider>/<model>`,
-      );
-    }
-    const provider = routePart.slice(0, slash);
-    const model = routePart.slice(slash + 1);
-    const effort = parts[1] ?? "";
-    const saved = await this.setModel({ provider, model, reasoningEffort: effort });
-    if (!saved.ok) return reply("error", saved.message);
-    return reply(
-      "success",
-      `顾问已设为 ${provider}/${model}${effort === "" ? "" : ` · 思考档 ${effort}`}（下一次征询生效）。`,
-    );
+    return this.commandHandler(invocation);
   }
 
   /**
-   * 状态文本（`/advisor status`）。
+   * 状态文案（纯展示）。
    * @param {any} settings
    * @param {string} sessionId
    * @returns {Promise<string>}
@@ -1169,8 +547,8 @@ export class AdvisorService extends TypertRemoteService {
   async statusText(settings, sessionId) {
     const counters = this.ledger.counters(sessionId || "unknown");
     const totals = this.ledger.totals();
-    const last = this.lastResult;
-    const skip = sessionId === "" ? undefined : this.lastSkip.get(sessionId);
+    const last = this.adviceState.lastResult;
+    const skip = sessionId === "" ? undefined : this.adviceState.lastSkip.get(sessionId);
     // 多行 + 「生效」独立成行：保存的 mode 与真实生效状态分开说（审计 USIM-U2-08）。
     // 文案规则在 lib/command-text.js（纯函数，可单测）。
     return formatStatusText({ settings, counters, totals, last, skip });
@@ -1354,6 +732,7 @@ export class AdvisorService extends TypertRemoteService {
           ? fromEvent
           : (this.turnOf.get(sessionId) ?? 0) + 1;
       this.turnOf.set(sessionId, next);
+      trimTrackedSessions(this.turnOf);
       this.ledger.resetTurn(sessionId, next);
       this.decisionTracker.startTurn(sessionId, next);
       return;
@@ -1362,6 +741,7 @@ export class AdvisorService extends TypertRemoteService {
     const endTurn = Number(event?.data?.turn);
     if (sessionId !== "" && Number.isSafeInteger(endTurn) && endTurn > 0) {
       this.turnOf.set(sessionId, endTurn);
+      trimTrackedSessions(this.turnOf);
     }
     if (isSubagentSession(session)) return;
     void this.writeDecision(session, event?.data?.reason?.kind ?? "completed");
@@ -1379,9 +759,9 @@ export class AdvisorService extends TypertRemoteService {
         });
         if (shadow && result.status === "reviewed") {
           const id = fingerprint(result.advice);
-          const remembered = rememberFingerprint(this.seen, id, Date.now());
-          this.seen = remembered.table;
-          this.counters.skipped += remembered.duplicate ? 1 : 0;
+          const remembered = rememberFingerprint(this.adviceState.seen, id, Date.now());
+          this.adviceState.seen = remembered.table;
+          this.adviceState.counters.skipped += remembered.duplicate ? 1 : 0;
         }
       } catch (error) {
         this.warn("shadow review failed", error);
@@ -1404,7 +784,7 @@ export class AdvisorService extends TypertRemoteService {
       sessionId,
       turn,
       endKind,
-      skipReason: this.lastSkip.get(sessionId),
+      skipReason: this.adviceState.lastSkip.get(sessionId),
     });
   }
 
@@ -1533,41 +913,6 @@ export class AdvisorService extends TypertRemoteService {
   }
 
   /**
-   * 当前状态（客户端状态卡用）。
-   * @returns {Promise<any>}
-   */
-  async state() {
-    try {
-      const settings = await this.currentSettings();
-      const totals = this.ledger.totals();
-      return {
-        ok: true,
-        mode: settings.mode,
-        route: isConfigured(settings)
-          ? {
-              provider: settings.provider,
-              model: settings.model,
-              reasoningEffort: settings.reasoningEffort,
-            }
-          : null,
-        budgets: {
-          maxCallsPerTurn: settings.maxCallsPerTurn,
-          maxCallsPerSession: settings.maxCallsPerSession,
-          maxCallsPerHour: settings.maxCallsPerHour,
-          maxCostPerDay: settings.maxCostPerDay,
-          currency: settings.currency,
-          usdToCny: settings.usdToCny,
-        },
-        totals,
-        last: this.lastResult,
-        counters: this.counters,
-      };
-    } catch (error) {
-      rethrowRemote(error);
-    }
-  }
-
-  /**
    * 设置页一次取齐：当前设置、可选路由、账本摘要、最近结果与跳过原因。
    * 卡片只在切换 provider/model 时再单独调 `models` / `modelInfo`（44 条路由不可能一次全取）。
    * @param {any} request
@@ -1584,9 +929,9 @@ export class AdvisorService extends TypertRemoteService {
         settings,
         routes,
         totals,
-        counters: this.counters,
-        last: this.lastResult,
-        lastSkip: sessionId === "" ? null : (this.lastSkip.get(sessionId) ?? null),
+        counters: this.adviceState.counters,
+        last: this.adviceState.lastResult,
+        lastSkip: sessionId === "" ? null : (this.adviceState.lastSkip.get(sessionId) ?? null),
         ledgerPath: this.ledger.path,
         settingsPath: settingsPath(this.dataRoot),
         pool: await this.pool.read(),
@@ -1599,19 +944,6 @@ export class AdvisorService extends TypertRemoteService {
           doctor: "/advisor doctor",
         },
       };
-    } catch (error) {
-      rethrowRemote(error);
-    }
-  }
-
-  /**
-   * 读设置（只读）。
-   * @returns {Promise<any>}
-   */
-  async settings() {
-    try {
-      const settings = await this.currentSettings();
-      return { ok: true, settings, dataRoot: this.dataRoot, ledgerPath: this.ledger.path };
     } catch (error) {
       rethrowRemote(error);
     }
@@ -1656,18 +988,6 @@ export class AdvisorService extends TypertRemoteService {
       }
       const saved = await this.writeSettings(patch);
       return { ok: true, settings: saved };
-    } catch (error) {
-      rethrowRemote(error);
-    }
-  }
-
-  /**
-   * 代理：路由清单。
-   * @returns {Promise<any>}
-   */
-  async routes() {
-    try {
-      return { ok: true, routes: await this.listRoutes() };
     } catch (error) {
       rethrowRemote(error);
     }
@@ -1757,25 +1077,6 @@ export class AdvisorService extends TypertRemoteService {
         sessions?.store?.get?.(sessionId);
       const settings = await this.currentSettings();
       return { ok: true, text: await this.previewText(session, settings), settings };
-    } catch (error) {
-      rethrowRemote(error);
-    }
-  }
-
-  /**
-   * 采纳报告（Remote 版，供客户端以后直接渲染）。
-   * @param {any} request
-   * @returns {Promise<any>}
-   */
-  async report(request) {
-    try {
-      const sessionId = typeof request?.sessionId === "string" ? request.sessionId : "";
-      const sessions = serviceOf(this.ctx, "sessions");
-      const session =
-        serviceOf(this.ctx, "agents")?.get?.(sessionId)?.session ??
-        sessions?.get?.(sessionId) ??
-        sessions?.store?.get?.(sessionId);
-      return { ok: true, text: await this.reportText(session) };
     } catch (error) {
       rethrowRemote(error);
     }
@@ -1918,11 +1219,11 @@ export class AdvisorService extends TypertRemoteService {
       message: `账本 ${totals.calls} 次 · ${totals.inputTokens} in / ${totals.outputTokens} out · ${this.ledger.path}`,
     });
 
-    if (this.lastResult?.code && this.lastResult.code !== "ok") {
+    if (this.adviceState.lastResult?.code && this.adviceState.lastResult.code !== "ok") {
       checks.push({
         id: "last",
         status: "warn",
-        message: `最近一次失败：${this.lastResult.code} — ${this.lastResult.reason ?? ""}`,
+        message: `最近一次失败：${this.adviceState.lastResult.code} — ${this.adviceState.lastResult.reason ?? ""}`,
       });
     }
 
@@ -1943,38 +1244,12 @@ export class AdvisorService extends TypertRemoteService {
  * @param {string} status
  * @returns {string}
  */
-function iconOf(status) {
-  return status === "pass" ? "✅" : status === "warn" ? "⚠️" : "❌";
-}
-
-/**
- * @param {number} value
- * @returns {string}
- */
-function formatTokens(value) {
-  const n = Number(value) || 0;
-  return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
-}
-
-/**
- * @param {number} ms
- * @returns {string}
- */
-function formatMs(ms) {
-  const n = Number(ms) || 0;
-  return n >= 1000 ? `${(n / 1000).toFixed(1)}s` : `${n}ms`;
-}
-
 declareRemote(AdvisorService, "candidates");
 declareRemote(AdvisorService, "setModel");
-declareRemote(AdvisorService, "state");
 declareRemote(AdvisorService, "options");
-declareRemote(AdvisorService, "settings");
 declareRemote(AdvisorService, "updateSettings");
-declareRemote(AdvisorService, "routes");
 declareRemote(AdvisorService, "models");
 declareRemote(AdvisorService, "modelInfo");
 declareRemote(AdvisorService, "doctor");
-declareRemote(AdvisorService, "report");
 declareRemote(AdvisorService, "preview");
 declareRemote(AdvisorService, "advice");

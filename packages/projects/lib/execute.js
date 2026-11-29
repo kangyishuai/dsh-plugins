@@ -5,16 +5,14 @@
 // 为什么值得抽：执行分支最容易出的是「某条分支忘了 return，悄悄掉到最后那个 deferred」——
 // 纯函数单测抓不到，只有真机或这一层能抓（0.3.x 就踩过一次）。
 
+import { FOLDER_GATED_ACTIONS } from "./actions.js";
 import { pickRepoRoot } from "./autopr.js";
 import {
-  allowedMergeMethodsFromRepo,
-  assessMergePr,
   checkExecutable,
   checkSafePushRef,
   parseRepoFromRemote,
   planCommand,
   recoveryEvidence,
-  shouldRetryPreflight,
 } from "./executor.js";
 import {
   consumeOnceFolderGrant,
@@ -26,6 +24,13 @@ import {
   checkProtectedPushPrereqs,
   countCollaborators,
 } from "./git-push.js";
+import {
+  assessMerge,
+  mergePolicyOf,
+  readAllowedMergeMethods,
+  readMergeView,
+  settleMergeable,
+} from "./merge-flow.js";
 import { applySettingsPatch, sanitizeSettingsPatch } from "./settings.js";
 import { WORKTREE_DIR } from "./worktree.js";
 
@@ -41,11 +46,6 @@ import { WORKTREE_DIR } from "./worktree.js";
  */
 
 /** F55：会**在项目目录里跑命令**的危险动作（gh/git 的 cwd 就是项目目录）。 */
-export const FOLDER_GATED_ACTIONS = Object.freeze([
-  "merge",
-  "push-branch",
-  "push-protected-branch",
-]);
 
 /**
  * F55：动作**实际在哪个目录里跑**——闸门按它求 mode，而不是一律按 `dirs[0]`。
@@ -697,86 +697,37 @@ export async function executeApprovalCore(deps, requestId) {
     const prNumber = Number(approval.args?.prNumber);
     const repo = mergeRepo;
 
-    // 前置校验：非 draft、可合并、仍 open（规格 §7.5 行 3 的硬前提）
-    const view = await runGh(
-      [
-        "pr",
-        "view",
-        String(prNumber),
-        "--repo",
-        repo,
-        "--json",
-        "isDraft,mergeable,state,statusCheckRollup,reviews,additions,deletions,changedFiles",
-      ],
-      mergeRepoDir || undefined,
-    );
-    if (view.code !== 0) {
+    // 前置校验（非 draft、可合并、仍 open）与「允许的合并方式」都走 lib/merge-flow.js：
+    // 与 UI 合并按钮同一套读法，避免两条路径看到不同的字段集。
+    const view = await readMergeView({ runGh, prNumber, repo, cwd: mergeRepoDir || undefined });
+    if (!view.ok) {
       store.appendAudit({
         action: "approval/execution-failed",
         projectId: approval.projectId,
         requestId,
         dangerAction: approval.action,
-        reason: String(view.stderr).split("\n")[0].slice(0, 200) || "merge/pr-view-failed",
+        reason: view.reason,
       });
       store.save();
-      return settle({ executed: false, reason: "merge/pr-view-failed" });
+      return settle({ executed: false, reason: view.reason });
     }
-    const parsed = (() => {
-      try {
-        return JSON.parse(view.stdout);
-      } catch {
-        return null;
-      }
-    })();
-    // 规格 §7.5 行 3 的 ⑥：仓库允许的合并方式（不允许 squash 就拒绝，不改方式）
-    const repoInfo = await runGh(["api", `repos/${repo}`], mergeRepoDir || undefined);
-    // REST 给的是三个布尔（allow_squash_merge…），没有 allowed_merge_methods 字段——真实仓库验证时踩到
-    // 唯一没保护的一处命令输出解析：一次空响应就会抛异常逃逸，审批永久卡在 claimed
-    let repoJson = null;
-    if (repoInfo.code === 0) {
-      try {
-        repoJson = JSON.parse(String(repoInfo.stdout ?? ""));
-      } catch {
-        repoJson = null;
-      }
-    }
-    const allowedMethods = allowedMergeMethodsFromRepo(repoJson);
-    // 与 UI 合并按钮共用 assessMergePr：CI / 批准数 / draft / 合并方式 / 改动量**同一套**判据。
+    // 规格 §7.5 行 3 的 ⑥：仓库允许的合并方式（不允许 squash 就拒绝，不改方式）。
+    // 解析失败一律当「未知」而不是「都不允许」——历史上一处未保护的 JSON.parse 让审批永久卡 claimed。
+    const allowedMethods = await readAllowedMergeMethods({
+      runGh,
+      repo,
+      cwd: mergeRepoDir || undefined,
+    });
+    // 判定与 UI 合并按钮共用 lib/merge-flow.js：CI / 批准数 / draft / 合并方式 / 改动量**同一套**判据。
     // 以前审批路径只查 checkMergeReadiness，模型在 args.impact 里不填就完全跳过改动量阈值。
-    const readiness = (/** @type {any} */ pr) =>
-      assessMergePr({
-        pr,
-        allowedMethods,
-        minApprovals: Number(project?.policy?.merge?.minApprovals ?? 1),
-        maxDiffFiles: mergeLimits.maxDiffFiles,
-        maxDiffLines: mergeLimits.maxDiffLines,
-      });
+    const policy = { ...mergePolicyOf(project), ...mergeLimits };
+    const readiness = (/** @type {any} */ pr) => assessMerge({ pr, allowedMethods, policy });
 
-    // GitHub 刚建 PR 时 mergeable 可能是 UNKNOWN（服务端还在算）：有界重试几次。
-    let preflight = readiness(parsed);
-    let attempt = 0;
-    while (!preflight.ok && shouldRetryPreflight(preflight.reason ?? "") && attempt < 5) {
-      attempt += 1;
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      const again = await runGh(
-        [
-          "pr",
-          "view",
-          String(prNumber),
-          "--repo",
-          repo,
-          "--json",
-          "isDraft,mergeable,state,statusCheckRollup,reviews,additions,deletions,changedFiles",
-        ],
-        mergeRepoDir || undefined,
-      );
-      if (again.code !== 0) break;
-      try {
-        preflight = readiness(JSON.parse(again.stdout));
-      } catch {
-        break;
-      }
-    }
+    // GitHub 刚建 PR 时 mergeable 可能是 UNKNOWN（服务端还在算）：有界重试（与 UI 按钮同一套）。
+    const preflight = await settleMergeable({
+      readView: () => readMergeView({ runGh, prNumber, repo, cwd: mergeRepoDir || undefined }),
+      assess: readiness,
+    });
     if (!preflight.ok) {
       store.appendAudit({
         action: "approval/execution-refused",

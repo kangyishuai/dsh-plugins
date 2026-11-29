@@ -11,7 +11,7 @@ export const GH_MISSING_HINT =
 export const GH_LOGIN_HINT = "gh 已安装但未登录：运行 gh auth login 完成一次浏览器授权";
 
 /** 登录了但 scope 不够时的提示。 */
-export const GH_SCOPE_HINT = "当前 token 缺少 repo scope：运行 gh auth refresh -s repo,read:org";
+const GH_SCOPE_HINT = "当前 token 缺少 repo scope：运行 gh auth refresh -s repo,read:org";
 
 /**
  * 解析 `gh auth status` 的输出（成功与失败都解析：失败时 gh 把信息写到 stderr）。

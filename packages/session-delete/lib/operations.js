@@ -1,26 +1,23 @@
 // @ts-check
 // 操作编排层：不依赖 typert，可在单元测试里用假 ctx 跑（真实宿主交互全部经 capability.js 探测）。
-import { readdir, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { join } from "node:path";
 import { setTimeout as delayMs } from "node:timers/promises";
 import { createAudit } from "./audit.js";
+import { runBatch } from "./batch.js";
 import { describeCapabilities, probeCapabilities } from "./capability.js";
-import {
-  beginOperation,
-  finishOperation,
-  listPending,
-  listUnreadable,
-  updateOperation,
-} from "./journal.js";
+import { failure, messageOf } from "./errors.js";
+import { createHealth } from "./health.js";
+import { beginOperation, finishOperation, listPending, updateOperation } from "./journal.js";
 import { directorySize, locateSession } from "./locate.js";
 import { auditPath, requireSessionId, sessionsRoot, trashRoot } from "./paths.js";
 import { buildPlan, digestOfWorkspace, planExecutable, summarizePlan } from "./plan.js";
 import { readPreferences, writePreferences } from "./preferences.js";
 import { listReceipts, writeReceipt } from "./receipts.js";
 import { createRecovery } from "./recovery.js";
-import { buildRefs, removeAllRefs, restoreAllRefs, snapshotAllRefs } from "./refs.js";
+import { buildRefs, removeAllRefs, snapshotAllRefs } from "./refs.js";
 import { describeRestoreSummary, restoreSummary, verifyRestored } from "./restore.js";
+import { finishRestoreRefs, restoredSnapshotOf, restoreReceiptOf } from "./restore-finish.js";
 import { listEntries, moveIntoTrash, purgeEntry, readEntry, restoreEntry } from "./trash.js";
 import { readWorkspaceState } from "./workspace-state.js";
 
@@ -31,35 +28,16 @@ const pkg = nodeRequire("../package.json");
 const SETTLE_MS = 200;
 /** 移走之后复查原路径的时间点；活句柄迟到写入会在这个窗口里重建目录。 */
 const REVIVE_CHECK_MS = 1500;
-/**
- * 单次批量 RPC 的条目上限。界面按 BATCH_CHUNK 分批调用，这里只是防御性硬上限：
- * 0.4.x 的上限是 50，用户回收站 80 条时「全选 → 彻底删除」会被整单拒绝，
- * 表现成「点了没反应」——所以上限要远大于一次常见的批量规模。
- */
-const MAX_BATCH_IDS = 200;
-/** 客户端每次批量请求的条数，同时也是这里建议的单批规模。 */
-export const BATCH_CHUNK = 20;
 
-/** @param {unknown} error @returns {string} */
-function messageOf(error) {
-  return error instanceof Error ? error.message : String(error);
-}
-
-/**
- * @param {string} code
- * @param {string} message
- * @param {Record<string, unknown>} [details]
- */
-function failure(code, message, details) {
-  return Object.assign(new Error(message), { code, details });
-}
+// 批量上限与分批规模归 lib/batch.js；这里 re-export 保持既有导入面。
+export { BATCH_CHUNK } from "./batch.js";
 
 /**
  * 把 host 的活动条目归一成 { kind, count, labels, ids }。
  * @param {unknown[]} raw
  * @returns {{ kind: string, count: number, labels: string[], ids: string[] }[]}
  */
-export function normalizeActivity(raw) {
+function normalizeActivity(raw) {
   /** @type {Map<string, { kind: string, count: number, labels: string[], ids: string[] }>} */
   const groups = new Map();
   for (const entry of Array.isArray(raw) ? raw : []) {
@@ -165,6 +143,10 @@ export function createOperations({ ctx, dataRoot, logger }) {
     return result;
   }
 
+  // 体检是只读审计功能：只注入四个依赖，不共享删除/恢复的生命周期状态。
+  const healthy = createHealth({ dataRoot, refreshHost, note });
+  const { scanHealth, cleanHealth } = healthy;
+
   const recovery = createRecovery({
     dataRoot,
     refs,
@@ -174,10 +156,6 @@ export function createOperations({ ctx, dataRoot, logger }) {
       reconcile(sessionId, options),
   });
 
-  /**
-   * 收集一份完整事实并生成 Plan。
-   * @param {unknown} sessionIdRaw
-   */
   /**
    * @param {unknown} sessionIdRaw
    * @param {{ all?: unknown[] }} [options] all = 预加载的 persistence.list()（工作区批量复用）
@@ -616,42 +594,6 @@ export function createOperations({ ctx, dataRoot, logger }) {
   }
 
   /**
-   * 恢复删除前的引用快照（只含有恢复动作的引用）。
-   * 条目 meta 在最终化时随条目一起删除，所以重检要用回执里留存的那一份。
-   * @param {import("./trash.js").TrashMeta} meta
-   * @returns {{ workspaceIds: string[], pinned: boolean | null }}
-   */
-  function restoredSnapshotOf(meta) {
-    return {
-      workspaceIds: Array.isArray(meta.workspaceIds) ? meta.workspaceIds : [],
-      pinned: typeof meta.pinned === "boolean" ? meta.pinned : null,
-    };
-  }
-
-  /**
-   * 引用恢复 + 自动重试一次（USIM-U3-02）。
-   *
-   * 为什么重试：失败大多是「宿主刚挂上/写入还在路上」这类瞬时状态，重试一次很便宜；
-   * 重试仍然失败的才进回执与界面，并且带上**具体引用名 + 下一步动作**。
-   * @param {import("./refs.js").RefSnapshot} snapshot
-   * @param {string} sessionId
-   */
-  async function restoreRefsWithRetry(snapshot, sessionId) {
-    refreshHost();
-    const first = await restoreAllRefs(refs, sessionId, snapshot);
-    const failed = first.filter((item) => item.status === "failed");
-    if (failed.length === 0) return first;
-    await delayMs(120);
-    refreshHost();
-    const retried = await restoreAllRefs(refs, sessionId, snapshot, {
-      onlyIds: failed.map((item) => item.id),
-      retried: true,
-    });
-    const byId = new Map(retried.map((item) => [item.id, item]));
-    return first.map((item) => byId.get(item.id) ?? item);
-  }
-
-  /**
    * @param {string} entryId
    * @param {{ operator?: string }} [request]
    */
@@ -669,7 +611,13 @@ export function createOperations({ ctx, dataRoot, logger }) {
       // 引用恢复逐项记录：文件回来了只是「会话可用」，归属/置顶回来才算「恢复完整」。
       // 单项失败不再静默 —— 进回执、进 checks、进界面（AUD-SD-02）。
       const snapshot = restoredSnapshotOf(meta);
-      const refResults = await restoreRefsWithRetry(snapshot, meta.sessionId);
+      const refResults = await finishRestoreRefs({
+        refs,
+        snapshot,
+        sessionId: meta.sessionId,
+        refreshHost,
+        delay: delayMs,
+      });
       const checks = await verifyRestored({
         refs,
         sessionId: meta.sessionId,
@@ -690,20 +638,18 @@ export function createOperations({ ctx, dataRoot, logger }) {
         failures: summary.failures,
       });
       const receiptId = await writeReceipt(dataRoot, {
-        action: "restore",
-        at: new Date().toISOString(),
-        sessionId: meta.sessionId,
-        entryId,
-        title: meta.title,
-        restoredTo: restored.restoredTo,
+        ...restoreReceiptOf({
+          sessionId: meta.sessionId,
+          entryId,
+          title: meta.title,
+          restoredTo: restored.restoredTo,
+          refs: refResults,
+          checks,
+          summary,
+          snapshot,
+        }),
         // 删除时它是否正在宿主里打开：界面据此提示「仍被标记为忙碌」的下一步。
         wasLive: meta.live === true,
-        refs: refResults,
-        checks,
-        partial: summary.partial,
-        // 重检要用的删除前快照：条目已经没了，回执是唯一副本。
-        expected: snapshot,
-        failures: summary.failures,
       });
       return {
         ok: true,
@@ -791,14 +737,15 @@ export function createOperations({ ctx, dataRoot, logger }) {
           "会话可能又被删除/移动过；请重新确认回收站状态，不要按旧快照重检。",
       );
     }
-    /** @type {{ workspaceIds: string[], pinned: boolean | null }} */
-    const expected = {
-      workspaceIds: Array.isArray(target.expected.workspaceIds)
-        ? target.expected.workspaceIds.map(String)
-        : [],
-      pinned: typeof target.expected.pinned === "boolean" ? target.expected.pinned : null,
-    };
-    const refResults = await restoreRefsWithRetry(expected, sessionId);
+    // 回执里的快照 → 与恢复路径同一个归一函数（此前这里手抄了一遍）
+    const expected = restoredSnapshotOf(target.expected);
+    const refResults = await finishRestoreRefs({
+      refs,
+      snapshot: expected,
+      sessionId,
+      refreshHost,
+      delay: delayMs,
+    });
     const checks = await verifyRestored({
       refs,
       sessionId,
@@ -937,249 +884,6 @@ export function createOperations({ ctx, dataRoot, logger }) {
   }
 
   /**
-   * 全库体检：找出指向已不存在会话的登记条目。只读，不修改任何东西。
-   */
-  async function scanHealth() {
-    refreshHost();
-    if (!caps.checks["persistence.list"]) {
-      return {
-        ok: false,
-        reason: "当前宿主没有 sessionPersistence.list，无法枚举已存会话。",
-        findings: [],
-        inventory: null,
-      };
-    }
-    const persisted = (await caps.services.persistence.list()) ?? [];
-    const storedIds = new Set(
-      persisted
-        .map((/** @type {any} */ entry) => String(entry?.id ?? entry?.header?.id ?? ""))
-        .filter(Boolean),
-    );
-    const liveIds = new Set();
-    try {
-      for (const id of caps.services.sessions?.store?.keys?.() ?? []) liveIds.add(String(id));
-    } catch {
-      /* store 不可枚举时忽略 */
-    }
-    const known = new Set([...storedIds, ...liveIds]);
-
-    const state = await readWorkspaceState(dataRoot);
-    /** @type {{ id: string, label: string, severity: "warn" | "info", items: any[] }[]} */
-    const findings = [];
-    /** @type {{ archived: string[], pinned: string[], workspace: { workspaceId: string, sessionId: string }[] }} */
-    const cleanable = { archived: [], pinned: [], workspace: [] };
-
-    if (state.ok) {
-      const archivedGhosts = state.archivedIds.filter((id) => !known.has(id));
-      const pinnedGhosts = state.pinnedIds.filter((id) => !known.has(id));
-      const workspaceGhosts = [];
-      for (const workspace of state.workspaces) {
-        for (const sessionId of workspace.sessionIds) {
-          if (!known.has(sessionId)) workspaceGhosts.push({ workspaceId: workspace.id, sessionId });
-        }
-      }
-      if (archivedGhosts.length > 0) {
-        findings.push({
-          id: "archived-ghost",
-          label: "归档集合里的失效条目",
-          severity: "warn",
-          items: archivedGhosts,
-        });
-        cleanable.archived = archivedGhosts;
-      }
-      if (pinnedGhosts.length > 0) {
-        findings.push({
-          id: "pinned-ghost",
-          label: "置顶集合里的失效条目",
-          severity: "warn",
-          items: pinnedGhosts,
-        });
-        cleanable.pinned = pinnedGhosts;
-      }
-      if (workspaceGhosts.length > 0) {
-        findings.push({
-          id: "workspace-ghost",
-          label: "工作区记账里的失效会话",
-          severity: "warn",
-          items: workspaceGhosts,
-        });
-        cleanable.workspace = workspaceGhosts;
-      }
-    } else {
-      findings.push({
-        id: "workspace-unreadable",
-        label: "无法读取 workspace 存储",
-        severity: "info",
-        items: [state.reason],
-      });
-    }
-
-    // 孤儿会话目录：磁盘上有、但持久层与 live 都不认识。仅报告，绝不自动删。
-    /** @type {string[]} */
-    const orphanDirs = [];
-    try {
-      const projects = await readdir(sessionsRoot(dataRoot), { withFileTypes: true });
-      for (const project of projects) {
-        if (!project.isDirectory()) continue;
-        const entries = await readdir(join(sessionsRoot(dataRoot), project.name), {
-          withFileTypes: true,
-        });
-        for (const entry of entries) {
-          if (!entry.isDirectory()) continue;
-          const looksLikeSession =
-            /^[A-Za-z0-9][A-Za-z0-9_$.-]{0,127}$/u.test(entry.name) || entry.name.includes("~");
-          if (looksLikeSession && !known.has(entry.name)) {
-            orphanDirs.push(join(project.name, entry.name));
-          }
-        }
-      }
-    } catch {
-      /* sessions 根不存在时忽略 */
-    }
-    if (orphanDirs.length > 0) {
-      findings.push({
-        id: "orphan-session-dir",
-        label: "磁盘上的孤儿会话目录（仅报告）",
-        severity: "info",
-        items: orphanDirs,
-      });
-    }
-
-    // 回收站一致性：有 meta 没 data
-    /** @type {string[]} */
-    const brokenTrash = [];
-    const listed = await listEntries(dataRoot);
-    for (const entry of listed.entries) {
-      const exists = await stat(join(trashRoot(dataRoot), entry.entryId, "data"))
-        .then((value) => value.isDirectory())
-        .catch(() => false);
-      if (!exists) brokenTrash.push(entry.entryId);
-    }
-    if (brokenTrash.length > 0 || listed.unknown.length > 0) {
-      findings.push({
-        id: "trash-inconsistent",
-        label: "回收站条目与实际数据不一致",
-        severity: "warn",
-        items: [...brokenTrash, ...listed.unknown],
-      });
-    }
-
-    const pending = await listPending(dataRoot);
-    if (pending.length > 0) {
-      findings.push({
-        id: "pending-operation",
-        label: "未完成的操作（重启后自动对账；仍未处理需人工核对）",
-        severity: "info",
-        items: pending.map((record) => record.id),
-      });
-    }
-
-    // 读不出来的日志记录：对账会跳过它们，以前连体检也看不见（复审 F4）。只报告、不删除。
-    const unreadable = await listUnreadable(dataRoot);
-    if (unreadable.length > 0) {
-      findings.push({
-        id: "journal-unreadable",
-        label: `操作日志里有 ${unreadable.length} 条损坏或残留的记录（仅报告，不自动删除）`,
-        severity: "info",
-        items: unreadable.map((entry) => entry.name),
-      });
-    }
-
-    return {
-      ok: true,
-      generatedAt: new Date().toISOString(),
-      inventory: {
-        stored: storedIds.size,
-        live: liveIds.size,
-        archived: state.archivedIds.length,
-        pinned: state.pinnedIds.length,
-        workspaces: state.workspaces.length,
-        trash: listed.entries.length,
-        pending: pending.length,
-      },
-      findings,
-      cleanable: {
-        archived: cleanable.archived.length,
-        pinned: cleanable.pinned.length,
-        workspace: cleanable.workspace.length,
-        total: cleanable.archived.length + cleanable.pinned.length + cleanable.workspace.length,
-      },
-    };
-  }
-
-  /**
-   * 清理体检发现的失效引用（只动登记表，不碰会话文件）。
-   * @param {{ classes?: string[], operator?: string }} [request]
-   */
-  async function cleanHealth(request = {}) {
-    refreshHost();
-    const classes = Array.isArray(request.classes)
-      ? request.classes
-      : ["archived", "pinned", "workspace"];
-    const scan = await scanHealth();
-    if (!scan.ok)
-      throw failure("session-delete/health-unavailable", `无法体检：${scan.reason ?? "未知原因"}`);
-    const state = await readWorkspaceState(dataRoot);
-    const counts = { archived: 0, pinned: 0, workspace: 0 };
-    /** @type {string[]} */
-    const errors = [];
-    if (classes.includes("archived")) {
-      for (const id of state.archivedIds) {
-        if (scan.findings.find((f) => f.id === "archived-ghost")?.items.includes(id) !== true)
-          continue;
-        try {
-          await caps.services.workspace?.unarchiveSession?.(id);
-          counts.archived += 1;
-        } catch (error) {
-          errors.push(`unarchive ${id}: ${messageOf(error)}`);
-        }
-      }
-    }
-    if (classes.includes("pinned")) {
-      for (const id of state.pinnedIds) {
-        if (scan.findings.find((f) => f.id === "pinned-ghost")?.items.includes(id) !== true)
-          continue;
-        try {
-          await caps.services.workspace?.unpinSession?.(id);
-          counts.pinned += 1;
-        } catch (error) {
-          errors.push(`unpin ${id}: ${messageOf(error)}`);
-        }
-      }
-    }
-    if (classes.includes("workspace")) {
-      const ghost = scan.findings.find((f) => f.id === "workspace-ghost");
-      for (const item of ghost?.items ?? []) {
-        const workspace = (caps.services.workspace?.list?.() ?? []).find(
-          (/** @type {any} */ candidate) => String(candidate.id) === String(item.workspaceId),
-        );
-        if (!workspace || typeof workspace.detachSession !== "function") continue;
-        try {
-          await workspace.detachSession(item.sessionId);
-          counts.workspace += 1;
-        } catch (error) {
-          errors.push(`detach ${item.sessionId}: ${messageOf(error)}`);
-        }
-      }
-    }
-    const total = counts.archived + counts.pinned + counts.workspace;
-    await note({
-      action: "health",
-      result: errors.length > 0 ? "failed" : "ok",
-      operator: request.operator ?? "ui",
-      detail: `清理失效引用 ${total} 条${errors.length > 0 ? `，失败 ${errors.length} 条` : ""}`,
-    });
-    const receiptId = await writeReceipt(dataRoot, {
-      action: "health",
-      at: new Date().toISOString(),
-      cleaned: counts,
-      total,
-      errors,
-    });
-    return { ok: errors.length === 0, cleaned: counts, total, errors, receiptId };
-  }
-
-  /**
    * 读取界面偏好（目前只有确认框里「同时删除子会话」的初值）。
    * 坏文件/坏字段由 preferences.js 统一回落默认值，这里不抛。
    * @returns {Promise<{ version: number, cascadeChildren: boolean }>}
@@ -1259,63 +963,28 @@ export function createOperations({ ctx, dataRoot, logger }) {
   }
 
   /**
-   * 批量恢复回收站条目。
+   * 批量恢复回收站条目（单条失败不影响其它条目）。
    * @param {{ entryIds?: string[], operator?: string }} request
    */
   async function restoreMany(request = {}) {
-    const ids = Array.isArray(request.entryIds) ? request.entryIds : [];
-    if (ids.length === 0) throw failure("session-delete/invalid-request", "没有选择任何条目");
-    if (ids.length > MAX_BATCH_IDS) {
-      throw failure(
-        "session-delete/invalid-request",
-        `一次最多 ${MAX_BATCH_IDS} 条（界面会自动分批）`,
-      );
-    }
-    /** @type {{ entryId: string, ok: boolean, sessionId?: string, partial?: boolean, error?: string }[]} */
-    const results = [];
-    for (const entryId of ids) {
-      try {
-        const result = await restore(entryId, { operator: request.operator ?? "ui" });
-        // partial 也要带出去：批量行要能说「其中 N 条引用没还原」。
-        results.push({
-          entryId,
-          ok: true,
-          sessionId: result.sessionId,
-          partial: result.partial === true,
-        });
-      } catch (error) {
-        results.push({ entryId, ok: false, error: messageOf(error) });
-      }
-    }
-    const okCount = results.filter((item) => item.ok).length;
-    return { ok: okCount === results.length, total: results.length, succeeded: okCount, results };
+    const operator = request.operator ?? "ui";
+    return runBatch(request, {
+      run: (entryId) => restore(entryId, { operator }),
+      // partial 也要带出去：批量行要能说「其中 N 条引用没还原」。
+      describeOk: (result) => ({ sessionId: result.sessionId, partial: result.partial === true }),
+    });
   }
 
   /**
-   * 批量彻底删除回收站条目。
+   * 批量彻底删除（不可恢复；单条失败不影响其它条目）。
    * @param {{ entryIds?: string[], operator?: string }} request
    */
   async function purgeMany(request = {}) {
-    const ids = Array.isArray(request.entryIds) ? request.entryIds : [];
-    if (ids.length === 0) throw failure("session-delete/invalid-request", "没有选择任何条目");
-    if (ids.length > MAX_BATCH_IDS) {
-      throw failure(
-        "session-delete/invalid-request",
-        `一次最多 ${MAX_BATCH_IDS} 条（界面会自动分批）`,
-      );
-    }
-    /** @type {{ entryId: string, ok: boolean, bytes?: number, error?: string }[]} */
-    const results = [];
-    for (const entryId of ids) {
-      try {
-        const result = await purge(entryId, { operator: request.operator ?? "ui" });
-        results.push({ entryId, ok: true, bytes: result.bytes });
-      } catch (error) {
-        results.push({ entryId, ok: false, error: messageOf(error) });
-      }
-    }
-    const okCount = results.filter((item) => item.ok).length;
-    return { ok: okCount === results.length, total: results.length, succeeded: okCount, results };
+    const operator = request.operator ?? "ui";
+    return runBatch(request, {
+      run: (entryId) => purge(entryId, { operator }),
+      describeOk: (result) => ({ bytes: result.bytes }),
+    });
   }
 
   /**

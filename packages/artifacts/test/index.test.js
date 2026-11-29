@@ -5,7 +5,8 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { createArtifactStore, MAX_BYTES, resolveDataRoot, slugify } from "../lib/store.js";
+import { resolveDataRoot } from "../lib/paths.js";
+import { createArtifactStore, MAX_BYTES, slugify } from "../lib/store.js";
 
 /** @type {string} */
 let root;

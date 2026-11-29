@@ -18,12 +18,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { stableBlockId } from "../lib/memory.js";
+import { memoryIndexPath } from "../lib/memory-layout.js";
 import {
   addFragment,
   forgetMemoryItem,
   listFragmentFiles,
   listFragments,
-  memoryIndexPath,
   readFragment,
 } from "../lib/memory-store.js";
 

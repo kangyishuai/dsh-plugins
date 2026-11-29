@@ -38,9 +38,9 @@ export const REASON_MAX = 160;
  */
 export const NEXT_PROMPT_MAX = 150;
 /** 幽灵提示里「关键信息必须出现」的前缀长度。 */
-export const NEXT_PROMPT_HEAD = 60;
+const NEXT_PROMPT_HEAD = 60;
 /** stance 最大字符数。 */
-export const STANCE_MAX = 40;
+const STANCE_MAX = 40;
 /** 一次生成最多保留的建议条数（3 条以上是选择成本，不是信息量）。 */
 export const OPTIONS_MAX = 2;
 /** 修复调用里回贴模型原文的最大长度（避免把上次超长输出再喂回去撑爆上下文）。 */
@@ -80,6 +80,7 @@ export { PROMPT_VERSION };
  * @param {any} message DSH Message
  * @returns {string}
  */
+// >>> canonical:start message-text
 export function textOf(message) {
   if (!message || !Array.isArray(message.content)) return "";
   let out = "";
@@ -88,6 +89,7 @@ export function textOf(message) {
   }
   return out.trim();
 }
+// <<< canonical:end message-text
 
 /**
  * 把最近若干条对话渲染成一段纯文本，供提示词使用。
@@ -365,21 +367,6 @@ export function groundableText(suggestion) {
 export function hasContext(transcript) {
   const text = typeof transcript === "string" ? transcript.trim() : "";
   return text.length >= MIN_CONTEXT_CHARS;
-}
-
-/**
- * 解析失败后走哪条恢复路径：
- * - `retry`：首次输出**是空的**。空输出不是格式问题，拿它去「修格式」只会让模型对着
- *   「（空）」编一张卡片（历史上 95 条垃圾卡就是这么来的）；正确做法是把**同一个请求**
- *   原样再发一次。
- * - `repair`：有内容但格式不对（不是 JSON / 缺字段 / 按钮文案超长）。这时确实该修格式，
- *   且修复请求必须带上同一段对话。
- * @param {{ raw?: unknown, problem?: unknown }} input
- * @returns {"retry" | "repair"}
- */
-export function recoveryPlan(input = {}) {
-  const raw = typeof input.raw === "string" ? input.raw.trim() : "";
-  return raw === "" ? "retry" : "repair";
 }
 
 /**

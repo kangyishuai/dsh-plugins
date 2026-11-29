@@ -6,8 +6,11 @@
 // `json:empty`；重试原样再发一次仍是空。把预算升到 3000 后同一请求 finish=stop、
 // outputTokens=735，卡片正常生成。这里的策略就是「空输出 → 一次预算升级重试」。
 
+/** 设置不可用时的兜底预算（`recoveryFor` 与 `generation-recovery` 共用这一个值）。 */
+export const DEFAULT_BASE_TOKENS = 500;
+
 /** 升级后的预算上限（与设置项上限一致：settings.maxTokens 最大 4000）。 */
-export const ESCALATED_TOKENS_CAP = 4000;
+const ESCALATED_TOKENS_CAP = 4000;
 /** 升级后的预算下限：低于这个值，推理模型很容易又把预算用在推理上。 */
 export const ESCALATED_TOKENS_FLOOR = 3000;
 
@@ -32,7 +35,7 @@ export function escalatedTokenBudget(baseMaxTokens) {
 export function recoveryFor(input = {}) {
   const raw = typeof input.raw === "string" ? input.raw.trim() : "";
   const base = Number(input.baseMaxTokens);
-  const budget = Number.isFinite(base) && base > 0 ? Math.round(base) : 500;
+  const budget = Number.isFinite(base) && base > 0 ? Math.round(base) : DEFAULT_BASE_TOKENS;
   if (raw === "")
     return { plan: "escalate", budget: escalatedTokenBudget(budget), escalated: true };
   return { plan: "repair", budget, escalated: false };

@@ -27,12 +27,14 @@
 // - 前置：本机有 `dsh` 与 `ego-browser`；缺任意一个打印 SKIP（退出码 0）。
 import { execFile, spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { buildIndex, collectPackages, fetchPackument } from "./build-index.mjs";
+import { sleep } from "./lib/async-utils.mjs";
+import { parseBootUrl } from "./lib/host-boot.mjs";
+import { buildIndex, collectPackages, fetchPackument } from "./lib/index-build.mjs";
 import { REPO_ROOT } from "./lib/repo.mjs";
 import {
   isFailedRun,
@@ -40,19 +42,16 @@ import {
   reportBrowserFailureHint,
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
+import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
+import { fail } from "./lib/smoke-report.mjs";
+import { seedTestWorkspace } from "./lib/workspace-register.mjs";
 
 const exec = promisify(execFile);
 const PROFILE = "idx";
 const WORKSPACE_TITLE = "index-smoke";
 const WORKSPACE_ID = "11111111-2222-4333-8444-555555555555";
-const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 /** @param {string} message */
-function fail(message) {
-  console.error(`FAIL ${message}`);
-  process.exitCode = 1;
-}
-
 /**
  * @param {string} cmd @param {string[]} args
  * @param {import("node:child_process").SpawnOptions} [opts]
@@ -89,8 +88,8 @@ async function waitForBoot(logPath, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const text = await readIfExists(logPath);
-    const match = text.match(/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([\w-]+)/u);
-    if (match) return { port: Number(match[1]), token: match[2], text };
+    const boot = parseBootUrl(text);
+    if (boot) return { port: boot.port, token: boot.token, text };
     if (/error:/u.test(text)) return { port: 0, token: "", text };
     await sleep(500);
   }
@@ -493,10 +492,11 @@ const main = async () => {
     const workspaceDirRaw = join(work, "workspace");
     await mkdir(workspaceDirRaw, { recursive: true });
     const workspaceDir = await realpath(workspaceDirRaw);
-    await mkdir(profile, { recursive: true });
-    await cp(join(realHome, ".dsh", "profiles", "desktop"), profile, { recursive: true });
-    await rm(join(profile, "node_modules"), { recursive: true, force: true });
-    await rm(join(profile, "pnpm-lock.yaml"), { force: true });
+    await prepareSmokeProfile({
+      profileDir: profile,
+      realProfileDir: join(realHome, ".dsh", "profiles", "desktop"),
+      profileName: PROFILE,
+    });
     // 真实 profile 的 patch 可能带 `- id: plugin-market` + `config.indexes`（用户加过索引源）。
     // 继承下来会让「全新发现页」这一前提不成立：整条删掉，交给 market bundle 用默认配置挂载。
     const patchPath = join(profile, "cordis.patch.yml");
@@ -533,47 +533,13 @@ const main = async () => {
     await writeFile(profilePath, `${JSON.stringify(profileJson, null, 2)}\n`);
 
     // 4) 工作区存储指向临时目录
-    await mkdir(join(home, "storages"), { recursive: true });
-    /** @type {any} */
-    let unit = { name: "workspace", version: 2 };
-    try {
-      const real = JSON.parse(
-        await readFile(join(realHome, ".dsh", "storages", "workspace.json"), "utf8"),
-      );
-      if (real?.unit) unit = real.unit;
-    } catch {
-      /* 用默认 unit */
-    }
-    const now = new Date().toISOString();
-    await writeFile(
-      join(home, "storages", "workspace.json"),
-      `${JSON.stringify(
-        {
-          unit,
-          global: {
-            initialized: true,
-            defaultWorkspaceId: WORKSPACE_ID,
-            workspaceIds: [WORKSPACE_ID],
-            archivedSessionIds: [],
-            pinnedSessionIds: [],
-          },
-          tables: {
-            workspaces: {
-              [WORKSPACE_ID]: {
-                path: workspaceDir,
-                title: WORKSPACE_TITLE,
-                sessionIds: [],
-                createdAt: now,
-                updatedAt: now,
-              },
-            },
-          },
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
+    await seedTestWorkspace({
+      home,
+      workspaceId: WORKSPACE_ID,
+      workspacePath: workspaceDir,
+      workspaceTitle: WORKSPACE_TITLE,
+      realHome,
+    });
 
     // 5) 启动真实宿主
     const env = { ...process.env, DSH_HOME: home };

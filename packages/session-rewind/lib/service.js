@@ -8,21 +8,12 @@
 // Remote 方法必须声明在「被导出的那个类自身」的原型上，否则 Typert 网关不会
 // claim 端点（所有 /api/sessionRewind/* 会 404），见 docs/runtime §6.10。
 // 因此 lib/index.js 直接导出本类，不要再包一层子类。
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { deriveEventMessage, isAppendSurfaceEvent } from "@deepseek-ai/dsh-session/surface";
 import { estimateMessage } from "@deepseek-ai/dsh-token-meter/estimate";
 import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import { settleAgent } from "./agent-settle.js";
-import {
-  bothModeBlockedReason,
-  formatBothConflicts,
-  formatBothPreview,
-  formatBothUnavailable,
-  formatRewindReceipt,
-  parseRewindCommand,
-} from "./command.js";
+import { createRewindCommandHandler } from "./command.js";
 import { installFileTracking } from "./file-tracking.js";
 import { createFileStore } from "./files.js";
 import { collectGhost } from "./ghost.js";
@@ -37,10 +28,11 @@ import {
   sessionEvents,
 } from "./operations.js";
 import { findOrphans, pruneOrphans } from "./orphans.js";
+import { resolveDataRoot } from "./paths.js";
 import {
-  countVisibleMessages,
+  chatImpact,
   cutsOf,
-  hasOpenToolCalls,
+  isHumanUserMessageEvent,
   listCandidatesPage,
   targetContent,
 } from "./plan.js";
@@ -72,25 +64,12 @@ function declareRemote(Proto, method) {
 }
 
 /**
- * 数据根：config.dataRoot > $DSH_HOME > ~/.dsh，再拼插件目录。
- * @param {any} config 插件配置
- * @returns {string}
- */
-export function resolveDataRoot(config) {
-  if (config && typeof config.dataRoot === "string" && config.dataRoot.trim() !== "") {
-    return config.dataRoot;
-  }
-  const fromEnv = process.env.DSH_HOME;
-  if (typeof fromEnv === "string" && fromEnv.trim() !== "") return fromEnv;
-  return join(homedir(), ".dsh");
-}
-
-/**
  * 安全地从 ctx 上取一个宿主服务。
  * @param {any} ctx host 上下文
  * @param {string} name 服务名
  * @returns {any}
  */
+// >>> canonical:start host-service-lookup
 function serviceOf(ctx, name) {
   try {
     if (typeof ctx?.get === "function") return ctx.get(name);
@@ -103,6 +82,7 @@ function serviceOf(ctx, name) {
     return undefined;
   }
 }
+// <<< canonical:end host-service-lookup
 
 /**
  * 把内部错误转成线缆上的 RemoteError。
@@ -146,6 +126,7 @@ function cwdOf(session) {
  * @param {any} session
  * @returns {boolean}
  */
+// >>> canonical:start subagent-session
 function isSubagentSession(session) {
   const header = session?.header;
   if (!header || typeof header !== "object") return false;
@@ -154,6 +135,7 @@ function isSubagentSession(session) {
     (typeof header.delegationDepth === "number" && header.delegationDepth > 0)
   );
 }
+// <<< canonical:end subagent-session
 
 export class SessionRewindService extends TypertRemoteService {
   /**
@@ -185,6 +167,12 @@ export class SessionRewindService extends TypertRemoteService {
         },
       });
     }
+
+    // `/rewind` 命令处理（解析/分支/文案）在 command.js，这里注入它需要的两个动作。
+    this.rewindCommandHandler = createRewindCommandHandler({
+      preview: (/** @type {any} */ input) => this.preview(input),
+      executeRewind: (/** @type {any} */ input) => this.executeRewind(input),
+    });
     // 启动维护：清一次已删除会话的残留数据 + 清无引用内容（失败只告警，不阻塞插件）。
     void this.startupMaintenance();
   }
@@ -229,6 +217,8 @@ export class SessionRewindService extends TypertRemoteService {
     try {
       const result = await pruneOrphans({
         dataRoot: this.dataRoot,
+        // 布局由文件引擎（files.js）拥有；orphans 只消费，不再自己拼 session-rewind 路径。
+        paths: this.store.paths,
         onPlan: async (report) => {
           await this.store.appendAudit({
             id: `cleanup-plan-${Date.now()}`,
@@ -422,67 +412,18 @@ export class SessionRewindService extends TypertRemoteService {
   /**
    * `/rewind @<seq> [chat|both] [confirm]` 命令入口（AUD-REW-09）。
    *
-   * `both` 会写工作区文件：先 preview 回执影响面，必须显式带 `confirm` 才执行；运行中的会话
-   * 一律拒绝（命令没有确认框来解释「会先停止回合」）。`chat` 行为不变。
+   * 解析 / 分支 / 文案都在 `command.js`（`createRewindCommandHandler`），这里只注入两个动作。
    * @param {any} invocation CommandInvocation
    * @returns {Promise<any>}
    */
   async handleRewindCommand(invocation) {
-    const parsed = parseRewindCommand(invocation?.rawInput);
-    if (parsed.ok !== true) return { kind: "error", text: parsed.text };
-    const session = invocation?.agent?.session;
-    if (session === undefined) return { kind: "error", text: "No active session." };
-    const sessionId = session.id;
-    if (parsed.mode === "both") {
-      const status = invocation?.agent?.status;
-      if (typeof status === "string" && status !== "idle") {
-        return {
-          kind: "error",
-          text: "The session is running. Stop the current turn first (Esc), or pick the message in the UI: the dialog stops the turn for you and shows the full impact before writing.",
-        };
-      }
-      if (parsed.confirmed !== true) {
-        let preview;
-        try {
-          preview = await this.preview({ sessionId, targetSeq: parsed.targetSeq });
-        } catch (error) {
-          return {
-            kind: "error",
-            text: error instanceof Error ? error.message : String(error),
-          };
-        }
-        if (Array.isArray(preview?.files?.conflicts) && preview.files.conflicts.length > 0) {
-          return { kind: "error", text: formatBothConflicts(preview) };
-        }
-        const blocked = bothModeBlockedReason(preview);
-        if (blocked !== null) {
-          return { kind: "error", text: formatBothUnavailable(blocked) };
-        }
-        return { kind: "success", text: formatBothPreview(preview, parsed.targetSeq) };
-      }
-    }
-    try {
-      const result = await this.executeRewind({
-        sessionId,
-        targetSeq: parsed.targetSeq,
-        mode: parsed.mode,
-        requestedBy: parsed.mode === "both" ? "command-confirm" : "command",
-      });
-      return {
-        kind: "success",
-        text: formatRewindReceipt(result, parsed.mode),
-        sourceEventSeq: result.markerSeq,
-      };
-    } catch (error) {
-      return { kind: "error", text: error instanceof Error ? error.message : String(error) };
-    }
+    return this.rewindCommandHandler(invocation);
   }
 
   /** @returns {any} */
   deps() {
     const sessions = serviceOf(this.ctx, "sessions");
     const agents = serviceOf(this.ctx, "agents");
-    const store = this.store;
     return {
       available: Boolean(sessions) || Boolean(agents),
       getAgent: (/** @type {string} */ sessionId) =>
@@ -492,13 +433,6 @@ export class SessionRewindService extends TypertRemoteService {
       createMarkerMessage: (/** @type {number} */ targetSeq, /** @type {any} */ extra) =>
         createUserMessage(createMarkerMessageInput(targetSeq, extra)),
       inflight: this.inflight,
-      summarizeFiles: (/** @type {string} */ sessionId, /** @type {number} */ targetSeq) => {
-        try {
-          return store.summarize(sessionId, targetSeq);
-        } catch (_error) {
-          return undefined;
-        }
-      },
     };
   }
 
@@ -618,13 +552,16 @@ export class SessionRewindService extends TypertRemoteService {
         allowRunning: true,
       });
       const events = session.snapshotEvents();
-      const tokens = this.estimateTokens(events, plan.shadowedSeqs);
+      // 影响面数字与执行/审计同口径：只由 plan.js 的 chatImpact 算。
+      const impact = chatImpact(events, plan, {
+        estimateTokens: (e, s) => this.estimateTokens(e, s),
+      });
       const target = targetContent(targetEvent);
       const subtitle = target.text.replace(/\s+/gu, " ").trim();
       // 被撤回区间里改过的会话状态（plan/goal/todo/模型…）：回溯不会回滚它们，只提示。
       const stateChanges = stateChangeSummary(events, plan.surfaceStart, plan.surfaceEnd);
-      // USIM-U2-20：与面板 ghost 列表同口径的「用户/助手消息」条数。
-      const removedMessageCount = countVisibleMessages(events, plan.shadowedSeqs);
+      // USIM-U2-20：与面板 ghost 列表同口径的「用户/助手消息」条数（见 chatImpact）。
+      const removedMessageCount = impact.removedMessageCount;
       /** @type {any} */
       let files = {
         available: false,
@@ -685,10 +622,10 @@ export class SessionRewindService extends TypertRemoteService {
           images: target.images,
         },
         chat: {
-          removedCount: plan.shadowedSeqs.length,
+          removedCount: impact.removedCount,
           removedMessageCount,
-          tokens,
-          crossesOpenToolCall: hasOpenToolCalls(events, plan.targetSeq),
+          tokens: impact.tokens,
+          crossesOpenToolCall: impact.crossesOpenToolCall,
           reachable: true,
           stateChanges,
         },
@@ -792,7 +729,7 @@ export class SessionRewindService extends TypertRemoteService {
         // 注入上下文（runtime-context / system-reminder 等）也是 user/message，
         // 但放回输入框毫无意义，只会把面板刷满噪音；工具结果同理，先不列。
         if (event.type === "user/message") {
-          if (event.data?.source?.kind !== "user") return null;
+          if (!isHumanUserMessageEvent(event)) return null;
           return { kind: "user", text: textOfMessage(message), messageId: message.id };
         }
         if (event.type === "assistant/message") {
@@ -1055,7 +992,8 @@ export class SessionRewindService extends TypertRemoteService {
       dataRoot: this.dataRoot,
       trackingEnabled: this.trackingEnabled(),
       store: this.store,
-      findOrphans,
+      // 绑定 store 的布局：health 只读枚举，但目录名同样不该由调用方猜。
+      findOrphans: (input) => findOrphans({ ...input, paths: this.store.paths }),
       config: this.config,
       readOnlyToolInstalled: this.readOnlyToolInstalled === true,
       ...(sessionId === undefined

@@ -26,12 +26,17 @@ import {
   THREAD_STATES,
 } from "../packages/projects/lib/overview.js";
 import { ProjectStore } from "../packages/projects/lib/store.js";
+import { sleep } from "./lib/async-utils.mjs";
+import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   isFailedRun,
   reclaimTimedOutTaskSpace,
   reportBrowserFailureHint,
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
+import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
+import { fail } from "./lib/smoke-report.mjs";
+import { seedTestWorkspace } from "./lib/workspace-register.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -39,21 +44,17 @@ const SHOTS_OUT = join(tmpdir(), "dsh-smoke-projects-shots");
 const PKG_DIR = join(REPO, "packages", "projects");
 const PACKAGE = "@kangyishuai/dsh-projects";
 const PROFILE = "proj";
-const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+
+/** @type {import("node:child_process").ChildProcess | undefined} 宿主句柄：INFRA 早退时也要先杀掉，否则每轮失败都会留一个孤儿宿主。 */
+let activeHost;
 
 /**
  * INFRA：基础设施自检失败。**不要**把它混进断言计数——端口没起来、projects.json 没落盘
  * 这类问题会让后面几十条断言连锁变红，看起来像代码坏了，实际是环境没就绪。
  * 打印 `INFRA` 并 fail-fast（非零退出），门禁只认 PASS/FAIL 计数行。
- * @param {string} message @param {unknown} [detail]
+ * @param {string} message @param {any} [detail]
  * @returns {never}
  */
-/** 宿主句柄：INFRA 早退时也要先杀掉，否则每轮失败都会留一个 150–280MB 的孤儿宿主。
- * @type {import("node:child_process").ChildProcess | undefined}
- */
-let activeHost;
-
-/** @param {string} message @param {any} [detail] @returns {never} */
 function infraFail(message, detail) {
   console.error(`INFRA ${message}`);
   if (detail !== undefined && String(detail) !== "") console.error(String(detail).slice(-2000));
@@ -172,11 +173,6 @@ async function localeKeys(lang) {
 }
 
 /** @param {string} message */
-function fail(message) {
-  console.error(`FAIL ${message}`);
-  process.exitCode = 1;
-}
-
 /**
  * @param {string} cmd @param {string[]} args
  * @param {import("node:child_process").SpawnOptions} [opts]
@@ -213,8 +209,8 @@ async function waitForBoot(logPath, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const text = await readIfExists(logPath);
-    const match = text.match(/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([\w-]+)/u);
-    if (match) return { port: Number(match[1]), token: match[2], text };
+    const boot = parseBootUrl(text);
+    if (boot) return { port: boot.port, token: boot.token, text };
     if (/did not activate/u.test(text)) return { port: 0, token: "", text };
     await sleep(500);
   }
@@ -5194,22 +5190,11 @@ const main = async () => {
   try {
     const home = join(work, "home");
     const profile = join(home, "profiles", PROFILE);
-    await mkdir(profile, { recursive: true });
-    await cp(join(realHome, ".dsh", "profiles", "desktop"), profile, { recursive: true });
-    await rm(join(profile, "node_modules"), { recursive: true, force: true });
-    await rm(join(profile, "pnpm-lock.yaml"), { force: true });
-
-    const profilePath = join(profile, "package.json");
-    const profileJson = JSON.parse(await readFile(profilePath, "utf8"));
-    profileJson.name = `dsh-profile-${PROFILE}-smoke`;
-    profileJson.dependencies = {};
-    if (Array.isArray(profileJson.dsh?.profile?.bundles)) {
-      profileJson.dsh.profile.bundles = profileJson.dsh.profile.bundles.filter(
-        (/** @type {unknown} */ entry) =>
-          typeof entry === "string" && entry.startsWith("@deepseek-ai/"),
-      );
-    }
-    await writeFile(profilePath, `${JSON.stringify(profileJson, null, 2)}\n`);
+    await prepareSmokeProfile({
+      profileDir: profile,
+      realProfileDir: join(realHome, ".dsh", "profiles", "desktop"),
+      profileName: PROFILE,
+    });
 
     // 种一个工作区：没有它侧栏不出现会话行，会话菜单那条路径就没法断言。
     const workspaceDirRaw = join(work, "workspace");
@@ -5228,37 +5213,13 @@ const main = async () => {
       },
     );
     const workspaceId = "11111111-2222-4333-8444-555555555555";
-    await mkdir(join(home, "storages"), { recursive: true });
-    const nowIso = new Date().toISOString();
-    await writeFile(
-      join(home, "storages", "workspace.json"),
-      `${JSON.stringify(
-        {
-          unit: { name: "workspace", version: 2 },
-          global: {
-            initialized: true,
-            defaultWorkspaceId: workspaceId,
-            workspaceIds: [workspaceId],
-            archivedSessionIds: [],
-            pinnedSessionIds: [],
-          },
-          tables: {
-            workspaces: {
-              [workspaceId]: {
-                path: workspaceDir,
-                title: "projects-smoke",
-                sessionIds: [],
-                createdAt: nowIso,
-                updatedAt: nowIso,
-              },
-            },
-          },
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
+    await seedTestWorkspace({
+      home,
+      workspaceId,
+      workspacePath: workspaceDir,
+      workspaceTitle: "projects-smoke",
+      realHome,
+    });
 
     await run("pnpm", ["pack", "--pack-destination", work], { cwd: PKG_DIR });
     const tgz = (await readdir(work)).find((name) => name.endsWith(".tgz"));

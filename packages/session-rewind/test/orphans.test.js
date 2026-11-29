@@ -536,3 +536,34 @@ test("findOrphans: 不认识的插件数据条目进 unknownIds（保留并告�
     await rm(dataRoot, { recursive: true, force: true });
   }
 });
+
+test("布局由调用方注入（store.paths）：不再自己拼 session-rewind 路径", async () => {
+  const dataRoot = await mkdtemp(join(tmpdir(), "srw-orphans-"));
+  const elsewhere = await mkdtemp(join(tmpdir(), "srw-orphans-layout-"));
+  try {
+    // 宿主布局仍在 dataRoot/sessions 下（存活枚举只看它）
+    await mkdir(join(dataRoot, "sessions", REAL_SLUG, "session-alive"), { recursive: true });
+    // 插件数据放在**别处**：只有注入的 paths 才指得到
+    const sessions = join(elsewhere, "sessions");
+    const trash = join(elsewhere, "trash");
+    const rescues = join(elsewhere, "rescues");
+    await touch(elsewhere, ["sessions", "session-alive", "entries.jsonl"]);
+    await touch(elsewhere, ["sessions", "session-ghost", "entries.jsonl"]);
+    await touch(elsewhere, ["trash", "session-ghost", "op", "files", "a.txt"]);
+    await touch(elsewhere, ["rescues", "session-ghost", "r1", "manifest.json"]);
+    // dataRoot 下**没有** session-rewind 目录：如果 orphans 还自己拼路径，就会找不到任何孤儿
+    const report = await findOrphans({ dataRoot, paths: { sessions, trash, rescues } });
+    assert.deepEqual(report.sessionIds, ["session-ghost"]);
+    assert.deepEqual(report.trashIds, ["session-ghost"]);
+    assert.deepEqual(report.rescueIds, ["session-ghost"]);
+
+    const result = await pruneOrphans({ dataRoot, paths: { sessions, trash, rescues } });
+    assert.equal(result.executed, true);
+    assert.deepEqual(result.removed.sessions, ["session-ghost"]);
+    assert.equal(await exists(join(sessions, "session-alive", "entries.jsonl")), true);
+    assert.equal(await exists(join(sessions, "session-ghost")), false);
+  } finally {
+    await rm(dataRoot, { recursive: true, force: true });
+    await rm(elsewhere, { recursive: true, force: true });
+  }
+});

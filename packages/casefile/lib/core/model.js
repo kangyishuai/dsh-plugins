@@ -13,13 +13,13 @@ import { randomBytes } from "node:crypto";
 export const SCHEMA_VERSION = 1;
 
 /** 授权档：决定 builder 能否看原件、导出是否强制脱敏。 */
-export const AUTH_TIERS = /** @type {const} */ (["owned", "authorized", "research"]);
+const AUTH_TIERS = /** @type {const} */ (["owned", "authorized", "research"]);
 
 /** REA 的 confidence 三档（原样保留，不重新定义）。 */
-export const CONFIDENCE = /** @type {const} */ (["observed", "derived", "inferred"]);
+const CONFIDENCE = /** @type {const} */ (["observed", "derived", "inferred"]);
 
 /** REA 的 authority 四档（关闭义务时要求「权威性相当」）。 */
-export const AUTHORITY = /** @type {const} */ ([
+const AUTHORITY = /** @type {const} */ ([
   "shipped-artifact",
   "controlled-replay",
   "live-observation",
@@ -27,7 +27,7 @@ export const AUTHORITY = /** @type {const} */ ([
 ]);
 
 /** 义务种类（spec/03-acceptance.md §1.2）。 */
-export const OBLIGATION_KINDS = /** @type {const} */ ([
+const OBLIGATION_KINDS = /** @type {const} */ ([
   "existence",
   "structure",
   "behavior",
@@ -35,18 +35,6 @@ export const OBLIGATION_KINDS = /** @type {const} */ ([
   "coverage",
   "regression",
 ]);
-
-/** 义务状态。 */
-export const OBLIGATION_STATUSES = /** @type {const} */ ([
-  "open",
-  "pass",
-  "fail",
-  "blocked",
-  "out_of_scope",
-]);
-
-/** 检查结论。 */
-export const CHECK_VERDICTS = /** @type {const} */ (["pass", "fail", "unknown"]);
 
 /** 结论种类：覆盖 REA 的观察面。 */
 export const CLAIM_KINDS = /** @type {const} */ ([
@@ -61,17 +49,6 @@ export const CLAIM_KINDS = /** @type {const} */ ([
   "structure",
   "behavior",
   "other",
-]);
-
-/** 项目状态机（M0 只用前三个，M1+ 才进入复刻态）。 */
-export const PROJECT_STATES = /** @type {const} */ ([
-  "new",
-  "surveying",
-  "investigating",
-  "reconstructing",
-  "verifying",
-  "closed",
-  "archived",
 ]);
 
 /** 项目 id：小写字母数字与连字符，1–64。 */
@@ -226,7 +203,7 @@ export function normalizeProjectInput(input) {
  * @param {any} raw
  * @returns {Record<string, any> | null}
  */
-export function normalizeProducer(raw) {
+function normalizeProducer(raw) {
   if (raw == null) return null;
   if (typeof raw !== "object" || Array.isArray(raw)) {
     throw new CasefileInputError("invalid-input", "producer 必须是对象");
@@ -255,16 +232,11 @@ export function normalizeProducer(raw) {
 }
 
 /**
- * 规范化一条证据（只投影 REA 的结论）。
- * @param {Record<string, any>} input
- * @returns {Record<string, any>}
- */
-/**
  * 归档产物元信息（由 store.archiveArtifact 产出，这里只做形状校验）。
  * @param {any} raw
  * @returns {Record<string, any> | null}
  */
-export function normalizeArtifact(raw) {
+function normalizeArtifact(raw) {
   if (raw == null) return null;
   if (typeof raw !== "object" || Array.isArray(raw)) {
     throw new CasefileInputError("invalid-input", "artifact 必须是对象");

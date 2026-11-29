@@ -8,10 +8,10 @@ import { promisify } from "node:util";
 const execFile = promisify(execFileCallback);
 
 /** 默认超时（ms）：gh / git 卡住时不能把轮询的 inFlight 永远占着。 */
-export const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_TIMEOUT_MS = 30_000;
 
 /** 超时返回的 exit code（沿用 GNU timeout 的约定，便于调用方分辨）。 */
-export const TIMEOUT_EXIT_CODE = 124;
+const TIMEOUT_EXIT_CODE = 124;
 
 /**
  * @typedef {{ code: number, stdout: string, stderr: string }} CommandResult

@@ -181,7 +181,7 @@ test("research 档显式覆盖后可以起 builder，并写审计", async () => 
   assert.equal(started.builder.sessionId, "sess-1");
   const audit = await actions.readAudit("r2");
   assert.ok(
-    audit.some((item) => item.action === "auth/research-override"),
+    audit.some((/** @type {any} */ item) => item.action === "auth/research-override"),
     "覆盖必须留下审计",
   );
 });

@@ -15,9 +15,6 @@ import { clip } from "./limits.js";
 /** toast 里展示的答案预览最多多少字符（不要把一个几万字的答案塞进 RPC）。 */
 export const NOTICE_MAX_PREVIEW = 120;
 
-/** 通知状态：进行中 / 成功 / 失败。 */
-export const NOTICE_STATES = Object.freeze(["running", "done", "error"]);
-
 /**
  * 把答案压成一行预览：折叠所有空白（换行在 toast 里没有意义）并截断。
  * @param {unknown} value

@@ -29,28 +29,6 @@ export const LOGIN_WAIT_DEFAULTS = {
 };
 
 /**
- * 在 CDP 端点上找一个 HTTP(S) 页面 target。
- * @param {string} endpoint 形如 http://127.0.0.1:9223
- * @param {string} [urlPrefix] 只选 URL 以它开头的页面
- * @returns {Promise<{ id: string, url: string } | null>}
- */
-export async function findPageTarget(endpoint, urlPrefix) {
-  const base = String(endpoint).replace(/\/+$/, "");
-  const response = await fetch(`${base}/json/list`, { signal: AbortSignal.timeout(10000) });
-  if (!response.ok) throw new Error(`target discovery failed: HTTP ${response.status}`);
-  const targets = await response.json();
-  const pages = (Array.isArray(targets) ? targets : []).filter(
-    (/** @type {any} */ item) => item?.type === "page" && /^https?:/u.test(String(item.url ?? "")),
-  );
-  if (pages.length === 0) return null;
-  const picked =
-    (urlPrefix
-      ? pages.find((/** @type {any} */ item) => String(item.url).startsWith(urlPrefix))
-      : null) ?? pages[0];
-  return { id: String(picked.id), url: String(picked.url) };
-}
-
-/**
  * 在页面里求值（一次性 WebSocket，用完即断）。
  * @param {string} wsUrl
  * @param {string} expression

@@ -24,7 +24,6 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, test } from "node:test";
-import { desktopGateVerdict } from "../gate.mjs";
 import {
   buildPlan,
   checkWorkspaceRegistration,
@@ -47,6 +46,7 @@ import {
   shouldRunDeep,
   summaryLines,
 } from "../gate-all.mjs";
+import { desktopGateVerdict } from "../lib/gate-verdict.mjs";
 import { REPO_ROOT } from "../lib/repo.mjs";
 import { registerTestWorkspace } from "../lib/workspace-register.mjs";
 

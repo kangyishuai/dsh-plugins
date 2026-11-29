@@ -275,7 +275,8 @@ export function countVisibleMessages(events, shadowedSeqs) {
   for (const seq of seqs) {
     const event = source[seq];
     if (!isRecord(event)) continue;
-    if (event.type === "user/message" && event.data?.source?.kind === "user") {
+    // 边界判定只认 isHumanUserMessageEvent：注入上下文也是 user/message，但 source.kind 不同。
+    if (isHumanUserMessageEvent(event)) {
       count += 1;
       continue;
     }
@@ -285,6 +286,27 @@ export function countVisibleMessages(events, shadowedSeqs) {
     }
   }
   return count;
+}
+
+/**
+ * 一次回溯的**聊天影响面**：被撤下的记录数、可见消息数、估算 token、是否跨过未闭合的工具调用。
+ *
+ * 这四个数字原来在「执行响应」「审计记录」「预览回执」三处各算一遍（`plan.shadowedSeqs.length`
+ * 出现 4 次）；一旦漂移，用户看到的回执与落盘的审计就会不一致——而它俩本该是同一件事。
+ * `estimateTokens` 是宿主侧能力，按依赖注入。
+ * @param {any[]} events 会话事件快照
+ * @param {{ shadowedSeqs: number[], targetSeq: number }} plan `planRewind` 的结果
+ * @param {{ estimateTokens: (events: any[], seqs: number[]) => number }} deps
+ * @returns {{ removedCount: number, removedMessageCount: number, tokens: number, crossesOpenToolCall: boolean }}
+ */
+export function chatImpact(events, plan, deps) {
+  const shadowedSeqs = plan.shadowedSeqs;
+  return {
+    removedCount: shadowedSeqs.length,
+    removedMessageCount: countVisibleMessages(events, shadowedSeqs),
+    tokens: deps.estimateTokens(events, shadowedSeqs),
+    crossesOpenToolCall: hasOpenToolCalls(events, plan.targetSeq),
+  };
 }
 
 /**

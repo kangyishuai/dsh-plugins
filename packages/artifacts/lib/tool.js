@@ -24,7 +24,7 @@ import {
 
 export const TOOL_NAME = "artifact";
 
-export const TOOL_DESCRIPTION = [
+const TOOL_DESCRIPTION = [
   "Publish or update a local artifact the user can open beside the conversation: a self-contained HTML page,",
   "or a markdown / json / csv / image deliverable.",
   "Use it when the result is easier to look at than to read (report, dashboard, walkthrough, comparison).",
@@ -314,7 +314,7 @@ export function createToolDefinition({ store, baseUrl }) {
           };
         }
         if (action === "list") {
-          /** @type {import("./store.js").ListOptions} */
+          /** @type {import("./artifact-types.js").ListOptions} */
           const options = {};
           if (typeof args?.projectId === "string" && args.projectId.trim() !== "")
             options.projectId = args.projectId.trim();

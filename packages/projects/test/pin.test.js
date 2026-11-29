@@ -102,10 +102,10 @@ describe("收藏 pinned：仓储行为", () => {
 });
 
 describe("收藏 pinned：service 接线契约", () => {
-  it("service 注册了 setProjectPinned 这个 RPC", () => {
+  it("setProjectPinned 的参数名是 projectId / pinned（网关按形参名匹配）", () => {
+    // 「这个 RPC 已声明且有方法体」由 test/remote-declarations.test.js 的快照守着；
+    // 这里只守剩下的那一半：**具名参数**必须叫这两个名字，宿主网关按形参名匹配。
     const source = readFileSync(join(PKG_DIR, "lib/service.js"), "utf8");
-    assert.match(source, /declareRemote\(ProjectsService, "setProjectPinned"\);/u);
-    // RPC 具名参数必须是 projectId / pinned（网关按形参名匹配）
     assert.match(source, /setProjectPinned\(projectId, pinned\)/u);
   });
 

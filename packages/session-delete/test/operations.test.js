@@ -20,6 +20,27 @@ test("plan 汇总体积、活动、子会话与引用清单", async () => {
   await rm(dataRoot, { recursive: true, force: true });
 });
 
+test("plan 是只读预演：跑完不产生回收站/journal/审计（ADR 0002 的 dry-run 不变式）", async () => {
+  const { ops, sessionId, dataRoot, state } = await fixture();
+  const before = {
+    trash: await readdir(join(dataRoot, "session-trash")).catch(() => []),
+    journal: await readdir(join(dataRoot, "session-trash", "journal")).catch(() => []),
+    audit: await readdir(join(dataRoot, "session-trash", "journal")).catch(() => []),
+  };
+  await ops.plan(sessionId);
+  await ops.plan(sessionId); // 跑两次也一样：预演没有副作用
+  assert.deepEqual(await readdir(join(dataRoot, "session-trash")).catch(() => []), before.trash);
+  assert.deepEqual(
+    await readdir(join(dataRoot, "session-trash", "journal")).catch(() => []),
+    before.journal,
+  );
+  // 宿主侧状态也一个都不能动：预演不归档、不停止、不摘引用
+  assert.equal(state.archived, false);
+  assert.equal(state.stopped, 0);
+  assert.equal(state.detached, 0);
+  await rm(dataRoot, { recursive: true, force: true });
+});
+
 test("plan 对不存在的会话报 not-found", async () => {
   const { ops, dataRoot } = await fixture();
   await assert.rejects(ops.plan("session-missing"), /no session named/);
@@ -381,14 +402,16 @@ test("trash 已移动但收尾失败：审计写明已进回收站，并写 part
   /** @type {string} */
   let entryId = "";
   const { ops, sessionId, sessionDir, dataRoot } = await fixture({
-    // 在归档步骤里制造一次确定性失败：把 journal 的原子写临时路径换成目录，
-    // 于是 updateOperation（移动后立刻写 entryId）会 EISDIR。不依赖 chmod/权限。
+    // 在归档步骤里制造一次确定性失败：把 intent 记录文件换成一个目录，
+    // 于是 updateOperation（移动后立刻写 entryId）的原子 rename 会 EISDIR。
+    // 不依赖 chmod/权限，也不依赖临时文件名（原子写的临时名是随机的）。
     gate: async () => {
       const dir = join(dataRoot, "session-trash", "journal");
       const names = await readdir(dir);
       const record = names.find((name) => name.endsWith(".json"));
       assert.ok(record, "journal 里应当已经有一条 intent 记录");
-      await mkdir(join(dir, `${String(record).replace(/\.json$/u, "")}.json.tmp`));
+      await rm(join(dir, String(record)));
+      await mkdir(join(dir, String(record)));
     },
   });
   const plan = await ops.plan(sessionId);

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { serializeByPath } from "../lib/fs-atomic.js";
 import {
   DEFAULT_SETTINGS,
   isConfigured,
@@ -153,4 +154,27 @@ test("loadSettings 遇到坏文件回落到默认值而不是抛错", async () =
   const loaded = await loadSettings({ home });
   assert.equal(loaded.mode, "off");
   assert.equal(loaded.maxTokens, DEFAULT_SETTINGS.maxTokens);
+});
+
+test("读-改-写串行：并发 merge 不丢字段（writeSettings 走的同一段路径）", async () => {
+  const home = await tempDir("advisor-settings-race");
+  // writeSettings 的路径就是「serializeByPath(settingsPath) 里做 load → merge → save」。
+  await Promise.all([
+    serializeByPath(settingsPath(home), async () => {
+      const current = await loadSettings({ home });
+      await saveSettings({ home, settings: mergeSettings(current, { mode: "shadow" }) });
+    }),
+    serializeByPath(settingsPath(home), async () => {
+      const current = await loadSettings({ home });
+      await saveSettings({ home, settings: mergeSettings(current, { privacyScope: "full" }) });
+    }),
+    serializeByPath(settingsPath(home), async () => {
+      const current = await loadSettings({ home });
+      await saveSettings({ home, settings: mergeSettings(current, { redact: false }) });
+    }),
+  ]);
+  const saved = await loadSettings({ home });
+  assert.equal(saved.mode, "shadow", "第一个写者的字段被后写的吞掉了");
+  assert.equal(saved.privacyScope, "full");
+  assert.equal(saved.redact, false);
 });

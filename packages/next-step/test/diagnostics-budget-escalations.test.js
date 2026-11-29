@@ -193,3 +193,24 @@ test("diagnosticsText 只通过 t(key, {count}) 取这条文案（接线口径�
   assert.equal(hit[0].params.count, "2", "参数名必须是 count（文案里是 {count}）");
   assert.equal(Object.keys(hit[0].params).length, 1, "只传 count，别把整个 stats 塞进文案");
 });
+
+test("生成失败的原因随返回值带回，不用实例字段当中转", async () => {
+  const servicePath = join(import.meta.dirname, "..", "lib", "service.js");
+  const service = readFileSync(servicePath, "utf8");
+  // 字段只允许出现在两处：声明注释区 + 诊断快照（stats 的 lastError）。别处一律该用局部变量。
+  assert.doesNotMatch(
+    service,
+    /detail:\s*this\.lastError/u,
+    "返回结构里的 detail 不能指向实例字段（并发会话会串号）",
+  );
+  assert.doesNotMatch(
+    service,
+    /this\.markFailure\(this\.lastError\)/u,
+    "markFailure 要传局部变量，不要读回实例字段",
+  );
+  assert.match(
+    service,
+    /lastError: this\.lastError/u,
+    "诊断快照仍然暴露它（这张面板本来就只显示「最近一次」）",
+  );
+});

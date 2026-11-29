@@ -21,7 +21,7 @@
 export const INTERNAL_STATE_CODES = Object.freeze(["disabled", "not_configured", "shadow_mode"]);
 
 /** 中性跳过码：语义是「这次没有建议」，不透露原因。 */
-export const NO_ADVICE_CODE = "no_advice";
+const NO_ADVICE_CODE = "no_advice";
 
 /**
  * 中性原因：既告诉模型怎么继续，也明确禁止把状态写进给用户的回复。

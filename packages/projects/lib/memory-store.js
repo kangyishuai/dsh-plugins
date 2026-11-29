@@ -15,7 +15,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, relative, resolve } from "node:path";
-
 import {
   appendEntry,
   fragmentIndexLine,
@@ -28,15 +27,7 @@ import {
   removeMemoryBlock,
   uniqueFragmentSlug,
 } from "./memory.js";
-
-/** 碎片目录名（相对项目目录）。 */
-export const FRAGMENT_DIR = "fragments";
-
-/** 索引文件名。 */
-export const MEMORY_INDEX_FILE = "MEMORY.md";
-
-/** 允许的 forget kind（未知值一律拒绝，不静默当成 entry）。 */
-export const FORGET_KINDS = Object.freeze(["fragment", "entry"]);
+import { fragmentDir, memoryIndexPath } from "./memory-layout.js";
 
 /** 稳定块 id 的形状（memory.js 的 stableBlockId 是 8 位十六进制）。 */
 const BLOCK_ID_PATTERN = /^[0-9a-f]{8}$/u;
@@ -46,22 +37,12 @@ const BLOCK_ID_PATTERN = /^[0-9a-f]{8}$/u;
  * @param {unknown} slug
  * @returns {string} 合法返回原值（trim 后），非法返回空串
  */
-export function normalizeFragmentSlug(slug) {
+function normalizeFragmentSlug(slug) {
   const value = String(slug ?? "").trim();
   if (value === "" || value === "." || value === "..") return "";
   if (value.includes("..") || value.includes("/") || value.includes("\\")) return "";
   if (!/^[\p{Letter}\p{Number}._-]+$/u.test(value)) return "";
   return value;
-}
-
-/** @param {string} dataRoot @param {string} projectId */
-export function fragmentDir(dataRoot, projectId) {
-  return join(dataRoot, String(projectId ?? ""), "memory", FRAGMENT_DIR);
-}
-
-/** @param {string} dataRoot @param {string} projectId */
-export function memoryIndexPath(dataRoot, projectId) {
-  return join(dataRoot, String(projectId ?? ""), "memory", MEMORY_INDEX_FILE);
 }
 
 /** 目录里合法的碎片文件名（只认 .md、忽略隐藏文件），按名字排序。 @param {string} dir @returns {string[]} */

@@ -14,18 +14,23 @@
 // - 临时 home 里只放一个临时工作区；跑完删除（SMOKE_KEEP=1 除外）。
 import { execFile, spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
-import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { zstdDecompressSync } from "node:zlib";
+import { sleep } from "./lib/async-utils.mjs";
 import { NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
+import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   isFailedRun,
   reclaimTimedOutTaskSpace,
   reportBrowserFailureHint,
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
+import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
+import { fail } from "./lib/smoke-report.mjs";
+import { seedTestWorkspace } from "./lib/workspace-register.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -35,14 +40,8 @@ const PACKAGE = "@kangyishuai/dsh-advisor";
 const PROFILE = "adv";
 const WORKSPACE_TITLE = "advisor-smoke";
 const WORKSPACE_ID = "11111111-2222-4333-8444-555555555555";
-const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 /** @param {string} message */
-function fail(message) {
-  console.error(`FAIL ${message}`);
-  process.exitCode = 1;
-}
-
 /**
  * @param {string} cmd @param {string[]} args
  * @param {import("node:child_process").SpawnOptions} [opts]
@@ -80,10 +79,8 @@ async function waitForBoot(logPath, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const text = await readIfExists(logPath);
-    const match = text.match(/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([\w-]+)/u);
-    if (match) {
-      return { port: Number(match[1]), token: match[2], activationFailures: 0, text };
-    }
+    const boot = parseBootUrl(text);
+    if (boot) return { port: boot.port, token: boot.token, activationFailures: 0, text };
     if (/error:/u.test(text)) return { port: 0, token: "", activationFailures: 1, text };
     await sleep(500);
   }
@@ -509,65 +506,19 @@ const main = async () => {
     const workspaceDirRaw = join(work, "workspace");
     await mkdir(workspaceDirRaw, { recursive: true });
     const workspaceDir = await realpath(workspaceDirRaw);
-    await mkdir(profile, { recursive: true });
-    await cp(join(realHome, ".dsh", "profiles", "desktop"), profile, { recursive: true });
-    await rm(join(profile, "node_modules"), { recursive: true, force: true });
-    await rm(join(profile, "pnpm-lock.yaml"), { force: true });
+    await prepareSmokeProfile({
+      profileDir: profile,
+      realProfileDir: join(realHome, ".dsh", "profiles", "desktop"),
+      profileName: PROFILE,
+    });
 
-    const profilePath = join(profile, "package.json");
-    const profileJson = JSON.parse(await readFile(profilePath, "utf8"));
-    profileJson.name = `dsh-profile-${PROFILE}-smoke`;
-    profileJson.dependencies = {};
-    if (Array.isArray(profileJson.dsh?.profile?.bundles)) {
-      profileJson.dsh.profile.bundles = profileJson.dsh.profile.bundles.filter(
-        (/** @type {unknown} */ entry) =>
-          typeof entry === "string" && entry.startsWith("@deepseek-ai/"),
-      );
-    }
-    await writeFile(profilePath, `${JSON.stringify(profileJson, null, 2)}\n`);
-
-    // 只放一个工作区，指向临时目录
-    await mkdir(join(home, "storages"), { recursive: true });
-    /** @type {any} */
-    let unit = { name: "workspace", version: 2 };
-    try {
-      const real = JSON.parse(
-        await readFile(join(realHome, ".dsh", "storages", "workspace.json"), "utf8"),
-      );
-      if (real?.unit) unit = real.unit;
-    } catch {
-      /* 用默认 unit */
-    }
-    const now = new Date().toISOString();
-    await writeFile(
-      join(home, "storages", "workspace.json"),
-      `${JSON.stringify(
-        {
-          unit,
-          global: {
-            initialized: true,
-            defaultWorkspaceId: WORKSPACE_ID,
-            workspaceIds: [WORKSPACE_ID],
-            archivedSessionIds: [],
-            pinnedSessionIds: [],
-          },
-          tables: {
-            workspaces: {
-              [WORKSPACE_ID]: {
-                path: workspaceDir,
-                title: WORKSPACE_TITLE,
-                sessionIds: [],
-                createdAt: now,
-                updatedAt: now,
-              },
-            },
-          },
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
+    await seedTestWorkspace({
+      home,
+      workspaceId: WORKSPACE_ID,
+      workspacePath: workspaceDir,
+      workspaceTitle: WORKSPACE_TITLE,
+      realHome,
+    });
 
     await run("pnpm", ["pack", "--pack-destination", work], { cwd: PKG_DIR });
     const tgz = (await readdir(work)).find((name) => name.endsWith(".tgz"));

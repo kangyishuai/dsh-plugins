@@ -75,11 +75,11 @@ import { mkdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
+import { sleep } from "./lib/async-utils.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-next-step-desktop-shots");
 const PLUGIN = "@kangyishuai/dsh-next-step";
 const PLUGIN_STYLE = `style[data-plugin="${PLUGIN}"]`;
-const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * @param {number} port

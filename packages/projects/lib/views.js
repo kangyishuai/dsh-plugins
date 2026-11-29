@@ -7,9 +7,9 @@
 /** 每个项目最多保存多少个视图（再多不如直接用搜索）。 */
 export const MAX_VIEWS = 8;
 /** 视图名上限（面板 chip 一行放得下）。 */
-export const MAX_VIEW_NAME = 24;
+const MAX_VIEW_NAME = 24;
 /** 关键词上限（与面板搜索框一致）。 */
-export const MAX_VIEW_QUERY = 60;
+const MAX_VIEW_QUERY = 60;
 
 /**
  * 允许的状态过滤值：空串（全部）+ 六态。

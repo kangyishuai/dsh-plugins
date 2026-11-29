@@ -27,7 +27,7 @@ import {
   sha256,
   stableVersions,
   validateIndex,
-} from "../build-index.mjs";
+} from "../lib/index-build.mjs";
 
 /** @type {string[]} */
 const roots = [];

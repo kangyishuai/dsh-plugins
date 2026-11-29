@@ -8,15 +8,14 @@
 import { mkdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
-import { dayKey, dayOfEntry } from "./day.js";
+import { dayOfEntry, localDateKey } from "./day.js";
 import { appendJsonLine } from "./fs-atomic.js";
+import { pluginDataDir } from "./paths.js";
 
-/** 账本目录名（位于数据根下）。 */
-export const LEDGER_DIR = "advisor";
 /** 账本文件名。 */
 export const LEDGER_FILE = "usage.jsonl";
 /** 建议账本（跨会话汇总用，一行一条建议）。 */
-export const ADVICE_FILE = "advice.jsonl";
+const ADVICE_FILE = "advice.jsonl";
 /** 滚动阈值：超过这个字节数就把旧文件改名（保留一份历史，不做无界增长）。 */
 export const LEDGER_MAX_BYTES = 2 * 1024 * 1024;
 
@@ -56,7 +55,7 @@ export const LEDGER_MAX_BYTES = 2 * 1024 * 1024;
  * @returns {LedgerEntry}
  */
 function withDay(entry) {
-  const day = dayOfEntry(entry) || dayKey();
+  const day = dayOfEntry(entry) || localDateKey();
   return day === entry.day ? entry : { ...entry, day };
 }
 
@@ -80,7 +79,7 @@ function withDay(entry) {
 export function createLedger(options) {
   /** 可注入时钟（毫秒）。生产走真实时间；单测用它把 hourStamps 的窗口钉住。 */
   const clock = typeof options.clock === "function" ? options.clock : () => Date.now();
-  const dir = join(options.home, LEDGER_DIR);
+  const dir = pluginDataDir(options.home);
   const path = join(dir, LEDGER_FILE);
   /** @type {Map<string, SessionCounters>} */
   const countersBySession = new Map();
@@ -103,7 +102,7 @@ export function createLedger(options) {
    * @returns {SessionCounters}
    */
   const counters = (sessionId, now = clock()) => {
-    const today = dayKey(new Date(now));
+    const today = localDateKey(new Date(now));
     let current = countersBySession.get(sessionId);
     if (current === undefined) {
       current = {
@@ -139,7 +138,7 @@ export function createLedger(options) {
       const text = await readFile(path, "utf8");
       const tail = start > 0 ? text.slice(text.lastIndexOf("\n", start) + 1) : text;
       const restoredAt = clock();
-      const today = dayKey(new Date(restoredAt));
+      const today = localDateKey(new Date(restoredAt));
       const hourAgo = restoredAt - 60 * 60 * 1000;
       for (const line of tail.split("\n")) {
         if (line.trim() === "") continue;

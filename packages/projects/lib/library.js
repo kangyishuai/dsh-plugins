@@ -12,9 +12,6 @@ export const MAX_ARTIFACT_REFS = 200;
 /** artifacts 面板需要的契约版本（docs/plugin-conventions §8.3）。 */
 export const ARTIFACTS_CONTRACT = "artifacts/2";
 
-/** 产物类型词表（与 artifacts 0.2 一致；未知类型原样保留但 UI 走兜底样式）。 */
-export const ARTIFACT_KINDS = Object.freeze(["html", "markdown", "json", "csv", "image"]);
-
 /** @param {unknown} value @param {number} max @returns {string} */
 function shortText(value, max) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";

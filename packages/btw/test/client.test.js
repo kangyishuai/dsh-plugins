@@ -13,7 +13,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { waitUntilForTest } from "../../../scripts/lib/client-test-runtime.mjs";
 
+/**
+ * 轮询等待条件成立（定时器在 CI 满载时会晚到，固定 sleep 会偶发失败）。
+ * @param {() => boolean} predicate
+ * @param {number} [timeoutMs]
+ */
 const here = fileURLToPath(new URL(".", import.meta.url));
 const clientPath = join(here, "..", "lib", "client.js");
 
@@ -360,7 +366,8 @@ test("client 回退抽屉：openTab 抛错立刻落抽屉，700ms 后没面板�
   hooks2.revealPanel();
   assert.equal(hooks2.store.get().open, false, "openTab 成功时先等 tab 渲染，不立刻开抽屉");
   // vm 沙箱的 document.querySelector 恒为 null，等价于「700ms 后仍然没有面板」。
-  await new Promise((/** @type {any} */ done) => setTimeout(done, 900));
+  // 700ms 的降级定时器要等它真的触发；轮询到上限（CI 满载时定时器会晚到）。
+  await waitUntilForTest(() => hooks2.store.get().open === true, { timeoutMs: 3000 });
   const afterTimeout = hooks2.store.get();
   assert.equal(afterTimeout.open, true, "700ms 后仍没有 [data-btw-panel] 就落抽屉");
   assert.equal(pure.shouldRenderDrawer(afterTimeout, true), true, "超时降级同样要真的渲染");

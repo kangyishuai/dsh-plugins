@@ -389,9 +389,9 @@ window.__ModuleLoader__.load({
      */
     function formatBytes(value) {
       var bytes = Number(value) || 0;
-      if (bytes < 1024) return bytes + " B";
-      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
-      return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
     }
 
     // 业务拒绝里的 blocker 令牌 → 文案 key（与 actions 产出的字符串一一对应）。
@@ -435,7 +435,7 @@ window.__ModuleLoader__.load({
     function vocab(t, group, value) {
       var raw = value === undefined || value === null ? "" : String(value);
       var known = /** @type {Record<string, string[]>} */ (VOCAB)[group] || [];
-      if (raw !== "" && known.indexOf(raw) >= 0) return text(t, group + "." + raw);
+      if (raw !== "" && known.indexOf(raw) >= 0) return text(t, `${group}.${raw}`);
       return raw;
     }
 
@@ -514,21 +514,21 @@ window.__ModuleLoader__.load({
      * @param {any} t
      * @returns {string}
      */
+    // blocker 结构化过线（`details.blockers`，见 host 的 fail()）；宿主消息里的中文句子是给 agent
+    // 工具看的，不按标点解析回来（文案一改解析就静默失效，界面回退成内部令牌）。
     function humanizeError(err, t) {
-      var message = err?.message ? String(err.message) : String(err);
-      message = message.replace(/^\[[a-zA-Z]+\]\s*/, "");
+      var raw = err?.message ? String(err.message) : String(err);
+      var message = raw.replace(/^\[[a-zA-Z]+\]\s*/, "");
+      var list = err?.details && Array.isArray(err.details.blockers) ? err.details.blockers : null;
+      if (!list || list.length === 0) return message;
       var colon = message.lastIndexOf("：");
-      if (colon < 0) return message;
-      var head = message.slice(0, colon);
-      var parts = message
-        .slice(colon + 1)
-        .split("、")
-        .map((/** @type {string} */ token) => {
-          var bits = token.split(":");
-          var key = /** @type {Record<string, string>} */ (BLOCKER_KEYS)[bits[0]];
-          if (!key) return token;
-          return bits[1] ? `${text(t, key)}（${bits[1]}）` : text(t, key);
-        });
+      var head = colon >= 0 ? message.slice(0, colon) : message;
+      var parts = list.map((/** @type {any} */ item) => {
+        var bits = String(item).split(":");
+        var key = /** @type {Record<string, string>} */ (BLOCKER_KEYS)[bits[0]];
+        if (!key) return String(item);
+        return bits[1] ? `${text(t, key)}（${bits[1]}）` : text(t, key);
+      });
       return `${head}：${parts.join("；")}`;
     }
 
@@ -901,8 +901,8 @@ window.__ModuleLoader__.load({
     /**
      * 等待登录横幅：轮询 host 的 accessState。
      * 只在"正在等"时出现，不阻塞任何操作——这是提醒，不是模态框。
+     * @param {{ api: any, t: any }} props
      */
-    /** @param {{ api: any, t: any }} props */
     function LoginWaitOverlay(props) {
       var ctx = props.api.ctx;
       var t = props.t;
@@ -1080,7 +1080,7 @@ window.__ModuleLoader__.load({
             setError("");
           })
           .catch((/** @type {any} */ err) => {
-            setError(err?.message ? err.message : String(err));
+            setError(humanizeError(err, t));
           })
           .finally(() => {
             setLoading(false);
@@ -1097,7 +1097,7 @@ window.__ModuleLoader__.load({
               setError("");
             })
             .catch((/** @type {any} */ err) => {
-              setError(err?.message ? err.message : String(err));
+              setError(humanizeError(err, t));
             })
             .finally(() => {
               setLoading(false);
@@ -1120,7 +1120,7 @@ window.__ModuleLoader__.load({
             setError("");
           })
           .catch((/** @type {any} */ err) => {
-            setError(err?.message ? err.message : String(err));
+            setError(humanizeError(err, t));
           })
           .finally(() => {
             setLoading(false);
@@ -2025,7 +2025,7 @@ window.__ModuleLoader__.load({
             setError("");
           })
           .catch((/** @type {any} */ err) => {
-            setError(err?.message ? err.message : String(err));
+            setError(humanizeError(err, t));
           });
       }, [ctx]);
 

@@ -12,11 +12,25 @@ import { createDeadline, raceWithDeadline } from "../lib/deadline.js";
 /** @param {number} ms */
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * 轮询等条件成立（定时器在 CI 满载时会晚到，固定 sleep 会偶发失败）。
+ * @param {() => boolean} predicate
+ * @param {number} [timeoutMs]
+ */
+async function waitFor(predicate, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return true;
+    await sleep(5);
+  }
+  return predicate();
+}
+
 describe("createDeadline", () => {
   it("到点后触发 signal，并把 timedOut 标成 true", async () => {
     const deadline = createDeadline({ timeoutMs: 10 });
     assert.equal(deadline.signal.aborted, false);
-    await sleep(30);
+    await waitFor(() => deadline.signal.aborted); // 10ms 定时器在满载时会晚到
     assert.equal(deadline.signal.aborted, true);
     assert.equal(deadline.timedOut(), true);
     assert.equal(deadline.cancelled(), false);
@@ -45,7 +59,7 @@ describe("createDeadline", () => {
   it("dispose 之后定时器不再触发", async () => {
     const deadline = createDeadline({ timeoutMs: 10 });
     deadline.dispose();
-    await sleep(30);
+    await sleep(60);
     assert.equal(deadline.signal.aborted, false);
     assert.equal(deadline.timedOut(), false);
   });
@@ -65,11 +79,12 @@ describe("raceWithDeadline", () => {
     const deadline = createDeadline({ timeoutMs: 10 });
     const started = Date.now();
     const outcome = await raceWithDeadline(
-      sleep(200).then(() => "late"),
+      sleep(400).then(() => "late"),
       deadline,
     );
     assert.deepEqual(outcome, { kind: "timeout" });
-    assert.ok(Date.now() - started < 150, "必须提前返回，而不是等流自己收尾");
+    // 余量 400ms → 300ms：仍能证明「没等工作收尾」，又不会因为在满载机器上晚到几毫秒就假红。
+    assert.ok(Date.now() - started < 300, "必须提前返回，而不是等流自己收尾");
     deadline.dispose();
   });
 

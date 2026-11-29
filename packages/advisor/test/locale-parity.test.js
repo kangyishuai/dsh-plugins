@@ -75,16 +75,6 @@ async function dictKeys(marker) {
   return keysOf(block);
 }
 
-/** `LOCALE_EXTRA` 里某一语言的子字典。 @param {"zh"|"en"} lang */
-async function extraKeys(lang) {
-  const source = await readFile(CLIENT, "utf8");
-  const extra = sliceBlock(source, "const LOCALE_EXTRA = {");
-  assert.ok(extra !== null, "client.js 找不到 LOCALE_EXTRA");
-  const sub = sliceBlock(extra, `${lang}: {`);
-  assert.ok(sub !== null, `LOCALE_EXTRA 缺少 ${lang}`);
-  return keysOf(sub);
-}
-
 /** @param {Set<string>} superset @param {Set<string>} subset @param {string} label */
 function assertCovers(superset, subset, label) {
   const missing = [...subset].filter((key) => !superset.has(key));
@@ -92,17 +82,11 @@ function assertCovers(superset, subset, label) {
 }
 
 test("client 内嵌字典覆盖 locale/zh.json 的全部 key（否则界面显示原始 key）", async () => {
-  const embedded = await dictKeys("let zh = {");
-  const extra = await extraKeys("zh");
-  const union = new Set([...embedded, ...extra]);
-  assertCovers(union, await localeKeys("zh"), "client.js 的 zh 字典");
+  assertCovers(await dictKeys("let zh = {"), await localeKeys("zh"), "client.js 的 zh 字典");
 });
 
 test("client 内嵌字典覆盖 locale/en.json 的全部 key", async () => {
-  const embedded = await dictKeys("let en = {");
-  const extra = await extraKeys("en");
-  const union = new Set([...embedded, ...extra]);
-  assertCovers(union, await localeKeys("en"), "client.js 的 en 字典");
+  assertCovers(await dictKeys("let en = {"), await localeKeys("en"), "client.js 的 en 字典");
 });
 
 test("两个 locale 文件的 key 集完全一致", async () => {
@@ -111,19 +95,24 @@ test("两个 locale 文件的 key 集完全一致", async () => {
   assert.deepEqual(zh, en);
 });
 
-test("内嵌字典与 LOCALE_EXTRA 的键集不相交（AUD-ADV-14：重复定义会静默覆盖）", async () => {
-  const embeddedZh = await dictKeys("let zh = {");
-  const embeddedEn = await dictKeys("let en = {");
-  const extraZh = await extraKeys("zh");
-  const extraEn = await extraKeys("en");
-  assert.deepEqual(
-    [...embeddedZh].filter((key) => extraZh.has(key)),
-    [],
-    "zh 里这些 key 同时定义在内嵌字典与 LOCALE_EXTRA",
-  );
-  assert.deepEqual(
-    [...embeddedEn].filter((key) => extraEn.has(key)),
-    [],
-    "en 里这些 key 同时定义在内嵌字典与 LOCALE_EXTRA",
-  );
+test("内嵌字典里不许重复定义同一个 key（对象字面量重复键会被静默折叠）", async () => {
+  // 历史教训（AUD-ADV-14）：以前文案分两处（内嵌字典 + LOCALE_EXTRA），靠 Object.assign 合并，
+  // 同名键「后合并的会赢」，于是出现过「写的是更多设置、渲染成更多」的怪象。
+  // 现在只有一份字典，风险变成「同一个键在字面量里写了两次」——按源码出现次数数一遍。
+  const source = await readFile(CLIENT, "utf8");
+  for (const marker of ["let zh = {", "let en = {"]) {
+    const block = sliceBlock(source, marker);
+    assert.ok(block !== null, `client.js 找不到 ${marker}`);
+    /** @type {Map<string, number>} */
+    const seen = new Map();
+    // 行首锚定：英文文案里常有 "Price source: …" 这种冒号，不锚定会把值当成键。
+    for (const match of block.matchAll(
+      /^\s*(?:"([A-Za-z0-9_.]+)"|([A-Za-z][A-Za-z0-9_.]*))\s*:/gmu,
+    )) {
+      const key = match[1] ?? match[2];
+      seen.set(key, (seen.get(key) ?? 0) + 1);
+    }
+    const dup = [...seen.entries()].filter(([, count]) => count > 1).map(([key]) => key);
+    assert.deepEqual(dup, [], `${marker} 里重复定义的 key：${dup.join(", ")}`);
+  }
 });

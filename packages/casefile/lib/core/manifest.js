@@ -24,7 +24,7 @@ export const REQUIRED_REA_TOOLS = /** @type {const} */ ([
 ]);
 
 /** 可选增强：缺了只影响某些目标类型或某些 checker。 */
-export const OPTIONAL_REA_TOOLS = /** @type {const} */ ([
+const OPTIONAL_REA_TOOLS = /** @type {const} */ ([
   "inspect_web_page",
   "observe_web_session",
   "capture_browser_scenario",

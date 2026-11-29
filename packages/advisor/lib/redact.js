@@ -20,7 +20,7 @@ const PEM_MARKER = `${DASHES}BEGIN ${KEY_LABEL}${DASHES}`;
  */
 
 /** @type {RedactRule[]} */
-export const RULES = [
+const RULES = [
   // 常见厂商 token 前缀
   { id: "sk-token", pattern: /\bsk-[A-Za-z0-9_-]{16,}\b/gu, replacement: "sk-***REDACTED***" },
   {

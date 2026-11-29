@@ -10,7 +10,7 @@
 //   所以「每小时/每天」这类档位不会触发下限，「每分钟」不在六档里（本来也不该有）。
 
 /** 六档频率（顺序即 UI 顺序）。`manual` = 不建 schedule，只有 Run now。 */
-export const ROUTINE_FREQUENCIES = Object.freeze([
+const ROUTINE_FREQUENCIES = Object.freeze([
   "manual",
   "hourly",
   "daily",
@@ -18,16 +18,6 @@ export const ROUTINE_FREQUENCIES = Object.freeze([
   "weekly",
   "monthly",
 ]);
-
-/** 频率的中文标签（UI 与审计共用；英文走 locale）。 */
-export const FREQUENCY_LABELS = Object.freeze({
-  manual: "手动",
-  hourly: "每小时",
-  daily: "每天",
-  weekdays: "工作日（周一至周五）",
-  weekly: "每周",
-  monthly: "每月",
-});
 
 /** 一次投递 = 一次模型调用的成本提示（F36 强制在 UI 上写明）。 */
 export const ROUTINE_COST_HINT =
@@ -73,14 +63,14 @@ export function normalizeTime(value) {
 }
 
 /** 默认时间：早上 9 点（Claude Routines 的默认观感）。 */
-export const DEFAULT_ROUTINE_TIME = "09:00:00";
+const DEFAULT_ROUTINE_TIME = "09:00:00";
 
 /**
  * 把时间拆成 cron 需要的分钟/小时。
  * @param {string} time `HH:mm:ss`
  * @returns {{ minute: number, hour: number, second: number }}
  */
-export function timeParts(time) {
+function timeParts(time) {
   const normalized = normalizeTime(time);
   if (normalized === "") return { minute: 0, hour: 0, second: 0 };
   const [hour, minute, second] = normalized.split(":").map((part) => Number(part));

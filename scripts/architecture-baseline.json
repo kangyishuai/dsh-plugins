@@ -1,0 +1,22 @@
+{
+  "$comment": "架构检查基线（scripts/check-architecture.mjs 读）。规则：超过 fileLineCeiling 的文件只能变小；新增条目必须在 PR 里显式说明理由（这行注释和每一条都会出现在 diff 里）。降到上限以内后请删掉对应条目。 legacy.unusedRemotes 是 ARCH012 的死端点基线（只许变短）。",
+  "fileLineCeiling": 2000,
+  "oversize": {
+    "packages/advisor/lib/client.js": 5267,
+    "packages/btw/lib/client.js": 2623,
+    "packages/casefile/lib/client.js": 2191,
+    "packages/next-step/lib/client.js": 2692,
+    "packages/projects/lib/client.js": 18580,
+    "packages/projects/lib/service.js": 4545,
+    "packages/session-delete/lib/client.js": 3443,
+    "packages/session-rewind/lib/client.js": 6394,
+    "packages/session-rewind/test/client.test.js": 3018,
+    "scripts/smoke-projects.mjs": 6466
+  },
+  "legacy": {
+    "dataRootSites": {},
+    "unusedRemotes": {
+      "casefile": ["setAutonomy", "autonomyStatus", "loopStatus"]
+    }
+  }
+}

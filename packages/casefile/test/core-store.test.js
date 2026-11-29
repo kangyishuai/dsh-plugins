@@ -3,10 +3,11 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-
-import { CaseStore, CaseStoreError } from "../lib/core/store.js";
+import { CaseStoreError } from "../lib/core/errors.js";
+import { CaseStore } from "../lib/core/store.js";
+import { isTempSibling } from "../lib/fs-atomic.js";
 
 /** @type {string[]} */
 const dirs = [];
@@ -113,19 +114,21 @@ test("audit 追加且可读", () => {
   assert.ok(rows.some((row) => row.action === "test/one"));
 });
 
-test("writeJson 写完不留 .tmp 残骸（实现用 pid+随机后缀，跨进程写同一文件不会互相截断）", () => {
-  const store = makeStore();
-  store.createProject({ title: "A" });
-  const file = join(store.rootDir, "projects", "a", "project.json");
-  for (let index = 0; index < 8; index += 1) {
-    const value = JSON.parse(readFileSync(file, "utf8"));
-    value.note = `round-${index}`;
-    store.writeJson(file, value);
+test("writeJson 写完不留临时文件（唯一临时名由 lib/fs-atomic.js 拥有）", async () => {
+  const root = mkdtempSync(join(tmpdir(), "dsh-casefile-store-"));
+  try {
+    const store = new CaseStore({ dataRoot: root });
+    const file = join(root, "projects", "p1", "project.json");
+    store.writeJson(file, { id: "p1" });
+    const names = readdirSync(dirname(file));
+    assert.deepEqual(
+      names.filter((name) => isTempSibling(name)),
+      [],
+    );
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { id: "p1" });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
-  const leftovers = readdirSync(join(store.rootDir, "projects", "a")).filter((name) =>
-    name.includes(".tmp-"),
-  );
-  assert.deepEqual(leftovers, [], "写完后不应留下临时文件");
 });
 
 test("updateJson 串行化「读 → await → 写」：撤掉锁会丢更新（F9）", async () => {

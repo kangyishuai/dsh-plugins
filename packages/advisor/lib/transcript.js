@@ -7,7 +7,7 @@
 import { redact } from "./redact.js";
 
 /** 我们自己的工具名：绝不喂回顾问（自观察排除）。 */
-export const SELF_TOOL_NAMES = Object.freeze(new Set(["advisor"]));
+const SELF_TOOL_NAMES = Object.freeze(new Set(["advisor"]));
 
 /**
  * 每个块的裁剪上限，按隐私档位取值（字符）。
@@ -15,7 +15,7 @@ export const SELF_TOOL_NAMES = Object.freeze(new Set(["advisor"]));
  * - summary：工具参数与结果都摘要（默认）；
  * - full：工具结果放宽 5 倍。
  */
-export const SCOPE_LIMITS = Object.freeze({
+const SCOPE_LIMITS = Object.freeze({
   off: Object.freeze({ toolArgs: 0, toolResult: 0, text: 1200, context: 0 }),
   summary: Object.freeze({ toolArgs: 300, toolResult: 700, text: 2000, context: 300 }),
   full: Object.freeze({ toolArgs: 1200, toolResult: 3500, text: 4000, context: 2000 }),
@@ -52,6 +52,7 @@ export function clip(text, limit) {
  * @param {any} message
  * @returns {string}
  */
+// >>> canonical:start message-text
 export function textOf(message) {
   if (!message || !Array.isArray(message.content)) return "";
   let out = "";
@@ -60,6 +61,7 @@ export function textOf(message) {
   }
   return out.trim();
 }
+// <<< canonical:end message-text
 
 /**
  * 取 assistant 消息里的工具调用（name + 参数 + callId）。
@@ -88,7 +90,7 @@ export function toolCallsOf(message) {
  * @param {any} message
  * @returns {string}
  */
-export function speakerOf(message) {
+function speakerOf(message) {
   const role = message?.role;
   const kind = message?.source?.kind;
   if (role === "tool") return "工具结果";

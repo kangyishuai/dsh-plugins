@@ -2,19 +2,31 @@
 // 插件设置：落在 DSH 数据根下的一个 JSON 文件，host 每次征询前重读（1s 缓存）。
 // 单独成文件的理由与 next-step 相同：冒烟脚本改文件即可验证行为，不需要重启宿主。
 // 数据根必须可注入（config.dataRoot > $DSH_HOME > ~/.dsh），见 docs/plugin-conventions.md §2。
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { writeJsonAtomic } from "./fs-atomic.js";
 import { fromUsd, normalizeCurrency } from "./money.js";
 
 /** 设置文件名（位于数据根下）。 */
 export const SETTINGS_FILE = "advisor.settings.json";
 
+/**
+ * 设置文件的结构版本。**改结构就要 +1 并写迁移**（btw / next-step 的教训：没有版本号时，
+ * 「旧文件里的旧默认值」会被当成用户显式选择，改默认值等于改用户设置）。
+ */
+export const SETTINGS_SCHEMA_VERSION = 1;
+
+/**
+ * 设置文件的结构版本。**改结构就要 +1 并写迁移**（btw / next-step 的教训：没有版本号时，
+ * 「旧文件里的旧默认值」会被当成用户显式选择，改默认值等于改用户设置）。
+ */
+
 /** 三种模式：关闭 / 影子（只记账不回灌）/ 顾问（正常征询）。 */
-export const MODES = Object.freeze(/** @type {const} */ (["off", "shadow", "advisory"]));
+const MODES = Object.freeze(/** @type {const} */ (["off", "shadow", "advisory"]));
 
 /** 「记录发送内容」的取值：首尾预览 / 不记录。 */
-export const TRACE_PROMPT_MODES = Object.freeze(/** @type {const} */ (["preview", "off"]));
+const TRACE_PROMPT_MODES = Object.freeze(/** @type {const} */ (["preview", "off"]));
 
 /**
  * 默认设置：**默认关闭**。一个会花钱、会把会话内容发出去的插件必须显式 opt-in。
@@ -22,6 +34,7 @@ export const TRACE_PROMPT_MODES = Object.freeze(/** @type {const} */ (["preview"
  * - privacyScope 默认 summary：只发摘要，不发文件全文。
  */
 export const DEFAULT_SETTINGS = Object.freeze({
+  schemaVersion: SETTINGS_SCHEMA_VERSION,
   mode: "off",
   provider: "",
   model: "",
@@ -57,7 +70,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
 });
 
 /** 整数类数值字段的夹紧区间。`0` 在预算类字段里表示「不限」。 */
-const INT_LIMITS = Object.freeze({
+export const INT_LIMITS = Object.freeze({
   maxTokens: [256, 32000],
   maxCallsPerTurn: [0, 8],
   maxCallsPerSession: [0, 1000],
@@ -73,7 +86,7 @@ const INT_LIMITS = Object.freeze({
  * 金额类字段：区间 + 小数位。预算按分（2 位），单价按万分之一（4 位）。
  * 金额不能走整数夹紧——0.5 会被取整成 1，0.15 会变成 0。
  */
-const MONEY_LIMITS = Object.freeze({
+export const MONEY_LIMITS = Object.freeze({
   maxCostPerDay: { min: 0, max: 10000, digits: 2 },
   workspaceMaxCostPerDay: { min: 0, max: 10000, digits: 2 },
   priceInputPerMTok: { min: 0, max: 1000, digits: 4 },
@@ -83,7 +96,7 @@ const MONEY_LIMITS = Object.freeze({
 });
 
 /** 汇率区间：1 USD = 0.1–100 CNY，保留 4 位小数。 */
-const RATE_LIMIT = Object.freeze({ min: 0.1, max: 100, digits: 4 });
+export const RATE_LIMIT = Object.freeze({ min: 0.1, max: 100, digits: 4 });
 
 /** 字符串字段的最大长度，防止有人在设置里塞进一整段提示词。 */
 const MAX_STRING = 300;
@@ -167,7 +180,7 @@ export function normalizeTiers(raw) {
  * @param {number} [max]
  * @returns {string[]}
  */
-export function normalizeStringList(raw, max = 50) {
+function normalizeStringList(raw, max = 50) {
   if (!Array.isArray(raw)) return [];
   /** @type {string[]} */
   const out = [];
@@ -190,6 +203,8 @@ export function normalizeSettings(raw) {
   const input = raw !== null && typeof raw === "object" ? /** @type {any} */ (raw) : {};
   /** @type {any} */
   const out = { ...DEFAULT_SETTINGS };
+  // 版本号恒为当前值：读到旧文件时补齐，未来迁移在此处按 input.schemaVersion 分派。
+  out.schemaVersion = SETTINGS_SCHEMA_VERSION;
 
   out.currency = normalizeCurrency(input.currency);
   const rawRate = Number(input.usdToCny);
@@ -304,17 +319,13 @@ export async function loadSettings(options) {
 }
 
 /**
- * 原子写设置文件（先写临时文件再 rename），避免半截文件让后续读取回落默认值。
+ * 原子写设置文件（原语见 ./fs-atomic.js），避免半截文件让后续读取回落默认值。
  * @param {{ home: string, settings: typeof DEFAULT_SETTINGS }} options
  * @returns {Promise<typeof DEFAULT_SETTINGS>}
  */
 export async function saveSettings(options) {
   const next = normalizeSettings(options.settings);
-  const path = settingsPath(options.home);
-  const temp = `${path}.tmp`;
-  await mkdir(options.home, { recursive: true });
-  await writeFile(temp, `${JSON.stringify(next, null, 2)}\n`, "utf8");
-  await rename(temp, path);
+  await writeJsonAtomic(settingsPath(options.home), next);
   return next;
 }
 

@@ -7,14 +7,14 @@ import { createDeadline, raceWithDeadline } from "./deadline.js";
 import { advisorSystemPrompt, buildAdvisorInput, mintNonce } from "./prompt.js";
 
 /** 额外调用统一打这个 purpose：也是递归防护的判据（监听器按它跳过自己）。 */
-export const PURPOSE = "advisor";
+const PURPOSE = "advisor";
 
 /**
  * 把 SDK 抛出的错误归类成稳定的 code（供工具结果与 UI 文案使用）。
  * @param {unknown} error
  * @returns {string}
  */
-export function classifyError(error) {
+function classifyError(error) {
   const anyError = /** @type {any} */ (error);
   const code = typeof anyError?.code === "string" ? anyError.code : "";
   const name = typeof anyError?.name === "string" ? anyError.name : "";

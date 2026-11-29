@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { sha256Text } from "./digest.js";
 
 /** 规格包版本。 */
-export const SPEC_VERSION = 1;
+const SPEC_VERSION = 1;
 
 /**
  * 常见 token 形态（宁可多遮，不可漏）。

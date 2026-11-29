@@ -84,7 +84,7 @@ test("新鲜 PASS 且 digest 一致 → 关闭成功并留痕", async () => {
   assert.match(String(closed.closedAt), /^\d{4}-/u);
   assert.deepEqual(closed.checkIds.length, 1);
   const audit = await actions.detail("p").then(() => actions.listChecks("p", obligation.id));
-  assert.equal(audit.filter((item) => item.verdict === "pass").length, 1);
+  assert.equal(audit.filter((/** @type {any} */ item) => item.verdict === "pass").length, 1);
 });
 
 test("实现 digest 不一致 → implementation-mismatch", async () => {

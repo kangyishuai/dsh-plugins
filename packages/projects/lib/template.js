@@ -2,6 +2,8 @@
 // 一键建项目模板（规格 §7.7.6）：决定"要写哪些文件、写什么"，写盘由 service 做。
 // 纯函数便于单测；重点是不覆盖用户已有内容。
 
+import { INSTRUCTIONS_FILE } from "./memory-layout.js";
+
 /** instructions.md 的骨架（用户之后自己改）。 */
 export const INSTRUCTIONS_SKELETON = `# 项目常设规则
 
@@ -32,7 +34,7 @@ export function planTemplate(input) {
   if (dir !== "" && exists.dirExists !== true) mkdirs.push(dir);
 
   const instructions =
-    dir === "" ? "instructions.md" : `${dir.replace(/\/+$/u, "")}/instructions.md`;
+    dir === "" ? INSTRUCTIONS_FILE : `${dir.replace(/\/+$/u, "")}/${INSTRUCTIONS_FILE}`;
   if (exists.instructionsMd === true) {
     skipped.push({ path: instructions, reason: "exists" });
   } else {
@@ -60,7 +62,7 @@ export const MANAGED_BEGIN =
 export const MANAGED_END = "<!-- dsh-projects:end -->";
 
 /** 模板默认值：分支前缀 / 巡检节奏（预算默认值来自 budget.js 的 DEFAULT_BUDGET）。 */
-export const TEMPLATE_DEFAULTS = Object.freeze({
+const TEMPLATE_DEFAULTS = Object.freeze({
   branchPrefix: "feat/",
   inspectCadence: "daily",
 });

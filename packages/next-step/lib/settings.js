@@ -1,9 +1,10 @@
 // @ts-check
 // 插件设置：落在 DSH 数据根下一个 JSON 文件，host 每次生成前重读（1s 缓存）。
 // 单独成文件是为了让「关闭 = 不再发起请求」可被冒烟脚本直接验证：改文件即可，不需要重启宿主。
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { serializeByPath, writeJsonAtomic } from "./fs-atomic.js";
 import { isCardTier } from "./scheme.js";
 
 /** 设置文件名（位于数据根下，与 dsh-input-prediction 的落盘方式一致）。 */
@@ -199,17 +200,17 @@ export async function loadSettings({ home, logger }) {
  * @returns {Promise<typeof DEFAULT_SETTINGS>}
  */
 export async function saveSettings({ home, patch, logger }) {
-  const current = await loadSettings({ home, logger });
-  const merged = normalizeSettings({ ...current, .../** @type {any} */ (patch ?? {}) });
   const file = settingsPath(home);
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    await mkdir(home, { recursive: true });
-    await writeFile(tmp, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
-    await rename(tmp, file);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    logger?.warn?.(`next-step: cannot write ${file}: ${message}`);
-  }
-  return merged;
+  // 读-改-写整段串行：设置页与命令同时保存时，后写的不能把先写的字段吞掉。
+  return serializeByPath(file, async () => {
+    const current = await loadSettings({ home, logger });
+    const merged = normalizeSettings({ ...current, .../** @type {any} */ (patch ?? {}) });
+    try {
+      await writeJsonAtomic(file, merged);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logger?.warn?.(`next-step: cannot write ${file}: ${message}`);
+    }
+    return merged;
+  });
 }

@@ -15,13 +15,16 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, zstdDecompressSync } from "node:zlib";
-import { NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
+import { sleep } from "./lib/async-utils.mjs";
+import { NOTICE_DISMISS_SOURCE, PURGE_LOOPBACK_COOKIES_SOURCE } from "./lib/browser-helpers.mjs";
+import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   isFailedRun,
   reclaimTimedOutTaskSpace,
   reportBrowserFailureHint,
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
+import { fail } from "./lib/smoke-report.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -30,11 +33,6 @@ const PKG_DIR = join(REPO, "packages", "session-rewind");
 const PACKAGE = "@kangyishuai/dsh-session-rewind";
 
 /** @param {string} message */
-function fail(message) {
-  console.error(`FAIL ${message}`);
-  process.exitCode = 1;
-}
-
 /** @param {string} cmd @param {string[]} args @param {import("node:child_process").SpawnOptions} [opts] */
 async function run(cmd, args, opts = {}) {
   const { stdout, stderr } = await exec(cmd, args, { maxBuffer: 8 * 1024 * 1024, ...opts });
@@ -52,7 +50,6 @@ async function hasCommand(cmd) {
 }
 
 /** @param {number} ms */
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** @param {string} file @returns {Promise<string>} */
 async function readIfExists(file) {
@@ -72,10 +69,10 @@ async function waitForBoot(logPath, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const text = await readIfExists(logPath);
-    const match = text.match(/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([A-Za-z0-9_-]+)/u);
-    if (match) {
+    const boot = parseBootUrl(text);
+    if (boot) {
       const activationFailures = (text.match(/did not activate/gu) ?? []).length;
-      return { port: Number(match[1]), token: match[2], activationFailures, text };
+      return { port: boot.port, token: boot.token, activationFailures, text };
     }
     if (/error:/u.test(text)) break;
     await sleep(500);
@@ -131,28 +128,7 @@ const shot = (name) => page.screenshot({ path: SHOTS + "/" + name + ".png" });
 // ego 的浏览器 profile 会跨任务累积每个**临时宿主**的 dsh-auth cookie；请求头超限会返回 HTTP 431。
 // 但绝不能清空整个浏览器：那是用户真实的浏览器 profile（.github.com / .claude.ai 等都在里面）。
 // 只删 host 是 loopback 的 cookie（127.0.0.1 / localhost），也就是本脚本自己攒下来的那些。
-const purgeLoopbackCookies = async () => {
-  try {
-    await page.cdp("Network.enable");
-    const all = await page.cdp("Network.getAllCookies");
-    const cookies = Array.isArray(all) ? all : all?.cookies ?? [];
-    const loopback = cookies.filter((c) => {
-      const domain = String(c.domain || "").replace(/^./u, "");
-      return domain === "127.0.0.1" || domain === "localhost" || domain === "[::1]";
-    });
-    for (const cookie of loopback) {
-      await page.cdp("Network.deleteCookies", {
-        name: cookie.name,
-        domain: cookie.domain,
-        path: cookie.path || "/",
-      }).catch(() => {});
-    }
-    return { removed: loopback.length, total: cookies.length };
-  } catch (_error) {
-    return { removed: 0, total: 0 };
-  }
-};
-const cookieScope = await purgeLoopbackCookies();
+${PURGE_LOOPBACK_COOKIES_SOURCE}const cookieScope = await purgeLoopbackCookies();
 console.log("SMOKE_COOKIES " + JSON.stringify(cookieScope));
 const LABELS = {
   rewind: ["回退到此处", "Rewind to here"],

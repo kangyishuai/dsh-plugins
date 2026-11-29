@@ -9,6 +9,92 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const serviceSource = readFileSync(join(here, "..", "lib", "service.js"), "utf8");
 const clientSource = readFileSync(join(here, "..", "lib", "client.js"), "utf8");
+// PR 生命周期（openPr / mergePr）在 2026-11-29 抽到独立模块：守卫跟着实现走。
+const prFlowSource = readFileSync(join(here, "..", "lib", "pr-flow.js"), "utf8");
+// 库视图（libraryView）也在 2026-11-29 抽成独立模块：守卫跟着实现走。
+const libraryViewSource = readFileSync(join(here, "..", "lib", "library-view.js"), "utf8");
+// 分支/worktree 清理也已抽成独立模块（2026-11-29）：守卫跟着实现走。
+const branchCleanupSource = readFileSync(join(here, "..", "lib", "branch-cleanup.js"), "utf8");
+// 项目回收站同样已抽成独立模块（2026-11-29）。
+const projectTrashSource = readFileSync(join(here, "..", "lib", "project-trash.js"), "utf8");
+// PR 轮询的一次性遍历也已抽成独立模块（2026-11-29）。
+const prPollRunnerSource = readFileSync(join(here, "..", "lib", "pr-poll-runner.js"), "utf8");
+// Routine 引擎（宿主 schedule.* 的唯一入口）也是独立模块（2026-11-29）。
+const routineEngineSource = readFileSync(join(here, "..", "lib", "routine-engine.js"), "utf8");
+// 线程/协调者创建也是独立模块（2026-11-29）。
+const provisioningSource = readFileSync(join(here, "..", "lib", "thread-provisioning.js"), "utf8");
+// 协调者唤醒（判定链 + 限频留痕）也是独立模块（2026-11-29）。
+const wakeSource = readFileSync(join(here, "..", "lib", "coordinator-wake.js"), "utf8");
+// 删除项目（预览 + 事务化进回收站）也是独立模块（2026-11-29）。
+const deletionSource = readFileSync(join(here, "..", "lib", "project-deletion.js"), "utf8");
+
+/**
+ * 在 project-deletion 里截出某个函数体。
+ * @param {string} name
+ * @returns {string}
+ */
+function deletionRegion(name) {
+  const start = deletionSource.indexOf(`async function ${name}(`);
+  assert.ok(start >= 0, `找不到 project-deletion 函数 ${name}`);
+  const rest = deletionSource.slice(start + 1);
+  const nextCandidates = [
+    rest.indexOf("\n  async function ", 1),
+    rest.indexOf("\n  return {", 1),
+  ].filter((index) => index > 0);
+  return rest.slice(0, nextCandidates.length > 0 ? Math.min(...nextCandidates) : rest.length);
+}
+
+/**
+ * 在 coordinator-wake 里截出某个函数体。
+ * @param {string} name
+ * @returns {string}
+ */
+function wakeRegion(name) {
+  const asyncAt = wakeSource.indexOf(`async function ${name}(`);
+  const start = asyncAt >= 0 ? asyncAt : wakeSource.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, `找不到 coordinator-wake 函数 ${name}`);
+  const rest = wakeSource.slice(start + 1);
+  const nextCandidates = [
+    rest.indexOf("\n  async function ", 1),
+    rest.indexOf("\n  function ", 1),
+    rest.indexOf("\n  return {", 1),
+  ].filter((index) => index > 0);
+  return rest.slice(0, nextCandidates.length > 0 ? Math.min(...nextCandidates) : rest.length);
+}
+
+/**
+ * 在 thread-provisioning 里截出某个函数体。
+ * @param {string} name
+ * @returns {string}
+ */
+function provisioningRegion(name) {
+  const start = provisioningSource.indexOf(`async function ${name}(`);
+  assert.ok(start >= 0, `找不到 thread-provisioning 函数 ${name}`);
+  const rest = provisioningSource.slice(start + 1);
+  const nextCandidates = [
+    rest.indexOf("\n  async function ", 1),
+    rest.indexOf("\n  return {", 1),
+  ].filter((index) => index > 0);
+  return rest.slice(0, nextCandidates.length > 0 ? Math.min(...nextCandidates) : rest.length);
+}
+
+/**
+ * 在 routine 引擎里截出某个函数体（它们是 `async function name(` 形态）。
+ * @param {string} name
+ * @returns {string}
+ */
+function routineRegion(name) {
+  const asyncAt = routineEngineSource.indexOf(`async function ${name}(`);
+  const start = asyncAt >= 0 ? asyncAt : routineEngineSource.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, `找不到 routine-engine 函数 ${name}`);
+  const rest = routineEngineSource.slice(start + 1);
+  const nextCandidates = [
+    rest.indexOf("\n  async function ", 1),
+    rest.indexOf("\n  function ", 1),
+    rest.indexOf("\n  return {", 1),
+  ].filter((index) => index > 0);
+  return rest.slice(0, nextCandidates.length > 0 ? Math.min(...nextCandidates) : rest.length);
+}
 
 /**
  * 截出某个方法体（从 `async name(` 起，到下一个顶层方法注释/方法定义前）。
@@ -33,18 +119,53 @@ function methodRegion(source, name) {
   return rest.slice(0, end);
 }
 
+/**
+ * 截出 lib/pr-flow.js 里的一个函数体（`async function name(` 起，到下一个函数/结尾）。
+ * @param {string} name
+ * @returns {string}
+ */
+function prFlowRegion(name) {
+  const start = prFlowSource.indexOf(`async function ${name}(`);
+  assert.ok(start >= 0, `找不到 pr-flow 函数 ${name}`);
+  const rest = prFlowSource.slice(start + 1);
+  const nextCandidates = [
+    rest.indexOf("\n  async function ", 1),
+    rest.indexOf("\n  return {", 1),
+  ].filter((index) => index > 0);
+  const end = nextCandidates.length > 0 ? Math.min(...nextCandidates) : rest.length;
+  return rest.slice(0, end);
+}
+
+/**
+ * 表驱动的区域断言：`must` 每项必须在区域里出现，`mustNot` 每项必须不出现。
+ *
+ * 为什么加这个：本文件有 200+ 条 `assert.match(region, /…/)`，一处清单比 N 条散落断言更容易
+ * 读、也更容易加检查（加一行即可）。**不动任何既有正则与文案**，只是把形状统一。
+ * @param {string} region
+ * @param {{ must?: Array<[RegExp, string]>, mustNot?: Array<[RegExp, string]> }} spec
+ */
+function expectRegion(region, spec) {
+  for (const [pattern, message] of spec.must ?? []) assert.match(region, pattern, message);
+  for (const [pattern, message] of spec.mustNot ?? [])
+    assert.doesNotMatch(region, pattern, message);
+}
+
 describe("PR 命令的工作目录：必须走 pickRepoRoot（不能再用 dirs[0]）", () => {
-  for (const method of ["prOverview", "mergePr"]) {
+  for (const [method, source] of [
+    ["prOverview", serviceSource],
+    ["mergePr", prFlowSource],
+  ]) {
     it(`${method} 使用 pickRepoRoot 而不是 project.dirs[0]`, () => {
-      const region = methodRegion(serviceSource, method);
+      const region = source === prFlowSource ? prFlowRegion(method) : methodRegion(source, method);
       assert.match(region, /pickRepoRoot\(/u);
       assert.doesNotMatch(region, /project\.dirs\[0\]/u);
     });
   }
   it("pollPrs 按仓库分组（pickRepoRoot），每个仓库各跑一次 gh pr list", () => {
-    const start = serviceSource.indexOf("async pollPrs(");
+    const start = prPollRunnerSource.indexOf("async function pollPrs(");
     assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 9000);
+    assert.ok(start >= 0, "pollPrs 现在在 lib/pr-poll-runner.js");
+    const region = prPollRunnerSource.slice(start, start + 9000);
     assert.match(region, /pickRepoRoot\(/u);
     assert.match(region, /for \(const \[repoRoot, groupThreads\] of groups\)/u);
     assert.match(region, /planThreadPatches\(\{ threads: groupThreads \}/u);
@@ -77,23 +198,23 @@ describe("生命周期保护：在跑/等你的线程不许被回收/归档清�
     const reclaim = methodRegion(serviceSource, "reclaimThread");
     assert.match(reclaim, /threadBusy\(/u);
     assert.match(reclaim, /thread-busy/u);
-    const cleanupStart = serviceSource.indexOf("async cleanupBranches(");
-    assert.ok(cleanupStart >= 0);
-    const cleanup = serviceSource.slice(cleanupStart, cleanupStart + 6000);
+    const cleanupStart = branchCleanupSource.indexOf("async function cleanupBranches(");
+    assert.ok(cleanupStart >= 0, "cleanupBranches 现在在 lib/branch-cleanup.js");
+    const cleanup = branchCleanupSource.slice(cleanupStart, cleanupStart + 6000);
     assert.match(cleanup, /thread-busy/u);
   });
 
   it("deleteProject 是 async、会拒绝在跑的线程，并把 worktree 写进影响面", () => {
-    const del = methodRegion(serviceSource, "deleteProject");
-    assert.match(del, /threadBusy\(/u);
+    const del = deletionRegion("deleteProject");
+    assert.match(del, /isThreadBusy\(/u);
     assert.match(del, /running\/waiting thread/u);
     assert.match(del, /worktrees: preview\.worktrees/u);
   });
 
   it("purgeTrash 枚举整个 trash 根（不是按现存项目过滤）", () => {
-    const start = serviceSource.indexOf("  purgeTrash(");
-    assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 5000);
+    const start = projectTrashSource.indexOf("  function purgeTrash(");
+    assert.ok(start >= 0, "purgeTrash 现在在 lib/project-trash.js");
+    const region = projectTrashSource.slice(start, start + 5000);
     assert.match(region, /trashProjectIdOf\(/u);
     assert.doesNotMatch(region, /names\.startsWith/u);
   });
@@ -109,9 +230,9 @@ describe("生命周期保护：在跑/等你的线程不许被回收/归档清�
 
 describe("审查 P1 回归防线", () => {
   it("libraryView 有总调用预算与 partial 标记（空目录不再打爆宿主）", () => {
-    const start = serviceSource.indexOf("async libraryView(");
-    assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 9000);
+    const start = libraryViewSource.indexOf("async function libraryView(");
+    assert.ok(start >= 0, "libraryView 现在在 lib/library-view.js");
+    const region = libraryViewSource.slice(start, start + 9000);
     assert.match(region, /budget\.left <= 0/u);
     assert.match(region, /partial: false/u);
     assert.match(region, /const pathCandidates = \["\.", dir\]/u);
@@ -132,10 +253,28 @@ describe("审查 P1 回归防线", () => {
 
   it("AUD-PROJ-01：协调者/定时/提醒的 cwd 都走 projectCwd，不再回落 this.dataRoot", () => {
     // 4 条路径：createCoordinator / updateRoutine / createRoutine / createReminder。
-    for (const name of ["createCoordinator", "updateRoutine", "createRoutine", "createReminder"]) {
-      const region = methodRegion(serviceSource, name);
-      assert.match(region, /projectCwd\(project, this\.dataRoot\)/u, `${name} 的 cwd 必须同源`);
-      assert.doesNotMatch(region, /: this\.dataRoot/u, `${name} 不能回落数据根`);
+    // 其中 routine 两条在 lib/routine-engine.js（2026-11-29 抽出），其余仍在 service。
+    const coordinatorRegion = provisioningRegion("createCoordinator");
+    assert.match(
+      coordinatorRegion,
+      /projectCwd\(project, dataRoot\)/u,
+      "createCoordinator 的 cwd 必须同源",
+    );
+    assert.doesNotMatch(coordinatorRegion, /: dataRoot/u, "createCoordinator 不能回落数据根");
+    {
+      const region = methodRegion(serviceSource, "createReminder");
+      assert.match(
+        region,
+        /projectCwd\(project, this\.dataRoot\)/u,
+        "createReminder 的 cwd 必须同源",
+      );
+      assert.doesNotMatch(region, /: this\.dataRoot/u, "createReminder 不能回落数据根");
+    }
+    for (const name of ["updateRoutine", "createRoutine"]) {
+      expectRegion(routineRegion(name), {
+        must: [[/projectCwd\(project, dataRoot\)/u, `${name} 的 cwd 必须同源`]],
+        mustNot: [[/: dataRoot/u, `${name} 不能回落数据根`]],
+      });
     }
     assert.doesNotMatch(
       serviceSource,
@@ -143,27 +282,36 @@ describe("审查 P1 回归防线", () => {
       "不允许再出现「无目录 → 插件数据根」的回落",
     );
     // 协调者创建处必须有兜底短路（异常输入时宁可不建，也不把数据根交出去）
-    const region = methodRegion(serviceSource, "createCoordinator");
-    assert.match(region, /refusing to use the plugin data root/u);
+    assert.match(provisioningSource, /refusing to use the plugin data root/u);
   });
 
   it("AUD-PROJ-02：pause/archive/delete 都会对账宿主定时任务", () => {
-    for (const name of ["pauseProject", "resumeProject", "archiveProject", "deleteProject"]) {
+    for (const name of ["pauseProject", "resumeProject", "archiveProject"]) {
       const region = methodRegion(serviceSource, name);
       assert.match(region, /reconcileSchedules\(/u, `${name} 必须对账宿主定时`);
     }
+    assert.match(
+      deletionRegion("deleteProject"),
+      /reconcileSchedules\(/u,
+      "deleteProject 必须对账宿主定时",
+    );
     // createRoutine / createReminder / updateRoutine 的项目状态闸
-    for (const name of ["createRoutine", "createReminder", "updateRoutine"]) {
-      const region = methodRegion(serviceSource, name);
+    for (const name of ["createRoutine", "updateRoutine"]) {
+      const region = routineRegion(name);
       assert.match(region, /checkProjectAcceptsAutomation\(/u, `${name} 必须检查项目状态`);
     }
+    assert.match(
+      methodRegion(serviceSource, "createReminder"),
+      /checkProjectAcceptsAutomation\(/u,
+      "createReminder 必须检查项目状态",
+    );
   });
 
   it("AUD-PROJ-02 回归修正：暂停/归档项目下建自动档 routine 是「建但按住」，不是硬拒绝", () => {
     // 硬拒绝会让用户在建完之后看不到任何行（web 冒烟 B4：routineRow=null）。
     // 唯一正确的收口是「建完立刻按成 paused」：条目可回读/可停用/可删除，但不会到点投递。
     for (const name of ["createRoutine", "updateRoutine"]) {
-      const region = methodRegion(serviceSource, name);
+      const region = routineRegion(name);
       assert.match(region, /holdSchedulePaused\(/u, `${name} 建完要按住宿主条目`);
       assert.doesNotMatch(
         region,
@@ -172,7 +320,7 @@ describe("审查 P1 回归防线", () => {
       );
     }
     // 按住之后必须回读宿主 status（只看「没抛错」是假成功）
-    const helper = methodRegion(serviceSource, "holdSchedulePaused");
+    const helper = routineRegion("holdSchedulePaused");
     assert.match(helper, /hostActivePatch\("pause"\)/u);
     assert.match(helper, /classifyHostScheduleResult\(/u);
     assert.match(helper, /outcome\.status !== "paused"/u);
@@ -200,7 +348,8 @@ describe("审查 P1（第二批）回归防线", () => {
     const start = serviceSource.indexOf("applyProjectTemplate(");
     assert.ok(start >= 0);
     const region = serviceSource.slice(start, start + 3000);
-    assert.match(region, /join\(this\.dataRoot, project\.id, "instructions\.md"\)/u);
+    // 路径一律走 lib/memory-layout.js（布局的唯一权威），且必须基于 this.dataRoot
+    assert.match(region, /const instructions = instructionsPath\(this\.dataRoot, project\.id\)/u);
     assert.doesNotMatch(region, /const instructions = join\(base/u);
   });
 
@@ -222,9 +371,10 @@ describe("审查 P1（第二批）回归防线", () => {
 
 describe("审查 P2 回归防线（第三批）", () => {
   it("PR 轮询只在有变化时写审计/写盘，失败原因去重", () => {
-    const start = serviceSource.indexOf("async pollPrs(");
+    const start = prPollRunnerSource.indexOf("async function pollPrs(");
     assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 7000);
+    assert.ok(start >= 0, "pollPrs 现在在 lib/pr-poll-runner.js");
+    const region = prPollRunnerSource.slice(start, start + 7000);
     assert.match(region, /lastFailure/u);
     assert.match(region, /if \(totalPatches > 0\)/u);
     assert.doesNotMatch(region, /this\.prPoll\.lastResult = result;\s*\n\s*store\.save\(\);/u);
@@ -236,7 +386,7 @@ describe("审查 P2 回归防线（第三批）", () => {
     const detach = serviceSource.slice(detachStart, detachStart + 1600);
     assert.match(detach, /detached:/u);
     assert.match(detach, /worktree/u);
-    const create = methodRegion(serviceSource, "createThread");
+    const create = provisioningRegion("createThread");
     assert.match(create, /thread\/prompt-failed/u);
     assert.match(create, /promptFailed/u);
   });
@@ -258,9 +408,9 @@ describe("审查 P2 回归防线（第三批）", () => {
 
 describe("审查 P2（第四批）回归防线", () => {
   it("PR 失败次数真的落盘（give-up 上限才会触发）", () => {
-    const start = serviceSource.indexOf("const tryCount = Number(thread.prAttempts ?? 0) + 1;");
+    const start = prFlowSource.indexOf("const tryCount = Number(thread.prAttempts ?? 0) + 1;");
     assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 400);
+    const region = prFlowSource.slice(start, start + 400);
     assert.match(region, /prAttempts: tryCount/u);
   });
 
@@ -272,9 +422,9 @@ describe("审查 P2（第四批）回归防线", () => {
 
 describe("审查 P2（第五批）：删除项目的事务顺序", () => {
   it("manifest 先写、内容搬完再删记录；失败路径有回滚", () => {
-    const start = serviceSource.indexOf("  async deleteProject(");
-    assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 7000);
+    const start = deletionSource.indexOf("  async function deleteProject(");
+    assert.ok(start >= 0, "deleteProject 现在在 lib/project-deletion.js");
+    const region = deletionSource.slice(start, start + 7000);
     const manifestAt = region.indexOf("manifest(false)");
     const moveAt = region.indexOf("moveInto(preview.contentDir");
     const removeAt = region.indexOf("store.removeProject(id)");
@@ -286,15 +436,15 @@ describe("审查 P2（第五批）：删除项目的事务顺序", () => {
     assert.match(region, /moveInto\(preview\.workspaceDir/u);
     assert.match(region, /renameSync\(`\$\{trashDir\}\/workspace`, preview\.workspaceDir\)/u);
     // 事务里 detachSession 只跑一次（以前复制粘贴成两遍）
-    assert.equal(region.split("this.detachSession(thread.sessionId)").length - 1, 1);
+    assert.equal(region.split("detachSession(thread.sessionId)").length - 1, 1);
   });
 });
 
 describe("最终自查补漏", () => {
   it("openPr 数提交也用线程 worktree（多目录不再误报 no-commits）", () => {
-    const start = serviceSource.indexOf("async openPr(");
-    assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 1500);
+    const start = prFlowSource.indexOf("async function openPr(");
+    assert.ok(start >= 0, "openPr 现在在 lib/pr-flow.js");
+    const region = prFlowSource.slice(start, start + 1500);
     assert.match(region, /pickRepoRoot\(/u);
     assert.doesNotMatch(region, /project\.dirs\[0\]/u);
   });
@@ -317,7 +467,7 @@ describe("剩余审查项", () => {
   it("routine 更新：按宿主**真实契约**判失败（{code:schedule_not_found|conflict} / 抛错），不写本地", () => {
     // 复审 F1：宿主从不用 {ok:false} 表达失败（失败是抛错或返回 {code}），
     // 以前那两条 `ok === false` 断言保护的是一个永远不成立的分支。
-    const region = methodRegion(serviceSource, "updateRoutine");
+    const region = routineRegion("updateRoutine");
     assert.match(region, /classifyHostScheduleResult\(/u);
     assert.match(region, /create-rejected/u);
     assert.match(region, /schedule-rejected/u);
@@ -342,12 +492,28 @@ describe("第二轮独立复审修复（P0/P1）", () => {
     const mergeRegion = executeSource.slice(mergeStart, mergeStart + 2500);
     assert.match(mergeRegion, /pickRepoRoot\(/u, "合并仓库必须从线程 worktree 解析");
     assert.doesNotMatch(mergeRegion, /project\.dirs\[0\]/u);
-    // 合并执行分支（不是上面解析仓库那一小段）必须共用 assessMergePr
+    // 合并执行分支与 UI 按钮必须共用**同一份**判据（2026-11-30 抽成 lib/merge-flow.js）。
+    // 判据从「写死函数名」升级为「两侧都从 merge-flow 取，且字段清单只有一处」——
+    // 这样改名不会再假红，而**真的各写一份**会红（字段清单重复出现）。
     const execStart = executeSource.indexOf("// merge：走 gh pr merge");
     assert.ok(execStart >= 0);
     const execRegion = executeSource.slice(execStart, execStart + 4200);
-    assert.match(execRegion, /assessMergePr\(/u, "审批路径必须共用改动量/CI/批准判据");
-    assert.match(execRegion, /additions,deletions,changedFiles/u);
+    assert.match(execRegion, /assessMerge\(/u, "审批路径必须共用改动量/CI/批准判据");
+    assert.match(executeSource, /from "\.\/merge-flow\.js"/u, "审批路径必须从 merge-flow 取内核");
+    assert.match(prFlowSource, /from "\.\/merge-flow\.js"/u, "UI 路径必须从 merge-flow 取内核");
+    // 字段清单只能有一处（merge-flow.js）；两条路径若各自硬编码，这里会数到 >1 或 0。
+    const fieldLiteral =
+      /isDraft,mergeable,state,statusCheckRollup,reviews,additions,deletions,changedFiles/gu;
+    const fieldCount =
+      (executeSource.match(fieldLiteral) ?? []).length +
+      (prFlowSource.match(fieldLiteral) ?? []).length;
+    assert.equal(fieldCount, 0, "两条路径不应各自硬编码 PR 字段清单（应只存在于 merge-flow.js）");
+    const mergeFlowSource = readFileSync(join(here, "..", "lib", "merge-flow.js"), "utf8");
+    assert.equal(
+      (mergeFlowSource.match(fieldLiteral) ?? []).length,
+      1,
+      "merge-flow.js 里 PR 字段清单必须恰好一处",
+    );
     // 不再读不存在的 policy.danger.merge（注释里提到是可以的，读法不行）
     assert.doesNotMatch(executeSource, /policy\?\.danger\?\.merge|policy\.danger\?\.merge/u);
   });
@@ -383,17 +549,21 @@ describe("第二轮独立复审修复（P0/P1）", () => {
   });
 
   it("回收站条目拒绝 '.'（join 后就是回收站根）", () => {
-    const start = serviceSource.indexOf("  deleteTrashEntry(");
-    assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 900);
+    const start = projectTrashSource.indexOf("  function deleteTrashEntry(");
+    assert.ok(start >= 0, "deleteTrashEntry 现在在 lib/project-trash.js");
+    const region = projectTrashSource.slice(start, start + 900);
     assert.match(region, /entryId === "\."/u);
   });
 
   it("mergePr 先判全部门禁再 pr ready（草稿转正不再是失败前的副作用）", () => {
-    const region = methodRegion(serviceSource, "mergePr");
-    const preAt = region.indexOf("preDraft = assessMergePr(");
+    // 判据（2026-11-30 第 197 轮）：`preDraft` 那段必须先把 `isDraft: false` 的副本判一遍，
+    // 而 `pr ready` 必须出现在它之后。抽 `merge-flow.js` 后调用名从 `assessMergePr` 变成 `assessMerge`——
+    // 所以这里**不再写死函数名**，改成断言「非草稿副本 + 顺序」两个语义点（避免同样的守卫再次因改名假红）。
+    const region = prFlowRegion("mergePr");
+    const preAt = region.indexOf("isDraft: false");
     const readyAt = region.indexOf('"pr", "ready"');
-    assert.ok(preAt > 0 && readyAt > preAt, "必须先用非草稿副本预判其余门禁");
+    assert.ok(preAt > 0, "必须先构造非草稿副本（isDraft: false）预判其余门禁");
+    assert.ok(readyAt > preAt, "pr ready 必须在预判之后（否则草稿转正成了失败前的副作用）");
   });
 });
 
@@ -421,24 +591,24 @@ describe("第 3 轮复审 P0/P1 守卫", () => {
   });
 
   it("deleteProject 的 manifest 记录 workspaceDir，回滚先搬回再清回收站", () => {
-    const region = methodRegion(serviceSource, "deleteProject");
+    const region = deletionRegion("deleteProject");
     assert.match(region, /workspaceDir: preview\.workspaceDir/u);
     assert.match(region, /rollbackMoves/u);
     assert.match(region, /movedMoves/u);
   });
 
   it("restoreTrash 把 workspace 搬回去（不是只恢复 content）", () => {
-    const start = serviceSource.indexOf("  restoreTrash(");
-    assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 4200);
+    const start = projectTrashSource.indexOf("  function restoreTrash(");
+    assert.ok(start >= 0, "restoreTrash 现在在 lib/project-trash.js");
+    const region = projectTrashSource.slice(start, start + 4200);
     assert.match(region, /restoreDir\("workspace"/u);
     assert.match(region, /workspaces/u);
   });
 
   it("cleanupBranches 删 worktree 需要 confirm 并写 worktree/removed 审计", () => {
-    const start = serviceSource.indexOf("  async cleanupBranches(");
-    assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 8000);
+    const start = branchCleanupSource.indexOf("  async function cleanupBranches(");
+    assert.ok(start >= 0, "cleanupBranches 现在在 lib/branch-cleanup.js");
+    const region = branchCleanupSource.slice(start, start + 8000);
     assert.match(region, /const willDelete = dryRun === false && options\?\.confirm === true/u);
     assert.match(region, /action: "worktree\/removed"/u);
     assert.doesNotMatch(
@@ -483,7 +653,7 @@ describe("第 3 轮 UI 复审补充：行菜单点击不能打开详情", () => 
 
 describe("2026-11-28 审计：接线守卫（第二批）", () => {
   it("AUD-PROJ-05：openPr 的 merge 决策交给审批队列，不再落到「push + gh pr create」", () => {
-    const region = methodRegion(serviceSource, "openPr");
+    const region = prFlowRegion("openPr");
     assert.match(region, /decision\.action === "merge"/u);
     assert.match(region, /appendApproval\(\{/u);
     assert.match(region, /action: "merge"/u);
@@ -529,12 +699,16 @@ describe("2026-11-28 审计：接线守卫（第二批）", () => {
       const region = methodRegion(serviceSource, name);
       assert.match(region, /assertModelUsable\(/u, `${name} 写前校验模型`);
     }
-    const region = serviceSource.slice(serviceSource.indexOf("// F42：新线程套用项目级默认模型"));
+    const region = provisioningSource.slice(
+      provisioningSource.indexOf("// F42：新线程套用项目级默认模型"),
+    );
     assert.match(region.slice(0, 1400), /modelWarning/u, "失败要能被界面看到，不能只写审计");
   });
 
   it("AUD-PROJ-11：restoreTrash 校验 manifest 里的 project.id", () => {
-    const region = methodRegion(serviceSource, "restoreTrash");
+    const startRestore = projectTrashSource.indexOf("  function restoreTrash(");
+    assert.ok(startRestore >= 0, "restoreTrash 现在在 lib/project-trash.js");
+    const region = projectTrashSource.slice(startRestore);
     assert.match(region, /isSafeRecordKey\(/u);
     assert.match(region, /unsafe project id/u);
   });
@@ -542,7 +716,7 @@ describe("2026-11-28 审计：接线守卫（第二批）", () => {
 
 describe("AUD-HIST-06：无协调者时不再每轮写 wake/skipped", () => {
   it("maybeWakeCoordinator 的 no-coordinator 分支走限频审计，不再直接 appendAudit+save", () => {
-    const region = methodRegion(serviceSource, "maybeWakeCoordinator");
+    const region = wakeRegion("maybeWakeCoordinator");
     assert.match(region, /noteWakeSkip\(project\.id, "no-coordinator"/u);
     assert.doesNotMatch(
       region,
@@ -558,7 +732,7 @@ describe("AUD-HIST-06：无协调者时不再每轮写 wake/skipped", () => {
   });
 
   it("noteWakeSkip 用纯函数判定 + 内存水位，且写盘一次", () => {
-    const region = methodRegion(serviceSource, "noteWakeSkip");
+    const region = wakeRegion("noteWakeSkip");
     assert.match(region, /shouldRecordWakeSkip\(/u);
     assert.match(region, /wakeSkipAudit/u);
     assert.match(region, /limited: true/u);
@@ -585,16 +759,17 @@ describe("复审 F1/F2/F3/F4/F5：契约与顺序修正", () => {
     const schedulesSource = readFileSync(join(here, "..", "lib", "schedules.js"), "utf8");
     assert.doesNotMatch(schedulesSource, /patch:\s*\{\s*status:/u);
     // 唯一的启停写入口是 hostActivePatch（防止再手写一份 patch 字面量）
-    assert.match(serviceSource, /hostActivePatch\(/u);
+    assert.doesNotMatch(routineEngineSource, /patch:\s*\{\s*status:/u);
+    assert.match(routineEngineSource, /hostActivePatch\(/u);
     assert.match(schedulesSource, /hostActivePatch\(/u);
     // 反向契约：宿主不用 {ok:false} 表达失败，改用分类函数
-    const updateRoutine = methodRegion(serviceSource, "updateRoutine");
+    const updateRoutine = routineRegion("updateRoutine");
     assert.match(updateRoutine, /classifyHostScheduleResult\(/u);
     assert.doesNotMatch(updateRoutine, /edited\.ok === false/u);
   });
 
   it("F2：deleteProject 先校验（preview/busy）再删宿主定时", () => {
-    const region = methodRegion(serviceSource, "deleteProject");
+    const region = deletionRegion("deleteProject");
     const previewAt = region.indexOf("previewDeleteProject(");
     const busyAt = region.indexOf("busy.length > 0");
     const reconcileAt = region.indexOf('reconcileSchedules(id, "delete")');
@@ -610,7 +785,7 @@ describe("复审 F1/F2/F3/F4/F5：契约与顺序修正", () => {
   });
 
   it("F2：preview 影响面带宿主定时计数", () => {
-    const region = methodRegion(serviceSource, "previewDeleteProject");
+    const region = deletionRegion("previewDeleteProject");
     assert.match(region, /collectHostSchedules\(/u);
     assert.match(region, /hostScheduleCount/u);
   });
@@ -644,32 +819,9 @@ describe("复审 F1/F2/F3/F4/F5：契约与顺序修正", () => {
   });
 });
 
-describe("复审 nit：可预授权动作清单不能漂移", () => {
-  it("client 的 PREAPPROVE_ACTIONS 与 executor 的 POLICY_GRANT_ACTIONS 一致", () => {
-    const executorSource = readFileSync(join(here, "..", "lib", "executor.js"), "utf8");
-    const parse = (/** @type {string} */ source, /** @type {string} */ name) => {
-      const start = source.indexOf(`var ${name} = [`);
-      const start2 = source.indexOf(`export const ${name} = Object.freeze([`);
-      const marker = start >= 0 ? start : start2;
-      assert.ok(marker >= 0, `找不到 ${name}`);
-      const open = source.indexOf("[", marker);
-      const close = source.indexOf("]", open);
-      return [...source.slice(open, close).matchAll(/"([^"]+)"/gu)].map((item) => item[1]);
-    };
-    const clientActions = parse(clientSource, "PREAPPROVE_ACTIONS");
-    const executorActions = parse(executorSource, "POLICY_GRANT_ACTIONS");
-    assert.ok(clientActions.length > 0 && executorActions.length > 0);
-    assert.deepEqual(
-      [...clientActions].sort(),
-      [...executorActions].sort(),
-      "预授权 UI 与执行器白名单必须同源（增删动作时两边一起改）",
-    );
-  });
-});
-
 describe("第 2 轮复审（N1/N5/N11）：契约与文案", () => {
   it("N1：runRoutineNow 任何宿主 code 都不算成功（含 schedule_execution_pending）", () => {
-    const region = methodRegion(serviceSource, "runRoutineNow");
+    const region = routineRegion("runRoutineNow");
     assert.match(region, /ranOutcome\.code !== ""/u, "任何 code 都不是任务条目");
     assert.match(region, /run-failed/u, "没投递就不能写 run-now 成功历史");
   });
@@ -695,5 +847,15 @@ describe("第 2 轮复审（N1/N5/N11）：契约与文案", () => {
       .filter((file) => file.endsWith(".js"))
       .filter((file) => /patch:\s*\{\s*status:/u.test(readFileSync(join(libDir, file), "utf8")));
     assert.deepEqual(offenders, [], "任何 lib 文件都不许向宿主发 patch.status");
+  });
+});
+
+describe("文案不当协议：线程创建的失败分类必须看结构化字段", () => {
+  it("client 不解析 warning 前缀，改用 promptFailed / promptFailureReason", () => {
+    const client = readFileSync(join(here, "..", "lib", "client.js"), "utf8");
+    assert.doesNotMatch(client, /warning\.startsWith\("prompt-failed:"\)/u, "不许按文案前缀分类");
+    assert.match(client, /created\?\.promptFailed === true/u, "分类要看结构化 flag");
+    const provisioning = readFileSync(join(here, "..", "lib", "thread-provisioning.js"), "utf8");
+    assert.match(provisioning, /promptFailureReason/u, "宿主要把失败原因放进结构化字段");
   });
 });

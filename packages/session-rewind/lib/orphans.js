@@ -12,12 +12,16 @@
 //   - 枚举不到任何存活会话（`liveSessionCount === 0`）一律视为「枚举失败」；任一 workspace
 //     读失败（EACCES 等）标记 `incomplete`。两种情况都跳过清理并告警，绝不把「不知道」当成
 //     「全部都是孤儿」（AGENTS 硬性约定 1）。
-//   - 只扫描 `pluginHome` 下的 sessions/ trash/ rescues/ 三个目录，且只删除安全字符集的目录；
+//   - 只扫描插件数据目录下的 sessions/ trash/ rescues/ 三个目录，且只删除安全字符集的目录；
 //     不认识的插件数据条目进 `unknownIds`，保留并告警。
+//   - **布局不从本模块猜**：调用方传 `paths`（就是 `store.paths`），没有时用 paths.js 的
+//     `pluginDataDir(dataRoot)` 兜底。同一棵树只能有一个所有者（files.js），本模块只是消费者。
 //   - 删除前先用 `onPlan` 把 dry-run 计划交给调用方写审计（审计先行）；计划审计失败则不删。
 //   - 删除失败逐条记录，不中断其余清理。
 import { lstat, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+
+import { pluginDataDir } from "./paths.js";
 
 /** 插件数据目录名（要删除的 id）的安全字符集。未知形态保留不删。 */
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
@@ -236,17 +240,32 @@ async function dirBytes(target, fs) {
 }
 
 /**
+ * 解析本模块要清理的三个目录。**布局归 files.js 所有**：优先用调用方注入的 `paths`
+ * （`store.paths`），否则用 paths.js 的插件目录推导。两者都只产出目录名，不碰具体条目。
+ * @param {{ dataRoot: string, paths?: { sessions?: string, trash?: string, rescues?: string }, pluginHome?: string }} input
+ * @returns {{ sessions: string, trash: string, rescues: string }}
+ */
+function layoutOf(input) {
+  const base = input.pluginHome ?? (input.paths === undefined ? pluginDataDir(input.dataRoot) : "");
+  return {
+    sessions: input.paths?.sessions ?? join(base, "sessions"),
+    trash: input.paths?.trash ?? join(base, "trash"),
+    rescues: input.paths?.rescues ?? join(base, "rescues"),
+  };
+}
+
+/**
  * 找出插件数据里已经没有对应会话的 id。
  *
  * `enumerationFailed === true` 时 `sessionIds/trashIds/rescueIds` 一律为空（不猜测孤儿），
  * 调用方必须跳过清理。
- * @param {{dataRoot: string, pluginHome?: string, fs?: any}} input
+ * @param {{dataRoot: string, pluginHome?: string, paths?: {sessions?: string, trash?: string, rescues?: string}, fs?: any}} input
  * @returns {Promise<OrphanReport>}
  */
 export async function findOrphans(input) {
   /** @type {any} */
   const fs = input.fs ?? { lstat, readdir, rm, stat };
-  const pluginHome = input.pluginHome ?? join(input.dataRoot, "session-rewind");
+  const layout = layoutOf(input);
   const live = await enumerateLiveSessionIds(input.dataRoot, fs);
   /** @type {OrphanReport} */
   const report = {
@@ -263,9 +282,9 @@ export async function findOrphans(input) {
   };
   /** @type {Array<{root: string, rootName: "sessions" | "trash" | "rescues", sink: string[]}>} */
   const roots = [
-    { root: join(pluginHome, "sessions"), rootName: "sessions", sink: report.sessionIds },
-    { root: join(pluginHome, "trash"), rootName: "trash", sink: report.trashIds },
-    { root: join(pluginHome, "rescues"), rootName: "rescues", sink: report.rescueIds },
+    { root: layout.sessions, rootName: "sessions", sink: report.sessionIds },
+    { root: layout.trash, rootName: "trash", sink: report.trashIds },
+    { root: layout.rescues, rootName: "rescues", sink: report.rescueIds },
   ];
   for (const { root, rootName, sink } of roots) {
     const { ids, unknown } = await listRemovableIds(root, rootName, fs);
@@ -291,6 +310,7 @@ export async function findOrphans(input) {
  * @param {{
  *   dataRoot: string,
  *   pluginHome?: string,
+ *   paths?: {sessions?: string, trash?: string, rescues?: string},
  *   dryRun?: boolean,
  *   fs?: any,
  *   onPlan?: (report: OrphanReport) => void | Promise<void>,
@@ -300,8 +320,8 @@ export async function findOrphans(input) {
 export async function pruneOrphans(input) {
   /** @type {any} */
   const fs = input.fs ?? { lstat, readdir, rm, stat };
-  const pluginHome = input.pluginHome ?? join(input.dataRoot, "session-rewind");
-  const report = await findOrphans({ ...input, pluginHome });
+  const layout = layoutOf(input);
+  const report = await findOrphans(input);
   /** @type {OrphanPruneResult} */
   const result = {
     report,
@@ -337,9 +357,9 @@ export async function pruneOrphans(input) {
   if (planTotal === 0) return result;
   /** @type {Array<[string, string[], string[]]>} */
   const plan = [
-    [join(pluginHome, "sessions"), report.sessionIds, result.removed.sessions],
-    [join(pluginHome, "trash"), report.trashIds, result.removed.trash],
-    [join(pluginHome, "rescues"), report.rescueIds, result.removed.rescues],
+    [layout.sessions, report.sessionIds, result.removed.sessions],
+    [layout.trash, report.trashIds, result.removed.trash],
+    [layout.rescues, report.rescueIds, result.removed.rescues],
   ];
   for (const [root, ids, sink] of plan) {
     for (const id of ids) {

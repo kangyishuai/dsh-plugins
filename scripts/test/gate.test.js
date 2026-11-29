@@ -11,7 +11,7 @@ import {
   gateVerdict,
   isVacuousPass,
   parseCounts,
-} from "../gate.mjs";
+} from "../lib/gate-verdict.mjs";
 
 test("parseCounts：解析标准收尾行", () => {
   assert.deepEqual(parseCounts("7 PASS / 3 SKIP / 0 FAIL（默认，未发起模型调用）"), {

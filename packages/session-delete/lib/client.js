@@ -1906,8 +1906,8 @@ window.__ModuleLoader__.load({
     /**
      * 设置页「会话回收站」：偏好 + 回收站概览 + 维护（体检/回执/审计）。
      * 原来这四块是回收站面板里的四个页签，搬到这里后主面板只剩一件事。
+     * 设置页体检结论的页面级缓存：重开设置页复用，不重复扫全库（AUD-SD-08）。
      */
-    /** 设置页体检结论的页面级缓存：重开设置页复用，不重复扫全库（AUD-SD-08）。 */
     var settingsHealthCache = createSettingsCache();
 
     function SettingsSection(/** @type {any} */ props) {
@@ -3218,8 +3218,8 @@ window.__ModuleLoader__.load({
        * 快捷键：删除「当前会话」与「当前工作区的全部会话」。
        * 注册整体包 try/catch —— 与本机已有的自定义键位冲突时宿主会抛错，
        * 那种情况下只失去快捷键，菜单与确认框照常工作。
+       * @param {any} shortcuts
        */
-      /** @param {any} shortcuts */
       const installShortcuts = (shortcuts) => {
         if (!shortcuts || typeof shortcuts.register !== "function") return;
         const register = (/** @type {any} */ command) => {

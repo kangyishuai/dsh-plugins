@@ -7,11 +7,12 @@
 //    v0.4 起是**宽容解析**：展示文本超长截断、单条 option 不合格只丢这一条；
 //    只有「结构不可用 / 三档判定缺失 / 一条可用建议都不剩」才失败（交给 service 修一次）。
 //  - buildRepairMessage：修复调用只发一条 user 消息、回贴原文与问题，**并且带着同一段对话**。
-//  - 落地不变量：recoveryPlan（空输出重发、其余修格式）、hasContext、identityTokens、isGroundedIn。
+//  - 落地不变量：空输出重发 / 其余修格式（由 generation-budget.recoveryFor 决定）、hasContext、identityTokens、isGroundedIn。
 //    这里「恢复链路回归」两个用例直接模拟 service.generate 的两次请求，把
 //    「修卡调用丢了对话」这个事故形态钉死在单测里（service 本身依赖宿主包，单测导入不了）。
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { recoveryFor } from "../lib/generation-budget.js";
 import {
   buildMessages,
   buildRepairMessage,
@@ -34,7 +35,6 @@ import {
   QUESTION_MAX,
   REASON_MAX,
   REPAIR_ECHO_MAX,
-  recoveryPlan,
   renderTranscript,
   SUMMARY_MAX,
   sharedChineseGramCount,
@@ -883,8 +883,8 @@ test("恢复链路回归：首次输出为空 → 重发**同一个**请求，�
   const first = parseRaw("");
   assert.notEqual(first.problem, null, "空输出必须被判定为解析失败");
   // service：空输出不是格式问题，重发原请求（而不是拿空字符串去修格式）
-  assert.equal(recoveryPlan({ raw: "", problem: first.problem }), "retry");
-  assert.equal(recoveryPlan({ raw: "   \n ", problem: first.problem }), "retry");
+  assert.equal(recoveryFor({ raw: "", problem: first.problem }).plan, "escalate");
+  assert.equal(recoveryFor({ raw: "   \n ", problem: first.problem }).plan, "escalate");
   for (const message of messages) {
     assert.equal(
       message.content[0].text.includes(FACT_MARKER),
@@ -898,7 +898,7 @@ test("恢复链路回归：有内容但格式不对 → 修复请求里**仍然�
   const malformed = '{"value":"maybe","summary":"x"}';
   const first = parseRaw(malformed);
   assert.notEqual(first.problem, null);
-  assert.equal(recoveryPlan({ raw: malformed, problem: first.problem }), "repair");
+  assert.equal(recoveryFor({ raw: malformed, problem: first.problem }).plan, "repair");
   const repaired = buildRepairMessage({
     transcript: TRANSCRIPT_FIXTURE,
     raw: malformed,

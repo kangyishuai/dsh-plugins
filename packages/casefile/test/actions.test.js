@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
-import { CasefileActionError, createActions } from "../lib/actions.js";
+import { createActions } from "../lib/actions.js";
+import { CasefileActionError } from "../lib/core/errors.js";
 import { diffCapabilities } from "../lib/core/manifest.js";
 import { CaseStore } from "../lib/core/store.js";
 
@@ -222,7 +223,7 @@ test("危险操作审计区分来源：agent 带会话 id、user 显式标记、
   assert.equal(lastAudit("project/drop").actor, "unknown", "无法区分时不能猜成 user");
 
   // restore / purge / restore-failed 也走同一口径。
-  const trashed = store.scanTrash().entries[0];
+  const trashed = store.trash.scanTrash().entries[0];
   assert.ok(trashed, "回收站里应有刚 drop 的条目");
   await actions.restoreTrash(trashed.name, { actor: "user" });
   assert.equal(lastAudit("project/restore").actor, "user");

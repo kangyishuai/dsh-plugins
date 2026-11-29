@@ -4,8 +4,9 @@
 //
 // 设计：判定逻辑是纯函数（`evaluate`），单测覆盖；gh CLI 调用只在 CLI 入口里。
 // workflow 见 .github/workflows/automerge-guard.yml —— 它只在 PR 带 `automerge` 标签时做事：
-//   - 合规：什么都不改（武装 auto-merge 由人或 agent 用 `gh pr merge --auto` 做，
-//     故意不由 workflow 代劳：用 GITHUB_TOKEN 武装的合并不会触发 push 工作流，会吞掉 Release）
+//   - 合规：用 PAT 武装 auto-merge（`armAutoMerge`）。**武装权只在 guard 手里**：
+//     人或 agent 手动 `gh pr merge --auto` 会抢在 guard 前面，实测导致越界 PR 仍被合并
+//     （ADR 0014 增补 2）；而 GITHUB_TOKEN 武装的合并不触发 push 工作流、会吞掉 Release。
 //   - 不合规：摘标签 + 关掉已武装的 auto-merge + upsert 一条说明评论，并以非零退出码标红。
 //
 // CLI：node scripts/automerge-guard.mjs --repo <owner/name> --pr <number>

@@ -30,12 +30,17 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { sleep } from "./lib/async-utils.mjs";
 import { NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
+import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   reclaimTimedOutTaskSpace,
   reportBrowserFailureHint,
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
+import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
+import { fail } from "./lib/smoke-report.mjs";
+import { seedTestWorkspace } from "./lib/workspace-register.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -48,14 +53,8 @@ const DEEP = process.argv.includes("--deep");
 const FROM_NPM = process.argv.includes("--npm");
 /** npm 安装时的版本范围；默认取本地 package.json 的版本，锁定到已发布的那个。 */
 const NPM_SPEC = `@kangyishuai/dsh-btw@${JSON.parse(await readFile(join(PKG_DIR, "package.json"), "utf8")).version}`;
-const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 /** @param {string} message */
-function fail(message) {
-  console.error(`FAIL ${message}`);
-  process.exitCode = 1;
-}
-
 /** @param {string} cmd @param {string[]} args @param {any} [opts] */
 async function run(cmd, args, opts = {}) {
   try {
@@ -77,8 +76,8 @@ async function hasCommand(name) {
  * @returns {{ port: number, token: string } | undefined}
  */
 function parseUrl(text) {
-  const match = text.match(/http:\/\/127\.0\.0\.1:(\d+)\/\?token=([\w-]+)/u);
-  return match === null ? undefined : { port: Number(match[1]), token: match[2] };
+  const boot = parseBootUrl(text);
+  return boot === null ? undefined : boot;
 }
 
 /**
@@ -614,21 +613,11 @@ const main = async () => {
     // composer 会停在 inert 的「选择一个工作区开始」（实测踩过）。
     const realProfile = join(process.env.HOME ?? "", ".dsh", "profiles", "desktop");
     const profile = join(home, "profiles", PROFILE);
-    await mkdir(profile, { recursive: true });
-    await cp(realProfile, profile, { recursive: true });
-    await rm(join(profile, "node_modules"), { recursive: true, force: true });
-    await rm(join(profile, "pnpm-lock.yaml"), { force: true });
-    const profileManifest = join(profile, "package.json");
-    const manifest = JSON.parse(await readFile(profileManifest, "utf8"));
-    manifest.name = `dsh-profile-${PROFILE}-smoke`;
-    manifest.dependencies = {};
-    if (Array.isArray(manifest?.dsh?.profile?.bundles)) {
-      manifest.dsh.profile.bundles = manifest.dsh.profile.bundles.filter(
-        (/** @type {unknown} */ entry) =>
-          typeof entry === "string" && entry.startsWith("@deepseek-ai/"),
-      );
-    }
-    await writeFile(profileManifest, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+    await prepareSmokeProfile({
+      profileDir: profile,
+      realProfileDir: realProfile,
+      profileName: PROFILE,
+    });
     // 宿主没有 locale 服务（命令文案由插件自己按 language/LANG 选），而 web 冒烟的 --deep
     // 要断言「扁平 locale 生效后命令结果是中文」。固定成 zh，不依赖跑测机器的 LANG，
     // 否则换一台英文机器就假红（2026-11-20 实测 DSH 0.2.2-rc.5 无 host locale，见 runtime §8）。
@@ -638,38 +627,12 @@ const main = async () => {
       "utf8",
     );
 
-    // 只放一个工作区，指向临时目录；unit 参与存储校验，缺了工作区不会被采纳。
-    await mkdir(join(home, "storages"), { recursive: true });
-    const now = new Date().toISOString();
-    await writeFile(
-      join(home, "storages", "workspace.json"),
-      `${JSON.stringify(
-        {
-          unit: { name: "workspace", version: 2 },
-          global: {
-            initialized: true,
-            defaultWorkspaceId: WORKSPACE_ID,
-            workspaceIds: [WORKSPACE_ID],
-            archivedSessionIds: [],
-            pinnedSessionIds: [],
-          },
-          tables: {
-            workspaces: {
-              [WORKSPACE_ID]: {
-                path: workspace,
-                title: WORKSPACE_TITLE,
-                sessionIds: [],
-                createdAt: now,
-                updatedAt: now,
-              },
-            },
-          },
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
+    await seedTestWorkspace({
+      home,
+      workspaceId: WORKSPACE_ID,
+      workspacePath: workspace,
+      workspaceTitle: WORKSPACE_TITLE,
+    });
 
     await run("dsh", ["plugin", "--profile", PROFILE, "install"], { env }).catch(() => {});
     if (FROM_NPM) {

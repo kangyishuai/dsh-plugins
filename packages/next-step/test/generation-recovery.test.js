@@ -26,9 +26,10 @@ import {
   runWithRecovery,
 } from "../lib/generation-recovery.js";
 import { buildMessages, buildRepairMessage, parseSuggestion } from "../lib/prompt.js";
+import { DEFAULT_SETTINGS } from "../lib/settings.js";
 
-/** 设置里的默认输出预算（与 DEFAULT_SETTINGS.maxTokens 一致）。 */
-const BASE = 2000;
+/** 设置里的默认输出预算：直接取设置的权威默认值，不再手抄一个可能漂移的数字。 */
+const BASE = DEFAULT_SETTINGS.maxTokens;
 /** 一段有唯一事实标记的对话，用来证明「重发/修复请求里仍然带着原料」。 */
 const TRANSCRIPT = [
   "用户：改 importer/csv.ts 的流式读取，峰值内存能不能别顶到 1.8 GB",

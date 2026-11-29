@@ -8,13 +8,13 @@
 // 所以 UI 必须把「成本 / 关机是否生效」写清楚，由用户每条自选（默认取项目设置）。
 
 /** 提醒的两种模式。 */
-export const REMINDER_MODES = Object.freeze(["timer", "schedule"]);
+const REMINDER_MODES = Object.freeze(["timer", "schedule"]);
 
 /** 默认模式：免费的本机计时。 */
 export const DEFAULT_REMINDER_MODE = "timer";
 
 /** 提醒记录的状态词表。 */
-export const REMINDER_STATES = Object.freeze(["pending", "fired", "cancelled", "done"]);
+const REMINDER_STATES = Object.freeze(["pending", "fired", "cancelled", "done"]);
 
 /** timer 模式的成本与生效条件（UI 原文）。 */
 export const TIMER_MODE_NOTE =
@@ -42,10 +42,10 @@ export const REMINDER_MODE_OPTIONS = Object.freeze([
 ]);
 
 /** 提前完成/取消后，提醒还会在列表里留多久（毫秒）。 */
-export const REMINDER_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const REMINDER_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** 提醒文本上限。 */
-export const MAX_REMINDER_TEXT = 300;
+const MAX_REMINDER_TEXT = 300;
 
 /** @param {unknown} value @returns {"timer"|"schedule"|""} */
 export function normalizeReminderMode(value) {
@@ -121,7 +121,7 @@ export function normalizeReminder(raw) {
  * @param {any} reminder
  * @returns {boolean}
  */
-export function isPending(reminder) {
+function isPending(reminder) {
   return reminder?.state === "pending";
 }
 

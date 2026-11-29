@@ -157,43 +157,6 @@ export function shouldReclaim(input) {
 }
 
 /**
- * 解析 `git branch --merged <base>` 的输出（每行一个分支，可能带 `*` 前缀）。
- *
- * @deprecated 只服务于已被 `shouldDeleteBranchV2` 取代的 V1 判据（AUD-PROJ-22）。
- * `git branch --merged` 在「未提交的新分支」与「squash 合并的分支」两个方向都会误判，
- * **禁止**在任何新的删除路径里使用；保留导出只为让 worktree.test.js 记着这段历史原因。
- * @param {string} text
- * @returns {string[]}
- */
-export function parseMergedBranches(text) {
-  return String(text ?? "")
-    .split("\n")
-    .map((line) => line.replace(/^\*\s*/u, "").trim())
-    .filter((line) => line !== "");
-}
-
-/**
- * 是否允许删除一个本地分支（**V1 判据，已废弃**）。
- *
- * @deprecated AUD-PROJ-22：V2（`shouldDeleteBranchV2`）已替代它，service 里零调用。
- * 它依赖的 `git branch --merged` 两向都误判，谁下轮接错线就会复活已知错误判据——
- * **禁止**在新代码里使用，只在 worktree.test.js 里作为对照保留。
- * @param {{ branch: string, mergedBranches: string[], currentBranch: string, unpushedCommits?: number }} input
- * @returns {{ ok: boolean, reason: string }}
- */
-export function shouldDeleteBranch(input) {
-  const branch = String(input?.branch ?? "").trim();
-  if (branch === "") return { ok: false, reason: "no-branch" };
-  if (!branch.startsWith(`${BRANCH_PREFIX}/`)) return { ok: false, reason: "branch-not-ours" };
-  if (String(input?.currentBranch ?? "") === branch) return { ok: false, reason: "current-branch" };
-  const unpushed = Number(input?.unpushedCommits ?? 0);
-  if (!Number.isFinite(unpushed) || unpushed > 0) return { ok: false, reason: "unpushed-commits" };
-  const merged = Array.isArray(input?.mergedBranches) ? input.mergedBranches : [];
-  if (!merged.includes(branch)) return { ok: false, reason: "not-merged" };
-  return { ok: true, reason: "" };
-}
-
-/**
  * 生成删分支的参数（默认 `-d`，**不用 `-D`**：宁可失败也不强删未合并内容）。
  * @param {string} branch
  * @returns {string[]}
@@ -203,10 +166,11 @@ export function planDeleteBranch(branch) {
 }
 
 /**
- * 删分支判据 v2（规格 §7.7.5）。
+ * 删分支判据（规格 §7.7.5）。
  *
  * 为什么不用 `git branch --merged`：它在两个方向都会误判（未提交的新分支被当"已合并"、
- * squash 合并的分支被当"未合并"，见 docs/runtime §11.15）。改成三条互相独立的判据：
+ * squash 合并的分支被当"未合并"，见 docs/runtime §11.15；旧的 V1 判据与
+ * `parseMergedBranches` 已在 2026-11-29 删除）。改成三条互相独立的判据：
  *  ① 分支是插件建的（`dsh/` 前缀且与线程记录一致）
  *  ② 该线程**确实有合并结果**（记录里有 mergedAt，或 GitHub 上 PR 为 MERGED）
  *  ③ 本地没有未推送提交：`git rev-list --count <branch> --not --remotes` 为 0
@@ -214,7 +178,7 @@ export function planDeleteBranch(branch) {
  * @param {{ branch?: string|null, threadBranch?: string|null, merged?: boolean, unpushedCommits?: number }} input
  * @returns {{ ok: boolean, reason: string }}
  */
-export function shouldDeleteBranchV2(input) {
+export function shouldDeleteBranch(input) {
   const branch = String(input?.branch ?? "").trim();
   const threadBranch = String(input?.threadBranch ?? "").trim();
   if (branch === "") return { ok: false, reason: "no-branch" };

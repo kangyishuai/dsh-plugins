@@ -648,3 +648,14 @@ test("saveSettings 写出的文件带当前 schemaVersion（下一次读取不�
   const meta = await loadSettingsWithMeta({ home });
   assert.equal(meta.migrated, false, "写回之后不应再迁移");
 });
+
+test("saveSettings: 并发保存不同字段不会互相吞掉（读-改-写串行）", async () => {
+  const home = await makeHome();
+  await Promise.all([
+    saveSettings({ home, patch: { telemetry: false } }),
+    saveSettings({ home, patch: { cardThreshold: "must" } }),
+  ]);
+  const saved = await loadSettings({ home });
+  assert.equal(saved.telemetry, false, "第一个写者的字段被后写的吞掉了");
+  assert.equal(saved.cardThreshold, "must");
+});
