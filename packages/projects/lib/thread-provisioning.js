@@ -197,6 +197,9 @@ export function createThreadProvisioning(input) {
         });
         store.save();
         /** @type {any} */ (thread).promptFailed = true;
+        // 结构化原因与「人类可读的 warning」分开：**界面按 flag + 原因字段判断**，
+        // `warning` 只给工具/日志用（以前客户端靠 `"prompt-failed:"` 前缀反解，等于把文案当协议）。
+        /** @type {any} */ (thread).promptFailureReason = reason;
         thread.warning = `prompt-failed: ${reason}`;
       }
     }

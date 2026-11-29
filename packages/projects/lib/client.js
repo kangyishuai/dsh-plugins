@@ -7123,30 +7123,29 @@ window.__ModuleLoader__.load({
                 }),
               });
             }
-            if (created?.warning) {
+            // 看结构化字段（promptFailed / promptFailureReason），**不解析 warning 文案前缀**：
+            // 前缀一改解析就静默失效，界面会把「任务没送达」误报成「隔离降级」。
+            if (created?.promptFailed === true) {
+              const why = String(created.promptFailureReason ?? created.warning ?? "");
+              setThreadAction({
+                pending: "",
+                ok: false,
+                message: text(t, "detail.threadPromptFailed", { reason: why.slice(0, 120) }),
+              });
+            } else if (created?.warning) {
               const warning = String(created.warning);
-              if (warning.startsWith("prompt-failed:")) {
-                setThreadAction({
-                  pending: "",
-                  ok: false,
-                  message: text(t, "detail.threadPromptFailed", {
-                    reason: warning.slice("prompt-failed:".length).trim(),
-                  }),
-                });
-              } else {
-                setThreadAction({
-                  pending: "",
-                  ok: true,
-                  message: text(t, "detail.threadIsolationHint", { reason: warning }),
-                });
-                setTimeout(() => {
-                  setThreadAction((/** @type {any} */ prev) =>
-                    prev?.message === text(t, "detail.threadIsolationHint", { reason: warning })
-                      ? { pending: "", ok: null, message: "" }
-                      : prev,
-                  );
-                }, 6000);
-              }
+              setThreadAction({
+                pending: "",
+                ok: true,
+                message: text(t, "detail.threadIsolationHint", { reason: warning }),
+              });
+              setTimeout(() => {
+                setThreadAction((/** @type {any} */ prev) =>
+                  prev?.message === text(t, "detail.threadIsolationHint", { reason: warning })
+                    ? { pending: "", ok: null, message: "" }
+                    : prev,
+                );
+              }, 6000);
             }
           },
           (error) => {
