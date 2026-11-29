@@ -2948,3 +2948,38 @@ pnpm verify                                         # 全绿（架构检查 544 
 - **「几份重复」要先确认「是不是同一个概念」**：projects 那份同名的 `settings.js` 根本不是设置文件，
   按审计口径硬加版本号会往一个校验模块里塞无关字段。
 - 结构版本是**纯增量契约**：加 `schemaVersion` 不改任何读写语义，却让「以后改结构」第一次有落点。
+
+## 第 70 轮（2026-11-29）
+
+**目标**：N4 —— 事件文件的**路径与滚动知识收归 `events.js`**。
+
+### 问题
+
+滚动（`events.jsonl` → `events.jsonl.1`）是 `events.js` 的业务，但 `service.report()` 自己
+`join(dir, "events.jsonl.1")` 去拼历史文件路径。改名规则一变，report 就会**静默少读一段历史**
+（报表数字变小，且不报错）——这是典型的「一个概念两处知识」：改动时只改一处就够，另一处悄悄过期。
+
+### 做了什么
+
+1. **`events.js` 增加 `eventsRolledPathOf(home)` 与 `readAllEventsText(home, io)`**：
+   滚动文件名与「历史 + 当前」的读取顺序都是滚动语义的一部分，因此收进拥有者。
+   读取端口可注入，便于单测（不碰真实文件）。
+2. `service.report()` 改为 `readAllEventsText(this.dataRoot, { readFile })`，不再自己拼路径；
+   顺带清掉不再使用的 `join` / `eventsDirOf` 导入。
+3. **新增 `test/events-path-owner.test.js`（3 条）**：滚动路径由 `eventsPathOf + ".1"` 推导、
+   `readAllEventsText` 的拼接顺序与缺失容忍、**其它模块不许出现 `"events.jsonl.1"` 字面量**。
+   负向验证：往 `report.js` 里塞一个 `"events.jsonl.1"` 探针，测试立刻红。
+
+### 验证
+
+```bash
+node --test packages/next-step/test/*.test.js   # 295 pass（292 + 3 条新契约）
+pnpm verify                                      # 全绿（架构检查 545 文件）
+```
+
+### 学到的 / 坑
+
+- **「路径拼装」是最容易泄漏的所有权**：它看起来只是字符串拼接，实际是把「文件叫什么、
+  滚动到哪」这条规则复制到了调用方。判定口径很简单：**同一段路径知识是否出现在两个文件里**。
+- 收这类知识时顺手把「读全部」也搬过去：只搬一个常量、不搬读取顺序，调用方仍会按自己的顺序读，
+  滚动语义依然分裂。
