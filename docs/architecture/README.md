@@ -67,7 +67,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 - **包之间零依赖**：包与包不许互相 import，也不许第三方运行时依赖（`ARCH001`/`ARCH002`）。
   这条不是洁癖：插件从 profile 里单独加载，跨包引用会让「只装一个插件」直接坏掉。
 
-## 2.1 各包的分层模块清单（2026-11-29 第 148 轮校准）
+## 2.1 各包的分层模块清单（2026-11-29 第 149 轮校准）
 
 这一节是给并行 agent 的「新增功能该放哪」速查表：**先找领域模块，找不到再考虑新建**。
 行数是本轮的实测值（会漂移，以代码为准）；`service.js` 只做 Remote 转发与跨领域编排；
@@ -85,13 +85,14 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 `markdown.js` · `handle.js` · `service.js` · `threads.js` · `subagent.js` · `bounded.js` · `settings.js` · `live.js` · `messages.js` · `notice.js` · `history.js` · `cost-hint.js` · `prompts.js` · `followup-queue.js` · `format.js` · `limits.js` · `badge.js` · `config.js`
 
-### casefile（30 个领域模块 / 8697 行）
+### casefile（31 个领域模块 / 8769 行）
 
 | 行数 | 模块                   | 职责                                                                                         |
 | ---- | ---------------------- | -------------------------------------------------------------------------------------------- |
 | 1076 | `tools.js`             | tools.js：模型可调用的 12 个 casefile 工具                                                   |
 | 968  | `actions.js`           | actions.js：casefile 的全部业务动作（纯 Node，不 import 宿主包，可单测）                     |
 | 848  | `core/store.js`        | core/store.js：项目文件的读写、版本守卫、审计。纯 Node，可单测                               |
+| 92   | `core/audit-store.js`  | **审计落盘**：项目内 / 数据根级 `audit.jsonl` 的唯一读写处（两种读法原本各抄一份）           |
 | 278  | `core/trash.js`        | **项目回收站**：搬迁/列表/恢复/彻底删除 + 条目名与路径的唯一生成处（不认识的条目保留并计数） |
 | 735  | `service.js`           | service.js：casefile 的 Host 半。**薄桥接**：数据根解析 + Remote 声明 + 工具注册             |
 | 616  | `autonomy-actions.js`  | **自主度 / 构建者 / 构建循环**：把「案子推进到下一步」的自动化编排                           |

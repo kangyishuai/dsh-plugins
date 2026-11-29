@@ -6205,3 +6205,43 @@ node --test packages/casefile/test/*.test.js   # 311 pass（308 + 3）
 pnpm typecheck                                   # 0 error
 pnpm verify                                      # 全绿（架构检查 601 文件）
 ```
+
+## 第 149 轮（2026-11-29）
+
+**目标**：C4 第二步 —— 审计落盘拆进 `core/audit-store.js`。
+
+### 发现：两种审计各抄一份读写实现
+
+`store` 里有 4 个审计方法：项目内 `audit.jsonl` 的写/读 + 数据根级 `audit.jsonl` 的写/读。
+**两种审计的写法和读法完全相同、只差路径**，连「坏行跳过」的容错都手抄了两遍——这类形状复制不会报错，
+只会让两边的容错口径慢慢分叉（一边跳过坏行、另一边整块抛错，而审计是取证面，行为必须一致）。
+
+### 改法
+
+- 新增 `core/audit-store.js`（91 行）：`createAuditStore({ dataRoot, projectDir })`，
+  内部只保留**一份** `appendLine(file, entry)` 与**一份** `readLines(file)`；
+- 保留 `store.audit / auditRoot / readAuditRoot / readAudit` 四个薄委托（调用点有 31 处，
+  迁移收益低于风险——这里**转发层是必要的**：它是既有公开面，不是我们新造的一层）；
+- `store.js` 676 → **645 行**；casefile 现有 31 个领域模块。
+
+### 与上一轮的对照（什么时候该留转发层）
+
+| 情况                                                               | 做法                              |
+| ------------------------------------------------------------------ | --------------------------------- |
+| 上一轮回收站：调用方只有 11 处、且 `store.purgeTrash` 不是对外契约 | **删掉** 7 个转发方法，调用方直连 |
+| 本轮审计：31 处调用、`store.audit` 是 casefile 内部的公共面        | **保留** 4 个一行委托             |
+
+判据是「这个门面本身是不是契约」，而不是「转发一律可耻」。
+
+### 守卫
+
+`test/core-audit-store.test.js`（3 条）：两种审计都带 `at` 时间戳且读回顺序一致、
+**坏行在两边的容错口径相同**、缺文件读回空数组。
+
+### 验证
+
+```bash
+node --test packages/casefile/test/*.test.js   # 314 pass（311 + 3）
+pnpm typecheck                                   # 0 error
+pnpm verify                                      # 全绿（架构检查 603 文件）
+```

@@ -24,6 +24,7 @@ import {
 import { basename, dirname, extname, join } from "node:path";
 
 import { writeJsonAtomicSync } from "../fs-atomic.js";
+import { createAuditStore } from "./audit-store.js";
 import { hashBytes } from "./digest.js";
 import {
   CasefileInputError,
@@ -110,6 +111,11 @@ export class CaseStore {
     this.builderSessionsFile = join(this.dataRoot, BUILDER_SESSIONS_FILE);
 
     // 项目回收站（搬迁/列表/恢复/彻底删除）见 core/trash.js；这里只把能力注入进去。
+    // 审计落盘（项目内 / 数据根级）见 core/audit-store.js。
+    this.auditStore = createAuditStore({
+      dataRoot: this.dataRoot,
+      projectDir: (/** @type {string} */ projectId) => this.projectDir(projectId),
+    });
     this.trash = createProjectTrash({
       dataRoot: this.dataRoot,
       logger: this.logger,
@@ -129,6 +135,37 @@ export class CaseStore {
   /** 创建数据根与 projects 目录。 */
   ensureRoot() {
     mkdirSync(join(this.dataRoot, "projects"), { recursive: true });
+  }
+
+  /**
+   * 写审计（append-only）。
+   * @param {string} projectId
+   * @param {Record<string, any>} entry
+   */
+  audit(projectId, entry) {
+    this.auditStore.audit(projectId, entry);
+  }
+
+  /**
+   * 写数据根级审计（项目目录进回收站后仍可写）。
+   * @param {Record<string, any>} entry
+   */
+  auditRoot(entry) {
+    this.auditStore.auditRoot(entry);
+  }
+
+  /** 读数据根级审计。 @returns {Record<string, any>[]} */
+  readAuditRoot() {
+    return this.auditStore.readAuditRoot();
+  }
+
+  /**
+   * 读项目内审计。
+   * @param {string} projectId
+   * @returns {Record<string, any>[]}
+   */
+  readAudit(projectId) {
+    return this.auditStore.readAudit(projectId);
   }
 
   /**
@@ -300,54 +337,6 @@ export class CaseStore {
   }
 
   /**
-   * 写审计（append-only）。
-   * @param {string} projectId
-   * @param {Record<string, any>} entry
-   */
-  audit(projectId, entry) {
-    const file = join(this.projectDir(projectId), "audit.jsonl");
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, `${JSON.stringify({ at: nowIso(), ...entry })}\n`, {
-      encoding: "utf8",
-      flag: "a",
-    });
-  }
-
-  /**
-   * 写数据根级审计（append-only）。
-   * 用途：项目目录被移进回收站后就写不进项目内 audit.jsonl，必须在数据根留痕（ADR 0002 §4）。
-   * @param {Record<string, any>} entry
-   */
-  auditRoot(entry) {
-    const file = join(this.dataRoot, "audit.jsonl");
-    writeFileSync(file, `${JSON.stringify({ at: nowIso(), ...entry })}\n`, {
-      encoding: "utf8",
-      flag: "a",
-    });
-  }
-
-  /**
-   * 读数据根级审计。
-   * @returns {Record<string, any>[]}
-   */
-  readAuditRoot() {
-    const file = join(this.dataRoot, "audit.jsonl");
-    if (!existsSync(file)) return [];
-    return readFileSync(file, "utf8")
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => {
-        try {
-          return JSON.parse(line);
-        } catch {
-          return null;
-        }
-      })
-      .filter((row) => row !== null);
-  }
-
-  /**
    * 记「最近打开的项目」（跨会话/UI 共用；只用于提示，不代替会话指针）。
    * @param {string} projectId
    */
@@ -375,28 +364,6 @@ export class CaseStore {
     const value = this.readJson(join(this.dataRoot, "last-opened.json"));
     const id = value?.projectId;
     return typeof id === "string" && ID_RE.test(id) ? id : null;
-  }
-
-  /**
-   * 读审计。
-   * @param {string} projectId
-   * @returns {Record<string, any>[]}
-   */
-  readAudit(projectId) {
-    const file = join(this.projectDir(projectId), "audit.jsonl");
-    if (!existsSync(file)) return [];
-    return readFileSync(file, "utf8")
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => {
-        try {
-          return JSON.parse(line);
-        } catch {
-          return null;
-        }
-      })
-      .filter((row) => row !== null);
   }
 
   /**
