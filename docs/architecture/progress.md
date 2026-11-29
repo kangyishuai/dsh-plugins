@@ -6929,3 +6929,43 @@ node --test scripts/test/adr-index.test.js   # 3 pass（状态/日期守卫仍�
 pnpm check:docs                               # 0 错误（169 Markdown / 451 链接锚点）
 pnpm verify                                   # 全绿
 ```
+
+## 第 168 轮（2026-11-30）
+
+**目标**：扫描「跨包同体函数」，把真正属于**同一宿主事实**的那一个锁成第 7 个跨包概念。
+
+### 扫描结果（全仓 lib 层，排除 client 与规范副本文件）
+
+跨文件同体函数只有 5 组：
+
+| 函数                            | 副本                                 | 处理                                                                            |
+| ------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------- |
+| `serviceOf`                     | advisor / next-step / session-rewind | 已是 `host-service-lookup` 概念 ✅                                              |
+| `flattenMessages`               | advisor / btw                        | 语义相近但输入形状不同（advisor 的是 trace 消息、btw 的是旁问消息），**不合并** |
+| `textOf`                        | advisor / next-step                  | 3 行工具，按 §5「1–3 行不锁」维持                                               |
+| **`isSubagentSession`**         | next-step / session-rewind           | **锁成新概念**（见下）                                                          |
+| `assistantText` / `extractText` | projects 内部两处                    | 同包内，下一轮评估                                                              |
+
+### 新概念 `subagent-session`（第 7 个）
+
+两个包都要判断「这是不是子代理会话」（next-step：子会话不该出卡片；session-rewind：子会话回退由父会话驱动），
+判据是同一组**宿主事实**：`header.origin === "subagent"` 或 `header.delegationDepth > 0`；
+读不到 header 一律当普通会话（宁可多算一次主对话，也不要因为宿主形状变化把用户主会话当子会话）。
+
+- `docs/architecture/cross-cutting.md` 增加概念节 + `canonical:start subagent-session` 代码块；
+- 两份实现加 `// >>> canonical:start / end` 标记；
+- ARCH008 的**发现式检查**自动接管（文档有块 + 文件有标记即受锁，不必改检查器）；
+- 负向验证：把其中一份的 `"subagent"` 改成 `"sub-agent"` → 立刻红。
+
+### 验证
+
+```bash
+node scripts/check-architecture.mjs   # 架构检查通过（617 文件）
+pnpm verify                           # 全绿（next-step 307 / session-rewind 333）
+```
+
+### 学到的 / 坑
+
+- **「同体函数」不等于「该合并」**：5 组里只有 1 组是真正同一语义（同一个宿主事实）。
+  另外 4 组看着像，实则输入形状或语义不同——这正是 §5 反复强调的口径。
+- 规范副本的成本全在**首次登记**（文档块 + 标记）；之后由 ARCH008 发现式检查自动维护。

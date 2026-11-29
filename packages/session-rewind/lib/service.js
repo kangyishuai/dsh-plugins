@@ -126,6 +126,7 @@ function cwdOf(session) {
  * @param {any} session
  * @returns {boolean}
  */
+// >>> canonical:start subagent-session
 function isSubagentSession(session) {
   const header = session?.header;
   if (!header || typeof header !== "object") return false;
@@ -134,6 +135,7 @@ function isSubagentSession(session) {
     (typeof header.delegationDepth === "number" && header.delegationDepth > 0)
   );
 }
+// <<< canonical:end subagent-session
 
 export class SessionRewindService extends TypertRemoteService {
   /**

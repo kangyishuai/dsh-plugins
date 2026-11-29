@@ -366,6 +366,30 @@ function serviceOf(ctx, name) {
 
 <!-- canonical:end host-service-lookup -->
 
+## 子会话识别（`subagent-session`）
+
+宿主用**会话 header** 表达「这是一次子代理（subagent）会话」，而不是给一个布尔字段。两个插件都要判断它
+（`next-step`：子会话不该出卡片/不该算进主对话；`session-rewind`：子会话的回退由父会话驱动），
+判断依据是同一组宿主事实，因此锁成规范副本。
+
+判据（任一成立即为子会话）：`header.origin === "subagent"`，或 `header.delegationDepth > 0`。
+读不到 header 时一律当**普通会话**——宁可多算一次主对话，也不要因为形状变化把用户的主会话当成子会话。
+
+<!-- canonical:start subagent-session -->
+
+```js
+function isSubagentSession(session) {
+  const header = session?.header;
+  if (!header || typeof header !== "object") return false;
+  return (
+    header.origin === "subagent" ||
+    (typeof header.delegationDepth === "number" && header.delegationDepth > 0)
+  );
+}
+```
+
+<!-- canonical:end subagent-session -->
+
 ## 待规范化（已知缺口）
 
 2026-11-29 审计的结论（三个包 + rewind 的 trash/audit/原子写逐项对比）：

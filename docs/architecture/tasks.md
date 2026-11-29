@@ -81,6 +81,9 @@
 
 ## 1. 跨包横切概念（顺序即优先级）
 
+| C7 | `subagent-session` 规范副本（第 168 轮）：`isSubagentSession` 在 next-step / session-rewind 各一份，判据是同一组宿主事实（header.origin / delegationDepth）；ARCH008 发现式检查自动接管，负向验证过 | 已完成 |
+
+
 一份规格 = [cross-cutting.md](cross-cutting.md) 里的一个 `canonical:` 块 + 所有副本逐字节一致。
 
 | #    | 概念                                                                                                                                                                                                                                                                                                                                                                                                                  | 现状                                                                                                                                                              | 下一步                                                                         | 状态   |

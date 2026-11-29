@@ -120,6 +120,7 @@ function rethrowRemote(error) {
  * @param {any} session
  * @returns {boolean}
  */
+// >>> canonical:start subagent-session
 function isSubagentSession(session) {
   const header = session?.header;
   if (!header || typeof header !== "object") return false;
@@ -128,6 +129,7 @@ function isSubagentSession(session) {
     (typeof header.delegationDepth === "number" && header.delegationDepth > 0)
   );
 }
+// <<< canonical:end subagent-session
 
 /**
  * 读「用户已排队」的消息条数：next-turn + next-step。
