@@ -68,3 +68,20 @@ test("不写盘的同类模块要真的没有写操作（防「以为它写盘�
     "artifacts/lib/audit.js 是纯函数模块：一旦开始写盘，就必须补上限与滚动",
   );
 });
+
+test("builder 会话索引（只增不减的集合）有压缩上限", () => {
+  // 它不叫 audit/events/ledger，所以上面的候选规则抓不到；但它同样是「只增不减」的文件。
+  const source = readFileSync(
+    join(root, "packages", "casefile", "lib", "core", "store.js"),
+    "utf8",
+  );
+  assert.ok(/BUILDER_SESSIONS_MAX_BYTES/u.test(source), "builder-sessions.jsonl 必须有字节上限");
+  assert.ok(
+    /compactBuilderSessions/u.test(source),
+    "builder-sessions.jsonl 超过上限后必须压缩（否则无界增长）",
+  );
+  assert.ok(
+    /listBuilderSessions\(\)\.has\(id\)/u.test(source),
+    "同一 id 重复记账必须被跳过（否则重复行也会让文件长大）",
+  );
+});

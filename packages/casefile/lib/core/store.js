@@ -66,6 +66,13 @@ const TRASH_ENTRY_RE =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z-([a-z0-9][a-z0-9-]{0,63})$/u;
 
 /** 归档单个产物的默认体积上限（64 MiB）：避免把整段录屏/大 HAR 读进主进程内存。 */
+/** builder 会话索引（只增不减的集合）：超过这个字节数就压缩一次。 */
+const BUILDER_SESSIONS_MAX_BYTES = 256 * 1024;
+/** 压缩时保留的最新条数（用途只是拦住还在跑的 builder 会话，不需要全部历史）。 */
+const BUILDER_SESSIONS_MAX_ROWS = 5000;
+/** builder 会话索引文件名（数据根下）。 */
+const BUILDER_SESSIONS_FILE = "builder-sessions.jsonl";
+
 const DEFAULT_MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
 
 /**
@@ -135,6 +142,8 @@ export class CaseStore {
         : DEFAULT_MAX_ARTIFACT_BYTES;
     /** 进程内串行化用的 promise 链（按文件路径分键，单进程即可覆盖绝大部分并发）。 @type {Map<string, Promise<void>>} */
     this.locks = new Map();
+    /** builder 会话索引文件（数据根级，不分项目）。 */
+    this.builderSessionsFile = join(this.dataRoot, BUILDER_SESSIONS_FILE);
     this.ensureRoot();
   }
 
@@ -798,12 +807,58 @@ export class CaseStore {
   recordBuilderSession(sessionId) {
     const id = String(sessionId ?? "").trim();
     if (id === "") return;
-    const file = join(this.dataRoot, "builder-sessions.jsonl");
+    const file = this.builderSessionsFile;
+    // 同一 id 不重复记账：这份索引是「集合」不是「流水」，重复行只会让文件无界增长。
+    if (this.listBuilderSessions().has(id)) return;
     appendFileSync(
       file,
       `${JSON.stringify({ sessionId: id, at: new Date().toISOString() })}\n`,
       "utf8",
     );
+    this.compactBuilderSessions();
+  }
+
+  /**
+   * 把 builder 会话索引压回「只留最新 N 条唯一 id」。
+   *
+   * 为什么要压：这份索引是**只增不减**的（每个 builder 会话一行）。长期使用下即使每行很小，
+   * 文件也会无限增长；而它的用途只是「拦住还在跑的 builder 会话」，只需要近期的。
+   * 触发条件用字节数，避免每次写入都重写整个文件。
+   * @returns {void}
+   */
+  compactBuilderSessions() {
+    const file = this.builderSessionsFile;
+    let size = 0;
+    try {
+      size = statSync(file).size;
+    } catch {
+      return;
+    }
+    if (size <= BUILDER_SESSIONS_MAX_BYTES) return;
+    /** @type {Array<{ sessionId: string, at: string }>} */
+    const rows = [];
+    /** @type {Set<string>} */
+    const seen = new Set();
+    let text = "";
+    try {
+      text = readFileSync(file, "utf8");
+    } catch {
+      return;
+    }
+    for (const line of text.split("\n")) {
+      const trimmed = line.trim();
+      if (trimmed === "") continue;
+      try {
+        const record = JSON.parse(trimmed);
+        if (typeof record?.sessionId !== "string" || seen.has(record.sessionId)) continue;
+        seen.add(record.sessionId);
+        rows.push({ sessionId: record.sessionId, at: String(record.at ?? "") });
+      } catch {
+        // 坏行直接丢弃（与 listBuilderSessions 的容错口径一致）。
+      }
+    }
+    const kept = rows.slice(Math.max(0, rows.length - BUILDER_SESSIONS_MAX_ROWS));
+    writeFileSync(file, kept.map((row) => `${JSON.stringify(row)}\n`).join(""), "utf8");
   }
 
   /**
@@ -811,7 +866,7 @@ export class CaseStore {
    * @returns {Set<string>}
    */
   listBuilderSessions() {
-    const file = join(this.dataRoot, "builder-sessions.jsonl");
+    const file = join(this.dataRoot, BUILDER_SESSIONS_FILE);
     if (!existsSync(file)) return new Set();
     /** @type {Set<string>} */
     const out = new Set();
