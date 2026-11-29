@@ -3106,3 +3106,39 @@ pnpm verify                                           # 全绿（架构检查 54
 - **T3**：宿主 boot 引导（8 份 ~1,156 行）。
 - **N3**：next-step `generateCardFor`+`generate` 抽 card-pipeline。
 - **P8 收尾**：剩余 30 个导出逐个判定「是真公开面还是漏网的死代码」。
+
+## 第 74 轮（2026-11-29）
+
+**目标**：N3 复核 —— 判为**不做整体抽取**，但挖出并修掉里面真正的重复。
+
+### N3 复核：`generateCardFor` + `generate` 不抽
+
+实测两个方法共 **314 行 / 16 个依赖**，其中 12 个是 service 自己的记账方法
+（`markAbort` / `markFailure` / `writeEvent` / `rememberPending` …）与 3 块可变状态。
+按 Deletion Test：抽出去**不会消除任何复杂度**（没有重复可删），只会把 314 行从「组合根旁边」搬到
+「一个带 15 个端口的工厂里」——调用方反而多一层端口传递。判定：**不做**，理由记入任务池。
+
+### 但复核时挖出真重复：`lastSkip` 有 4 个写入点
+
+`markAbort` / `markFailure` / `markSkip` / `markSuperseded` 各自写一份
+`this.lastSkip = { kind, reason, at }`，而 **`slice(0, 160)` 的截断只有 `markSkip` 有**。
+后果不是报错，而是：同一块「上次为什么没出卡片」面板上，有的原因被截断成一行，有的把整段错误信息铺满。
+
+**修法**（Deletion over Accumulation 的最小形态）：
+- 新增私有 `setLastSkip(kind, reason)` 作为**唯一写入点**（含截断与时间戳）；
+- 四个 `mark*` 改为委托它，计数器语义原样保留（`markSkip` 才 +skipped，`markAbort` 才 +aborted）；
+- 新增 `test/last-skip-single-writer.test.js`：`this.lastSkip = {` 形式的写入只许出现一次 +
+  `setLastSkip` 必须带截断与时间戳。
+
+### 验证
+
+```bash
+node --test packages/next-step/test/*.test.js   # 297 pass（295 + 2 条新契约）
+pnpm verify                                      # 全绿（架构检查 547 文件）
+```
+
+### 学到的 / 坑
+
+- **「大函数抽不出去」时，先抽它里面的重复**：`generateCardFor` 整体不值得抽，但它调用的一组 `mark*`
+  里藏着 4 份同形记录——这才是不抽也能拿到的收益。
+- 又一次踩到 ARCH015（插代码时把上一段 JSDoc 与它的声明分开了）。修法同前：**按行号把孤儿注释搬回原位**。
