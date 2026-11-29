@@ -44,7 +44,7 @@ function declareRemote(Proto, method) {
  * @param {unknown} error
  * @returns {never}
  */
-function fail(error) {
+function remoteErrorFrom(error) {
   const anyError = /** @type {any} */ (error);
   const code = typeof anyError?.code === "string" ? anyError.code : "internal";
   const message = String(anyError?.message ?? error ?? "unknown error");
@@ -66,10 +66,19 @@ function fail(error) {
     "auth-tier-blocked",
     "artifact-too-large",
   ]);
+  // `details` 随错误过线（宿主的 RemoteError 支持，session-rewind 已这么用）：
+  // blockers 这类**结构化原因**不该只以中文句子过线，否则客户端要按「：」「、」再切回来。
+  const details = { ...(anyError?.details ?? {}) };
+  if (Array.isArray(anyError?.blockers)) details.blockers = anyError.blockers;
   if (BUSINESS_CODES.has(code)) {
-    throw new RemoteError("gateway/bad-request", message, {});
+    throw new RemoteError("gateway/bad-request", message, { details });
   }
-  throw new RemoteError("gateway/internal", `[${code}] ${message}`, {});
+  throw new RemoteError("gateway/internal", `[${code}] ${message}`, { details });
+}
+
+/** 业务调用出错时统一翻译成 RemoteError（宿主只认它，普通 Error 会被吞成 internal）。 @param {any} error @returns {never} */
+function fail(error) {
+  throw remoteErrorFrom(error);
 }
 
 /** casefile 服务。 */

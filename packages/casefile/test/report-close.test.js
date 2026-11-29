@@ -117,7 +117,14 @@ test("closeProject：有未解决未知项时拒绝并给出 code", async () => 
   await actions.addUnknown(id, { text: "并发上限未知", severity: "high" });
   await assert.rejects(
     () => actions.closeProject(id),
-    (error) => /** @type {any} */ (error).code === "coverage-not-met",
+    (error) => {
+      const any = /** @type {any} */ (error);
+      assert.equal(any.code, "coverage-not-met");
+      // C5：结构化原因必须挂在错误上（不只是中文句子），客户端据此翻文案；
+      // 句子里那份是给 agent 工具读的，不该被当成传输格式。
+      assert.ok(Array.isArray(any.blockers) && any.blockers.length > 0, "错误上要带 blockers 数组");
+      return true;
+    },
   );
   const project = await actions.detail(id);
   assert.equal(project.project.state, "investigating");

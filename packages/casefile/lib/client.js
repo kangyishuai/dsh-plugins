@@ -514,21 +514,21 @@ window.__ModuleLoader__.load({
      * @param {any} t
      * @returns {string}
      */
+    // blocker 结构化过线（`details.blockers`，见 host 的 fail()）；宿主消息里的中文句子是给 agent
+    // 工具看的，不按标点解析回来（文案一改解析就静默失效，界面回退成内部令牌）。
     function humanizeError(err, t) {
-      var message = err?.message ? String(err.message) : String(err);
-      message = message.replace(/^\[[a-zA-Z]+\]\s*/, "");
+      var raw = err?.message ? String(err.message) : String(err);
+      var message = raw.replace(/^\[[a-zA-Z]+\]\s*/, "");
+      var list = err?.details && Array.isArray(err.details.blockers) ? err.details.blockers : null;
+      if (!list || list.length === 0) return message;
       var colon = message.lastIndexOf("：");
-      if (colon < 0) return message;
-      var head = message.slice(0, colon);
-      var parts = message
-        .slice(colon + 1)
-        .split("、")
-        .map((/** @type {string} */ token) => {
-          var bits = token.split(":");
-          var key = /** @type {Record<string, string>} */ (BLOCKER_KEYS)[bits[0]];
-          if (!key) return token;
-          return bits[1] ? `${text(t, key)}（${bits[1]}）` : text(t, key);
-        });
+      var head = colon >= 0 ? message.slice(0, colon) : message;
+      var parts = list.map((/** @type {any} */ item) => {
+        var bits = String(item).split(":");
+        var key = /** @type {Record<string, string>} */ (BLOCKER_KEYS)[bits[0]];
+        if (!key) return String(item);
+        return bits[1] ? `${text(t, key)}（${bits[1]}）` : text(t, key);
+      });
       return `${head}：${parts.join("；")}`;
     }
 
