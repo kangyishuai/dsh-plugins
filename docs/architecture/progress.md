@@ -7251,3 +7251,37 @@ node --test packages/projects/test/*.test.js   # 865 pass
 node scripts/check-architecture.mjs            # 通过（基线已收紧）
 pnpm verify                                    # 全绿
 ```
+
+## 第 177 轮（2026-11-30）
+
+**目标**：`projects/lib/client.js` 继续做等价删减（上一轮 −18 行的续集）。
+
+### 本轮删减：`stackColumn6`
+
+按「完全相同、且后面跟着的各点自有属性」这个更严的口径再筛一遍重复块，找到 15 处**逐字相同**的三行：
+
+```js
+display: "flex",
+flexDirection: "column",
+gap: "6px",
+```
+
+抽成 `var stackColumn6 = { display: "flex", flexDirection: "column", gap: "6px" };`，
+15 处改为 `...stackColumn6,`（后面的 `marginTop` / `padding` / `border` / `alignItems` 等各点保留）：
+
+- **18,747 → 18,721 行（−26）**；基线再收紧（18747 → 18721）；
+- 两轮合计：**18,765 → 18,721（−44 行）**，都是「等价删减」，没有任何行为变化。
+
+### 判据（可复用）
+
+> 抽公共样式常量的前提不是「长得像」，而是**这一段属性完全相同、且其余属性各点独立**。
+> 上一轮只认「四行全同」（9 处），这一轮放宽到「三行全同 + 其余各点自有」（15 处）——
+> 而「少一个 `whiteSpace`」那种**不能**替，因为替了会改语义（允许换行）。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 865 pass
+node scripts/check-architecture.mjs            # 通过（基线已收紧到 18721）
+pnpm verify                                    # 全绿
+```

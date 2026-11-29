@@ -2010,6 +2010,10 @@ window.__ModuleLoader__.load({
       whiteSpace: "nowrap",
     };
 
+    // 纵向 flex 栈（`display/flexDirection/gap: 6px` 三行）在渲染点重复 15 次；
+    // 抽一份，后面的属性（padding/marginTop/border…）各点保留。
+    var stackColumn6 = { display: "flex", flexDirection: "column", gap: "6px" };
+
     var styles = {
       // —— B2：协调者区 / thread chip / 展开面板 ——
       // Claude 的左列是"对话"，不是卡片：协调者区不铺边框/底色
@@ -2087,9 +2091,7 @@ window.__ModuleLoader__.load({
         flex: "none",
       },
       threadDetail: {
-        display: "flex",
-        flexDirection: "column",
-        gap: "6px",
+        ...stackColumn6,
         marginTop: "6px",
         padding: "8px 10px",
         border: `1px solid ${T.borderSoft}`,
@@ -2495,9 +2497,7 @@ window.__ModuleLoader__.load({
         gap: "2px",
       },
       railSection: {
-        display: "flex",
-        flexDirection: "column",
-        gap: "6px",
+        ...stackColumn6,
         padding: "12px 0",
         borderTop: `1px solid ${T.borderSoft}`,
       },
@@ -2723,16 +2723,12 @@ window.__ModuleLoader__.load({
         minWidth: 0,
       },
       emptyCta: {
-        display: "flex",
-        flexDirection: "column",
-        gap: "6px",
+        ...stackColumn6,
         alignItems: "flex-start",
         padding: "10px 2px",
       },
       composerCardLight: {
-        display: "flex",
-        flexDirection: "column",
-        gap: "6px",
+        ...stackColumn6,
         padding: "12px 14px",
         borderRadius: "14px",
         border: "1px solid rgba(0,0,0,0.16)",
@@ -2742,9 +2738,7 @@ window.__ModuleLoader__.load({
         zIndex: 3,
       },
       composerCard: {
-        display: "flex",
-        flexDirection: "column",
-        gap: "6px",
+        ...stackColumn6,
         padding: "10px 12px",
         borderRadius: "14px",
         background: T.panel,
@@ -5277,9 +5271,7 @@ window.__ModuleLoader__.load({
             borderRadius: "8px",
             padding: "8px 10px",
             marginTop: "10px",
-            display: "flex",
-            flexDirection: "column",
-            gap: "6px",
+            ...stackColumn6,
           },
         },
         h("div", { style: styles.name }, text(t, "detail.trashTitle")),
@@ -11423,9 +11415,7 @@ window.__ModuleLoader__.load({
                               borderRadius: "8px",
                               boxShadow: "0 8px 24px rgba(0,0,0,0.3)",
                               padding: "8px",
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: "6px",
+                              ...stackColumn6,
                               color: T.text,
                             },
                             "data-projects-coordinator-model-menu": "",
@@ -11672,9 +11662,7 @@ window.__ModuleLoader__.load({
                     border: `1px solid ${T.borderSoft}`,
                     borderRadius: "10px",
                     padding: "10px",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "6px",
+                    ...stackColumn6,
                   },
                 },
                 h("div", { style: styles.name }, text(t, "detail.approvalsTitle")),
@@ -12049,9 +12037,7 @@ window.__ModuleLoader__.load({
                           borderRadius: "8px",
                           boxShadow: "0 8px 24px rgba(0,0,0,0.3)",
                           padding: "8px",
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: "6px",
+                          ...stackColumn6,
                           color: T.text,
                         },
                         "data-composer-model-menu": "",
@@ -14083,9 +14069,7 @@ window.__ModuleLoader__.load({
           "div",
           {
             style: {
-              display: "flex",
-              flexDirection: "column",
-              gap: "6px",
+              ...stackColumn6,
               border: `1px solid ${T.borderSoft}`,
               borderRadius: "10px",
               padding: "8px 10px",
@@ -14735,9 +14719,7 @@ window.__ModuleLoader__.load({
         "div",
         {
           style: {
-            display: "flex",
-            flexDirection: "column",
-            gap: "6px",
+            ...stackColumn6,
             border: `1px solid ${T.borderSoft}`,
             borderRadius: "10px",
             padding: "8px 10px",
@@ -14819,9 +14801,7 @@ window.__ModuleLoader__.load({
               "div",
               {
                 style: {
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "6px",
+                  ...stackColumn6,
                   border: `1px solid ${T.border}`,
                   borderRadius: "10px",
                   padding: "8px 10px",
@@ -16700,9 +16680,7 @@ window.__ModuleLoader__.load({
                 "div",
                 {
                   style: {
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "6px",
+                    ...stackColumn6,
                     marginTop: "6px",
                   },
                 },
@@ -17511,9 +17489,7 @@ window.__ModuleLoader__.load({
           "div",
           {
             style: paneStyle("environment", {
-              display: "flex",
-              flexDirection: "column",
-              gap: "6px",
+              ...stackColumn6,
             }),
             "data-projects-folder-auth": "",
           },
@@ -17565,9 +17541,7 @@ window.__ModuleLoader__.load({
                       border: `1px solid ${T.borderSoft}`,
                       borderRadius: "10px",
                       padding: "8px 10px",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "6px",
+                      ...stackColumn6,
                     },
                     "data-projects-folder-card": dir,
                     "data-projects-folder-mode": mode || "unset",
