@@ -1080,7 +1080,7 @@ window.__ModuleLoader__.load({
             setError("");
           })
           .catch((/** @type {any} */ err) => {
-            setError(err?.message ? err.message : String(err));
+            setError(humanizeError(err, t));
           })
           .finally(() => {
             setLoading(false);
@@ -1097,7 +1097,7 @@ window.__ModuleLoader__.load({
               setError("");
             })
             .catch((/** @type {any} */ err) => {
-              setError(err?.message ? err.message : String(err));
+              setError(humanizeError(err, t));
             })
             .finally(() => {
               setLoading(false);
@@ -1120,7 +1120,7 @@ window.__ModuleLoader__.load({
             setError("");
           })
           .catch((/** @type {any} */ err) => {
-            setError(err?.message ? err.message : String(err));
+            setError(humanizeError(err, t));
           })
           .finally(() => {
             setLoading(false);
@@ -2025,7 +2025,7 @@ window.__ModuleLoader__.load({
             setError("");
           })
           .catch((/** @type {any} */ err) => {
-            setError(err?.message ? err.message : String(err));
+            setError(humanizeError(err, t));
           });
       }, [ctx]);
 

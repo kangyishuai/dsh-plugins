@@ -42,3 +42,13 @@ test("客户端读结构化 blockers，且不再按标点解析消息", () => {
     "humanizeError 不该再按标点解析宿主消息",
   );
 });
+
+test("所有渲染错误的入口都走 humanizeError（不许有漏网的原样 message）", () => {
+  // 有 4 处曾经直接 `setError(err.message)`：那些路径会把内部令牌（`open-obligations`）与
+  // `[code]` 前缀原样甩给用户——同一份错误，一处好看一处难看。
+  assert.doesNotMatch(
+    CLIENT,
+    /setError\(err\?\.message/u,
+    "渲染错误必须统一走 humanizeError（结构化 blockers + 去 [code] 前缀）",
+  );
+});
