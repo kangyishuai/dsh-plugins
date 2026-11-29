@@ -478,3 +478,42 @@ pnpm verify                                           # 全绿
 - **D1 剩余**：`makePlan` 事实收集段与 batch（`restoreMany`/`purgeMany`）两段。
 - **P6 projects store.js 抽 approvals 队列**（~185 行，租约/TTL 状态机可脱库单测）。
 - **T2/T3 工具链收敛**（−2.4k 行）需要一次 GUI 冒烟验证。
+
+## 第 11 轮（2026-11-29）
+
+**目标**：P6——projects 的审批队列是一个**可执行清单**，它的正确性靠一组状态机不变量，
+却和 projects.json 的读写缠在 1919 行的 store.js 里。
+
+### 做了什么
+
+1. **新增 `lib/approvals.js`（243 行）**：拥有队列上限（500）、淘汰已了结、占位 claim 与 TTL 接管、
+   过期占位回收、已执行不可再动、分页，以及审计留痕（queue-pruned / claim-recovered）。
+   签名统一成「state + now + iso」的纯函数，数组原地改、由 store 负责落盘。
+2. **store.js 保留同名门面方法**（7 个）：调用方仍只认 store，store 不再拥有状态机细节。
+   `MAX_APPROVALS` / `APPROVAL_CLAIM_TTL_MS` 由 approvals.js 拥有，store 继续 re-export 保导入面。
+   `store.js` **1919 → 1788 行**。
+3. **新增 `test/approvals.test.js`（6 条脱库单测）**：形状与 args 上限、满队列先淘汰已了结再收、
+   claim 重复被拒 / TTL 可接管、过期回收只收超时的、已执行不可再动、分页。
+   此前这些只能通过 ProjectStore + 临时目录才能验证。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 844 pass（838 + 6 条新用例）
+pnpm verify                                     # 全绿
+```
+
+### 学到的 / 坑
+
+- **抽取时把一个已有 bug 原样搬进了新模块**：`appendApproval` 淘汰已了结记录后，我一开始直接往
+  旧数组 `queue` 里 push、忘了把 `state.approvals` 指回过滤后的数组（只在局部变量上操作）。
+  既有测试立刻抓住了（「满了先淘汰已了结的」用例断言淘汰后长度）。教训：**过滤后必须写回**，
+  这正是把状态机抽成纯函数的价值——测试能直接断言数组内容，而不是隔着文件 IO 猜。
+- 参数重排（必填在可选之前）会同时影响调用方与测试：`markApprovalExecuted(state, id, now, iso, evidence)`
+  这类签名改动，测试里的旧顺序会以 `iso is not a function` 的形式炸出来——错误信息足够定位。
+
+### 下一步
+
+- **D1 剩余**：`makePlan` 事实收集段 + batch 两段。
+- **casefile 动作×4 收敛为单表**（actions 53 ↔ 33 Remote ↔ toolHandlers 1:1 直传 ↔ tools switch）。
+- **T2/T3 工具链收敛**（−2.4k 行）需要一次 GUI 冒烟验证。
