@@ -1520,41 +1520,6 @@ export class AdvisorService extends TypertRemoteService {
   }
 
   /**
-   * 当前状态（客户端状态卡用）。
-   * @returns {Promise<any>}
-   */
-  async state() {
-    try {
-      const settings = await this.currentSettings();
-      const totals = this.ledger.totals();
-      return {
-        ok: true,
-        mode: settings.mode,
-        route: isConfigured(settings)
-          ? {
-              provider: settings.provider,
-              model: settings.model,
-              reasoningEffort: settings.reasoningEffort,
-            }
-          : null,
-        budgets: {
-          maxCallsPerTurn: settings.maxCallsPerTurn,
-          maxCallsPerSession: settings.maxCallsPerSession,
-          maxCallsPerHour: settings.maxCallsPerHour,
-          maxCostPerDay: settings.maxCostPerDay,
-          currency: settings.currency,
-          usdToCny: settings.usdToCny,
-        },
-        totals,
-        last: this.lastResult,
-        counters: this.counters,
-      };
-    } catch (error) {
-      rethrowRemote(error);
-    }
-  }
-
-  /**
    * 设置页一次取齐：当前设置、可选路由、账本摘要、最近结果与跳过原因。
    * 卡片只在切换 provider/model 时再单独调 `models` / `modelInfo`（44 条路由不可能一次全取）。
    * @param {any} request
@@ -1586,19 +1551,6 @@ export class AdvisorService extends TypertRemoteService {
           doctor: "/advisor doctor",
         },
       };
-    } catch (error) {
-      rethrowRemote(error);
-    }
-  }
-
-  /**
-   * 读设置（只读）。
-   * @returns {Promise<any>}
-   */
-  async settings() {
-    try {
-      const settings = await this.currentSettings();
-      return { ok: true, settings, dataRoot: this.dataRoot, ledgerPath: this.ledger.path };
     } catch (error) {
       rethrowRemote(error);
     }
@@ -1643,18 +1595,6 @@ export class AdvisorService extends TypertRemoteService {
       }
       const saved = await this.writeSettings(patch);
       return { ok: true, settings: saved };
-    } catch (error) {
-      rethrowRemote(error);
-    }
-  }
-
-  /**
-   * 代理：路由清单。
-   * @returns {Promise<any>}
-   */
-  async routes() {
-    try {
-      return { ok: true, routes: await this.listRoutes() };
     } catch (error) {
       rethrowRemote(error);
     }
@@ -1744,25 +1684,6 @@ export class AdvisorService extends TypertRemoteService {
         sessions?.store?.get?.(sessionId);
       const settings = await this.currentSettings();
       return { ok: true, text: await this.previewText(session, settings), settings };
-    } catch (error) {
-      rethrowRemote(error);
-    }
-  }
-
-  /**
-   * 采纳报告（Remote 版，供客户端以后直接渲染）。
-   * @param {any} request
-   * @returns {Promise<any>}
-   */
-  async report(request) {
-    try {
-      const sessionId = typeof request?.sessionId === "string" ? request.sessionId : "";
-      const sessions = serviceOf(this.ctx, "sessions");
-      const session =
-        serviceOf(this.ctx, "agents")?.get?.(sessionId)?.session ??
-        sessions?.get?.(sessionId) ??
-        sessions?.store?.get?.(sessionId);
-      return { ok: true, text: await this.reportText(session) };
     } catch (error) {
       rethrowRemote(error);
     }
@@ -1954,14 +1875,10 @@ function formatMs(ms) {
 
 declareRemote(AdvisorService, "candidates");
 declareRemote(AdvisorService, "setModel");
-declareRemote(AdvisorService, "state");
 declareRemote(AdvisorService, "options");
-declareRemote(AdvisorService, "settings");
 declareRemote(AdvisorService, "updateSettings");
-declareRemote(AdvisorService, "routes");
 declareRemote(AdvisorService, "models");
 declareRemote(AdvisorService, "modelInfo");
 declareRemote(AdvisorService, "doctor");
-declareRemote(AdvisorService, "report");
 declareRemote(AdvisorService, "preview");
 declareRemote(AdvisorService, "advice");
