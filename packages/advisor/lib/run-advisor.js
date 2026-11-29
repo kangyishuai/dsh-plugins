@@ -15,6 +15,7 @@ import { applyAnchorVerdict, buildIndex, verifyAnchors } from "./anchors.js";
 import { checkPool } from "./budget.js";
 import { callAdvisor } from "./call.js";
 import { checkAllowlist, effectivePrice } from "./catalog.js";
+import { formatTokens } from "./format.js";
 import {
   checkBudget,
   estimateCostUsd,
@@ -34,12 +35,6 @@ import { runEvidencePass } from "./twopass.js";
 
 /** 会话里「顾问线」的记录类型（turnTail 与 /advisor report 都读它）。 */
 export const ADVICE_RECORD = "plugin:advisor/advice";
-
-/** @param {number} value */
-function formatTokens(value) {
-  const n = Number(value) || 0;
-  return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
-}
 
 /** @param {number} ms */
 function formatMs(ms) {

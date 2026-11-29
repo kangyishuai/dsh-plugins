@@ -75,6 +75,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 ### advisor（27 个领域模块 / 5871 行）
 
+| 22 | `format.js` | **可读性格式化**：成本行的 token 数（K/M 两档，`1234.0k` 这种该进位没进位的写法被单测挡住） |
 | 147 | `command-handler.js` | **`/advisor` 命令处理**：子命令解析 → 改设置 / 跑顾问 / 出报告 / 体检 → 拼回执（依赖显式注入） |
 `service.js` · `run-advisor.js` · `decisions.js` · `settings.js` · `ledger.js` · `prompt.js` · `call.js` · `transcript.js` · `guard.js` · `catalog.js` · `tool-schema.js` · `redact.js` · `anchors.js` · `command-text.js` · `route.js` · `budget.js` · `messages.js` · `verifier.js` · `adoption.js` · `deadline.js` · `money.js` · `twopass.js` · `tool-result.js` · `day.js` · `trace.js` · `abort-reason.js`
 
