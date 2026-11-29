@@ -341,6 +341,9 @@ export function textOf(message) {
   无保留策略 vs 无 vs 20 op / 30 天 / 1 GiB）。统一状态机会过拟合，且与 ARCH001（包隔离）冲突。
   trash 只**对齐不变量**：命名、entry meta schema、目标已存在时拒绝覆盖、未知条目保留并告警、
   purge 必须给影响面 + `dryRun`。
+  > 2026-11-29 核实：`session-delete` 的 dry-run **不叫 `dryRun`，而是 `plan()` + 一次性 token**
+  > （ADR 0002 的两步确认）。本轮补了「`plan()` 是只读预演：不动回收站/journal，也不改宿主状态」的
+  > 断言（`test/operations.test.js`）。所以「缺 dryRun」是命名口径，不是能力缺口。
 - 原子写落地后顺带修掉的缺陷：固定 `.tmp` 名并发互踩（session-delete 的 journal / receipts /
   preferences、next-step settings、projects store 的时间戳命名、advisor settings）、
   session-delete 回收站 meta 裸写留下的「有 data 无 meta」条目、只写不读的 `.history`。

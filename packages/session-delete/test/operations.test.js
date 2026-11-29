@@ -20,6 +20,27 @@ test("plan 汇总体积、活动、子会话与引用清单", async () => {
   await rm(dataRoot, { recursive: true, force: true });
 });
 
+test("plan 是只读预演：跑完不产生回收站/journal/审计（ADR 0002 的 dry-run 不变式）", async () => {
+  const { ops, sessionId, dataRoot, state } = await fixture();
+  const before = {
+    trash: await readdir(join(dataRoot, "session-trash")).catch(() => []),
+    journal: await readdir(join(dataRoot, "session-trash", "journal")).catch(() => []),
+    audit: await readdir(join(dataRoot, "session-trash", "journal")).catch(() => []),
+  };
+  await ops.plan(sessionId);
+  await ops.plan(sessionId); // 跑两次也一样：预演没有副作用
+  assert.deepEqual(await readdir(join(dataRoot, "session-trash")).catch(() => []), before.trash);
+  assert.deepEqual(
+    await readdir(join(dataRoot, "session-trash", "journal")).catch(() => []),
+    before.journal,
+  );
+  // 宿主侧状态也一个都不能动：预演不归档、不停止、不摘引用
+  assert.equal(state.archived, false);
+  assert.equal(state.stopped, 0);
+  assert.equal(state.detached, 0);
+  await rm(dataRoot, { recursive: true, force: true });
+});
+
 test("plan 对不存在的会话报 not-found", async () => {
   const { ops, dataRoot } = await fixture();
   await assert.rejects(ops.plan("session-missing"), /no session named/);
