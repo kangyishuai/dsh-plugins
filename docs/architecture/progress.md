@@ -2399,3 +2399,51 @@ pnpm verify                                              # 全绿（架构检查
 - **T5 余下**：composer 输入、clickByText、dialog 文本、截图（同样走 `String.raw` 片段）。
 - **T3/T6**：宿主 boot 引导（8 份 1,156 行）、workspace seed。
 - **B-6 / B-1~B-5**：等产品决策。
+
+## 第 57 轮（2026-11-29）
+
+**目标**：T5 余项 —— 先复核哪些是真重复，再收掉 `sleep` 的 19 份定义。
+
+### 复核结论：T5 剩下的四项**不该抽**
+
+审计说「composer 输入、clickByText、dialog 文本、截图 → 一份」。逐个看实现后：**全部不成立**。
+
+| 项                          | 实际情况                                                                                                                                      |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `focusComposer`             | 3 份，但**选择器不同**（`[contenteditable]` vs `[data-composer-input]`）、**传输层不同**（`page.evaluate` vs `cdp.evaluate`）——不是同一份实现 |
+| `clickByText` / dialog 文本 | 各脚本挑的是自己 UI 的按钮文案与对话框结构                                                                                                    |
+| 截图                        | 文件名、路径、时机都绑在各自场景上                                                                                                            |
+
+结论与 T5 的其它项一致：**名字相同 ≠ 职责相同**。记为「不需要做」，不再占任务池。
+
+### 真重复：`sleep`
+
+19 个脚本各写一份 `const sleep = (ms) => new Promise(…)`，三种写法语义完全相同。
+
+- **新增 `scripts/lib/async-utils.mjs`**：`sleep` + `waitUntil`（轮询到条件成立）。注释里写明
+  **`sleep` 只用于「让出事件循环」，等外部效果发生要用 `waitUntil`**——固定等待在慢机器上就是偶发红的来源。
+- 17 个脚本改为 `import { sleep } from "./lib/async-utils.mjs"`。
+- **保留 2 处**：`smoke-advisor-desktop` 的两处 `sleep` 在**浏览器脚本模板字符串**里（页面上下文，
+  用不到 Node 的 import）；`smoke-index` 那份是 `page.waitForTimeout` 形态，语义不同。
+- **新增一条机器约束**：冒烟脚本不许再定义「Promise + setTimeout」形态的顶层 `sleep`
+  （正则刻意避开 `page.waitForTimeout` 形态，否则模板里的页面等待会误报）。
+
+### 验证
+
+```bash
+node --test scripts/test/*.test.js   # 202+7 pass（含生成脚本语法校验）
+pnpm verify                           # 全绿（架构检查 536 文件）
+```
+
+### 学到的 / 坑
+
+- **「同名函数」的复核要看到传输层**：`focusComposer` 三份都叫这个名字，但一个用 `page.evaluate`、
+  一个用 `cdp.evaluate`、选择器也不同——抽公共版只能抽到「函数名」，抽不到行为。
+- **守卫的正则会误伤模板字符串**：冒烟脚本里内嵌生成代码，`^const sleep` 会同时匹配页面上下文的
+  定义。收窄判据（只查 Promise 形态）比加豁免注释更稳。
+
+### 下一步
+
+- **T3/T6**：宿主 boot 引导（8 份 ~1,156 行）、workspace seed。
+- **T16 余下**：`service-wiring-guards`（41 处）等逐处正则。
+- **B-6 / B-1~B-5**：等产品决策。
