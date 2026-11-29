@@ -36,18 +36,6 @@ export const OBLIGATION_KINDS = /** @type {const} */ ([
   "regression",
 ]);
 
-/** 义务状态。 */
-export const OBLIGATION_STATUSES = /** @type {const} */ ([
-  "open",
-  "pass",
-  "fail",
-  "blocked",
-  "out_of_scope",
-]);
-
-/** 检查结论。 */
-export const CHECK_VERDICTS = /** @type {const} */ (["pass", "fail", "unknown"]);
-
 /** 结论种类：覆盖 REA 的观察面。 */
 export const CLAIM_KINDS = /** @type {const} */ ([
   "pseudocode",
@@ -61,17 +49,6 @@ export const CLAIM_KINDS = /** @type {const} */ ([
   "structure",
   "behavior",
   "other",
-]);
-
-/** 项目状态机（M0 只用前三个，M1+ 才进入复刻态）。 */
-export const PROJECT_STATES = /** @type {const} */ ([
-  "new",
-  "surveying",
-  "investigating",
-  "reconstructing",
-  "verifying",
-  "closed",
-  "archived",
 ]);
 
 /** 项目 id：小写字母数字与连字符，1–64。 */
