@@ -2572,3 +2572,45 @@ pnpm verify                      # 全绿（架构检查 537 文件）
 - **A1**：`runAdvisor`（562 行 / 18 依赖）抽 host-free 模块 —— 需要完整一轮。
 - **P7 / B-3**：`ProjectDetail` 7,234 行的文件内组件化（与 client 拆分决策绑定）。
 - **T3**：宿主 boot 引导（8 份 ~1,156 行）。
+
+## 第 61 轮（2026-11-29）
+
+**目标**：A1 的**前置条件** —— 把征询流程的 7 个可变字段收进 `this.adviceState` 容器。
+
+### 为什么先做这一步（而不是直接抽 runAdvisor）
+
+`runAdvisor`（557 行、18 个依赖）抽出去的最大障碍不是行数，而是**状态所有权**：
+- 它读写 7 个 service 字段（`inflight` / `seen` / `lastDeliveryTurn` / `lastResult` / `delivered` /
+  `lastSkip` / `counters`）；
+- 其中 **`lastResult` 与 `seen` 会被整体重新赋值**（`this.seen = remembered.table`）——
+  按值传进模块的话，service 侧会读到旧值，是那种「测试全绿、真机偶发」的错。
+
+所以先做一步小的：把这 7 个字段收进**一个容器** `this.adviceState`（49 处引用批量改名），
+征询流程就只需要拿到「一个引用」，不用 7 个 getter/setter 桥。
+
+### 做了什么
+
+1. 字段声明 → `this.adviceState = { inflight, seen, lastDeliveryTurn, lastResult, delivered, lastSkip, counters }`，
+   容器注释写明「为什么收成一个对象」。
+2. 49 处 `this.<field>` 批量改为 `this.adviceState.<field>`；`runAdvisor` 的状态依赖 **7 → 1**。
+3. 新增 `test/advice-state.test.js`：状态字段不许再变回 service 独立属性 + 容器必须含全部字段。
+
+### 验证
+
+```bash
+node --test packages/advisor/test/*.test.js   # 254 pass（252 + 2 条新守卫）
+pnpm verify                                    # 全绿（架构检查 537 文件）
+```
+
+### 学到的 / 坑
+
+- **「整体重新赋值」的字段是模块抽取的隐形杀手**：传引用只对「原地修改」的容器安全，
+  对 `this.x = …` 的字段无效。判断方法是搜 `this.<field> = `（赋值）而不只是 `this.<field>.`（调用）。
+- 前置重构值得单独立一轮：它把「一个 557 行的抽取 + 18 个依赖 + 隐藏的状态耦合」拆成
+  「一次容器化（49 处改名，行为不变）」+「下一轮纯搬代码」。
+
+### 下一步
+
+- **A1**：现在可以把 `runAdvisor` 整体搬进 `lib/run-advisor.js`（依赖 = 1 个 state 容器 + 10 个端口）。
+- **A6**：client 的 `SETTINGS_DEFAULTS`/`LIMITS` 副本与 host 漂移（27 vs 32 键）。
+- **T3**：宿主 boot 引导（8 份 ~1,156 行）。
