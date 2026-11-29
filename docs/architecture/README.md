@@ -67,7 +67,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 - **包之间零依赖**：包与包不许互相 import，也不许第三方运行时依赖（`ARCH001`/`ARCH002`）。
   这条不是洁癖：插件从 profile 里单独加载，跨包引用会让「只装一个插件」直接坏掉。
 
-## 2.1 各包的分层模块清单（2026-11-29 第 147 轮校准）
+## 2.1 各包的分层模块清单（2026-11-29 第 148 轮校准）
 
 这一节是给并行 agent 的「新增功能该放哪」速查表：**先找领域模块，找不到再考虑新建**。
 行数是本轮的实测值（会漂移，以代码为准）；`service.js` 只做 Remote 转发与跨领域编排；
@@ -85,40 +85,41 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 `markdown.js` · `handle.js` · `service.js` · `threads.js` · `subagent.js` · `bounded.js` · `settings.js` · `live.js` · `messages.js` · `notice.js` · `history.js` · `cost-hint.js` · `prompts.js` · `followup-queue.js` · `format.js` · `limits.js` · `badge.js` · `config.js`
 
-### casefile（29 个领域模块 / 8645 行）
+### casefile（30 个领域模块 / 8697 行）
 
-| 行数 | 模块                   | 职责                                                                                   |
-| ---- | ---------------------- | -------------------------------------------------------------------------------------- |
-| 1076 | `tools.js`             | tools.js：模型可调用的 12 个 casefile 工具                                             |
-| 968  | `actions.js`           | actions.js：casefile 的全部业务动作（纯 Node，不 import 宿主包，可单测）               |
-| 848  | `core/store.js`        | core/store.js：项目文件的读写、版本守卫、审计。纯 Node，可单测                         |
-| 735  | `service.js`           | service.js：casefile 的 Host 半。**薄桥接**：数据根解析 + Remote 声明 + 工具注册       |
-| 616  | `autonomy-actions.js`  | **自主度 / 构建者 / 构建循环**：把「案子推进到下一步」的自动化编排                     |
-| 512  | `core/report.js`       | core/report.js：覆盖率、关闭闸门与报告渲染。纯 Node，可单测                            |
-| 488  | `core/checks.js`       | core/checks.js：build / cli 两类 checker。纯 Node；命令执行通过注入的 runner，便于单测 |
-| 446  | `core/model.js`        | core/model.js：实体构造、校验与常量。纯 Node，不 import 任何宿主包（可脱离 DSH 单测）  |
-| 327  | `spec-actions.js`      | **规格包 / 报告 / 打包 / 外部报告摄入**：把案子导出成可交付物，或把外部报告读进案子    |
-| 311  | `core/brief.js`        | core/brief.js：规格包（SpecPack）生成、脱敏与 Markdown 渲染。纯 Node，可单测           |
-| 220  | `core/ingest.js`       | core/ingest.js：外部 agent 产出报告的**通用摄入契约**                                  |
-| 213  | `core/runs.js`         | core/runs.js：构建/验收运行记录与循环停止条件。纯 Node，可单测                         |
-| 204  | `trash-actions.js`     | **回收站**：把案子移入回收站（可还原）、列出、还原、彻底清空                           |
-| 188  | `core/png.js`          | core/png.js：极简 PNG 解码 + 像素比对。纯 Node（node:zlib），不引第三方依赖            |
-| 184  | `core/login-wait.js`   | core/login-wait.js：等用户完成登录（轮询 CDP 页面就绪条件）                            |
-| 144  | `core/autonomy.js`     | core/autonomy.js：自主性阶梯（L0–L3）的解锁与预算判定                                  |
-| 142  | `core/bundle.js`       | core/bundle.js：机器可读的「证据包」——给另一个 agent 读，也给自己复盘                  |
-| 132  | `core/digest.js`       | core/digest.js：内容寻址。纯 Node，可单测                                              |
-| 118  | `core/manifest.js`     | core/manifest.js：REA 能力清单与契约测试用的纯逻辑                                     |
-| 116  | `core/app-bundle.js`   | core/app-bundle.js：macOS .app 的一屏摘要（勘察第一跳）                                |
-| 112  | `core/ingest-craft.js` | core/ingest-craft.js：把 Craft Anything 的报告映射成 casefile 的通用摄入契约           |
-| 96   | `core/attestation.js`  | core/attestation.js：净室 attestation —— 记录「builder 到底收到了什么、被要求了什么」  |
-| 88   | `tool-handlers.js`     | 工具动作表：tools.js 的每个工具靠这张表拿到实现                                        |
-| 20   | `core/audit-origin.js` | core/audit-origin.js：审计记录的「来源」归一（谁发起：模型/命令/开关），纯 Node        |
-| 81   | `core/overview.js`     | core/overview.js：跨项目总览（只读聚合）。纯 Node，可单测                              |
-| 80   | `core/closure.js`      | core/closure.js：证据闭包的**策略原语**（ADR 0024 的「结论必须有时效」）               |
-| 67   | `core/provenance.js`   | core/provenance.js：把"当时用的哪套工具"锚进项目                                       |
-| 39   | `tool-schema.js`       | tool-schema.js：工具输出的公共 schema 与渲染器                                         |
+| 行数 | 模块                   | 职责                                                                                         |
+| ---- | ---------------------- | -------------------------------------------------------------------------------------------- |
+| 1076 | `tools.js`             | tools.js：模型可调用的 12 个 casefile 工具                                                   |
+| 968  | `actions.js`           | actions.js：casefile 的全部业务动作（纯 Node，不 import 宿主包，可单测）                     |
+| 848  | `core/store.js`        | core/store.js：项目文件的读写、版本守卫、审计。纯 Node，可单测                               |
+| 278  | `core/trash.js`        | **项目回收站**：搬迁/列表/恢复/彻底删除 + 条目名与路径的唯一生成处（不认识的条目保留并计数） |
+| 735  | `service.js`           | service.js：casefile 的 Host 半。**薄桥接**：数据根解析 + Remote 声明 + 工具注册             |
+| 616  | `autonomy-actions.js`  | **自主度 / 构建者 / 构建循环**：把「案子推进到下一步」的自动化编排                           |
+| 512  | `core/report.js`       | core/report.js：覆盖率、关闭闸门与报告渲染。纯 Node，可单测                                  |
+| 488  | `core/checks.js`       | core/checks.js：build / cli 两类 checker。纯 Node；命令执行通过注入的 runner，便于单测       |
+| 446  | `core/model.js`        | core/model.js：实体构造、校验与常量。纯 Node，不 import 任何宿主包（可脱离 DSH 单测）        |
+| 327  | `spec-actions.js`      | **规格包 / 报告 / 打包 / 外部报告摄入**：把案子导出成可交付物，或把外部报告读进案子          |
+| 311  | `core/brief.js`        | core/brief.js：规格包（SpecPack）生成、脱敏与 Markdown 渲染。纯 Node，可单测                 |
+| 220  | `core/ingest.js`       | core/ingest.js：外部 agent 产出报告的**通用摄入契约**                                        |
+| 213  | `core/runs.js`         | core/runs.js：构建/验收运行记录与循环停止条件。纯 Node，可单测                               |
+| 204  | `trash-actions.js`     | **回收站**：把案子移入回收站（可还原）、列出、还原、彻底清空                                 |
+| 188  | `core/png.js`          | core/png.js：极简 PNG 解码 + 像素比对。纯 Node（node:zlib），不引第三方依赖                  |
+| 184  | `core/login-wait.js`   | core/login-wait.js：等用户完成登录（轮询 CDP 页面就绪条件）                                  |
+| 144  | `core/autonomy.js`     | core/autonomy.js：自主性阶梯（L0–L3）的解锁与预算判定                                        |
+| 142  | `core/bundle.js`       | core/bundle.js：机器可读的「证据包」——给另一个 agent 读，也给自己复盘                        |
+| 132  | `core/digest.js`       | core/digest.js：内容寻址。纯 Node，可单测                                                    |
+| 118  | `core/manifest.js`     | core/manifest.js：REA 能力清单与契约测试用的纯逻辑                                           |
+| 116  | `core/app-bundle.js`   | core/app-bundle.js：macOS .app 的一屏摘要（勘察第一跳）                                      |
+| 112  | `core/ingest-craft.js` | core/ingest-craft.js：把 Craft Anything 的报告映射成 casefile 的通用摄入契约                 |
+| 96   | `core/attestation.js`  | core/attestation.js：净室 attestation —— 记录「builder 到底收到了什么、被要求了什么」        |
+| 88   | `tool-handlers.js`     | 工具动作表：tools.js 的每个工具靠这张表拿到实现                                              |
+| 20   | `core/audit-origin.js` | core/audit-origin.js：审计记录的「来源」归一（谁发起：模型/命令/开关），纯 Node              |
+| 81   | `core/overview.js`     | core/overview.js：跨项目总览（只读聚合）。纯 Node，可单测                                    |
+| 80   | `core/closure.js`      | core/closure.js：证据闭包的**策略原语**（ADR 0024 的「结论必须有时效」）                     |
+| 67   | `core/provenance.js`   | core/provenance.js：把"当时用的哪套工具"锚进项目                                             |
+| 39   | `tool-schema.js`       | tool-schema.js：工具输出的公共 schema 与渲染器                                               |
 
-### next-step（24 个领域模块 / 5073 行）
+### next-step（24 个领域模块 / 5067 行）
 
 `service.js` · `session-view.js` · `diagnostics.js` · `card-pipeline.js` · `reasons.js` · `prompt.js` · `report.js` · `events.js` · `generation-recovery.js` · `settings.js` · `followup.js` · `card-data.js` · `inflight.js` · `build-info.js` · `generate-status.js` · `projection.js` · `gates.js` · `scheme.js` · `generation-budget.js` · `session-records.js` · `turn-dispatch.js` · `abort-reason.js` · `write-plan.js` · `queue-gate.js`
 

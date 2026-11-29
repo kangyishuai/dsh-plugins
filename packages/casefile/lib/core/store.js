@@ -18,7 +18,6 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
-  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -34,6 +33,7 @@ import {
   SCHEMA_VERSION,
   slugify,
 } from "./model.js";
+import { createProjectTrash } from "./trash.js";
 
 /** 存储错误：带稳定 code。 */
 export class CaseStoreError extends Error {
@@ -62,8 +62,6 @@ const RECORD_FILES = /** @type {const} */ ({
 });
 
 /** 回收站条目名：`<ISO 时间戳（: . 换成 -）>-<projectId>`。只认这个形状，别的条目保留不删。 */
-const TRASH_ENTRY_RE =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z-([a-z0-9][a-z0-9-]{0,63})$/u;
 
 /** 归档单个产物的默认体积上限（64 MiB）：避免把整段录屏/大 HAR 读进主进程内存。 */
 /** builder 会话索引（只增不减的集合）：超过这个字节数就压缩一次。 */
@@ -74,40 +72,6 @@ const BUILDER_SESSIONS_MAX_ROWS = 5000;
 const BUILDER_SESSIONS_FILE = "builder-sessions.jsonl";
 
 const DEFAULT_MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
-
-/**
- * 递归统计目录的文件数与字节数（读不了的文件跳过，不猜）。
- * @param {string} dir
- * @returns {{ bytes: number, files: number }}
- */
-function dirStats(dir) {
-  let bytes = 0;
-  let files = 0;
-  /** @type {import("node:fs").Dirent[]} */
-  let children = [];
-  try {
-    children = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return { bytes, files };
-  }
-  for (const entry of children) {
-    const path = `${dir}/${entry.name}`;
-    try {
-      const stat = statSync(path);
-      if (stat.isDirectory()) {
-        const nested = dirStats(path);
-        bytes += nested.bytes;
-        files += nested.files;
-      } else if (stat.isFile()) {
-        bytes += stat.size;
-        files += 1;
-      }
-    } catch {
-      // 读不了的条目跳过：口径是"已知文件的大小"，不假装统计完整。
-    }
-  }
-  return { bytes, files };
-}
 
 /**
  * @param {unknown} value
@@ -144,6 +108,16 @@ export class CaseStore {
     this.locks = new Map();
     /** builder 会话索引文件（数据根级，不分项目）。 */
     this.builderSessionsFile = join(this.dataRoot, BUILDER_SESSIONS_FILE);
+
+    // 项目回收站（搬迁/列表/恢复/彻底删除）见 core/trash.js；这里只把能力注入进去。
+    this.trash = createProjectTrash({
+      dataRoot: this.dataRoot,
+      logger: this.logger,
+      projectDir: (/** @type {string} */ projectId) => this.projectDir(projectId),
+      getProject: (/** @type {string} */ projectId) => this.getProject(projectId),
+      readJson: (/** @type {string} */ file) => this.readJson(file),
+      CaseStoreError,
+    });
     this.ensureRoot();
   }
 
@@ -487,208 +461,6 @@ export class CaseStore {
     };
     this.writeJson(join(this.projectDir(projectId), "project.json"), next);
     return next;
-  }
-
-  /** 回收站根目录。 @returns {string} */
-  get trashRoot() {
-    return join(this.dataRoot, "trash");
-  }
-
-  /**
-   * 项目目录当前占用的文件数与字节数（drop 的影响面口径）。
-   * @param {string} projectId
-   * @returns {{ bytes: number, files: number }}
-   */
-  projectImpact(projectId) {
-    return dirStats(this.projectDir(projectId));
-  }
-
-  /**
-   * drop 的**预览**回收站路径（按当前时间生成的目录名）。
-   * 只用于 dry-run 展示：实际 drop 会重新取时间戳，所以预览路径不是最终落点（F5）。
-   * @param {string} projectId
-   * @returns {string}
-   */
-  expectedTrashPath(projectId) {
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    return join(this.trashRoot, `${stamp}-${projectId}`);
-  }
-
-  /**
-   * 丢弃：把整个项目目录移进 `<dataRoot>/trash/`，可恢复。
-   * 破坏性操作，必须显式 confirm（由 actions 层校验）；本方法只做搬迁。
-   * @param {string} projectId
-   * @returns {{ trashedTo: string, project: Record<string, any> }}
-   */
-  dropProject(projectId) {
-    const project = this.getProject(projectId);
-    if (!project) throw new CaseStoreError("project-not-found", `项目不存在：${projectId}`);
-    mkdirSync(this.trashRoot, { recursive: true });
-    const target = this.expectedTrashPath(projectId);
-    renameSync(this.projectDir(projectId), target);
-    return { trashedTo: target, project };
-  }
-
-  /**
-   * 列回收站里**认识**的条目；来历不明的条目单独计数（不删、不猜）。
-   * @returns {{ entries: Record<string, any>[], unknown: string[] }}
-   */
-  scanTrash() {
-    /** @type {Record<string, any>[]} */
-    const entries = [];
-    /** @type {string[]} */
-    const unknown = [];
-    if (!existsSync(this.trashRoot)) return { entries, unknown };
-    let children;
-    try {
-      children = readdirSync(this.trashRoot, { withFileTypes: true });
-    } catch (error) {
-      this.logger.warn(`casefile: 回收站不可读：${String(error)}`);
-      return { entries, unknown };
-    }
-    for (const entry of children) {
-      if (!entry.isDirectory()) {
-        unknown.push(entry.name);
-        continue;
-      }
-      const match = TRASH_ENTRY_RE.exec(entry.name);
-      if (!match) {
-        unknown.push(entry.name);
-        this.logger.warn(`casefile: 回收站里有不认识的条目，已保留：${entry.name}`);
-        continue;
-      }
-      const path = join(this.trashRoot, entry.name);
-      const stats = dirStats(path);
-      // project.json 可能读不了（坏 JSON / 版本高于本插件）：条目仍然要列出来
-      // （它还在 trash 里、还能手工处理），元数据按「未知」降级，而不是让整张表报错（N2）。
-      /** @type {Record<string, any> | null} */
-      let project = null;
-      let metadataUnreadable = false;
-      try {
-        project = this.readJson(join(path, "project.json"));
-      } catch (error) {
-        metadataUnreadable = true;
-        this.logger.warn(
-          `casefile: 回收站条目 ${entry.name} 的 project.json 读不了（${String(/** @type {any} */ (error)?.code ?? error)}），元数据按未知处理`,
-        );
-      }
-      entries.push({
-        name: entry.name,
-        projectId: match[8],
-        path,
-        trashedAt: `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6]}.${match[7]}Z`,
-        bytes: stats.bytes,
-        files: stats.files,
-        title: typeof project?.title === "string" ? project.title : null,
-        state: typeof project?.state === "string" ? project.state : null,
-        metadataUnreadable,
-      });
-    }
-    entries.sort((a, b) => String(b.trashedAt).localeCompare(String(a.trashedAt)));
-    return { entries, unknown };
-  }
-
-  /**
-   * 从回收站恢复一个条目。
-   * @param {string} name 回收站条目名（不接受路径，防穿越）
-   * @returns {{ project: Record<string, any>, restoredTo: string }}
-   */
-  restoreTrash(name) {
-    const entry = String(name ?? "");
-    const match = TRASH_ENTRY_RE.exec(entry);
-    if (!match) {
-      throw new CaseStoreError("invalid-input", `不是认识的回收站条目名：${entry || "(空)"}`);
-    }
-    const path = join(this.trashRoot, entry);
-    if (!existsSync(path)) {
-      throw new CaseStoreError("not-found", `回收站里没有这个条目：${entry}`);
-    }
-    const projectId = match[8];
-    const projectDir = this.projectDir(projectId);
-    if (existsSync(join(projectDir, "project.json"))) {
-      throw new CaseStoreError(
-        "project-exists",
-        `项目 ${projectId} 现在已存在；先处理同名项目再恢复（不会覆盖现有数据）`,
-      );
-    }
-    // 搬家前先校验条目里的 project.json（F3）：坏条目不能被「恢复」成 projects/ 下的孤儿。
-    // 失败时什么都不搬，条目继续留在回收站（数据可救）。
-    /** @type {Record<string, any> | null} */
-    let manifest = null;
-    try {
-      manifest = this.readJson(join(path, "project.json"));
-    } catch (error) {
-      throw new CaseStoreError(
-        "not-found",
-        `回收站条目不可恢复（${String(/** @type {any} */ (error)?.code ?? error)}），条目仍保留在回收站：${entry}`,
-      );
-    }
-    if (!manifest) {
-      throw new CaseStoreError(
-        "not-found",
-        `回收站条目缺少可读的 project.json，条目仍保留在回收站：${entry}`,
-      );
-    }
-    const manifestId = String(manifest.id ?? "");
-    if (manifestId !== projectId || !ID_RE.test(manifestId)) {
-      throw new CaseStoreError(
-        "invalid-input",
-        `回收站条目的 project.json 与条目名不一致（${manifestId || "空"} ≠ ${projectId}），未移动：${entry}`,
-      );
-    }
-    mkdirSync(join(this.dataRoot, "projects"), { recursive: true });
-    renameSync(path, projectDir);
-    /** @type {Record<string, any> | null} */
-    let project = null;
-    try {
-      project = this.getProject(projectId);
-    } catch {
-      project = null;
-    }
-    if (!project) {
-      // 搬家后仍读不到（例如并发把文件写坏）：回滚，别让项目在 projects/ 里变成幽灵。
-      try {
-        renameSync(projectDir, path);
-      } catch {
-        this.logger.warn(`casefile: 恢复回滚失败，项目留在 projects/${projectId}`);
-      }
-      throw new CaseStoreError("project-not-found", `恢复后读不到项目，已回滚到回收站：${entry}`);
-    }
-    return { project, restoredTo: projectDir };
-  }
-
-  /**
-   * 清空回收站里认识的条目（显式硬删；来历不明的条目保留）。
-   * @param {string[] | undefined} names 只清这些条目；省略 = 全部认识的条目
-   * @returns {{ purged: number, bytes: number, names: string[], skipped: number }}
-   */
-  purgeTrash(names) {
-    const { entries, unknown } = this.scanTrash();
-    /** @type {Record<string, any>[]} */
-    let selected = entries;
-    if (names != null) {
-      const wanted = new Set(names.map(String));
-      selected = entries.filter((entry) => wanted.has(entry.name));
-      const found = new Set(selected.map((entry) => entry.name));
-      const missing = [...wanted].filter((name) => !found.has(name));
-      if (missing.length > 0) {
-        throw new CaseStoreError("not-found", `回收站里没有这些条目：${missing.join("、")}`);
-      }
-    }
-    let bytes = 0;
-    /** @type {string[]} */
-    const purgedNames = [];
-    for (const entry of selected) {
-      bytes += Number(entry.bytes) || 0;
-      rmSync(entry.path, { recursive: true, force: false });
-      purgedNames.push(entry.name);
-    }
-    return {
-      purged: purgedNames.length,
-      bytes,
-      names: purgedNames,
-      skipped: unknown.length,
-    };
   }
 
   /**

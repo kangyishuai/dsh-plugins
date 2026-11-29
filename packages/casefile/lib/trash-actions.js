@@ -54,9 +54,9 @@ export function createTrashActions(input) {
    */
   async function dropProject(projectId, options = {}) {
     const project = requireProject(projectId);
-    const impact = store.projectImpact(project.id);
+    const impact = store.trash.projectImpact(project.id);
     // 预览路径每次取当前时间戳，**不是**最终落点：真正 drop 时会重新生成目录名（F5）。
-    const previewTrashPath = store.expectedTrashPath(project.id);
+    const previewTrashPath = store.trash.expectedTrashPath(project.id);
     if (options?.dryRun === true) {
       return {
         dryRun: true,
@@ -64,10 +64,10 @@ export function createTrashActions(input) {
         projects: 1,
         bytes: impact.bytes,
         files: impact.files,
-        trashRoot: store.trashRoot,
+        trashRoot: store.trash.trashRoot(),
         previewTrashPath,
         recoverable: true,
-        summary: `将把项目 ${project.id}（${impact.files} 个文件 / ${impact.bytes} 字节）移进 ${store.trashRoot}/（预览路径 ${previewTrashPath}；实际落点会带新的时间戳，可在回收站恢复）`,
+        summary: `将把项目 ${project.id}（${impact.files} 个文件 / ${impact.bytes} 字节）移进 ${store.trash.trashRoot()}/（预览路径 ${previewTrashPath}；实际落点会带新的时间戳，可在回收站恢复）`,
       };
     }
     if (options?.confirm !== true) {
@@ -76,7 +76,7 @@ export function createTrashActions(input) {
         `丢弃项目会把 projects/${project.id}（${impact.files} 个文件 / ${impact.bytes} 字节）整个移进 trash（可在回收站恢复，不会硬删）。确认请传 confirm: true。`,
       );
     }
-    const result = store.dropProject(project.id);
+    const result = store.trash.dropProject(project.id);
     const origin = auditOriginOf(options);
     store.auditRoot({
       actor: origin.actor,
@@ -103,7 +103,7 @@ export function createTrashActions(input) {
    * @returns {Promise<Record<string, any>[]>}
    */
   async function listTrash() {
-    return store.scanTrash().entries;
+    return store.trash.scanTrash().entries;
   }
 
   /**
@@ -117,7 +117,7 @@ export function createTrashActions(input) {
     /** @type {{ project: Record<string, any>, restoredTo: string }} */
     let result;
     try {
-      result = store.restoreTrash(name);
+      result = store.trash.restoreTrash(name);
     } catch (error) {
       // 坏条目/不一致条目会被拒绝且**留在回收站**；失败也留痕，别让审计链断在这里（F3）。
       // 审计本身写不进去（只读/写满的数据根）时只告警：不能把 not-found 顶成 EACCES（N3）。
@@ -158,7 +158,7 @@ export function createTrashActions(input) {
    * @returns {Promise<Record<string, any>>}
    */
   async function purgeTrash(options = {}) {
-    const scan = store.scanTrash();
+    const scan = store.trash.scanTrash();
     const names = Array.isArray(options?.names) ? options.names.map(String) : null;
     const selected =
       names == null ? scan.entries : scan.entries.filter((entry) => names.includes(entry.name));
@@ -172,7 +172,7 @@ export function createTrashActions(input) {
       bytes,
       names: selected.map((entry) => entry.name),
       skipped: scan.unknown.length,
-      trashRoot: store.trashRoot,
+      trashRoot: store.trash.trashRoot(),
       recoverable: false,
     };
     if (options?.dryRun === true) return { dryRun: true, ...impact };
@@ -182,7 +182,7 @@ export function createTrashActions(input) {
         `清空回收站会硬删 ${impact.count} 个条目（${impact.bytes} 字节，不可恢复）；来历不明的条目会保留。确认请传 confirm: true。`,
       );
     }
-    const result = store.purgeTrash(names ?? undefined);
+    const result = store.trash.purgeTrash(names ?? null);
     const origin = auditOriginOf(options);
     store.auditRoot({
       actor: origin.actor,

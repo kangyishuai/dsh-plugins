@@ -6167,3 +6167,41 @@ node --test packages/next-step/test/*.test.js   # 307 pass
 pnpm typecheck                                   # 0 error
 pnpm verify                                      # 全绿（架构检查 599 文件）
 ```
+
+## 第 148 轮（2026-11-29）
+
+**目标**：C4 第一步 —— `casefile/core/store.js`（902 行）拆出**项目回收站**。
+
+### 挑的边界：一个有独立不变量的聚合
+
+回收站的 4 个动作（drop / scan / restore / purge）共享三条 ADR 0002 不变量：
+① 破坏性动作只做**搬迁**（是否允许由上层确认框管）；② 只认**认识的条目形状**，
+来历不明的条目保留并计数；③ 恢复前校验 `project.json` 与条目名一致。
+
+### 改法
+
+- 新增 `core/trash.js`（277 行）：`createProjectTrash(deps)` 门面 + `TRASH_ENTRY_RE` + `dirStats`；
+  依赖全部显式注入（`dataRoot / logger / projectDir / getProject / readJson / CaseStoreError`）；
+- **删掉中间层**：`store.purgeTrash()` 这类 7 个转发方法一开始我写了，随后全部删除 ——
+  调用方（`trash-actions.js` 的 10 处、测试 1 处）改为直连 `store.trash.*`。
+  > 转发层是浅模块：加一次跳转、涨 70 行、不消除任何复杂度。Deletion Test 的答案很明确。
+- `store.js` **902 → 676 行**；casefile 现在 30 个领域模块。
+
+### 一个语义坑（测试立刻抓到）
+
+`purgeTrash(names)` 的契约是「`undefined`/`null` = 清全部认识的条目」，而我在迁移调用方时把
+`names ?? undefined` 改成了 `names ?? []`——空数组语义是「一条都不清」，于是两条 purge 测试红
+（`purged` 期望 1 实际 0）。**可选参数的空值语义（空集合 ≠ 缺省）是这类迁移最容易改错的地方。**
+
+### 守卫
+
+新增 `test/core-trash.test.js`（3 条）：条目名只认固定形状（4 个反例）、不认识的条目只计数不删、
+manifest 与条目名不一致时拒绝恢复且目录保留。
+
+### 验证
+
+```bash
+node --test packages/casefile/test/*.test.js   # 311 pass（308 + 3）
+pnpm typecheck                                   # 0 error
+pnpm verify                                      # 全绿（架构检查 601 文件）
+```
