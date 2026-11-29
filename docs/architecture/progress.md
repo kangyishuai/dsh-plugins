@@ -6754,3 +6754,44 @@ typedef + 常量住在被拆的一方而两侧都要用；补上零依赖内核�
 pnpm check:docs   # 165 Markdown、451 条链接/锚点，0 错误
 pnpm verify       # 全绿
 ```
+
+## 第 163 轮（2026-11-30）
+
+**目标**：把 ADR 0028 的方法用到 `projects/lib/store.js`（1,762 行，全仓最大非 service 文件）。
+
+### 拆法：先看两侧共用什么，再定边界
+
+`store.js` 天然分成两半：**纯函数**（校验/归一/策略/视图/线程/通知/预算/规则/提醒/例程/路由的形状 +
+`normalize()` + `newProjectId()`）与**有状态**的 `ProjectStore`（持久化、原子写、项目/线程变更）。
+
+与 C6 的区别：这次两侧共用的东西**不多**（`FORMAT_VERSION`、`MAX_DIRS`、`MAX_PROJECT_NAME`、
+`ProjectPolicy` typedef 四个），于是直接把它们放进**纯函数那一侧**（`projects-model.js`），
+有状态侧 import 即可——不需要额外再建一个内核。
+
+| 文件                | 行数              | 职责                                                                      |
+| ------------------- | ----------------- | ------------------------------------------------------------------------- |
+| `projects-model.js` | 641               | **元数据模型（纯函数）**：形状定义、校验、`normalize()`、`newProjectId()` |
+| `store.js`          | **1,762 → 1,198** | 有状态：持久化、原子写、项目/线程变更                                     |
+
+**对外导出面不变**：`store.js` re-export 全部原符号（`service.js` / `attach.js` / `project-trash.js`
+与测试零改动）。
+
+### 又一次被守卫抓到（第三次同类）
+
+`export-surface` 报出 5 个「只在本文件用却导出了」的符号（`MAX_DIR_CHARS` / `MAX_ICON_LENGTH` /
+`MAX_EFFORT_LENGTH` / `THREAD_STATE_VALUES` / `filterRepos`）——搬家时为了「保险」一律加 `export`
+是偷懒，守卫直接要求收回。这条守卫在 C6 也已拦过一次（`optionalNumber`）。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 862 pass
+pnpm typecheck                                   # 0 error
+pnpm verify                                      # 全绿（架构检查 615 文件）
+```
+
+### 学到的 / 坑
+
+- **不是每次都要建第三个内核**：判据是「两侧共用的东西有多少」。C6 共用量大到必须独立成模块；
+  `projects` 只有 4 个符号，放进纯函数侧更省一层。
+- **搬家时不要顺手给所有东西加 `export`**：`export-surface` 守卫会把你按回去，而且它是对的。
