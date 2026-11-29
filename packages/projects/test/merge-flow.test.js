@@ -6,11 +6,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  isQuietFolder,
   MERGE_POLICY_DEFAULTS,
   MERGE_VIEW_FIELDS,
   mergePolicyOf,
+  quietFoldersOf,
   readAllowedMergeMethods,
   readMergeView,
+  setQuietFolder,
   settleMergeable,
 } from "../lib/merge-flow.js";
 
@@ -110,4 +113,28 @@ test("settleMergeable：只对 mergeable-unknown 重试，其余立刻返回", a
     sleep,
   });
   assert.deepEqual(readFail, { ok: false, reason: "merge/pr-view-failed" });
+});
+
+test("quiet folder：写入/读取/清除「本文件夹内的合并不再询问」", () => {
+  const base = { policy: { merge: { minApprovals: 2 } } };
+  assert.equal(isQuietFolder(base, "/repo"), false);
+  assert.equal(isQuietFolder(base, ""), false, "空目录不命中");
+
+  const added = setQuietFolder(base.policy, "/repo", true, Date.UTC(2026, 10, 30));
+  assert.equal(added.ok, true);
+  if (added.ok) {
+    // 保留既有字段
+    assert.equal(added.policy.merge.minApprovals, 2);
+    assert.equal(added.policy.merge.quietFolders["/repo"].at, "2026-11-30T00:00:00.000Z");
+    assert.equal(isQuietFolder({ policy: added.policy }, "/repo"), true);
+    // 清除
+    const cleared = setQuietFolder(added.policy, "/repo", false);
+    assert.equal(cleared.ok, true);
+    if (cleared.ok) assert.equal(isQuietFolder({ policy: cleared.policy }, "/repo"), false);
+  }
+  // 不修改原对象
+  assert.equal(/** @type {any} */ (base.policy.merge).quietFolders, undefined);
+  assert.deepEqual(setQuietFolder({}, "", true), { ok: false, reason: "merge/empty-folder" });
+  // 老 policy 里没有 merge 字段也不炸
+  assert.equal(quietFoldersOf({ policy: {} }) instanceof Object, true);
 });

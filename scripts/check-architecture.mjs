@@ -30,9 +30,20 @@ const CLIENT_ONLY_PREFIX = "@deepseek-ai/dsh-client-";
  *   legacy: { dataRootSites: Record<string, number>, unusedRemotes: Record<string, string[]> },
  * }}
  */
+/**
+ * @typedef {{
+ *   fileLineCeiling: number,
+ *   oversize: Record<string, number>,
+ *   oversizeAdjustments: Record<string, Array<{ delta: number, reason: string, adr: string, at: string }>>,
+ *   legacy: { dataRootSites: Record<string, number>, unusedRemotes: Record<string, string[]> },
+ * }} ArchBaseline
+ */
+
+/** @type {ArchBaseline} */
 export const DEFAULT_BASELINE = {
   fileLineCeiling: 2000,
   oversize: {},
+  oversizeAdjustments: {},
   legacy: { dataRootSites: {}, unusedRemotes: {} },
 };
 
@@ -613,11 +624,25 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
   }
 
   // ---- ARCH006 文件体积棘轮：超限文件只能变小，新文件不许超限 ----
+  //
+  // 例外通道（2026-11-30 加）：**新增功能**确实会让超限文件变长。这时不能默默改基线——
+  // 必须在 `oversizeAdjustments` 里登记「加了多少行、为什么、依据在哪」，机器按**有效上限**
+  // （基线 + 已登记增量）判定。没有登记的增量会立刻红；登记项本身由
+  // `scripts/test/baseline-adjustments.test.js` 强制写清 reason/adr/date。
   const ceiling = baseline.fileLineCeiling ?? 2000;
   const oversize = baseline.oversize ?? {};
+  /** @type {Record<string, number>} 每个文件的已登记增量之和 */
+  const adjustments = Object.fromEntries(
+    Object.entries(baseline.oversizeAdjustments ?? {}).map(([rel, rows]) => [
+      rel,
+      Array.isArray(rows) ? rows.reduce((sum, row) => sum + Number(row?.delta ?? 0), 0) : 0,
+    ]),
+  );
   for (const [rel, source] of sources) {
     const lines = countLines(source);
     const baselineLines = oversize[rel];
+    const effectiveCeiling =
+      baselineLines === undefined ? undefined : baselineLines + (adjustments[rel] ?? 0);
     if (lines > ceiling) {
       if (baselineLines === undefined) {
         report(
@@ -625,11 +650,12 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
           "ARCH006",
           `${rel} 有 ${lines} 行，超过新文件上限 ${ceiling}：拆开，或先在基线登记并说明理由`,
         );
-      } else if (lines > baselineLines) {
+      } else if (lines > /** @type {number} */ (effectiveCeiling)) {
         report(
           "error",
           "ARCH006",
-          `${rel} 从基线 ${baselineLines} 行涨到 ${lines} 行（超限文件只许变小）`,
+          `${rel} 从基线 ${baselineLines} 行（已登记增量 ${adjustments[rel] ?? 0}）涨到 ${lines} 行` +
+            "（超限文件只许变小；新增功能请先登记 oversizeAdjustments）",
         );
       }
     } else if (baselineLines !== undefined) {
@@ -655,6 +681,8 @@ export function readBaseline(root) {
   return {
     fileLineCeiling: parsed.fileLineCeiling ?? DEFAULT_BASELINE.fileLineCeiling,
     oversize: parsed.oversize ?? {},
+    // 新增功能造成的增量必须显式登记（见 ARCH006 的注释与 baseline-adjustments 守卫）。
+    oversizeAdjustments: parsed.oversizeAdjustments ?? {},
     legacy: {
       dataRootSites: parsed.legacy?.dataRootSites ?? {},
       unusedRemotes: parsed.legacy?.unusedRemotes ?? {},

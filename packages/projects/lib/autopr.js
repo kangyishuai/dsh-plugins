@@ -126,17 +126,27 @@ export function planHttpsPush(input) {
 }
 
 /**
- * 「能不能合并这个 PR」的判定（纯函数）：**默认拒绝**，必须同时满足
- * ① 有 PR 号 ② 用户二次确认 ③ 项目危险开关 autoMerge 打开。
+ * 「能不能合并这个 PR」的判定（纯函数）：**默认拒绝**。
+ *
+ * 必须有 PR 号，且「这一次的授权」成立——三种合法来源见下方实现注释（点击 / 文件夹免问 / 旧口径）。
  * 合并是不可逆动作，任何一环缺失都如实给出原因（不假装成功）。
- * @param {{ prNumber?: number, confirmed?: boolean, dangerAutoMerge?: boolean }} input
+ * @param {{ prNumber?: number, authorized?: boolean, quietFolder?: boolean,
+ *   confirmed?: boolean, dangerAutoMerge?: boolean }} input
  * @returns {{ ok: true } | { ok: false, reason: string }}
  */
 export function canMergePr(input) {
   const prNumber = Number(input?.prNumber);
   if (!Number.isInteger(prNumber) || prNumber <= 0) return { ok: false, reason: "no-pr" };
-  if (input?.confirmed !== true) return { ok: false, reason: "need-confirm" };
-  if (input?.dangerAutoMerge !== true) return { ok: false, reason: "danger-off" };
+  // 「这一次的授权」有三种合法来源（B-1b 定案，见 tasks §0.1）：
+  //   ① `authorized`：用户点了合并按钮——点击本身就是这一次的授权，
+  //      不再要求项目级 `danger.autoMerge` 预先打开（那个开关仍然守**模型发起**的合并）；
+  //   ② `quietFolder`：这个文件夹已被标为「合并不再询问」（policy.merge.quietFolders）；
+  //   ③ 旧口径 `confirm && dangerAutoMerge`：保留给既有调用方与既有测试。
+  const authorized =
+    input?.authorized === true ||
+    input?.quietFolder === true ||
+    (input?.confirmed === true && input?.dangerAutoMerge === true);
+  if (!authorized) return { ok: false, reason: "need-authorization" };
   return { ok: true };
 }
 

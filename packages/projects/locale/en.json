@@ -629,7 +629,6 @@
     "detail.prCard.merge": "Merge ⏎",
     "detail.prCard.mergeArmed": "Click again to confirm",
     "detail.prCard.mergeHint": "Two clicks to confirm (squash + delete branch)",
-    "detail.prCard.mergeOff": "Turn on the \"auto-merge PRs\" danger switch first",
     "detail.prCard.mergeOk": "Merged #{number}",
     "detail.prCard.mergeFail": "Merge failed: {reason}",
     "settings.autoRetry": "Auto-retry on failure (max 2)",
@@ -841,6 +840,10 @@
     "settings.saveFailed": "Save failed",
     "settings.saveFailedDetail": "Save failed: {reason}",
     "settings.saveRetry": "Retry",
-    "settings.saveProjectChanged": "The project changed — save again"
+    "settings.saveProjectChanged": "The project changed — save again",
+    "detail.prCard.mergeArmedHint": "Click again to merge (irreversible)",
+    "detail.prCard.mergeQuietHint": "No confirm needed in this folder — one click merges",
+    "detail.prCard.mergeQuietAction": "Don't ask again",
+    "detail.prCard.mergeQuietActionHint": "Remember this repo after a successful merge"
   }
 }

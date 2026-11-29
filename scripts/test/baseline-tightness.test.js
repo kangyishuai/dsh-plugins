@@ -23,12 +23,20 @@ test("ARCH006 基线没有被放任松动（余量 ≤ 25 行）", () => {
   );
   /** @type {Record<string, number>} */
   const oversize = baseline.oversize ?? {};
+  // 无效上限 = 基线 + 已登记的「新增功能增量」（见 baseline-adjustments 守卫）
+  const adjustments = Object.fromEntries(
+    Object.entries(baseline.oversizeAdjustments ?? {}).map(([rel, rows]) => [
+      rel,
+      Array.isArray(rows) ? rows.reduce((sum, row) => sum + Number(row?.delta ?? 0), 0) : 0,
+    ]),
+  );
   const loose = [];
   for (const [rel, ceiling] of Object.entries(oversize)) {
+    const effective = ceiling + (adjustments[rel] ?? 0);
     let actual = 0;
     const text = readFileSync(join(root, rel), "utf8");
     actual = text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
-    const slack = ceiling - actual;
+    const slack = effective - actual;
     if (slack > SLACK_LIMIT)
       loose.push(`${rel}: 基线 ${ceiling}，实际 ${actual}（余量 ${slack} 行）`);
     if (slack < 0) loose.push(`${rel}: 基线 ${ceiling} 比实际 ${actual} 还小（ARCH006 本应已红）`);

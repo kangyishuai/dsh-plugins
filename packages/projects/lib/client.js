@@ -627,7 +627,10 @@ window.__ModuleLoader__.load({
       "detail.prCard.merge": "合并 ⏎",
       "detail.prCard.mergeArmed": "再点一次确认合并",
       "detail.prCard.mergeHint": "点两次确认（squash + 删除分支）",
-      "detail.prCard.mergeOff": "需要先打开「允许自动合并 PR」危险开关",
+      "detail.prCard.mergeArmedHint": "再点一次即合并（不可撤销）",
+      "detail.prCard.mergeQuietHint": "本文件夹已设为不再询问，点一次即合并",
+      "detail.prCard.mergeQuietAction": "以后不再询问",
+      "detail.prCard.mergeQuietActionHint": "合并成功后在当前仓库记住：以后合并直接执行",
       "detail.prCard.mergeOk": "已合并 #{number}",
       "detail.prCard.mergeFail": "合并失败：{reason}",
       "detail.prCard.copy": "复制链接",
@@ -1383,7 +1386,10 @@ window.__ModuleLoader__.load({
       "detail.prCard.merge": "Merge ⏎",
       "detail.prCard.mergeArmed": "Click again to confirm",
       "detail.prCard.mergeHint": "Two clicks to confirm (squash + delete branch)",
-      "detail.prCard.mergeOff": 'Turn on the "auto-merge PRs" danger switch first',
+      "detail.prCard.mergeArmedHint": "Click again to merge (irreversible)",
+      "detail.prCard.mergeQuietHint": "No confirm needed in this folder — one click merges",
+      "detail.prCard.mergeQuietAction": "Don't ask again",
+      "detail.prCard.mergeQuietActionHint": "Remember this repo after a successful merge",
       "detail.prCard.mergeOk": "Merged #{number}",
       "detail.prCard.mergeFail": "Merge failed: {reason}",
       "detail.prCard.copy": "Copy link",
@@ -9187,70 +9193,104 @@ window.__ModuleLoader__.load({
                               text(t, "detail.prCard.continue"),
                             ),
                             (() => {
-                              const dangerOn =
-                                (data.liveProject ?? props.project)?.policy?.danger?.autoMerge ===
-                                true;
-                              const armed = mergeArm === String(row.sessionId);
-                              return h(
-                                "button",
-                                {
-                                  type: "button",
-                                  style: {
-                                    ...chipButton,
-                                    opacity: dangerOn ? 1 : 0.6,
-                                  },
-                                  "data-projects-thread-pr-merge": row.sessionId,
-                                  "data-projects-thread-pr-merge-state": armed
-                                    ? "armed"
-                                    : dangerOn
-                                      ? "ready"
-                                      : "off",
-                                  disabled: !dangerOn,
-                                  title: dangerOn
-                                    ? text(t, "detail.prCard.mergeHint")
-                                    : text(t, "detail.prCard.mergeOff"),
-                                  onClick: () => {
-                                    if (!dangerOn) return;
-                                    const sid = String(row.sessionId);
-                                    if (!armed) {
-                                      setMergeArm(sid);
-                                      return;
-                                    }
+                              // B-1b：**点击即授权**。按钮不再依赖项目级 `danger.autoMerge`
+                              //（那个开关仍然守「模型发起」的合并审批），但保留了「点两次」的
+                              // 二段确认；armed 时额外给一个「以后不再询问」的入口。
+                              const sid = String(row.sessionId);
+                              const armed = mergeArm === sid;
+                              const quiet =
+                                prInfo?.[sid]?.mergeQuiet === true ||
+                                (data.liveProject ?? props.project)?.policy?.merge?.quietFolders?.[
+                                  String(prInfo?.[sid]?.repoRoot ?? "")
+                                ] !== undefined;
+                              const runMerge = (/** @type {boolean} */ quietFolder) =>
+                                call(api.ctx, "mergePr", {
+                                  projectId: project.id,
+                                  sessionId: sid,
+                                  confirm: true,
+                                  options: quietFolder ? { quietFolder: true } : undefined,
+                                }).then(
+                                  (/** @type {any} */ result) => {
+                                    setThreadAction({
+                                      pending: "",
+                                      ok: result?.ok === true,
+                                      message:
+                                        result?.ok === true
+                                          ? text(t, "detail.prCard.mergeOk", {
+                                              number: Number(row.prNumber),
+                                            })
+                                          : text(t, "detail.prCard.mergeFail", {
+                                              reason: String(result?.reason ?? "unknown"),
+                                            }),
+                                    });
                                     setMergeArm("");
-                                    call(api.ctx, "mergePr", {
-                                      projectId: project.id,
-                                      sessionId: sid,
-                                      confirm: true,
-                                    }).then(
-                                      (/** @type {any} */ result) => {
-                                        setThreadAction({
-                                          pending: "",
-                                          ok: result?.ok === true,
-                                          message:
-                                            result?.ok === true
-                                              ? text(t, "detail.prCard.mergeOk", {
-                                                  number: Number(row.prNumber),
-                                                })
-                                              : text(t, "detail.prCard.mergeFail", {
-                                                  reason: String(result?.reason ?? "unknown"),
-                                                }),
-                                        });
-                                        load();
-                                      },
-                                      (/** @type {any} */ error) =>
-                                        setThreadAction({
-                                          pending: "",
-                                          ok: false,
-                                          message: String(error?.message ?? error).slice(0, 160),
-                                        }),
-                                    );
+                                    load();
+                                  },
+                                  (/** @type {any} */ error) =>
+                                    setThreadAction({
+                                      pending: "",
+                                      ok: false,
+                                      message: String(error?.message ?? error).slice(0, 160),
+                                    }),
+                                );
+                              return h(
+                                "span",
+                                {
+                                  style: {
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "4px",
                                   },
                                 },
+                                h(
+                                  "button",
+                                  {
+                                    type: "button",
+                                    style: { ...chipButton },
+                                    "data-projects-thread-pr-merge": sid,
+                                    "data-projects-thread-pr-merge-state": armed
+                                      ? "armed"
+                                      : quiet
+                                        ? "quiet"
+                                        : "ready",
+                                    disabled: busyAction !== "",
+                                    title: armed
+                                      ? text(t, "detail.prCard.mergeArmedHint")
+                                      : quiet
+                                        ? text(t, "detail.prCard.mergeQuietHint")
+                                        : text(t, "detail.prCard.mergeHint"),
+                                    onClick: () => {
+                                      if (!armed && quiet) {
+                                        runMerge(false);
+                                        return;
+                                      }
+                                      if (!armed) {
+                                        setMergeArm(sid);
+                                        return;
+                                      }
+                                      runMerge(false);
+                                    },
+                                  },
+                                  armed
+                                    ? text(t, "detail.prCard.mergeArmed")
+                                    : text(t, "detail.prCard.merge"),
+                                ),
                                 armed
-                                  ? text(t, "detail.prCard.mergeArmed")
-                                  : text(t, "detail.prCard.merge"),
+                                  ? h(
+                                      "button",
+                                      {
+                                        type: "button",
+                                        style: { ...chipButton },
+                                        "data-projects-thread-pr-merge-quiet": sid,
+                                        disabled: busyAction !== "",
+                                        title: text(t, "detail.prCard.mergeQuietActionHint"),
+                                        onClick: () => runMerge(true),
+                                      },
+                                      text(t, "detail.prCard.mergeQuietAction"),
+                                    )
+                                  : null,
                               );
-                            })(),
+                            })()(),
                             h(
                               "span",
                               { style: { ...styles.meta, color: T.faint } },

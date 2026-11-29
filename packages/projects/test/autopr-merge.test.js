@@ -4,24 +4,37 @@ import { describe, it } from "node:test";
 import { canMergePr } from "../lib/autopr.js";
 
 describe("PR 合并判定（默认拒绝）", () => {
-  it("三个条件都满足才允许", () => {
+  it("点击即授权：有 PR 号 + authorized 就放行（不再要求项目级 danger 开关）", () => {
+    assert.deepEqual(canMergePr({ prNumber: 12, authorized: true }), { ok: true });
+  });
+
+  it("本文件夹已标为不再询问 → 放行", () => {
+    assert.deepEqual(canMergePr({ prNumber: 12, quietFolder: true }), { ok: true });
+  });
+
+  it("旧口径（confirm + danger 开关）仍然有效，供既有调用方", () => {
     assert.deepEqual(canMergePr({ prNumber: 12, confirmed: true, dangerAutoMerge: true }), {
       ok: true,
     });
+    assert.deepEqual(canMergePr({ prNumber: 12, confirmed: true, dangerAutoMerge: false }), {
+      ok: false,
+      reason: "need-authorization",
+    });
   });
 
-  it("缺 PR 号 / 未二次确认 / 危险开关关 → 各自给出原因", () => {
-    assert.deepEqual(canMergePr({ prNumber: 0, confirmed: true, dangerAutoMerge: true }), {
+  it("缺 PR 号 / 没有任何授权来源 → 各自给出原因", () => {
+    assert.deepEqual(canMergePr({ prNumber: 0, authorized: true }), {
       ok: false,
       reason: "no-pr",
     });
-    assert.deepEqual(canMergePr({ prNumber: 12, confirmed: false, dangerAutoMerge: true }), {
+    assert.deepEqual(canMergePr({ prNumber: 12 }), {
       ok: false,
-      reason: "need-confirm",
+      reason: "need-authorization",
     });
-    assert.deepEqual(canMergePr({ prNumber: 12, confirmed: true, dangerAutoMerge: false }), {
+    // 只有 confirm 而没有 danger 开关、也不是点击/免问 → 仍然拒绝
+    assert.deepEqual(canMergePr({ prNumber: 12, confirmed: true }), {
       ok: false,
-      reason: "danger-off",
+      reason: "need-authorization",
     });
   });
 });
