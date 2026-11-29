@@ -313,3 +313,48 @@ pnpm verify                                     # 全绿
   已有两条测试纯为漂移兜底）。
 - **D1 session-delete operations.js 拆模块**。
 - **T2/T3 工具链收敛**（−2.4k 行）需要一次 GUI 冒烟验证。
+
+## 第 7 轮（2026-11-29）
+
+**目标**：projects 的「记忆磁盘布局」收敛到唯一权威（同一套路径此前在四个文件里各拼一次）。
+
+### 做了什么
+
+1. **新增 `lib/memory-layout.js`**：`MEMORY_DIR` / `MEMORY_INDEX_FILE` / `FRAGMENT_DIR` /
+   `INSTRUCTIONS_FILE` 与四个路径函数（`projectDir` / `instructionsPath` / `memoryDir` /
+   `memoryIndexPath` / `fragmentDir`）。布局是**数据契约**（用户会直接去看/改这些文件），
+   所以只能有一处定义。
+2. **迁移 5 个消费方**：`memory.js`（markdown 链接）、`memory-store.js`（碎片落盘）、
+   `project-files.js`（读两份文件）、`service.js`（写 instructions.md 与 MEMORY.md）、
+   `template.js`（骨架文件名）。`"MEMORY.md"` / `"instructions.md"` / `"fragments"`
+   三个字面量在 lib 里只剩一处。
+3. **加了可执行的防回流守卫**（`test/memory-layout.test.js`）：
+   - 验 5 条路径与 4 个常量；
+   - 扫 `lib/**`（去掉注释、排除 client 半）：**不许再出现 `join(...)` 里拼这四个布局字面量**，
+     出现就失败并报出文件名。判定用「join 里拼」而不是「裸字面量」——`wake.js` 的
+     附件名 `{ name: "memory" }` 与路径无关，不该误报。
+4. 顺带更新一条 `service-wiring-guards.test.js` 的源码断言：它原本断言字面量
+   `join(this.dataRoot, project.id, "instructions.md")` 存在，现在断言「走 instructionsPath」。
+
+### 验证
+
+```bash
+node --test packages/projects/test/*.test.js   # 838 pass（含 3 条布局/守卫用例）
+pnpm verify                                     # 全绿
+```
+
+### 学到的 / 坑
+
+- 想给「字面量只能出现在某个文件」做通用架构检查（ARCH013）时发现**不可判定**：
+  `"MEMORY.md"` 也出现在 UI 文案与模型可见的提示词里（`context.js` 的 `## 项目记忆索引（MEMORY.md）`），
+  那些是给人/模型看的**显示文本**，不是布局。最后退成「只查 `join(...)` 里的路径拼接」——
+  可判定、零误报，作为包内测试守卫而不是跨包架构规则。
+- 源码文本断言（81 处）在重构时会成批失效；这次只碰到 1 条，正好改成断言「调用的是权威函数」
+  而不是「字面量长什么样」——后者才是它真正想守的东西。
+
+### 下一步
+
+- **D1 session-delete operations.js 拆模块**（1531 行 / 8 类职责；health 段依赖 host capability 层，
+  需要先理出注入面）。
+- **P6 projects store.js 抽 approvals 队列**（~185 行，租约/TTL 状态机可脱库单测）。
+- **T2/T3 工具链收敛**（−2.4k 行）需要一次 GUI 冒烟验证。
