@@ -29,6 +29,7 @@ import {
   formatStatusText,
 } from "./command-text.js";
 import { createDecisionLog, createDecisionTracker } from "./decisions.js";
+import { serializeByPath } from "./fs-atomic.js";
 import {
   checkBudget,
   estimateCostUsd,
@@ -217,11 +218,16 @@ export class AdvisorService extends TypertRemoteService {
    * @returns {Promise<any>}
    */
   async writeSettings(patch) {
-    const current = await this.currentSettings();
-    const next = mergeSettings(current, patch);
-    const saved = await saveSettings({ home: this.dataRoot, settings: next });
-    this.settingsCache = { at: Date.now(), value: saved };
-    return saved;
+    const file = settingsPath(this.dataRoot);
+    // 读-改-写整段串行：设置页、命令、模型选择器都走这里，交错写会丢字段
+    // （currentSettings 还有 1s 缓存，并发时更容易读到旧值）。
+    return serializeByPath(file, async () => {
+      const current = await this.currentSettings();
+      const next = mergeSettings(current, patch);
+      const saved = await saveSettings({ home: this.dataRoot, settings: next });
+      this.settingsCache = { at: Date.now(), value: saved };
+      return saved;
+    });
   }
 
   // ---- 宿主服务代理（客户端不直接碰 llm） --------------------------------
