@@ -268,6 +268,53 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
     }
   }
 
+  // ---- ARCH017 Remote 声明必须有对应方法 ----
+  // 宿主的网关只 claim「声明过 Remote 且方法在原型上」的端点（runtime §6.10）。声明了却没有方法体时，
+  // **整批 /api/<plugin>/* 会 404**，而且本地单测全绿（它们直接调实例方法）。这条规则把
+  // 「声明与实现漂移」变成构建期错误。
+  for (const plugin of plugins) {
+    const servicePath = `packages/${plugin}/lib/service.js`;
+    if (!existsSync(join(root, servicePath))) continue;
+    const source = sources.get(servicePath) ?? readText(root, servicePath);
+    const declared = [
+      ...source.matchAll(/declareRemote\(\s*([A-Za-z0-9_$]+)\s*,\s*"([^"]+)"\s*\)/gu),
+    ];
+    if (declared.length === 0) continue;
+    // 收集每个类的类体（花括号配平，从 `class X` 到匹配的 `}`）
+    /** @type {Map<string, string>} */
+    const classBodies = new Map();
+    for (const match of source.matchAll(/class\s+([A-Za-z0-9_$]+)[^{]*\{/gu)) {
+      const name = match[1];
+      let depth = 0;
+      const start = match.index + match[0].length - 1;
+      for (let i = start; i < source.length; i += 1) {
+        if (source[i] === "{") depth += 1;
+        else if (source[i] === "}") {
+          depth -= 1;
+          if (depth === 0) {
+            classBodies.set(name, source.slice(start, i + 1));
+            break;
+          }
+        }
+      }
+    }
+    for (const [, className, method] of declared) {
+      const body = classBodies.get(className);
+      if (body === undefined) {
+        report("error", "ARCH017", `${servicePath}: declareRemote 用了未知类 ${className}`);
+        continue;
+      }
+      const re = new RegExp(`(?:^|\\n)\\s+(?:async\\s+)?${method}\\s*\\(`, "u");
+      if (!re.test(body)) {
+        report(
+          "error",
+          "ARCH017",
+          `${servicePath}: declareRemote(${className}, "${method}") 没有对应方法——宿主网关不会 claim 这个端点，运行期整批 404`,
+        );
+      }
+    }
+  }
+
   // ---- ARCH016 架构地图必须提到每个领域模块 ----
   // `docs/architecture/README.md` §2.1 是「新增功能该放哪」的速查表：里面的模块清单必须覆盖
   // 每个包 lib/ 下的领域模块（名字出现即可）。**它的价值在新鲜度**——模块新增/改名后文档不更新，

@@ -301,6 +301,29 @@ test("ARCH010 临时文件名只许出现在 fs-atomic.js（注释不算）", ()
   }
 });
 
+test("ARCH017 声明了 Remote 却没有方法体要报错（运行期会整批 404）", () => {
+  const bad = fixture({
+    "packages/demo/lib/index.js": "export const x = 1;\n",
+    "packages/demo/lib/service.js": [
+      "export class DemoService {",
+      "  async present() {",
+      "    return 1;",
+      "  }",
+      "}",
+      'declareRemote(DemoService, "present");',
+      'declareRemote(DemoService, "missing");',
+      "",
+    ].join("\n"),
+  });
+  try {
+    const issues = rules(bad, "ARCH017");
+    assert.equal(issues.length, 1, JSON.stringify(issues));
+    assert.match(issues[0].message, /missing/u);
+  } finally {
+    bad.cleanup();
+  }
+});
+
 test("ARCH016 架构地图必须提到每个领域模块", () => {
   const fx = fixture({
     "packages/demo/lib/index.js": "export const x = 1;\n",
