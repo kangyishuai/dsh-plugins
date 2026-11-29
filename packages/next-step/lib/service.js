@@ -797,11 +797,7 @@ export class NextStepService extends TypertRemoteService {
    */
   markSkip(kind, reason) {
     this.counters.skipped += 1;
-    this.lastSkip = {
-      kind,
-      reason: String(reason).slice(0, 160),
-      at: Date.now(),
-    };
+    this.setLastSkip(kind, reason);
   }
 
   /**
@@ -809,11 +805,16 @@ export class NextStepService extends TypertRemoteService {
    * @param {string} reason
    */
   markFailure(reason) {
-    this.lastSkip = {
-      kind: "failed",
-      reason: String(reason).slice(0, 160),
-      at: Date.now(),
-    };
+    this.setLastSkip("failed", reason);
+  }
+
+  /**
+   * **唯一**写 `lastSkip` 的地方：状态面板与诊断都读它，四处各写一份曾经漏过 160 字截断。
+   * @param {string} kind
+   * @param {unknown} reason
+   */
+  setLastSkip(kind, reason) {
+    this.lastSkip = { kind, reason: String(reason).slice(0, 160), at: Date.now() };
   }
 
   /**
@@ -825,11 +826,7 @@ export class NextStepService extends TypertRemoteService {
   markAbort(reason, timeoutMs) {
     const kind = abortReasonOf(reason);
     this.counters.aborted += 1;
-    this.lastSkip = {
-      kind: abortSkipKind(kind),
-      reason: abortReasonText(kind, timeoutMs),
-      at: Date.now(),
-    };
+    this.setLastSkip(abortSkipKind(kind), abortReasonText(kind, timeoutMs));
   }
 
   /**
@@ -1145,11 +1142,10 @@ export class NextStepService extends TypertRemoteService {
    * 不碰 skipped / aborted / failed 三个计数（它既不是跳过也不是失败）。
    */
   markSuperseded() {
-    this.lastSkip = {
-      kind: "superseded",
-      reason: "the user moved on before the card was ready; kept as a hidden candidate",
-      at: Date.now(),
-    };
+    this.setLastSkip(
+      "superseded",
+      "the user moved on before the card was ready; kept as a hidden candidate",
+    );
   }
 
   /**
