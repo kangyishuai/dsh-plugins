@@ -1562,3 +1562,49 @@ pnpm verify                                     # 全绿
 - **T4**：把「断言清单」按包整理进 `docs/testing/`（6 份 settings-save-status 的对照表）。
 - **client 半的文件内分层**：8 个 client.js 不可拆文件，但可做分区标题、去重内部 helper、收敛常量镜像。
 - **T2/T3 工具链残余**：`scripts/lib/` 的 smoke 共享逻辑再收一轮。
+
+## 第 38 轮（2026-11-29）
+
+**目标**：client 半的**文件内去重**（8 个 `client.js` 受宿主要求不可拆，只能在同一文件内分层与归并）。
+
+### 扫描两件事
+
+对 8 个 `client.js` 做了两项扫描：
+1. **重名函数定义**（同一个 client 里 `function name()` 出现两次）→ **0 处**（干净）。
+2. **重复 4 行代码块**（k-shingle，出现 ≥3 次）→ 大量命中，但绝大多数是 JSX 骨架（`h(`、`)`、`border: "none"`、样式对象）——
+   这类**不是**可消除的重复，是声明式结构的形状。
+
+唯一有语义的重复：**「槽位 props 的可选注入项兜底」**。
+- advisor client：`let t = typeof props.t === "function" ? props.t : function(…){return key}` 出现 **4 次**
+  （两种写法：`passthroughKey` ×3 + `fallbackTranslate` ×1，其实是同一策略）；
+- next-step client：`t`/`useProjection`/`useChat`/`useInput`/`useSession` 的兜底分别在 3 个组件里各写一遍。
+
+### 做了什么
+
+1. **advisor**：新增文件内 `tOf(props)`（一段 JSDoc + 三行实现），4 处调用点统一成 `let t = tOf(props);`。
+   兜底策略写在一处：**「原样返回键」——宁可界面出现 `receipt.title`，也不假装翻译过**。
+   advisor client **5286 → 5278 行**，ARCH006 基线收紧。
+2. **next-step 的同类改动回滚了**：抽出 `slotDeps(props)` 后文件从 2692 → 2700 行，触发 ARCH006
+   「超限文件只许变小」。评估后**不做**——这处重复是 1 行的 `?:` 兜底，不像 advisor 那样把 5 行策略抄 4 次；
+   为它多一层 helper 反而增加阅读跳转。
+
+### 验证
+
+```bash
+node --test packages/advisor/test/*.test.js   # 247 pass
+pnpm verify                                   # 全绿
+```
+
+### 学到的 / 坑
+
+- **「重复块扫描」的命中大部分是噪音**：先按「这段重复是否表达同一**策略/规则**」过滤，
+  再问「合并后是否更好读」。样式与 JSX 骨架只是形状，不是熵。
+- **棘轮会否决「净增长的重构」**：next-step 那处 helper 是更好的抽象，但让文件变长 8 行，
+  而 ARCH006 的规则是「超限文件只许变小」。这时候**不做**是对的——规则的价值就是拦住「顺手加抽象」。
+  如果要真正收掉它，得先在同文件里删掉别的冗余，把净增长归零（留给后续轮次）。
+
+### 下一步
+
+- **T4**：6 份 settings-save-status 的断言清单对照表。
+- **T2/T3 工具链残余**。
+- **client 半的其它类别**：重复的 `data-*` 锚点拼法、i18n 兜底、样式常量（需先扫描分类）。
