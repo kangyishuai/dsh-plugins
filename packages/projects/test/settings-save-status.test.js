@@ -9,7 +9,12 @@ import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createHooks, loadClientModule } from "../../../scripts/lib/client-test-runtime.mjs";
+import {
+  createHooks,
+  findElement,
+  loadClientModule,
+  waitUntilForTest,
+} from "../../../scripts/lib/client-test-runtime.mjs";
 
 const CLIENT = join(dirname(fileURLToPath(import.meta.url)), "..", "lib", "client.js");
 const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -156,21 +161,6 @@ function bootSettings(hooks) {
 }
 
 /** @param {any} element @param {(element: any) => boolean} predicate @returns {any} */
-function findElement(element, predicate) {
-  if (element === null || element === undefined) return undefined;
-  if (Array.isArray(element)) {
-    for (const child of element) {
-      const found = findElement(child, predicate);
-      if (found !== undefined) return found;
-    }
-    return undefined;
-  }
-  if (typeof element !== "object") return undefined;
-  if (predicate(element)) return element;
-  const children = element.props?.children;
-  return findElement(Array.isArray(children) ? children : [children], predicate);
-}
-
 /** @param {any} element @returns {string} */
 function textOf(element) {
   if (element === null || element === undefined) return "";
@@ -226,24 +216,6 @@ function autoRetryCheckbox(fiber) {
   return found;
 }
 
-/**
- * 轮询等待某个断言成立（固定 sleep 在 CI 负载下会偶发失败：定时器可能晚到）。
- * @param {() => boolean} predicate
- * @param {{ timeoutMs?: number, stepMs?: number, onTick?: () => void }} [options]
- */
-async function waitUntil(predicate, options = {}) {
-  const timeoutMs = options.timeoutMs ?? 3000;
-  const stepMs = options.stepMs ?? 20;
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    options.onTick?.();
-    if (predicate()) return true;
-    await sleep(stepMs);
-  }
-  options.onTick?.();
-  return predicate();
-}
-
 /** @param {any} hooks @param {number} [times] */
 async function pump(hooks, times = 4) {
   for (let i = 0; i < times; i += 1) {
@@ -296,7 +268,7 @@ test("projects 设置：预算改动 → dirty；保存成功 → saved → 回�
     assert.equal(budgetSaveButton(fiber).props.disabled, true, "保存后草稿清空 → 再次 disabled");
 
     // 300ms 的「已保存」会自行回落；轮询等待，别用「睡 360ms 刚好够」。
-    const fellBack = await waitUntil(() => {
+    const fellBack = await waitUntilForTest(() => {
       hooks.flush();
       return statusOf(fiber).props["data-state"] === "clean";
     });

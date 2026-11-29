@@ -83,3 +83,20 @@ test("createHooks：umount 跑 effect cleanup", () => {
   hooks.unmount(fiber);
   assert.equal(cleaned, 1);
 });
+
+test("findElement 深度优先找回锚点，找不到返回 undefined", async () => {
+  const { findElement } = await import("../lib/client-test-runtime.mjs");
+  const hooks = createHooks();
+  const tree = hooks.React.createElement(
+    "div",
+    { "data-projects-root": "" },
+    hooks.React.createElement("span", { "data-projects-row": "a" }, "A"),
+    hooks.React.createElement("span", { "data-projects-row": "b" }, "B"),
+  );
+  const row = findElement(tree, (node) => node?.props?.["data-projects-row"] === "b");
+  assert.equal(row.props.children[0], "B");
+  assert.equal(
+    findElement(tree, () => false),
+    undefined,
+  );
+});

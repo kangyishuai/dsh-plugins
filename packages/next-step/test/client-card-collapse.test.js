@@ -11,7 +11,11 @@ import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createHooks, loadClientModule } from "../../../scripts/lib/client-test-runtime.mjs";
+import {
+  createHooks,
+  findElement,
+  loadClientModule,
+} from "../../../scripts/lib/client-test-runtime.mjs";
 
 const CLIENT = join(dirname(fileURLToPath(import.meta.url)), "..", "lib", "client.js");
 const SESSION = "session-1";
@@ -123,28 +127,6 @@ function propsOf(projection, timeline = { turnOrder: [TURN] }) {
     useSession: (selector) => selector({ running: false, removed: false, subagent: false }),
     inputActions: undefined,
   };
-}
-
-/**
- * 在元素树里深度优先找第一个满足条件的节点。
- * @param {any} element
- * @param {(element: any) => boolean} predicate
- * @returns {any}
- */
-function findElement(element, predicate) {
-  if (element === null || element === undefined) return undefined;
-  // React 的 children 里会嵌套数组（`map` / 条件表达式），要一起展开。
-  if (Array.isArray(element)) {
-    for (const child of element) {
-      const found = findElement(child, predicate);
-      if (found !== undefined) return found;
-    }
-    return undefined;
-  }
-  if (typeof element !== "object") return undefined;
-  if (predicate(element)) return element;
-  const children = element.props?.children;
-  return findElement(Array.isArray(children) ? children : [children], predicate);
 }
 
 /**

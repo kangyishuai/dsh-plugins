@@ -3990,3 +3990,34 @@ pnpm verify                                           # 全绿（架构检查 56
 - **「我以为有三处」是常态**：写守卫之后立刻发现第四处（`tool.js`）。所以守卫要在**迁移完成前**
   就写好——它兼作清单。
 - 拆分/收敛这类工作里，**静态守卫比人工核对可靠**：人眼扫 27 个 lib 文件会漏，正则不会。
+
+## 第 95 轮（2026-11-29）
+
+**目标**：全仓重复扫描（距第 80 轮已 15 轮）——这次扫到的是**测试助手**。
+
+### 扫描结果：5 组完全相同的函数体
+
+| 组                    | 位置                                                               | 处理                                                      |
+| --------------------- | ------------------------------------------------------------------ | --------------------------------------------------------- |
+| `findElement`         | **9 个测试文件**（逐字节相同）                                     | 收到 `scripts/lib/client-test-runtime.mjs`                |
+| `waitUntil`（测试版） | 6 个测试文件（两种变体）                                           | 同上，命名 `waitUntilForTest`                             |
+| `serviceOf`           | advisor / next-step / session-rewind 的 service.js（host 侧 3 份） | 待办（跨包 = 规范副本候选）                               |
+| `createStore`         | advisor / session-rewind 的 client.js                              | **不合并**（client 半不能 import，两处 store 语义也不同） |
+| `crc32`               | casefile 两个测试文件                                              | 待办（包内小工具）                                        |
+
+### 做了什么
+
+1. `client-test-runtime.mjs` 增加 **`findElement(element, predicate)`**（深度优先）与
+   **`waitUntilForTest(predicate, { timeoutMs, stepMs, onTick })`**；
+2. 15 个测试文件的本地副本全部删除、改 import（7 个包的测试全绿）；
+3. **明确不合并冒烟脚本的 `waitUntil`**：那个等的是真实外部效果（默认 12s/200ms、返回探针值），
+   测试这个等的是「假渲染 flush 后状态变了」（默认 3s/20ms、返回 boolean、每步先 `onTick`）。
+   两者语义不同，合并会得到一个两边都不对的函数——注释里写清了为什么分家。
+4. 守卫扩展：**测试里不许再自带 `function findElement(` / `async function waitUntil(`**。
+
+### 踩坑记录（两次）
+
+- 删除函数时按「`function` 行开始的朴素花括号计数」会**在签名含 `= {}` 默认值时立刻配平**，
+  结果只删了签名行、留下半个函数体 → `tsc` 报错。修法：**从签名行末开始计数**。
+- 删函数只删了函数、没删它上面的 JSDoc → 6 个文件触发 ARCH015（堆叠 JSDoc）。这条规则这轮
+  又救了场：**它把「注释与声明必须成对」变成了机器可查的东西**。

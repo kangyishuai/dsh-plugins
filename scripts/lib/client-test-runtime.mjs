@@ -399,3 +399,51 @@ export function serializeElement(element) {
     .filter((/** @type {any} */ child) => child !== null);
   return { type, props, children };
 }
+
+/**
+ * 在元素树里找第一个满足 `predicate` 的节点（深度优先，找不到返回 undefined）。
+ *
+ * 9 个 client 测试各抄了一份（逐字节相同）。它是 `serializeElement` / `expandTree` 的天然搭档：
+ * 断言「某个锚点/按钮在不在」时都靠它。
+ * @param {any} element
+ * @param {(element: any) => boolean} predicate
+ * @returns {any}
+ */
+export function findElement(element, predicate) {
+  if (element === null || element === undefined) return undefined;
+  if (Array.isArray(element)) {
+    for (const child of element) {
+      const found = findElement(child, predicate);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  if (typeof element !== "object") return undefined;
+  if (predicate(element)) return element;
+  const children = element.props?.children;
+  return findElement(Array.isArray(children) ? children : [children], predicate);
+}
+
+/**
+ * 轮询到 `predicate()` 为真（**测试**用的时间推进器，不是冒烟脚本那个）。
+ *
+ * 与 `scripts/lib/async-utils.mjs` 的 `waitUntil` 是**两件事**，故意不合并：
+ * 冒烟那个等的是真实外部效果（默认 12s / 200ms 步长、返回探针值）；
+ * 测试这个等的是「假渲染下一次 flush 后状态变了」（默认 3s / 20ms 步长、返回 boolean、
+ * 每步先跑 `onTick` 让 hooks 运行时 flush）。
+ * @param {() => boolean} predicate
+ * @param {{ timeoutMs?: number, stepMs?: number, onTick?: () => void }} [options]
+ * @returns {Promise<boolean>}
+ */
+export async function waitUntilForTest(predicate, options = {}) {
+  const timeoutMs = options.timeoutMs ?? 3000;
+  const stepMs = options.stepMs ?? 20;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    options.onTick?.();
+    if (predicate()) return true;
+    await new Promise((resolve) => setTimeout(resolve, stepMs));
+  }
+  options.onTick?.();
+  return predicate();
+}
