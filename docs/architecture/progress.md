@@ -6795,3 +6795,33 @@ pnpm verify                                      # 全绿（架构检查 615 文
 - **不是每次都要建第三个内核**：判据是「两侧共用的东西有多少」。C6 共用量大到必须独立成模块；
   `projects` 只有 4 个符号，放进纯函数侧更省一层。
 - **搬家时不要顺手给所有东西加 `export`**：`export-surface` 守卫会把你按回去，而且它是对的。
+
+## 第 164 轮（2026-11-30）
+
+**目标**：`advisor/lib/service.js`（1,359 行）按 ADR 0028 拆 —— 挑「不碰本类状态」的最大一块。
+
+### 搬的是 `/advisor` 命令处理（121 行）
+
+子命令解析 → 改设置 / 跑顾问 / 出报告 / 体检 → 拼回执。它只依赖注入的能力
+（`currentSettings` / `writeSettings` / `reportText` / `previewText` / `doctorChecks` /
+`describeResult` / `runAdvisor` / `setModel` / 文案 / 台账），**不读服务的任何内部状态**。
+
+- 新增 `lib/command-handler.js`（146 行）：`createCommandHandler({ deps })`；
+- service 的 `handleCommand()` 变 3 行委托：**1,359 → 1,267 行**；
+- 顺带把只被这段用到的 `iconOf` 一起搬走（service 里已删，避免两份）。
+
+### 三个小坑（都是搬家常见）
+
+1. **注入列表要按真实签名写**：`reportText(session)` 只吃一个参数、`doctorChecks(sessionId)` 吃一个、
+   `describeResult(result)` 只吃一个——我按记忆写了 `(a, b)` / `(result, options)` / `...args`，
+   `tsc` 逐个报「Expected N arguments」；
+2. **`commandReply` 两边都用**：搬走的那段用它包回执，service 自己不再用 → 从 service 的 import 里删；
+3. **ARCH015（第 N 次）**：原方法上方的 JSDoc 留在原地成了孤立注释 → 立刻报「堆叠 JSDoc」。
+
+### 验证
+
+```bash
+node --test packages/advisor/test/*.test.js   # 262 pass
+pnpm typecheck                                 # 0 error
+pnpm verify                                    # 全绿（架构检查 616 文件）
+```

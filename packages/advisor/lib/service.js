@@ -18,13 +18,8 @@ import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typer
 import { summarizeAdoption } from "./adoption.js";
 import { createBudgetPool } from "./budget.js";
 import { checkAllowlist, effectivePrice } from "./catalog.js";
-import {
-  COMMAND_NAME,
-  commandReply,
-  effectiveLine,
-  effectiveStateOf,
-  formatStatusText,
-} from "./command-text.js";
+import { createCommandHandler } from "./command-handler.js";
+import { COMMAND_NAME, effectiveLine, effectiveStateOf, formatStatusText } from "./command-text.js";
 import { createDecisionLog, createDecisionTracker } from "./decisions.js";
 import { serializeByPath } from "./fs-atomic.js";
 import { checkBudget, fingerprint, rememberFingerprint } from "./guard.js";
@@ -174,6 +169,28 @@ export class AdvisorService extends TypertRemoteService {
       this.warn("cannot load advisor locale messages", error);
     }
     this.ledger = createLedger({ home: this.dataRoot, logger: this.logger });
+
+    // `/advisor` 命令处理搬进 command-handler.js：显式注入它真正用到的能力。
+    this.commandHandler = createCommandHandler({
+      deps: {
+        messages: this.messages,
+        ledger: this.ledger,
+        adviceState: this.adviceState,
+        currentSettings: () => this.currentSettings(),
+        writeSettings: (/** @type {any} */ patch) => this.writeSettings(patch),
+        statusText: (/** @type {any} */ settings, /** @type {string} */ sessionId) =>
+          this.statusText(settings, sessionId),
+        setModel: (/** @type {any} */ input) => this.setModel(input),
+        runAdvisor: (/** @type {any} */ input) => this.runAdvisor(input),
+        reportText: (/** @type {any} */ session) => this.reportText(session),
+        previewText: (/** @type {any} */ session, /** @type {any} */ settings) =>
+          this.previewText(session, settings),
+        doctorChecks: (/** @type {string} */ sessionId) => this.doctorChecks(sessionId),
+        describeResult: (/** @type {any} */ result) => this.describeResult(result),
+        localeName: () => this.localeName(),
+        toolDefinition: () => this.toolDefinition(),
+      },
+    });
     // 决策日志：一个回合一行，回答「该征询的时候有没有征询」，与钱的账本分开。
     this.decisions = createDecisionLog({ home: this.dataRoot, logger: this.logger });
     // 回合跟踪器：事件 → 特征 → 决策行 → outcome 回填（逻辑在 decisions.js，可单测）。
@@ -513,133 +530,16 @@ export class AdvisorService extends TypertRemoteService {
   }
 
   /**
-   * @param {{ agent: any, rawInput?: string }} invocation
+   * `/advisor` 命令处理（实现在 command-handler.js：子命令解析 → 改设置 / 跑顾问 / 出报告 / 体检）。
+   * @param {any} invocation
    * @returns {Promise<any>}
    */
   async handleCommand(invocation) {
-    const raw = typeof invocation?.rawInput === "string" ? invocation.rawInput.trim() : "";
-    const session = invocation?.agent?.session;
-    const sessionId = typeof session?.id === "string" ? session.id : "";
-    const settings = await this.currentSettings();
-    /**
-     * 所有回执的第一行都是**原始命令行**（审计 USIM-U2-07）：宿主的通用命令卡片只显示
-     * 命令名（`advisor`）、不显示用户敲的子命令；单行 summary 还会被 CSS 省略号截断。
-     * 所以文本本身必须自带「我敲了什么」，插件自己的命令卡片再把正文完整展开。
-     * @param {"success" | "error"} kind
-     * @param {string} text
-     * @returns {{ kind: "success" | "error", text: string }}
-     */
-    const reply = (kind, text) => ({ kind, text: commandReply(raw, text) });
-
-    if (raw === "" || raw === "status") {
-      return reply("success", await this.statusText(settings, sessionId));
-    }
-    if (raw === "on") {
-      // 没配模型时**不写 mode**：旧实现先把保存值改成 advisory 再报错，结果是设置页
-      // 显示「模式：顾问」、实际生效是 off（审计 USIM-U2-08 的根因）。
-      if (!isConfigured(settings)) {
-        return reply(
-          "error",
-          "还没有选顾问模型。用 /advisor 打开选择器，或 /advisor <provider>/<model> 直接指定。",
-        );
-      }
-      const next = await this.writeSettings({ mode: "advisory" });
-      return reply("success", `顾问已开启（${next.provider}/${next.model}）。`);
-    }
-    if (raw === "off") {
-      await this.writeSettings({ mode: "off" });
-      return reply("success", "顾问已关闭（/advisor on 重新开启）。");
-    }
-    if (raw === "shadow") {
-      await this.writeSettings({ mode: "shadow" });
-      return reply("success", "已切到 shadow 模式：照常调用并记账，但不把建议回灌给模型。");
-    }
-    if (raw === "ask") {
-      if (session === undefined) return reply("error", "当前没有会话。");
-      const result = await this.runAdvisor({ session, trigger: "manual" });
-      return reply(result.status === "reviewed" ? "success" : "error", this.describeResult(result));
-    }
-    if (raw === "cancel") {
-      const controller = this.adviceState.inflight.get(sessionId);
-      if (controller === undefined) return reply("error", "没有在途的顾问征询。");
-      try {
-        controller.abort(new Error("user cancelled"));
-      } catch (_error) {
-        /* 已中止 */
-      }
-      return reply("success", "已取消本次顾问征询。");
-    }
-    if (raw === "confirm") {
-      if (!isConfigured(settings)) return reply("error", "还没选顾问模型。");
-      const list = Array.isArray(settings.confirmedHosts) ? settings.confirmedHosts : [];
-      const next = list.includes(settings.provider) ? list : [...list, settings.provider];
-      await this.writeSettings({ confirmedHosts: next });
-      return reply(
-        "success",
-        `已允许把会话内容发送到「${settings.provider}」（可随时在设置里清空 confirmedHosts）。`,
-      );
-    }
-    if (raw === "preview") {
-      const preview = await this.previewText(session, settings);
-      return reply("success", preview);
-    }
-    if (raw === "report all") {
-      const totals = await this.ledger.adviceTotals();
-      if (totals.total === 0) return reply("success", "还没有任何建议记录。");
-      /** @param {Record<string, number>} map */
-      const fmt = (map) =>
-        Object.entries(map)
-          .map(([key, value]) => `${key} ${value}`)
-          .join(" · ");
-      const days = Object.entries(totals.byDay)
-        .sort((a, b) => (a[0] < b[0] ? 1 : -1))
-        .slice(0, 7);
-      return reply(
-        "success",
-        [
-          "顾问报告（跨会话）",
-          `累计 ${totals.total} 条建议`,
-          `严重度：${fmt(totals.bySeverity)}`,
-          `模型：${fmt(totals.byModel)}`,
-          `最近 7 天：${days.map(([day, count]) => `${day} ${count}`).join(" · ")}`,
-          `账本：${this.ledger.advicePath}`,
-        ].join("\n"),
-      );
-    }
-    if (raw === "report") {
-      return reply("success", await this.reportText(session));
-    }
-    if (raw === "doctor") {
-      const checks = await this.doctorChecks(sessionId);
-      return reply(
-        "success",
-        checks.map((check) => `${iconOf(check.status)} ${check.message}`).join("\n"),
-      );
-    }
-
-    // <provider>/<model> [effort]
-    const parts = raw.split(/\s+/u);
-    const routePart = parts[0] ?? "";
-    const slash = routePart.indexOf("/");
-    if (slash <= 0) {
-      return reply(
-        "error",
-        `无法识别的参数：${raw}。可用：status / on / off / shadow / ask / cancel / report / doctor / confirm / preview / <provider>/<model>`,
-      );
-    }
-    const provider = routePart.slice(0, slash);
-    const model = routePart.slice(slash + 1);
-    const effort = parts[1] ?? "";
-    const saved = await this.setModel({ provider, model, reasoningEffort: effort });
-    if (!saved.ok) return reply("error", saved.message);
-    return reply(
-      "success",
-      `顾问已设为 ${provider}/${model}${effort === "" ? "" : ` · 思考档 ${effort}`}（下一次征询生效）。`,
-    );
+    return this.commandHandler(invocation);
   }
 
   /**
-   * 状态文本（`/advisor status`）。
+   * 状态文案（纯展示）。
    * @param {any} settings
    * @param {string} sessionId
    * @returns {Promise<string>}
@@ -1344,10 +1244,6 @@ export class AdvisorService extends TypertRemoteService {
  * @param {string} status
  * @returns {string}
  */
-function iconOf(status) {
-  return status === "pass" ? "✅" : status === "warn" ? "⚠️" : "❌";
-}
-
 declareRemote(AdvisorService, "candidates");
 declareRemote(AdvisorService, "setModel");
 declareRemote(AdvisorService, "options");
