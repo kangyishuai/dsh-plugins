@@ -46,6 +46,7 @@ import {
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
 import { fail } from "./lib/smoke-report.mjs";
+import { seedTestWorkspace } from "./lib/workspace-register.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -1757,46 +1758,13 @@ const main = async () => {
     }
 
     // 只放**一个**工作区，指向临时目录：脚本绝不碰用户真实项目。
-    await mkdir(join(home, "storages"), { recursive: true });
-    const realWorkspaceFile = join(realHome, ".dsh", "storages", "workspace.json");
-    /** @type {any} */
-    let unit = { name: "workspace", version: 2 };
-    try {
-      const real = JSON.parse(await readFile(realWorkspaceFile, "utf8"));
-      if (real?.unit) unit = real.unit;
-    } catch (_error) {
-      /* 没有真实 storages 时用默认 unit */
-    }
-    const now = new Date().toISOString();
-    await writeFile(
-      join(home, "storages", "workspace.json"),
-      `${JSON.stringify(
-        {
-          unit,
-          global: {
-            initialized: true,
-            defaultWorkspaceId: WORKSPACE_ID,
-            workspaceIds: [WORKSPACE_ID],
-            archivedSessionIds: [],
-            pinnedSessionIds: [],
-          },
-          tables: {
-            workspaces: {
-              [WORKSPACE_ID]: {
-                path: workspaceDir,
-                title: WORKSPACE_TITLE,
-                sessionIds: [],
-                createdAt: now,
-                updatedAt: now,
-              },
-            },
-          },
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
+    await seedTestWorkspace({
+      home,
+      workspaceId: WORKSPACE_ID,
+      workspacePath: workspaceDir,
+      workspaceTitle: WORKSPACE_TITLE,
+      realHome,
+    });
 
     // 模型凭据：有环境变量或真实 .credentials.yaml 才跑卡片断言。
     const envKeys = ["DEEPSEEK_API_KEY", "ZHINAO_API_KEY"].filter(

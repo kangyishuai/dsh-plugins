@@ -102,6 +102,66 @@ export function emptyWorkspaceStore() {
 }
 
 /**
+ * 在临时 DSH_HOME 里**种一个只有一个工作区**的 workspace.json（冒烟脚本共用）。
+ *
+ * 为什么抽出来：6 个冒烟脚本各写一遍这段 JSON（结构相同、变量名不同）。它决定两件事：
+ *   1. 宿主的「默认工作区」指向本次临时目录（否则冒烟会往用户真实工作区里写东西）；
+ *   2. `unit` 尽量沿用用户真实 profile 的版本（宿主升级 workspace 存储格式时，
+ *      写死 version 会让冒烟在旧/新宿主上表现不一致）。
+ *
+ * @param {{
+ *   home: string,
+ *   workspaceId: string,
+ *   workspacePath: string,
+ *   workspaceTitle: string,
+ *   realHome?: string,
+ *   now?: string,
+ * }} input
+ * @returns {string} 写出的文件路径
+ */
+export function seedTestWorkspace(input) {
+  const { home, workspaceId, workspacePath, workspaceTitle, realHome, now } = input;
+  const stamp = now ?? new Date().toISOString();
+  /** @type {{ unit: { name: string, version: number } }} */
+  let unit = { unit: { ...WORKSPACE_UNIT } };
+  if (typeof realHome === "string" && realHome !== "") {
+    try {
+      const real = JSON.parse(
+        readFileSync(join(realHome, ".dsh", "storages", "workspace.json"), "utf8"),
+      );
+      if (real?.unit) unit = { unit: real.unit };
+    } catch {
+      /* 用户没有真实 profile / 读不到：用默认 unit */
+    }
+  }
+  const store = {
+    ...unit,
+    global: {
+      initialized: true,
+      defaultWorkspaceId: workspaceId,
+      workspaceIds: [workspaceId],
+      archivedSessionIds: [],
+      pinnedSessionIds: [],
+    },
+    tables: {
+      workspaces: {
+        [workspaceId]: {
+          path: workspacePath,
+          title: workspaceTitle,
+          sessionIds: [],
+          createdAt: stamp,
+          updatedAt: stamp,
+        },
+      },
+    },
+  };
+  const file = join(home, "storages", "workspace.json");
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  writeFileSync(file, `${JSON.stringify(store, null, 2)}\n`, "utf8");
+  return file;
+}
+
+/**
  * 能解析符号链接就解析，解析不到（路径还不存在）就退回绝对路径。
  * @param {string} path
  * @returns {string}

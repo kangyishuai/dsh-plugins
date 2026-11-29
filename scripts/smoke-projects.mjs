@@ -34,6 +34,7 @@ import {
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
 import { fail } from "./lib/smoke-report.mjs";
+import { seedTestWorkspace } from "./lib/workspace-register.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -5223,37 +5224,13 @@ const main = async () => {
       },
     );
     const workspaceId = "11111111-2222-4333-8444-555555555555";
-    await mkdir(join(home, "storages"), { recursive: true });
-    const nowIso = new Date().toISOString();
-    await writeFile(
-      join(home, "storages", "workspace.json"),
-      `${JSON.stringify(
-        {
-          unit: { name: "workspace", version: 2 },
-          global: {
-            initialized: true,
-            defaultWorkspaceId: workspaceId,
-            workspaceIds: [workspaceId],
-            archivedSessionIds: [],
-            pinnedSessionIds: [],
-          },
-          tables: {
-            workspaces: {
-              [workspaceId]: {
-                path: workspaceDir,
-                title: "projects-smoke",
-                sessionIds: [],
-                createdAt: nowIso,
-                updatedAt: nowIso,
-              },
-            },
-          },
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
+    await seedTestWorkspace({
+      home,
+      workspaceId,
+      workspacePath: workspaceDir,
+      workspaceTitle: "projects-smoke",
+      realHome,
+    });
 
     await run("pnpm", ["pack", "--pack-destination", work], { cwd: PKG_DIR });
     const tgz = (await readdir(work)).find((name) => name.endsWith(".tgz"));

@@ -11,7 +11,7 @@
     "packages/session-delete/lib/client.js": 3443,
     "packages/session-rewind/lib/client.js": 6416,
     "packages/session-rewind/test/client.test.js": 3018,
-    "scripts/smoke-projects.mjs": 6500
+    "scripts/smoke-projects.mjs": 6477
   },
   "legacy": {
     "dataRootSites": {},

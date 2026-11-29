@@ -38,6 +38,7 @@ import {
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
 import { fail } from "./lib/smoke-report.mjs";
+import { seedTestWorkspace } from "./lib/workspace-register.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -634,38 +635,12 @@ const main = async () => {
       "utf8",
     );
 
-    // 只放一个工作区，指向临时目录；unit 参与存储校验，缺了工作区不会被采纳。
-    await mkdir(join(home, "storages"), { recursive: true });
-    const now = new Date().toISOString();
-    await writeFile(
-      join(home, "storages", "workspace.json"),
-      `${JSON.stringify(
-        {
-          unit: { name: "workspace", version: 2 },
-          global: {
-            initialized: true,
-            defaultWorkspaceId: WORKSPACE_ID,
-            workspaceIds: [WORKSPACE_ID],
-            archivedSessionIds: [],
-            pinnedSessionIds: [],
-          },
-          tables: {
-            workspaces: {
-              [WORKSPACE_ID]: {
-                path: workspace,
-                title: WORKSPACE_TITLE,
-                sessionIds: [],
-                createdAt: now,
-                updatedAt: now,
-              },
-            },
-          },
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
+    await seedTestWorkspace({
+      home,
+      workspaceId: WORKSPACE_ID,
+      workspacePath: workspace,
+      workspaceTitle: WORKSPACE_TITLE,
+    });
 
     await run("dsh", ["plugin", "--profile", PROFILE, "install"], { env }).catch(() => {});
     if (FROM_NPM) {

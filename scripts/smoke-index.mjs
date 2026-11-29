@@ -42,6 +42,7 @@ import {
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
 import { fail } from "./lib/smoke-report.mjs";
+import { seedTestWorkspace } from "./lib/workspace-register.mjs";
 
 const exec = promisify(execFile);
 const PROFILE = "idx";
@@ -529,47 +530,13 @@ const main = async () => {
     await writeFile(profilePath, `${JSON.stringify(profileJson, null, 2)}\n`);
 
     // 4) 工作区存储指向临时目录
-    await mkdir(join(home, "storages"), { recursive: true });
-    /** @type {any} */
-    let unit = { name: "workspace", version: 2 };
-    try {
-      const real = JSON.parse(
-        await readFile(join(realHome, ".dsh", "storages", "workspace.json"), "utf8"),
-      );
-      if (real?.unit) unit = real.unit;
-    } catch {
-      /* 用默认 unit */
-    }
-    const now = new Date().toISOString();
-    await writeFile(
-      join(home, "storages", "workspace.json"),
-      `${JSON.stringify(
-        {
-          unit,
-          global: {
-            initialized: true,
-            defaultWorkspaceId: WORKSPACE_ID,
-            workspaceIds: [WORKSPACE_ID],
-            archivedSessionIds: [],
-            pinnedSessionIds: [],
-          },
-          tables: {
-            workspaces: {
-              [WORKSPACE_ID]: {
-                path: workspaceDir,
-                title: WORKSPACE_TITLE,
-                sessionIds: [],
-                createdAt: now,
-                updatedAt: now,
-              },
-            },
-          },
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
+    await seedTestWorkspace({
+      home,
+      workspaceId: WORKSPACE_ID,
+      workspacePath: workspaceDir,
+      workspaceTitle: WORKSPACE_TITLE,
+      realHome,
+    });
 
     // 5) 启动真实宿主
     const env = { ...process.env, DSH_HOME: home };

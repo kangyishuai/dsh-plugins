@@ -156,3 +156,15 @@ test("冒烟脚本不许再定义本地 sleep（统一走 scripts/lib/async-util
   }
   assert.deepEqual(offenders, [], "顶层 sleep 定义要从 ./lib/async-utils.mjs 引入");
 });
+
+test("冒烟脚本不许再手写 workspace.json（统一走 seedTestWorkspace）", () => {
+  const dir = join(root, "scripts");
+  const offenders = readdirSync(dir)
+    .filter((name) => name.startsWith("smoke-") && name.endsWith(".mjs") && !name.startsWith("."))
+    .filter((name) => /storages", "workspace\.json"/u.test(readFileSync(join(dir, name), "utf8")));
+  assert.deepEqual(
+    offenders,
+    [],
+    "种工作区请用 scripts/lib/workspace-register.mjs 的 seedTestWorkspace",
+  );
+});
