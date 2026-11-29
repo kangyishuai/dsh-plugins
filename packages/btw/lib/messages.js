@@ -42,6 +42,7 @@ const HOST_KEYS = {
  * @param {string} [prefix]
  * @returns {Record<string, string>}
  */
+// >>> canonical:start locale-flatten
 export function flattenMessages(table, prefix = "") {
   /** @type {Record<string, string>} */
   const out = {};
@@ -55,6 +56,7 @@ export function flattenMessages(table, prefix = "") {
   }
   return out;
 }
+// <<< canonical:end locale-flatten
 
 /**
  * 把 locale 文件的原始 JSON 映射成 host 半可用的平面字典。

@@ -80,6 +80,7 @@ export { PROMPT_VERSION };
  * @param {any} message DSH Message
  * @returns {string}
  */
+// >>> canonical:start message-text
 export function textOf(message) {
   if (!message || !Array.isArray(message.content)) return "";
   let out = "";
@@ -88,6 +89,7 @@ export function textOf(message) {
   }
   return out.trim();
 }
+// <<< canonical:end message-text
 
 /**
  * 把最近若干条对话渲染成一段纯文本，供提示词使用。

@@ -52,6 +52,7 @@ export function clip(text, limit) {
  * @param {any} message
  * @returns {string}
  */
+// >>> canonical:start message-text
 export function textOf(message) {
   if (!message || !Array.isArray(message.content)) return "";
   let out = "";
@@ -60,6 +61,7 @@ export function textOf(message) {
   }
   return out.trim();
 }
+// <<< canonical:end message-text
 
 /**
  * 取 assistant 消息里的工具调用（name + 参数 + callId）。
