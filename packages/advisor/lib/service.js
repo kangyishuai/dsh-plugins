@@ -51,6 +51,25 @@ import { buildTranscript } from "./transcript.js";
 export { COMMAND_NAME };
 
 /**
+ * 进程内「每会话一张表」的上限。宿主没有会话关闭事件可挂，这类表只能靠淘汰兜底——
+ * 超过就删最旧的键（Map 保插入顺序）。
+ */
+const MAX_TRACKED_SESSIONS = 512;
+
+/**
+ * 把「每会话一张表」压回上限以内。
+ * @param {Map<string, unknown>} map
+ * @returns {void}
+ */
+function trimTrackedSessions(map) {
+  while (map.size > MAX_TRACKED_SESSIONS) {
+    const oldest = map.keys().next();
+    if (oldest.done === true) return;
+    map.delete(oldest.value);
+  }
+}
+
+/**
  * 与 session-rewind / next-step 相同的原因：运行时不支持装饰器语法，用命令式方式登记 Remote。
  * @param {any} Proto
  * @param {string} method
@@ -163,7 +182,14 @@ export class AdvisorService extends TypertRemoteService {
     void this.ledger.ready();
     /** @type {{ at: number, value: any }} */
     this.settingsCache = { at: 0, value: null };
-    /** 每会话回合序号（工具路径拿不到 turn，自己数）。 @type {Map<string, number>} */
+    /**
+     * 每会话回合序号（工具路径拿不到 turn，自己数）。
+     *
+     * **有上限**：宿主没有会话结束事件可挂，这张表只增不减；长跑进程里会话数会慢慢累积，
+     * 所以超过 `MAX_TRACKED_SESSIONS` 时按插入顺序淘汰最旧的（Map 保序，删第一个键即可）。
+     * 淘汰只会让「刚打开的旧会话」回合号从 0 重数，不影响正确性——真机里回合号优先取事件里的绝对值。
+     * @type {Map<string, number>}
+     */
     this.turnOf = new Map();
     /**
      * 征询流程的**可变状态**（一次征询里被读写的全部字段）。
@@ -806,6 +832,7 @@ export class AdvisorService extends TypertRemoteService {
           ? fromEvent
           : (this.turnOf.get(sessionId) ?? 0) + 1;
       this.turnOf.set(sessionId, next);
+      trimTrackedSessions(this.turnOf);
       this.ledger.resetTurn(sessionId, next);
       this.decisionTracker.startTurn(sessionId, next);
       return;
@@ -814,6 +841,7 @@ export class AdvisorService extends TypertRemoteService {
     const endTurn = Number(event?.data?.turn);
     if (sessionId !== "" && Number.isSafeInteger(endTurn) && endTurn > 0) {
       this.turnOf.set(sessionId, endTurn);
+      trimTrackedSessions(this.turnOf);
     }
     if (isSubagentSession(session)) return;
     void this.writeDecision(session, event?.data?.reason?.kind ?? "completed");

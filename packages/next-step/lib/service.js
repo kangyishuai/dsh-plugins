@@ -77,6 +77,9 @@ import { DEFAULT_SETTINGS, loadSettingsWithMeta, saveSettings } from "./settings
 import { endKindOf, turnEndDisposition } from "./turn-dispatch.js";
 import { planCardWrite } from "./write-plan.js";
 
+/** 「每会话一张表」的上限：宿主没有会话关闭事件可挂，只能靠淘汰兜底。 */
+const MAX_TRACKED_SESSIONS = 4096;
+
 /**
  * 与 session-rewind 相同的原因：运行时不支持装饰器语法时，用命令式方式登记 Remote 方法。
  * @param {any} Proto 承载方法的类
@@ -333,6 +336,12 @@ export class NextStepService extends TypertRemoteService {
      */
     this.followups = createFollowupTracker({ now: () => Date.now() });
     /** 已记录的曝光（sid:turn），宿主侧去重。 @type {Set<string>} */
+    /**
+     * 已计过的曝光（`<sid>:<turn>`）。**有上限**：宿主没有会话关闭事件可挂，这张表只增不减，
+     * 长跑进程里会随会话数慢慢累积；超过上限按插入顺序淘汰最旧的（Set 保序）。
+     * 淘汰的后果只是「极老会话的同一回合可能被重复计一次曝光」，不影响卡片与预算逻辑。
+     * @type {Set<string>}
+     */
     this.impressionsSeen = new Set();
     this.installProjection();
     this.installListener();
@@ -1388,6 +1397,11 @@ export class NextStepService extends TypertRemoteService {
       const key = `${sidOf(sessionId)}:${String(turn)}`;
       if (this.impressionsSeen.has(key)) return { ok: true };
       this.impressionsSeen.add(key);
+      while (this.impressionsSeen.size > MAX_TRACKED_SESSIONS) {
+        const oldest = this.impressionsSeen.values().next();
+        if (oldest.done === true) break;
+        this.impressionsSeen.delete(oldest.value);
+      }
       this.counters.impressions += 1;
       const visibleMs = Number(request?.visibleMs);
       const ratio = Number(request?.ratio);

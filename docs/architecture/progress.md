@@ -4311,3 +4311,53 @@ pnpm verify                                          # 全绿（架构检查 569
   必须有压缩），而不是继续扩充名字列表。
 - 修「无界增长」时要先想清楚**丢什么可以接受**：这份索引丢老数据是安全的（老 builder 会话早已结束），
   换成审计日志就不能这么丢——所以上限策略要写进注释解释取舍。
+
+## 第 103 轮（2026-11-29）
+
+**目标**：内存侧的「只增不减」扫描（与第 102 轮的磁盘侧对应）。
+
+### 扫描：宿主管不到会话结束，所以「每会话一张表」都只增不减
+
+全仓 grep 不到 `session/close` 这类 seam —— **宿主没有会话关闭事件可挂**。于是所有
+`this.<map>.set(sessionId, …)` 都随会话数单调增长：单条很小，但长跑进程里会慢慢涨，
+崩溃现场表现为「内存缓慢上升、找不到原因」。
+
+本轮修了最典型的两处：
+
+| 位置                                  | 用途                                | 淘汰策略                           |
+| ------------------------------------- | ----------------------------------- | ---------------------------------- |
+| `advisor` 的 `this.turnOf`            | 每会话回合号（工具路径拿不到 turn） | 超过 **512** 淘汰最旧（Map 保序）  |
+| `next-step` 的 `this.impressionsSeen` | 已计过的曝光 `<sid>:<turn>`         | 超过 **4096** 淘汰最旧（Set 保序） |
+
+两处都在注释里写明**淘汰的后果是什么**：`turnOf` 淘汰后旧会话回合号从 0 重数（真机里优先取事件
+绝对值，不影响显示）；`impressionsSeen` 淘汰后极老会话的同一回合可能被重复计一次曝光（不影响卡片与预算）。
+
+### 守卫：`scripts/test/memory-tracking-bounded.test.js`
+
+对已知的每会话表要求：① 字段确实是 `new Map()/Set()`、② 有 `MAX_TRACKED_SESSIONS` 常量、
+③ **在写入路径上调用了淘汰**。
+
+这条第三条是负向验证逼出来的：第一版只要求「文件里出现 `size > MAX_TRACKED_SESSIONS`」，
+而 `trimTrackedSessions` **辅助函数本身**就包含这段文字 —— 于是把两处调用点删掉，测试照样绿。
+改成匹配**调用点**（`trimTrackedSessions(this.turnOf)` / `this.impressionsSeen.size > …`）后才真正报红。
+
+### 仍待处理（记入任务池）
+
+`projects/service.js` 有 **20+ 个**每会话表（`stats` / `lastMessages` / `views` / `sessionHandles` /
+`diffCache` / `liveSummaryCache` / `presetApplied` / `currentTools` …），部分有 delete、多数没有上限。
+它们体量大、耦合业务多，需要单独一轮按「是否真按 sessionId 增长」逐个判定，不宜在 C 系列里一起动。
+
+### 验证
+
+```bash
+node --test scripts/test/memory-tracking-bounded.test.js   # 1 pass（负向验证过）
+node --test packages/advisor/test/*.test.js                # 260 pass
+node --test packages/next-step/test/*.test.js              # 297 pass
+pnpm verify                                                 # 全绿（架构检查 570 文件）
+```
+
+### 学到的 / 坑
+
+- **「有上限常量和 trim 函数」不等于「真的淘汰」**：静态守卫必须匹配**调用点**，
+  否则写一个没人调的辅助函数就能骗过检查（本轮第一次负向验证正是这个假绿）。
+- 淘汰策略要写清**丢什么、为什么可以丢**：这两处的取舍不同，下一轮改的人必须能一眼看懂。
