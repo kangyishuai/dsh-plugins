@@ -6,7 +6,7 @@
     "packages/btw/lib/client.js": 2623,
     "packages/casefile/lib/client.js": 2191,
     "packages/next-step/lib/client.js": 2692,
-    "packages/projects/lib/client.js": 18580,
+    "packages/projects/lib/client.js": 18173,
     "packages/projects/lib/service.js": 4544,
     "packages/session-delete/lib/client.js": 3443,
     "packages/session-rewind/lib/client.js": 6394,
@@ -19,14 +19,5 @@
       "casefile": ["setAutonomy", "autonomyStatus", "loopStatus"]
     }
   },
-  "oversizeAdjustments": {
-    "packages/projects/lib/client.js": [
-      {
-        "delta": 21,
-        "at": "2026-11-30",
-        "reason": "B-1b 合并授权 UI（点击即授权 + 「以后不再询问」按钮）的净增量；Stage 1 拆出 client.interaction.js 已抵掉一部分",
-        "adr": "docs/architecture/tasks.md §0.1 的 B-1b / ADR 0030"
-      }
-    ]
-  }
+  "oversizeAdjustments": {}
 }

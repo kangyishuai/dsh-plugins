@@ -8091,3 +8091,39 @@ ARCH006 的有效上限 = 基线 18,580 + 已登记增量 21 = 18,601（增量�
 
 Stage 2：搬一整块子视图（协调者区 / 抢救点页签），依赖通过 `createX(deps)` 注入；
 Stage 3 才是 `ProjectDetail`。每阶段门槛不变：probe 通过 + 桌面只读回归 + 基线收紧。
+
+## 第 202 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 2** —— 第一块「整组件」搬迁。
+
+### 搬了什么（`projects/lib/client.js` 18,601 → **18,173**，净 −428 行）
+
+`NewProjectModal`（新建项目弹窗，461 行）→ `lib/client.new-project.js`，用「工厂 + 依赖注入」：
+
+- chunk 导出 `createNewProjectModal(deps)`，deps = `{ h, useRef, useEffect, text, styles, T,
+  MAX_CONTEXT_DIRS, isSafeDirPath, baseName, uiIcon, isImeConfirmKey }`；
+- `client.js` 只留 12 行接线：chunk 到货时**只存模块**，首次渲染才用当时的 `styles`/`T`
+  惰性创建组件（避免与常量定义顺序耦合——chunk 在工厂顶部就加载，那时 `styles` 还没赋值）；
+- 未就绪时弹窗不渲染（用户再点一次即可），这是**唯一的降级路径**。
+
+### 三个连带问题（都已处理）
+
+1. **依赖靠编译期数，不靠肉眼**：初版只注入 7 项，`tsc` 一次报出 5 个漏项
+   （`isSafeDirPath` / `baseName` / `uiIcon` / `isImeConfirmKey` / `MAX_CONTEXT_DIRS`）；
+2. **源码级守卫要扩域**：「8 个输入框都接了 IME 守卫」原来只扫 `client.js`，搬走 3 个锚点后立刻红 →
+   改成扫「`client.js` + 同目录 `client.*.js`」；
+3. `MAX_CONTEXT_REPOS` 只被该弹窗使用，随代码一起搬进 chunk（`client.js` 少 2 行）。
+
+### 验证
+
+```bash
+pnpm verify                                # V=0
+pnpm probe:client-chunk --plugin projects  # PASS chunks {"interaction":true,"newProject":true}
+```
+
+ARCH006 基线**收紧**到 18,173，B-1b 的 +21 增量登记清零（已被这次搬迁吸收）。
+
+### 剩余
+
+Stage 3：`ProjectDetail`（7,239 行单函数）—— 最大也最麻烦：它有几十个闭包依赖，需要先按
+「可注入的 deps」把它切成几段（协调者区 / 抢救点页签 / 产物/文件卡），再逐段搬。

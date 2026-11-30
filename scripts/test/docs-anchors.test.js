@@ -44,7 +44,12 @@ test("docs/testing 里提到的插件锚点都在 client 半存在（或已在 A
     /** @type {string} */
     let client;
     try {
-      client = readFileSync(join(root, "packages", pkg, "lib", "client.js"), "utf8");
+      // client 半可以拆成 chunk（ADR 0030）：锚点可能住在 `lib/client.<name>.js` 里。
+      const libDir = join(root, "packages", pkg, "lib");
+      const chunkSrc = readdirSync(libDir)
+        .filter((name) => /^client\.[A-Za-z0-9._-]+\.js$/u.test(name))
+        .map((name) => readFileSync(join(libDir, name), "utf8"));
+      client = [readFileSync(join(libDir, "client.js"), "utf8"), ...chunkSrc].join("\n");
     } catch {
       // 没有 client 半的包：文档里的锚点无从谈起，跳过。
       continue;

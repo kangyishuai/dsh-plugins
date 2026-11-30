@@ -88,6 +88,15 @@ test("client 半的样式表里没有「只定义、从不使用」的键", () =
     } catch {
       continue;
     }
+    // chunk 里也能用 `deps.styles`（ADR 0030）：统计使用次数时要把同目录 chunk 一起算上，
+    // 否则「样式键搬去被 chunk 使用」会被误判成死键（第 202 轮实测）。
+    const libDir = join(root, "packages", pkg, "lib");
+    let corpus = source;
+    for (const name of readdirSync(libDir)) {
+      if (/^client\.[A-Za-z0-9._-]+\.js$/u.test(name)) {
+        corpus += `\n${readFileSync(join(libDir, name), "utf8")}`;
+      }
+    }
     const match = /(?:var|const|let) styles = \{/u.exec(source);
     if (!match) continue;
     const start = match.index + match[0].length;
@@ -102,7 +111,7 @@ test("client 半的样式表里没有「只定义、从不使用」的键", () =
     for (const key of [...body.matchAll(/(?:^|\n)\s{2,}([A-Za-z0-9_$-]+):\s*\{/gu)].map(
       (item) => item[1],
     )) {
-      const refs = (source.match(new RegExp(`\\b${key}\\b`, "gu")) ?? []).length;
+      const refs = (corpus.match(new RegExp(`\\b${key}\\b`, "gu")) ?? []).length;
       if (refs <= 1) dead.push(`${pkg}/client.js: styles.${key}`);
     }
   }

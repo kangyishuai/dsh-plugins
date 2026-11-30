@@ -7,7 +7,7 @@
 // 取纯函数与弹层 hook 断言行为——不复制实现，避免单测与线上漂移。
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -371,7 +371,18 @@ test("AUD-01：composer 输入框接了 composition 事件与 IME 守卫（接�
 });
 
 test("AUD-01/A4：其余 8 个 Enter 提交输入框也接了 IME 守卫（复审 A4 回归）", async () => {
-  const source = await readFile(CLIENT_URL, "utf8");
+  // client 半可以拆成 chunk（ADR 0030），锚点可能住在任一文件里：把 client.js 与同目录的
+  // `client.*.js` 拼起来看，守卫才不会被「代码搬到 chunk」误伤成假绿/假红。
+  const dir = dirname(fileURLToPath(CLIENT_URL));
+  const chunkNames = (await readdir(dir)).filter((name) =>
+    /^client\.[A-Za-z0-9._-]+\.js$/u.test(name),
+  );
+  const source = (
+    await Promise.all([
+      readFile(CLIENT_URL, "utf8"),
+      ...chunkNames.map((name) => readFile(join(dir, name), "utf8")),
+    ])
+  ).join("\n");
   // 锚点 → 该输入框 Enter 触发的提交动作。steer / route 会真的发消息 / 起协调者回合，
   // IME 上词被当成 Enter 的代价与 composer 同级，所以这 8 处必须复用同一个判断。
   /** @type {[string, string][]} */
