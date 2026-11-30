@@ -1152,7 +1152,17 @@ test("client 转正：草稿的行数估算与 6 行预算", async () => {
 });
 
 test("client 转正：promote 走的是行数预算后的草稿（不是 host 的完整草稿）", async () => {
-  const source = await readFile(join(import.meta.dirname, "..", "lib", "client.js"), "utf8");
+  // chunk 拆分后（ADR 0030）：promote 的实现可能住在 client 半的任一文件里，读全部。
+  const libDir = join(import.meta.dirname, "..", "lib");
+  const chunkNames = (await readdir(libDir)).filter((name) =>
+    /^client\.[A-Za-z0-9._-]+\.js$/u.test(name),
+  );
+  const source = (
+    await Promise.all([
+      readFile(join(libDir, "client.js"), "utf8"),
+      ...chunkNames.map((name) => readFile(join(libDir, name), "utf8")),
+    ])
+  ).join("\n");
   assert.ok(source.includes("fitDraftToLines(full"), "promote 必须用 fitDraftToLines 收紧草稿");
   assert.ok(source.includes("composerDraftLines()"), "promote 必须量一次实际渲染行数");
   assert.ok(source.includes("promotedShort"), "截断时给用户不同提示（完整内容在面板）");

@@ -26,7 +26,9 @@ test('其它 lib 文件不许再出现字面量 "btw" 作为目录名', () => {
   /** @type {string[]} */
   const offenders = [];
   for (const name of readdirSync(libDir)) {
-    if (!name.endsWith(".js") || name === "client.js" || name === "paths.js") continue;
+    // client 半（含 chunk）允许出现 `/btw`（那是命令文本）；这里只查领域模块。
+    if (!name.endsWith(".js") || name === "paths.js") continue;
+    if (/^client(\.[A-Za-z0-9._-]+)?\.js$/u.test(name)) continue;
     const source = readFileSync(join(libDir, name), "utf8");
     // 只找「当作路径片段用」的形态：join(..., "btw") 或 "/btw" 字面量
     if (/join\([^)]*"btw"/u.test(source) || /"\/btw"/u.test(source)) offenders.push(name);
