@@ -29,8 +29,8 @@ window.__ModuleLoader__.load({
     } catch (_error) {
       primitives = {};
     }
-    var MenuItemButton = primitives.MenuItemButton;
     var Modal = primitives.Modal;
+    var MenuItemButton = primitives.MenuItemButton;
     var IconTrash = primitives.IconTrashOutlineRegular;
     var PrimitiveCheckbox = primitives.Checkbox;
     var PrimitiveSwitch = primitives.Switch;
@@ -792,121 +792,24 @@ window.__ModuleLoader__.load({
       return { navigate: true, target: "home" };
     }
 
-    function DeleteSessionMenuItem(/** @type {any} */ props) {
-      var menuState =
-        typeof props.useMenuOpenState === "function" ? props.useMenuOpenState() : [false, () => {}];
-      var closeMenu = menuState[1];
-      var onSelect = () => {
-        closeMenu(false);
-        props.requestDelete({ sessionId: props.sessionId, title: props.displayTitle || null });
-      };
-      if (typeof MenuItemButton === "function") {
-        return h(
-          MenuItemButton,
-          {
-            icon: typeof IconTrash === "function" ? h(IconTrash, { size: 14 }) : undefined,
-            danger: true,
-            separatorBefore: true,
-            onSelect: onSelect,
-          },
-          props.t("menu.delete"),
-        );
-      }
-      return h(
-        "button",
-        {
-          type: "button",
-          onClick: onSelect,
-          className: "dsh-sdel-btn dsh-sdel-btn--danger",
-          style: { display: "block", width: "100%", textAlign: "left", padding: "6px 12px" },
-        },
-        props.t("menu.delete"),
-      );
+    // ADR 0030 Stage 5d 收尾：这两个小组件也搬进 sd-views（复用同一个 chunk，无需第二个装载器）。
+    /** 把调用转发到 sd-views chunk（未就绪渲染 null）。 @param {string} name @param {any} props */
+    function forwardSdView(name, props) {
+      if (sdViews === null) return null;
+      const fn = sdViews[name];
+      return typeof fn === "function" ? fn(props) : null;
     }
 
-    /** 侧栏底部的固定入口（slot: sidebar.footer.action，list，props 带 wide）。 */
-    function TrashFooterButton(/** @type {any} */ props) {
-      var panelState = useStore(props.panelStore);
-      var tickState = useStore(props.tickStore);
-      var countState = React.useState(null);
-      var count = countState[0];
-      var setCount = countState[1];
-      const fetchCount = () => {
-        props
-          .call("list")
-          .then((/** @type {any} */ value) => {
-            setCount(value?.entries ? value.entries.length : 0);
-          })
-          .catch(() => {
-            // 计数拿不到就退回不带数字的入口，但别让 rejection 无声无息。
-            setCount(null);
-          });
-      };
-      React.useEffect(() => {
-        fetchCount();
-      }, [panelState[0], tickState[0]]);
-      React.useEffect(() => {
-        const onVisible = () => {
-          if (document.visibilityState === "visible") fetchCount();
-        };
-        document.addEventListener("visibilitychange", onVisible);
-        return () => document.removeEventListener("visibilitychange", onVisible);
-      }, []);
-
-      var label =
-        props.t("footer.trash") + (typeof count === "number" && count > 0 ? ` (${count})` : "");
-      return h(
-        "button",
-        {
-          type: "button",
-          title: label,
-          "aria-label": label,
-          onClick: () => props.openPanel(),
-          className: "dsh-sdel-footer",
-          "data-session-delete-footer": "",
-          style: {
-            display: "flex",
-            alignItems: "center",
-            gap: "6px",
-            width: props.wide ? "100%" : "32px",
-            height: "32px",
-            justifyContent: props.wide ? "flex-start" : "center",
-            padding: props.wide ? "0 8px" : 0,
-            cursor: "pointer",
-            fontSize: "12px",
-          },
-        },
-        typeof IconTrash === "function" ? h(IconTrash, { size: 16 }) : h("span", null, "Trash"),
-        props.wide ? h("span", null, props.t("footer.trash")) : null,
-        typeof count === "number" && count > 0
-          ? h(
-              "span",
-              {
-                "data-session-delete-count": "",
-                "data-session-delete-count-value": String(count),
-                style: {
-                  marginLeft: props.wide ? "auto" : 0,
-                  minWidth: "16px",
-                  padding: "0 4px",
-                  borderRadius: "8px",
-                  background: T.danger,
-                  color: T.dangerText,
-                  fontSize: "10px",
-                  lineHeight: "16px",
-                  textAlign: "center",
-                },
-              },
-              String(count),
-            )
-          : null,
-      );
+    /** @param {any} props @returns {any} */
+    function DeleteSessionMenuItem(props) {
+      return forwardSdView("DeleteSessionMenuItem", props);
     }
 
-    /**
-     * 删除确认框：会话与「整个工作区」共用一套。
-     * 正文三行（标题 / 影响面 / 需要留意的一行）+ 一行级联勾选 + 折叠详情；
-     * 默认焦点在「移入回收站」上（回车即生效），Esc 取消，不可删除时焦点回落到「取消」。
-     */
+    /** @param {any} props @returns {any} */
+    function TrashFooterButton(props) {
+      return forwardSdView("TrashFooterButton", props);
+    }
+
     var PANEL_POLL_MS = 5000;
 
     /**
@@ -1208,6 +1111,8 @@ window.__ModuleLoader__.load({
               restoreNotice,
               restoreFailures,
               T,
+              MenuItemButton,
+              IconTrash,
               useStore,
               createSettingsLoader,
               createSettingsCache,
