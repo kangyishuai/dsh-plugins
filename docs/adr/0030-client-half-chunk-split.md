@@ -460,6 +460,31 @@ client 侧在参数位写 `...overlayElements` 摊平。这样既不破坏参数
 `AUD-01 composer composition 事件` 守卫只读 `client.js`，composer 随主容器搬走后立刻假红。
 同样改用 `readClientHalfSource()`。**这 9 次全是同一个根因**：拆分初期规则直接 `readFileSync(client.js)`。
 
+## Stage 4i 落地（2026-11-30）
+
+第十五块：`ProjectDetail` 里最后一大块 `useState`/`useCallback`（**721 行、92 个绑定**：页签 /
+数据加载 / 草稿 / 路线 / 删除 / 授权 / 清理 / 回收站 / 目录编辑）→ `lib/client.detail-core.js`（857 行），
+`useDetailCore(ctx)`。`client.js` **8,627 → 8,030（净 −597）**。
+
+### 三个 detail hook 的顺序约束
+
+现在详情页有三个自定义 hook chunk，运行顺序有硬约束：
+
+```
+useDetailCore  →  useDetailCoordinator  →  useDetailOverview
+（产出 data/load/）   （读 data/load/…）      （读 data/…）
+```
+
+门禁也相应变成「三个都到货才渲染详情」。**顺序错了 tsc 不会报**（都是 any），只能靠这里写清楚 ——
+ADR 里明确记下这条。
+
+### 一个新坑：双向推断（TS7022）
+
+最初把 `api` / `t` / `project` 也从 hook 返回值里解构，同时又把它们作为参数传给同一个 hook →
+`error TS7022: 'api' implicitly has type 'any' because it is referenced directly or indirectly in its
+own initializer`。修法：**先把 `api/t/project` 从 props 取出来**，hook 只返回它自己产出的状态；
+并把 hook 调用的结果显式标注成 `Record<string, any>` 再二次解构，彻底切断推断环。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；

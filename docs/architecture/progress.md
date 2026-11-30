@@ -8686,3 +8686,47 @@ node --test packages/projects/test/*.test.js   # 884 pass
 ### 剩余
 
 `ProjectDetail` 本体约 2,300 行（其余回调 + 少量渲染）。
+
+## 第 217 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 4i** —— 详情页最后一大块状态/回调。
+
+### 搬了什么（`projects/lib/client.js` 8,627 → **8,030**，净 −597 行）
+
+`ProjectDetail` 里 721 行的 state/回调（92 个绑定：页签 / 数据加载 / 草稿 / 路线 / 删除 / 授权 /
+清理 / 回收站 / 目录编辑）→ `lib/client.detail-core.js`（857 行），`useDetailCore(ctx)`。
+
+### 三个 detail hook 的顺序约束（硬约束，tsc 查不出）
+
+```
+useDetailCore  →  useDetailCoordinator  →  useDetailOverview
+（产出 data/load）    （读 data/load）        （读 data）
+```
+门禁相应变成「三个都到货才渲染详情」。
+
+### 新坑：双向推断（TS7022）
+
+把 `api/t/project` 也从 hook 返回值解构、同时作为参数传给同一个 hook → 循环推断。
+修法：先从 props 取三个基础值；hook 只返回自己产出的状态；结果显式标注 `Record<string, any>` 再二次解构。
+
+### 又一条守卫修复（第 10 次同类）
+
+「后台标签页不轮询」守卫按 `load(true)` 定位，代码搬进 chunk 后锚点落在错误文件 →
+改成**反向锚定**：先找 `hidden === true` 门控，再要求同段里有 `setInterval(` 与 `load(true)`。
+
+### 验证
+
+```bash
+pnpm verify                                # V=0；架构检查 653 文件
+pnpm probe:client-chunk --plugin projects  # PASS：16 片 chunk 全 true
+node --test packages/projects/test/*.test.js   # 884 pass
+```
+
+### 阶段汇总（ADR 0030）
+
+| 阶段          | client.js          | 收益                  |
+| ------------- | ------------------ | --------------------- |
+| 1 / 2 / 3a–3e | 18,620 → 14,042    | −4,578                |
+| 4a–4h         | 14,042 → 8,627     | −5,415                |
+| **4i**        | **8,627 → 8,030**  | **−597**              |
+| 合计          | **18,765 → 8,030** | **−10,735（−57.2%）** |
