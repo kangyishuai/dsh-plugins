@@ -81,6 +81,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 **client 半的 chunk（ADR 0030）**：`client.advisor-settings.js`（设置分节：模型/路由/预算/追踪/范围，1706 行；`createAdvisorSettings(deps)`，client 侧经 `AdvisorSettingsLazy` 惰性挂载）
 | 565 | `client.advisor-fields.js`（chunk） | **设置字段原语**：`group`/`subgroup` 分组壳、`fieldShell` 字段壳、数字/开关/下拉/模型/强度控件渲染器；`createAdvisorFields(deps)` → `buildAdvisorFields(env)`（env 每帧注入，ADR 0030 Stage 5b） |
+| — **新增** | `client.advisor-commands.js`（chunk） | **命令面板与建议加载层**：`/advisor` 选项构建 / 候选抓取 / 草稿写入 / 选中动作 / 建议加载（7 个函数）；`createAdvisorCommands()` → `buildAdvisorCommands(env)`，client 侧 destructure（ADR 0030 Stage 6d） |
 
 ### artifacts（9 个领域模块 / 2840 行）
 

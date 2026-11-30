@@ -791,6 +791,24 @@ const { openDrawer, refreshDrawer, loadGhost, …, restoreImages } = ensureRewin
 
 每阶段都必须：`pnpm probe:client-chunk` 通过 + 桌面只读回归通过 + ARCH006 基线收紧。
 
+## Stage 6d 落地（2026-11-30）：advisor 第二轮 —— 命令面板与建议加载层
+
+同样按成本表切 `apply()` 成套逻辑：`/advisor` 命令的选项构建 / 候选抓取 / 草稿写入 / 选中动作 /
+建议加载（7 个函数，390 行）→ `lib/client.advisor-commands.js`（454 行），
+`createAdvisorCommands()` → `buildAdvisorCommands(env)`（24 项 env）。
+`advisor/lib/client.js` **3,334 → 3,023**（两轮累计 5,267 → 3,023，−43%）。
+
+### 复用 Stage 6c 的技巧
+
+**「返回函数表 + destructure」**：client 侧只需
+`const { onSelect, loadAdvice, … } = ensureAdvisorCommands();`，chunk 未就绪时返回空实现。
+本轮接线成本 ≈ **10 行**（对比被搬走 390 行）。
+
+### 又一次测试桩（第 6、7 个）
+
+advisor 的两个 vm 桩（`client.test.js` / `client-wiring.test.js`）都没有 `require.async` →
+chunk 不加载 → 4 条「slots / 命令回执」用例红。补上后 264 pass。
+
 ## 收口（最终，2026-11-30）：跨插件推广完成
 
 ADR 0030 的 8 个 Stage 全部落地。**8 个有 client 半的插件里，7 个的目标组件已搬进 chunk**：
