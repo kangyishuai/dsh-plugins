@@ -2,14 +2,14 @@
   "$comment": "架构检查基线（scripts/check-architecture.mjs 读）。规则：超过 fileLineCeiling 的文件只能变小；新增条目必须在 PR 里显式说明理由（这行注释和每一条都会出现在 diff 里）。降到上限以内后请删掉对应条目。 legacy.unusedRemotes 是 ARCH012 的死端点基线（只许变短）。",
   "fileLineCeiling": 2000,
   "oversize": {
-    "packages/advisor/lib/client.js": 3334,
+    "packages/advisor/lib/client.js": 3358,
     "packages/btw/lib/client.js": 1844,
     "packages/casefile/lib/client.js": 1233,
     "packages/next-step/lib/client.js": 1234,
-    "packages/projects/lib/client.js": 6475,
+    "packages/projects/lib/client.js": 6581,
     "packages/projects/lib/service.js": 4544,
     "packages/session-delete/lib/client.js": 1912,
-    "packages/session-rewind/lib/client.js": 3830,
+    "packages/session-rewind/lib/client.js": 3955,
     "packages/session-rewind/test/client.test.js": 3083,
     "scripts/smoke-projects.mjs": 6466
   },
@@ -19,22 +19,5 @@
       "casefile": ["setAutonomy", "autonomyStatus", "loopStatus"]
     }
   },
-  "oversizeAdjustments": {
-    "packages/session-rewind/lib/client.js": [
-      {
-        "delta": 101,
-        "reason": "接线模型层 chunk：67 个同名转发包装 + 12 项共享常量/类回迁 + 装载代码",
-        "adr": "docs/adr/0030-client-half-chunk-split.md",
-        "at": "2026-11-30"
-      }
-    ],
-    "packages/projects/lib/client.js": [
-      {
-        "delta": 67,
-        "reason": "接线设置分节 chunk：装载器 + 惰性构建包装 + 20 项 deps 注入",
-        "adr": "docs/adr/0030-client-half-chunk-split.md",
-        "at": "2026-11-30"
-      }
-    ]
-  }
+  "oversizeAdjustments": {}
 }

@@ -765,6 +765,48 @@ chunk 产物**。要拆就得把「惰性 ensure」链也复制进 chunk，等�
 
 每阶段都必须：`pnpm probe:client-chunk` 通过 + 桌面只读回归通过 + ARCH006 基线收紧。
 
+## 铁律补充（2026-11-30，来自 gate:all 验收）：chunk 只能装纯函数与组件
+
+`gate:all` 抓到一次真实事故，值得单独成节：
+
+### 事故
+
+Stage 6d 把 advisor 的 `buildOptions … loadAdvice`（`apply()` 闭包内的一段）搬进 chunk 时，
+**区间里夹着 `ctx.effect(() => ctx.slots.inject("settings.section", …))`** —— 结果是
+`apply()` 里那段注册永远不执行，**设置页「顾问」页签从 UI 上消失**（真机冒烟 3 项红）。
+
+### 规则（第 9 条铁律）
+
+**chunk 里只放纯函数与组件。**`apply()` 里的副作用必须留在 client：
+
+| 不能搬                      | 例子                             |
+| --------------------------- | -------------------------------- |
+| `ctx.effect(...)` 注册      | slot 注册、locale 注册、样式注入 |
+| `ctx.slots.register/inject` | 设置分节、面板、toast overlay    |
+| `ctx.on(...)` / 事件订阅    | storage 广播、命令回执           |
+| 服务装饰                    | `commandUi.decorate(...)`        |
+
+搬之前**先 grep 区间**：`ctx.effect|ctx.slots|ctx.inject|ctx.on|decorate`，命中就别整段搬。
+
+### 连带修复：惰性包装必须主动重渲染
+
+chunk 异步到达，`XxxLazy` / `Xxx` 包装首帧返回 null 后**没有任何东西会再触发渲染**。
+统一加：
+
+```js
+let chunkReadyVersion = 0;
+const chunkReadyListeners = new Set();
+function markChunkReady() {
+  chunkReadyVersion += 1;
+  for (const l of chunkReadyListeners) l();
+}
+function useChunkReady() {
+  React.useSyncExternalStore(subscribe, () => chunkReadyVersion);
+}
+```
+
+装载成功处 `markChunkReady()`；包装组件第一行 `useChunkReady()`。
+
 ## 收口（最终，2026-11-30）：跨插件推广完成
 
 ADR 0030 的 8 个 Stage 全部落地。**8 个有 client 半的插件里，7 个的目标组件已搬进 chunk**：
