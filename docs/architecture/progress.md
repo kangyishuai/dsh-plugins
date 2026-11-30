@@ -8425,3 +8425,41 @@ node --test packages/projects/test/*.test.js   # 873 pass
 ### 结论
 
 `probe` 证明「chunk 能加载」，但**证明不了「创建点注入的依赖够用」** —— 这条对账必须有测试兜住。
+
+## 第 210 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 4b** —— 详情页 tab 内容分发搬进 chunk。
+
+### 搬了什么（`projects/lib/client.js` 12,567 → **12,123**，净 −444 行）
+
+`body`（IIFE，530 行：按 `tab` 分发线程列表 / 库 / 例程 / 视图，其中三个页签委托 `client.views` chunk）
+→ `lib/client.project-body.js`（599 行），`createProjectBody(deps)` + 每帧 `ctx`。
+
+### 守卫补强：锁「分发关系」而不是像素
+
+`chunks-render` 新增 `client.project-body` 用例：
+- 线程页签渲染列表/空态，且**不**请求 views chunk；
+- 库 / 例程页签**必须**发起委托（spy 数 `ensureViews` 调用）；
+- 视图页签自己渲染且不借 chunk。
+
+分发错位（库页签画成线程列表）是这类搬迁最容易犯的错，现在由用例直接抓。
+
+### 验证
+
+```bash
+pnpm verify                                # V=0；架构检查 646 文件
+pnpm probe:client-chunk --plugin projects  # PASS：9 片 chunk 全 true
+```
+
+### 阶段汇总（ADR 0030）
+
+| 阶段                           | 内容                | client.js           | 收益                 |
+| ------------------------------ | ------------------- | ------------------- | -------------------- |
+| 1 / 2 / 3a / 3b / 3c / 3d / 3e | 交互辅助 → 零散视图 | 18,620 → 14,042     | −4,578               |
+| 4a                             | `threadRowView`     | 14,042 → 12,567     | −1,475               |
+| **4b**                         | **详情页 tab 分发** | **12,567 → 12,123** | **−444**             |
+| 合计                           | **9 片 chunk**      | **18,765 → 12,123** | **−6,642（−35.4%）** |
+
+### 剩余
+
+`ProjectDetail` 本体约 4,600 行：右栏三段（指令 / 记忆 / 上下文）、协调者区、各 tab 的配套逻辑。

@@ -156,6 +156,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 1223 | `client.views.js`（chunk）         | **库视图 + 例程视图**：文件面/产物面/记忆面；六档频率 + Run now + History + 成本提示 + 提醒；`createViews(deps)` 一次构造两个组件（ADR 0030 Stage 3d）                                       |
 | 980  | `client.misc.js`（chunk）          | **零散视图与浮层**：产物查看器 / 提醒面板 / 回收站面板 / 通知浮层 / 线程重命名；`createMisc(deps)` 构造五个组件，经 `ensureMisc()` 惰性注入给其它 chunk（ADR 0030 Stage 3e）                 |
 | 1697 | `client.thread-row.js`（chunk）    | **线程行渲染**：一条线程的整行（状态点 / 标题 / 副标题 / 动作条 / PR 卡 / 补丁面板），1,599 行从 `ProjectDetail` 里搬出；`createThreadRowView(deps)` + 每次渲染传 `ctx`（ADR 0030 Stage 4a） |
+| 600  | `client.project-body.js`（chunk）  | **详情页 tab 内容**：线程列表 / 库 / 例程 / 视图 / 协调者等按 tab 分发（530 行从 `ProjectDetail` 里搬出）；`createProjectBody(deps)` + 每次渲染传 `ctx`（ADR 0030 Stage 4b）                 |
 | 421  | `pr-flow.js`                       | **PR 生命周期**：开 PR / 合并 PR 的编排（决策 → 执行 → 写回线程状态）                                                                                                                        |
 | 398  | `routines.js`                      | F36 Routines：把「六档频率」翻译成宿主 `schedule` 的 timing                                                                                                                                  |
 | 332  | `reminders.js`                     | F30 提醒（双模式）：timer（本机计时，免费）与 schedule（宿主定时任务，会跑模型）                                                                                                             |
