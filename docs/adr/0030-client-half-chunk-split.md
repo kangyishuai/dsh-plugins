@@ -373,6 +373,22 @@ const { /* 56 个外部用得到的 */ } = useDetailCoordinator({ api, data, pro
 
 `chunks-deps` 守卫自动覆盖它（`client.detail-coordinator.js` → `detailCoordinatorModule` 命名约定一致）。
 
+## Stage 4d 落地（2026-11-30）
+
+第十块：`ProjectDetail` 里第二段「状态与回调」—— **Overview 交互状态**（504 行、75 个绑定：
+药丸过滤 / 分组折叠 / 组内轮播 / 视图可见性 / 命令面板 / 右栏抽屉，F25–F31）
+→ `lib/client.detail-overview.js`（616 行），`useDetailOverview(ctx)`。
+`client.js` **11,742 → 11,359（净 −383）**。
+
+与 Stage 4c 完全同款：自定义 hook + `ProjectDetailSafe` 就绪门禁（现在门禁要求**两个** hook chunk
+都到货才渲染详情，之后 hooks 顺序固定）。
+
+### 一次被 heredoc 咬到的教训（已写进流程）
+
+生成 chunk 时用了**未加引号的 heredoc**（`<<PY`），bash 先把 `$` 展开了，导致正则
+`[A-Za-z_$]` 变成 `[A-Za-z_]` —— 抓出 122 个「名字」、`groupLabel` 重复声明。
+沙箱里写带 `$`/反引号的正则脚本，**一律用 `<<'PY'`（引号版 heredoc）**。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；

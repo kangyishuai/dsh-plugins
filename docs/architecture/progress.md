@@ -8498,3 +8498,34 @@ node --test packages/projects/test/*.test.js   # 884 pass
 | 4a / 4b                        | 14,042 → 12,123     | −1,919               |
 | **4c**                         | **12,123 → 11,742** | **−381**             |
 | 合计                           | **18,765 → 11,742** | **−7,023（−37.4%）** |
+
+## 第 212 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 4d** —— 第二段「状态与回调」（Overview 交互状态）。
+
+### 搬了什么（`projects/lib/client.js` 11,742 → **11,359**，净 −383 行）
+
+`ProjectDetail` 里 504 行的 Overview 交互状态（75 个绑定：药丸过滤 / 分组折叠 / 组内轮播 /
+视图可见性 / 命令面板 / 右栏抽屉，F25–F31）→ `lib/client.detail-overview.js`（616 行），
+自定义 hook `useDetailOverview(ctx)`；门禁改为「两个 hook chunk 都到货」才渲染详情。
+
+### 验证
+
+```bash
+pnpm verify                                # V=0；架构检查 648 文件
+pnpm probe:client-chunk --plugin projects  # PASS：11 片 chunk 全 true
+node --test packages/projects/test/*.test.js   # 884 pass
+```
+
+### 阶段汇总（ADR 0030）
+
+| 阶段          | client.js           | 收益                 |
+| ------------- | ------------------- | -------------------- |
+| 1 / 2 / 3a–3e | 18,620 → 14,042     | −4,578               |
+| 4a / 4b / 4c  | 14,042 → 11,742     | −2,300               |
+| **4d**        | **11,742 → 11,359** | **−383**             |
+| 合计          | **18,765 → 11,359** | **−7,406（−39.5%）** |
+
+### 剩余
+
+`ProjectDetail` 本体约 3,900 行：渲染区（右栏 JSX、modals）+ 剩余回调。
