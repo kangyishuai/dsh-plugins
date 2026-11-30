@@ -3,7 +3,7 @@
   "fileLineCeiling": 2000,
   "oversize": {
     "packages/advisor/lib/client.js": 3303,
-    "packages/btw/lib/client.js": 1838,
+    "packages/btw/lib/client.js": 1844,
     "packages/casefile/lib/client.js": 2191,
     "packages/next-step/lib/client.js": 1234,
     "packages/projects/lib/client.js": 8047,

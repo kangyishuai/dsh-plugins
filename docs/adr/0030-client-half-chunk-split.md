@@ -661,7 +661,19 @@ session-delete（2 个桩）、next-step（3 个桩）反复出现 —— 说明
 
 **旁白面板主体 `BtwBody`**（答案渲染 / 草稿同步 / 工具栏 / 折叠，850 行）
 → `lib/client.btw-body.js`（911 行），`createBtwBody(deps)` → `buildBtwBody(env)`。
-`client.js` **2,623 → 1,838**（低于 2,000）。
+`client.js` **2,623 → 1,842**（低于 2,000）。
+
+### 真机 smoke 抓到的真回归：`apply()` 里一次性构建 = 永久 null
+
+第一版把 `btwBody` 在 `apply()` 里一次性建好（`btwBodyModule === null ? null : mod(...)(env)`）。
+单测（同步 thenable）全绿，但 **web 冒烟**立刻红：点「旁问」打不开 tab、面板锚点全缺。
+
+原因：真机上 chunk 是**异步**到货的，`apply()` 跑的时候 `btwBodyModule` 还是 null →
+`btwBody` 被固化成 null，之后永远不重建。修法：**惰性构建**（在 `BtwBody` 里首次渲染时再建），
+与 projects 的 `ensureX()` 同款。
+
+教训：**「apply 里算一次」与「chunk 异步」天生冲突** —— 凡是依赖 chunk 产物的值，都必须在
+**渲染期**而不是 `apply` 期求值。这也是为什么 projects 全程用 `ensureX()` 惰性工厂。
 
 ### 与前面几个的差异：这一块在 `apply()` 的闭包里
 
