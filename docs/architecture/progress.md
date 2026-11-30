@@ -8288,3 +8288,52 @@ pnpm probe:client-chunk --plugin projects  # PASS：6 片 chunk 全 true
 
 `ThreadRename` 72 / `RemindersPanel` 355 / `PanelTrash` 311 / `ArtifactViewer` 459 / `ProjectsNotifier` 237 ——
 下一轮可以继续清；再之后才是 `ProjectDetail` 本体（约 6,400 行，需 actions/view 聚合）。
+
+## 第 207 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 3e** —— 中等组件收尾（五个一起搬）。
+
+### 搬了什么（`projects/lib/client.js` 14,890 → **14,042**，净 −848 行）
+
+| 组件               | 行数 | 谁在用                                |
+| ------------------ | ---- | ------------------------------------- |
+| `ArtifactViewer`   | 121  | 库视图（`client.views.js`）           |
+| `PanelTrash`       | 174  | 主面板（`client.panel.js`）           |
+| `RemindersPanel`   | 354  | 例程视图（`client.views.js`）         |
+| `ProjectsNotifier` | 196  | 宿主 overlay slot（`client.js` 注册） |
+| `ThreadRename`     | 72   | 详情页（`client.js`）                 |
+
+→ `lib/client.misc.js`（970 行），`createMisc(deps)` 构造五个组件。
+
+### 核心收获：**chunk 之间用 getter，不用组件引用**
+
+前四批搬的都是「`client.js` 自己渲染」的组件；这批有三个被**别的 chunk** 渲染，而 chunk 之间不能
+互相 import、加载顺序也不确定。解法：`client.js` 传 **getter**（`() => ensureMisc()?.PanelTrash ?? null`），
+chunk 里在**渲染时**调用，未就绪就渲染空组件 —— 谁先加载完都不影响。
+
+### 又两个搬家连带
+
+1. **`exports.inject = [...]` 被当成组件的一部分搬走** —— 它是模块级初始化，chunk 作用域没有
+   `exports` → `exports is not defined`。已归位。
+2. **按函数名切片的源码守卫会静默失效**：`slice(indexOf("function PanelTrash"), indexOf("function ArtifactViewer"))`
+   在两个函数搬家后切出错范围 → 改成「从函数起点取固定窗口」。
+
+### 验证
+
+```bash
+pnpm verify                                # V=0；架构检查 641 文件
+pnpm probe:client-chunk --plugin projects  # PASS：7 片 chunk 全 true
+```
+
+### 阶段汇总（ADR 0030）
+
+| 阶段                      | 内容                                                   | client.js           | 收益                 |
+| ------------------------- | ------------------------------------------------------ | ------------------- | -------------------- |
+| 1 / 2 / 3a / 3b / 3c / 3d | 交互辅助 / 弹窗 / 记忆面板 / 主面板 / 设置卡 / 库+例程 | 18,620 → 14,890     | −3,730               |
+| **3e**                    | **五个零散视图与浮层**                                 | **14,890 → 14,042** | **−848**             |
+| 合计                      | **7 片 chunk**                                         | **18,765 → 14,042** | **−4,723（−25.2%）** |
+
+### 剩余
+
+只剩 `ProjectDetail` 本体（约 6,000 行）——A 路线（清中等组件）到此收尾，下一步进入 B：
+先做 `actions` / `view` 聚合，再整体搬。

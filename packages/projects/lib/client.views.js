@@ -19,15 +19,15 @@ window.__ModuleLoader__.load({
       var call = deps.call;
       var styles = deps.styles;
       var T = deps.T;
+      var getArtifactViewer = deps.getArtifactViewer;
+      var getRemindersPanel = deps.getRemindersPanel;
       var artifactCardFor = deps.artifactCardFor;
-      var ArtifactViewer = deps.ArtifactViewer;
       var baseName = deps.baseName;
       var defaultRoutineDraft = deps.defaultRoutineDraft;
       var formatBytes = deps.formatBytes;
       var formatWhen = deps.formatWhen;
       var isImeConfirmKey = deps.isImeConfirmKey;
       var libraryFilesPartialNote = deps.libraryFilesPartialNote;
-      var RemindersPanel = deps.RemindersPanel;
       var routineDeleteCloseAllowed = deps.routineDeleteCloseAllowed;
       var RoutineDeleteDialog = deps.RoutineDeleteDialog;
       var routineDraftAfterCreate = deps.routineDraftAfterCreate;
@@ -267,7 +267,7 @@ window.__ModuleLoader__.load({
               : "false",
           },
           viewerItem
-            ? h(ArtifactViewer, {
+            ? h(getArtifactViewer() ?? (() => null), {
                 t: t,
                 item: viewerItem,
                 onClose: () => setViewerItem(null),
@@ -1197,7 +1197,7 @@ window.__ModuleLoader__.load({
                   ),
                 ),
               ),
-          h(RemindersPanel, { api: api, t: props.t, project: project }),
+          h(getRemindersPanel() ?? (() => null), { api: api, t: props.t, project: project }),
           deleteTarget === null
             ? null
             : h(

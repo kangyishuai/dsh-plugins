@@ -255,8 +255,12 @@ test("O1：删除项目成功后 bump trash epoch（源码接线守卫）", () =
   assert.match(rowDelete, /setTrashEpoch\(/u, "confirmRowDelete 成功后必须 bump trash epoch");
   // 回收站组件从父级拿到 reloadToken，并把它放进 effect 依赖。
   assert.match(source, /reloadToken: trashEpoch/u, "PanelTrash 必须收到 reloadToken");
+  // PanelTrash 可能住在 client.js 或某个 chunk 里（ADR 0030）：直接在**合成源码**里找它的
+  // effect 依赖，不再用「两个函数名之间切片」——那种写法在组件搬家后会静默切出错的范围。
+  const trashAt = source.indexOf("function PanelTrash");
+  assert.ok(trashAt >= 0, "找不到 PanelTrash");
   assert.match(
-    source.slice(source.indexOf("function PanelTrash"), source.indexOf("function ArtifactViewer")),
+    source.slice(trashAt, trashAt + 4000),
     /\[load, reloadToken\]/u,
     "PanelTrash 的加载 effect 必须依赖 reloadToken",
   );

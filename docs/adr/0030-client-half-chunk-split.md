@@ -218,6 +218,45 @@ Stage 2/3a 里「只扫 client.js」的守卫被逐个补成扫 chunk，一共�
 
 验证：`probe:client-chunk --plugin projects` → 6 片 chunk 全 `true`。
 
+## Stage 3e 落地（2026-11-30）
+
+第七块、也是「中等组件收尾」：五个零散视图/浮层一次性搬进 `lib/client.misc.js`（970 行）。
+
+| 组件               | 行数 | 谁在用                                   |
+| ------------------ | ---- | ---------------------------------------- |
+| `ArtifactViewer`   | 121  | 库视图（已在 `client.views.js`）         |
+| `PanelTrash`       | 174  | 主面板（已在 `client.panel.js`）         |
+| `RemindersPanel`   | 354  | 例程视图（已在 `client.views.js`）       |
+| `ProjectsNotifier` | 196  | 宿主 overlay slot（由 `client.js` 注册） |
+| `ThreadRename`     | 72   | 详情页（`client.js`）                    |
+
+`client.js` **14,890 → 14,042（净 −848）**。
+
+### 本阶段的核心收获：**chunk 之间用 getter，不用组件引用**
+
+前四个阶段搬的都是「被 `client.js` 自己渲染」的组件，直接注入即可。这一批不同：三个组件被
+**别的 chunk** 渲染，而 chunk 之间不能互相 import、加载顺序也不确定。做法：
+
+```js
+// client.js 传给 views/panel chunk 的不是组件，而是 getter
+getPanelTrash: () => ensureMisc()?.PanelTrash ?? null;
+getArtifactViewer: () => ensureMisc()?.ArtifactViewer ?? null;
+// views/panel chunk 里
+h(getPanelTrash() ?? (() => null), props);
+```
+
+**getter 在渲染时求值**，所以谁先加载完都不影响；未就绪时渲染空组件（不炸、不闪）。
+
+### 又两个搬家连带
+
+1. **`exports.inject = [...]` 被误当成组件的一部分搬走** —— 它是模块级初始化，不是组件内的语句；
+   搬到 chunk 后报 `exports is not defined`（chunk 作用域没有 `exports`）。已归位。
+2. **按函数名切片的源码守卫会静默失效**：`source.slice(indexOf("function PanelTrash"),
+   indexOf("function ArtifactViewer"))` 在两者搬家、顺序颠倒后切出错范围。已改成
+   「从函数起点取固定窗口」。
+
+验证：`probe:client-chunk --plugin projects` → **7 片 chunk 全 `true`**。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；
