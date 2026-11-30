@@ -8529,3 +8529,44 @@ node --test packages/projects/test/*.test.js   # 884 pass
 ### 剩余
 
 `ProjectDetail` 本体约 3,900 行：渲染区（右栏 JSX、modals）+ 剩余回调。
+
+## 第 213 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 4e** —— 右栏渲染区（第一块「JSX 区段」搬迁）。
+
+### 搬了什么（`projects/lib/client.js` 11,359 → **10,658**，净 −701 行）
+
+`ProjectDetail` 的右栏（指令 / 记忆 / 上下文三段 + 模板/预算/目录/提醒/库入口 RailSection，816 行）
+→ `lib/client.project-rail.js`（855 行），`createProjectRail(deps)` + 每帧 `ctx`（56+7 项）。
+
+### 切分方法：先证明「它是表达式」
+
+之前按括号计数切 JSX 被模板字符串打乱过。这次用 `node --check` 判定：
+把候选块包成 `function f() { const x = <block>; }` 交给编译器，能解析才算切对 —— 第一次试就定下边界。
+
+### 新情况：chunk 之间互相创组件
+
+右栏自己创建设置卡与记忆面板，于是 `chunks-deps` 守卫在 client.js 找不到创建点。
+修法：守卫搜索范围从 `client.js` 扩到 **client 半全部源码**（守卫本意是「创建点 deps 够不够」，
+不该假设创建点住在哪个文件）。
+
+### 验证
+
+```bash
+pnpm verify                                # V=0；架构检查 649 文件
+pnpm probe:client-chunk --plugin projects  # PASS：12 片 chunk 全 true
+node --test packages/projects/test/*.test.js   # 884 pass
+```
+
+### 阶段汇总（ADR 0030）
+
+| 阶段          | client.js           | 收益                 |
+| ------------- | ------------------- | -------------------- |
+| 1 / 2 / 3a–3e | 18,620 → 14,042     | −4,578               |
+| 4a–4d         | 14,042 → 11,359     | −2,683               |
+| **4e**        | **11,359 → 10,658** | **−701**             |
+| 合计          | **18,765 → 10,658** | **−8,107（−43.2%）** |
+
+### 剩余
+
+`ProjectDetail` 本体约 3,300 行（其余渲染区 + 剩余回调）。

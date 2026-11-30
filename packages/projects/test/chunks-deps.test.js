@@ -63,8 +63,16 @@ function objectKeys(/** @type {string} */ text, /** @type {number} */ start) {
 }
 
 test("chunk 依赖完整性：每个 chunk 需要的 deps.* 都必须在创建点注入", () => {
+  // 创建点可能在 client.js，也可能在**别的 chunk**里（右栏 chunk 就负责创建设置卡与记忆面板：
+  // chunk 之间不能 import，只能由宿主 chunk 的 ctx 把工厂传进来再就地创建）。所以这里搜索
+  // 「client 半的全部源码」，而不只是 client.js。
   const clientSource = readFileSync(join(LIB, "client.js"), "utf8");
   const chunkFiles = readdirSync(LIB).filter((name) => /^client\.[A-Za-z0-9._-]+\.js$/u.test(name));
+  const halfSources = [
+    clientSource,
+    ...chunkFiles.map((name) => readFileSync(join(LIB, name), "utf8")),
+  ];
+  const half = halfSources.join("\n");
   assert.ok(chunkFiles.length >= 7, `应有至少 7 片 chunk，实际 ${chunkFiles.length}`);
 
   /** @type {string[]} */
@@ -78,12 +86,12 @@ test("chunk 依赖完整性：每个 chunk 需要的 deps.* 都必须在创建�
 
     const moduleVar = moduleVarOf(file);
     const callPattern = new RegExp(`${moduleVar}\\(\\{`, "u");
-    const call = callPattern.exec(clientSource);
+    const call = callPattern.exec(half);
     if (!call) {
       problems.push(`${file}: 在 client.js 里找不到创建点（应为 ${moduleVar}({{…}})`);
       continue;
     }
-    const injected = objectKeys(clientSource, call.index + moduleVar.length + 1);
+    const injected = objectKeys(half, call.index + moduleVar.length + 1);
     const missing = [...needed].filter((name) => !injected.has(name));
     if (missing.length > 0) {
       problems.push(`${file}: 创建点 ${moduleVar} 缺少 ${missing.join(" / ")}`);
