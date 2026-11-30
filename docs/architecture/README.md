@@ -357,6 +357,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `baseline-tightness.test.js`                | ARCH006 基线不许「松」：每个超限文件的行数余量 ≤ 25 行（负向验证过）；松动的额度会让棘轮失效                                        |
 | `baseline-adjustments.test.js`              | 新增功能的超限增量只能走 `oversizeAdjustments` 登记：每条要有 delta/reason/adr/at，累计 ≤ 200 行                                    |
 | `chunk-inventory.test.js`                   | ADR 0030 的 chunk 清单表与 `lib/client.*.js` 实际文件双向一致（多一个/少一个都红；负向验证过）                                      |
+| `client-chunk-extract.test.js`              | chunk 提取工具的自测：注释/字符串/正则里的括号不干扰跨度、换行保留、副作用函数被排除、tsc 报错按文件分流                            |
 | `audit-doc-linked.test.js`                  | 每篇 `docs/architecture/audit-*.md` 必须被 README 链接，且含「七条属性→证据」「仍未收口」两节（负向验证过）                         |
 | `gate-coverage.test.js`                     | 每个发布插件被 gate/冒烟/文档三处覆盖 + 桌面脚本支持 --require                                                                      |
 | `gate.test.js`                              | 单插件门禁的判定（真绿/假绿）                                                                                                       |
