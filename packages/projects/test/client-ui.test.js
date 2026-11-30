@@ -364,7 +364,8 @@ test("AUD-01：IME 合成中的 Enter 一律 noop（isComposing / nativeEvent / 
 });
 
 test("AUD-01：composer 输入框接了 composition 事件与 IME 守卫（接线守卫）", async () => {
-  const source = await readFile(CLIENT_URL, "utf8");
+  // composer 住在详情页主内容容器里，可能被拆进 chunk（ADR 0030）：读 client 半全部源码。
+  const source = readClientHalfSource();
   assert.match(source, /onCompositionStart:/u);
   assert.match(source, /onCompositionEnd:/u);
   assert.match(source, /isImeConfirmKey\(event, imeStateRef\.current\)/u);
