@@ -485,6 +485,53 @@ ADR 里明确记下这条。
 own initializer`。修法：**先把 `api/t/project` 从 props 取出来**，hook 只返回它自己产出的状态；
 并把 hook 调用的结果显式标注成 `Record<string, any>` 再二次解构，彻底切断推断环。
 
+## 收口（2026-11-30）：路线完成
+
+**`packages/projects/lib/client.js` 18,765 → 8,530 行（−54.5%）**，拆出 **16 片 chunk**，
+全部经真机 `probe:client-chunk` 验证（16/16 `true`），每片都有对应的结构回归网。
+
+### chunk 清单（新增 chunk 时把这张表一起更新）
+
+| chunk                          | 行数  | 工厂 / 形态                                          |
+| ------------------------------ | ----- | ---------------------------------------------------- |
+| `client.interaction.js`        | 67    | 纯函数（焦点查询 / 删除例程影响面）                  |
+| `client.memory.js`             | 361   | `createMemoryViews(deps)` → 两个组件                 |
+| `client.new-project.js`        | 512   | `createNewProjectModal(deps)` → 组件                 |
+| `client.thread-row.js`         | 1,697 | `createThreadRowView(deps)` → `(row, focused, ctx)`  |
+| `client.project-body.js`       | 600   | `createProjectBody(deps)` → `(ctx)`                  |
+| `client.project-rail.js`       | 905   | `createProjectRail(deps)` → `(ctx)`                  |
+| `client.project-overlays.js`   | 396   | `createProjectOverlays(deps)` → `(ctx)` 返回**数组** |
+| `client.project-header.js`     | 396   | `createProjectHeader(deps)` → `(ctx)` 返回**数组**   |
+| `client.project-main.js`       | 1,796 | `createProjectMain(deps)` → `(ctx)`                  |
+| `client.detail-core.js`        | 870   | `createDetailCore(deps)` → **自定义 hook** `(ctx)`   |
+| `client.detail-coordinator.js` | 668   | `createDetailCoordinator(deps)` → **自定义 hook**    |
+| `client.detail-overview.js`    | 646   | `createDetailOverview(deps)` → **自定义 hook**       |
+| `client.settings-card.js`      | 950   | `createB3ContextCard(deps)` → 组件                   |
+| `client.panel.js`              | 1,212 | `createProjectsPanel(deps)` → 组件                   |
+| `client.views.js`              | 1,223 | `createViews(deps)` → 两个组件                       |
+| `client.misc.js`               | 987   | `createMisc(deps)` → 五个组件                        |
+
+### 新增一个 chunk 的标准动作（照做即可，别再踩之前的坑）
+
+1. **证明它是表达式**：把候选块包成 `function f() { const x = <block>; }` 交 `node --check`；
+   JSX 区段不要用括号计数（模板字符串会打乱）。
+2. **生成 chunk**：`window.__ModuleLoader__.load({ id, factory() { return function createX(deps) {…} } })`，
+   id 必须是 `<包名>/<文件名>`。
+3. **让 tsc 列依赖**：先不声明，编译错误里的 `Cannot find name` 就是 ctx 清单
+   （顺带补 `shorthand property` 那一类）。
+4. **client 侧接线**：`var xModule/xImpl` → `require.async("./client.x.js")` →
+   `ensureX()` 惰性工厂 → 在渲染前组装 `ctx` 并产出元素。
+5. **同步三处登记**：`docs/architecture/README.md` §2.1 模块清单、本 ADR 的清单表、
+   `pnpm probe:client-chunk` 的 key（`window.__dshClientChunks` 里加一项）。
+6. **补一条结构回归网**：`chunks-render.test.js` 加用例跑挂载；
+   如果搬的是 hooks，注意**顺序约束**与门禁（先于后续 hook 运行）。
+
+### 这 16 片留下的三条铁律
+
+1. **源码断言一律读「client 半全部」**（`readClientHalfSource()`）——全程修了 10 次同类守卫。
+2. **`ctx` 组装块必须在它引用的所有声明之后**（TS2448 TDZ 真实咬过一次）。
+3. **`deps` 稳定、`ctx` 每帧**；hooks 走门禁；chunk 只做渲染或状态，不持有外部句柄。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；
