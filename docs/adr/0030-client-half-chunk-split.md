@@ -757,32 +757,6 @@ chunk 产物**。要拆就得把「惰性 ensure」链也复制进 chunk，等�
 第一次切 `ProjectsSettings` 时把文件尾的 `exports.__test = { … }`（450 行）一起切进了 chunk
 （因为按「到 EOF」取块）。正确做法是**按括号配对找组件的真实结尾**，而不是假设它到文件尾。
 
-## Stage 6c 落地（2026-11-30）：session-rewind 第三轮 —— 抽屉数据层
-
-按 Stage 6a 结尾的成本结论选目标：切 **`apply()` 里的成套逻辑**（预期 ≈4–6 : 1），而不是纯函数。
-
-**抽屉数据层**（抽屉/回收站/救援点/审计/prefs/健康检查的加载与动作，31 个函数，601 行）
-→ `lib/client.rewind-drawer.js`（701 行），`createRewindDrawer()` → `buildRewindDrawer(env)`。
-`session-rewind/lib/client.js` **3,931 → 3,479**（三轮累计 6,394 → 3,479，−46%）。
-
-### 这一轮验证了成本预测，也带来一个新技巧：**destructure 代替转发包装**
-
-这些函数都定义在 `apply()` 里、client 侧通过**名称**调用。搬走后不需要 31 个包装，只需要一行：
-
-```js
-const { openDrawer, refreshDrawer, loadGhost, …, restoreImages } = ensureRewindDrawer();
-```
-
-`ensureRewindDrawer()` 在 chunk 未就绪时返回**一组空实现**（`function () {}`），既不会崩，
-也不需要每个函数写三行包装。**这是 `apply()` 内层函数的首选搬法**：
-「返回函数表 + destructure」比「逐个转发包装」省 2/3 的接线代码。
-
-### 一个操作细节：别让「第一个 `return {`」当块尾
-
-第一次生成 chunk 时用「遇到第一个 `return {` 就收尾」定位函数表位置 —— 结果撞上了 `openDrawer`
-身体里的 `return {…}`，把整段函数体截断（`node --check` 报 `missing )`）。
-**函数表必须按最后一个 `return {` 或按构造生成**，不能按首个匹配。
-
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；
