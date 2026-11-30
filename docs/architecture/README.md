@@ -150,6 +150,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 135  | `merge-flow.js`                  | **合并判定内核**：读 PR / 允许合并方式 / 判据 / mergeable 有界重试；UI 按钮与审批执行共用（授权前置仍各自拥有）                           |
 | 65   | `client.interaction.js`（chunk） | **client 半的交互期辅助**：弹层焦点查询 / 例程删除影响面文案；由 `client.js` 用 `require.async` 装载（ADR 0030，只搬首帧之外的东西）      |
 | 512  | `client.new-project.js`（chunk） | **新建项目弹窗组件**：两步（从零开始 / 已有文件夹）→ 目录与仓库上限 → 提交；依赖经 `createNewProjectModal(deps)` 注入（ADR 0030 Stage 2） |
+| 361  | `client.memory.js`（chunk）      | **记忆面板**：碎片列表（新增/预览/逐条忘掉）+ 指令编辑与追加 + 索引；`createMemoryViews(deps)` 构造两个组件（ADR 0030 Stage 3）           |
 | 421  | `pr-flow.js`                     | **PR 生命周期**：开 PR / 合并 PR 的编排（决策 → 执行 → 写回线程状态）                                                                     |
 | 398  | `routines.js`                    | F36 Routines：把「六档频率」翻译成宿主 `schedule` 的 timing                                                                               |
 | 332  | `reminders.js`                   | F30 提醒（双模式）：timer（本机计时，免费）与 schedule（宿主定时任务，会跑模型）                                                          |
