@@ -79,7 +79,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 147 | `command-handler.js` | **`/advisor` 命令处理**：子命令解析 → 改设置 / 跑顾问 / 出报告 / 体检 → 拼回执（依赖显式注入） |
 `service.js` · `run-advisor.js` · `decisions.js` · `settings.js` · `ledger.js` · `prompt.js` · `call.js` · `transcript.js` · `guard.js` · `catalog.js` · `tool-schema.js` · `redact.js` · `anchors.js` · `command-text.js` · `route.js` · `budget.js` · `messages.js` · `verifier.js` · `adoption.js` · `deadline.js` · `money.js` · `twopass.js` · `tool-result.js` · `day.js` · `trace.js` · `abort-reason.js`
 
-**client 半的 chunk（ADR 0030）**：`client.advisor-settings.js`（设置分节：模型/路由/预算/追踪/范围，2,134 行；`createAdvisorSettings(deps)`，client 侧经 `AdvisorSettingsLazy` 惰性挂载。行数 >2,000 属搬迁中间态，下一阶段继续拆）
+**client 半的 chunk（ADR 0030）**：`client.advisor-settings.js`（设置分节：模型/路由/预算/追踪/范围，1706 行；`createAdvisorSettings(deps)`，client 侧经 `AdvisorSettingsLazy` 惰性挂载）
 | 565 | `client.advisor-fields.js`（chunk） | **设置字段原语**：`group`/`subgroup` 分组壳、`fieldShell` 字段壳、数字/开关/下拉/模型/强度控件渲染器；`createAdvisorFields(deps)` → `buildAdvisorFields(env)`（env 每帧注入，ADR 0030 Stage 5b） |
 
 ### artifacts（9 个领域模块 / 2840 行）
@@ -92,7 +92,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 `markdown.js` · `handle.js` · `service.js` · `threads.js` · `subagent.js` · `bounded.js` · `settings.js` · `live.js` · `messages.js` · `notice.js` · `history.js` · `cost-hint.js` · `prompts.js` · `followup-queue.js` · `format.js` · `limits.js` · `badge.js` · `config.js`
 
-**client 半的 chunk（ADR 0030）**：`client.btw-body.js`（912 行，旁白面板主体 `BtwBody`：答案渲染 / 草稿同步 / 工具栏 / 折叠；`createBtwBody(deps)` → `buildBtwBody(env)`，env 每次 apply 注入）
+**client 半的 chunk（ADR 0030）**：`client.btw-body.js`（911 行，旁白面板主体 `BtwBody`：答案渲染 / 草稿同步 / 工具栏 / 折叠；`createBtwBody(deps)` → `buildBtwBody(env)`，env 每次 apply 注入）
 
 ### casefile（35 个领域模块 / 9064 行）
 
@@ -134,13 +134,13 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 67   | `core/provenance.js`       | core/provenance.js：把"当时用的哪套工具"锚进项目                                             |
 | 39   | `tool-schema.js`           | tool-schema.js：工具输出的公共 schema 与渲染器                                               |
 
-**client 半的 chunk（ADR 0030）**：`client.cf-panel.js`（1075 行，案卷面板 `CasefilePanel` 等；`createCasefilePanel(deps)` 返回 `{ CasefilePanel, CasefileIcon }`，client 侧惰性构建）
+**client 半的 chunk（ADR 0030）**：`client.cf-panel.js`（1074 行，案卷面板 `CasefilePanel` 等；`createCasefilePanel(deps)` 返回 `{ CasefilePanel, CasefileIcon }`，client 侧惰性构建）
 
 ### next-step（24 个领域模块 / 5071 行）
 
 `service.js` · `session-view.js` · `diagnostics.js` · `card-pipeline.js` · `reasons.js` · `prompt.js` · `report.js` · `events.js` · `generation-recovery.js` · `settings.js` · `followup.js` · `card-data.js` · `inflight.js` · `build-info.js` · `generate-status.js` · `projection.js` · `gates.js` · `scheme.js` · `generation-budget.js` · `session-records.js` · `turn-dispatch.js` · `abort-reason.js` · `write-plan.js` · `queue-gate.js`
 
-**client 半的 chunk（ADR 0030）**：`client.ns-views.js`（1644 行，下一步 UI：决策卡 NextStepTail / 幽灵卡 NextStepGhost / 设置分节 NextStepSettings / 诊断文本；`createNsViews(deps)`，client 侧保留同名转发包装）
+**client 半的 chunk（ADR 0030）**：`client.ns-views.js`（1643 行，下一步 UI：决策卡 NextStepTail / 幽灵卡 NextStepGhost / 设置分节 NextStepSettings / 诊断文本；`createNsViews(deps)`，client 侧保留同名转发包装）
 
 ### projects（66 个领域模块 / 18844 行）
 
@@ -162,7 +162,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 361        | `client.memory.js`（chunk）             | **记忆面板**：碎片列表（新增/预览/逐条忘掉）+ 指令编辑与追加 + 索引；`createMemoryViews(deps)` 构造两个组件（ADR 0030 Stage 3）                                                                                                    |
 | 1212       | `client.panel.js`（chunk）              | **侧栏主面板**：项目列表/分组/搜索、新建入口、回收站入口、行菜单与删除确认；`createProjectsPanel(deps)` 注入模块级工具与兄弟组件（ADR 0030 Stage 3b）                                                                              |
 | 950        | `client.settings-card.js`（chunk）      | **项目设置卡**：授权卡 / 线程默认模型 / 从会话开线程 / @ 源状态（通用·记忆·环境三区混装，按 pane 隐藏）；`createB3ContextCard(deps)` 注入（ADR 0030 Stage 3c）                                                                     |
-| — **新增** | `client.projects-settings.js`（chunk）  | **设置分节 `ProjectsSettings`**（1648 行）：设置页「项目」分节的字段与危险操作开关；`createProjectsSettings(deps)`，client 侧惰性构建（ADR 0030 Stage 6b）                                                                         |
+| — **新增** | `client.projects-settings.js`（chunk）  | **设置分节 `ProjectsSettings`**（1647 行）：设置页「项目」分节的字段与危险操作开关；`createProjectsSettings(deps)`，client 侧惰性构建（ADR 0030 Stage 6b）                                                                         |
 | 1223       | `client.views.js`（chunk）              | **库视图 + 例程视图**：文件面/产物面/记忆面；六档频率 + Run now + History + 成本提示 + 提醒；`createViews(deps)` 一次构造两个组件（ADR 0030 Stage 3d）                                                                             |
 | 980        | `client.misc.js`（chunk）               | **零散视图与浮层**：产物查看器 / 提醒面板 / 回收站面板 / 通知浮层 / 线程重命名；`createMisc(deps)` 构造五个组件，经 `ensureMisc()` 惰性注入给其它 chunk（ADR 0030 Stage 3e）                                                       |
 | 1697       | `client.thread-row.js`（chunk）         | **线程行渲染**：一条线程的整行（状态点 / 标题 / 副标题 / 动作条 / PR 卡 / 补丁面板），1,599 行从 `ProjectDetail` 里搬出；`createThreadRowView(deps)` + 每次渲染传 `ctx`（ADR 0030 Stage 4a）                                       |
@@ -255,7 +255,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 63   | `receipts.js`        | 删除回执：每次破坏性操作落一份 JSON，供界面展示与事后核对                                     |
 | 62   | `batch.js`           | 批量动作的共享编排：条目解析与上限、逐条执行、结果汇总                                        |
 
-**client 半的 chunk（ADR 0030）**：`client.sd-views.js`（1610 行，删除/回收站 UI 组件：删除确认框 / 回收站面板 / 回执行 / 设置分节 / toast；`createSdViews(deps)`，client 侧保留同名转发包装）
+**client 半的 chunk（ADR 0030）**：`client.sd-views.js`（1740 行，删除/回收站 UI 组件：删除确认框 / 回收站面板 / 回执行 / 设置分节 / toast；`createSdViews(deps)`，client 侧保留同名转发包装）
 
 ### session-rewind（23 个领域模块 / 7431 行）
 
@@ -310,7 +310,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 > **验收审计**：七条工程属性与八条验收标准 ←→ 可复算证据的对照表，见
 > [audit-2026-11-30.md](audit-2026-11-30.md)（含「仍未收口」清单）。
 
-**client 半的 chunk（ADR 0030）**：`client.rewind-views.js`（1793 行，回溯 UI 组件：确认浮层 / 候选列表 / 对话框 / toast / 抽屉四页签 / 设置分节 / 会话头部入口；`createRewindViews(deps)`，client 侧未就绪时包装组件渲染 null）
+**client 半的 chunk（ADR 0030）**：`client.rewind-views.js`（1792 行，回溯 UI 组件：确认浮层 / 候选列表 / 对话框 / toast / 抽屉四页签 / 设置分节 / 会话头部入口；`createRewindViews(deps)`，client 侧未就绪时包装组件渲染 null）
 | — **新增** | `client.rewind-model.js`（chunk） | **回溯模型层**：状态 store / cut 解析 / 草稿召回 / 各类归一化与影响面判定 / 格式化（69 个纯函数 + 2 个 store hook）；`createRewindModel(deps)`，client 侧保留同名转发包装（ADR 0030 Stage 6a） |
 
 ### 3.1 契约守卫清单
