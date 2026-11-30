@@ -6,8 +6,11 @@
 // 用 `node:vm` 造一个假 `window.__ModuleLoader__` 执行**真实源码**，从 `exports.__test`
 // 取纯函数与弹层 hook 断言行为——不复制实现，避免单测与线上漂移。
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
 import { parseArtifactMarkdown } from "./artifact-render-oracle.js";
@@ -204,6 +207,8 @@ async function loadClient(fakeDocument) {
   const source = await readFile(CLIENT_URL, "utf8");
   /** @type {any} */
   let definition;
+  /** @type {Map<string, any>} chunk 也走同一个 load（ADR 0030）。 */
+  const definitions = new Map();
   /** @type {{cleanups: Function[]}} */
   const effects = { cleanups: [] };
   const react = {
@@ -238,7 +243,8 @@ async function loadClient(fakeDocument) {
     __ModuleLoader__: {
       /** @param {any} input */
       load(input) {
-        definition = input;
+        if (definition === undefined) definition = input;
+        if (input && typeof input.id === "string") definitions.set(input.id, input);
       },
     },
     location: { search: "" },
@@ -268,10 +274,39 @@ async function loadClient(fakeDocument) {
   vm.runInContext(source, context, { filename: "client.js" });
   assert.ok(definition, "client.js 必须调用 window.__ModuleLoader__.load");
   assert.equal(definition.id, PACKAGE_ID);
-  const exports = definition.factory((/** @type {string} */ id) => {
+  /** @param {string} id */
+  const baseRequire = (id) => {
     assert.equal(id, "react", "client.js 只应 require react");
     return react;
-  });
+  };
+  /**
+   * 同包 chunk（ADR 0030）：与真机一致，chunk 在首帧前就绪——这里返回同步 thenable。
+   * @param {string} spec
+   */
+  const asyncRequire = (spec) => {
+    const rel = String(spec).replace(/^\.\//u, "");
+    const chunkPath = join(dirname(fileURLToPath(CLIENT_URL)), rel);
+    vm.runInContext(readFileSync(chunkPath, "utf8"), context, { filename: rel });
+    const chunkDefinition = definitions.get(`${definition.id}/${rel}`);
+    assert.ok(chunkDefinition, `chunk ${rel} 必须调用 window.__ModuleLoader__.load`);
+    const chunkExports = chunkDefinition.factory(baseRequire);
+    /** @type {any} */
+    const thenable = {
+      // biome-ignore lint/suspicious/noThenProperty: 故意做成同步 thenable（见 ADR 0030）
+      then(/** @type {(value: any) => void} */ onOk) {
+        onOk(chunkExports);
+        // biome-ignore lint/suspicious/noThenProperty: 同上
+        return { catch: () => undefined, then: () => undefined };
+      },
+      catch: () => undefined,
+    };
+    return thenable;
+  };
+  asyncRequire.sync = true;
+  /** @type {any} */
+  const requireFn = baseRequire;
+  requireFn.async = asyncRequire;
+  const exports = definition.factory(requireFn);
   assert.ok(exports?.__test, "client.js 必须暴露 exports.__test 供单测使用");
   return { exports, effects };
 }

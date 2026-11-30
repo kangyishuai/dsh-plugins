@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 // client 半的**迷你 React 运行时**（仅测试用，不进任何发布包）。
 //
@@ -241,11 +242,13 @@ export function createHooks() {
 /**
  * 装一套极简浏览器全局（组件渲染期不读真实 DOM）。
  * @param {Record<string, any>} [overrides] 额外/覆盖的 window 字段（如 location.search）
- * @returns {{ definition: () => any, storage: { get: (key: string) => string | undefined }, storageState: { fail: boolean }, restore: () => void }}
+ * @returns {{ definition: () => any, definitionOf: (id: string) => any, storage: { get: (key: string) => string | undefined }, storageState: { fail: boolean }, restore: () => void }}
  */
 export function installBrowserGlobals(overrides = {}) {
   /** @type {any} */
   let loaded = null;
+  /** @type {Map<string, any>} */
+  const definitions = new Map();
   /** localStorage 的内存实现（`storageState.fail = true` 可模拟隐私模式 / 配额满）。 */
   const values = new Map();
   const storageState = { fail: false };
@@ -271,7 +274,9 @@ export function installBrowserGlobals(overrides = {}) {
       __ModuleLoader__: {
         /** @param {any} definition */
         load(definition) {
-          loaded = definition;
+          if (loaded === null) loaded = definition;
+          if (definition && typeof definition.id === "string")
+            definitions.set(definition.id, definition);
         },
       },
       addEventListener() {},
@@ -318,6 +323,8 @@ export function installBrowserGlobals(overrides = {}) {
   });
   return {
     definition: () => loaded,
+    /** 按 id 取已注册的 definition（chunk 测试用）。 */
+    definitionOf: (/** @type {string} */ id) => definitions.get(id),
     /** localStorage 落盘内容的只读视图（断言「真的写进去了」）。 */
     storage: { get: (/** @type {string} */ key) => values.get(key) },
     /** localStorage 的失败开关（`fail = true` 让 setItem 抛错）。 */
@@ -335,7 +342,7 @@ export function installBrowserGlobals(overrides = {}) {
  * @param {any} hooks `createHooks()` 的返回值
  * @param {{ source?: string, windowOverrides?: Record<string, any>, requires?: Record<string, any> }} [options]
  *   `requires`：除 `react` 之外，client 源码可能 require 的宿主模块桩（对象）。
- * @returns {{ api: any, module: any, browser: { definition: () => any, storage: { get: (key: string) => string | undefined }, storageState: { fail: boolean }, restore: () => void } }}
+ * @returns {{ api: any, module: any, browser: { definition: () => any, definitionOf: (id: string) => any, storage: { get: (key: string) => string | undefined }, storageState: { fail: boolean }, restore: () => void } }}
  */
 export function loadClientModule(clientPath, hooks, options = {}) {
   const browser = installBrowserGlobals(options.windowOverrides);
@@ -346,11 +353,44 @@ export function loadClientModule(clientPath, hooks, options = {}) {
     const definition = browser.definition();
     if (definition === null) throw new Error("client.js 没有向 window.__ModuleLoader__ 注册");
     const stubs = options.requires ?? {};
-    const module = definition.factory((/** @type {string} */ name) => {
+    /** chunk 的注册 id 形如 `<pkg>/client.x.js`；主 client 半的 id 是包名。 */
+    const ownerId = String(definition.id ?? "");
+    /** @param {string} name */
+    const baseRequire = (name) => {
       if (name === "react") return hooks.React;
       if (Object.hasOwn(stubs, name)) return stubs[name];
       throw new Error(`未预期的 require：${name}`);
-    });
+    };
+    /**
+     * 真加载同包 chunk（ADR 0030）：读文件、真执行、按 id 取 factory。
+     *
+     * 返回**同步 thenable**（`then` 立刻回调）：client 半在工厂顶部就 `require.async(...)`
+     * 并把结果存起来，若返回真 Promise，所有 vm 测试都会看到「chunk 还没到」的降级分支。
+     * 测试里等价于「chunk 已在首帧前就绪」，与真机行为一致（页面加载期间即可用）。
+     * @param {string} spec
+     */
+    const asyncRequire = (spec) => {
+      const rel = String(spec).replace(/^\.\//u, "");
+      const chunkPath = join(dirname(clientPath), rel);
+      const chunkId = `${ownerId}/${rel}`;
+      // eslint-disable-next-line no-new-func -- 与 loadClientModule 同口径：真执行 classic script
+      new Function(readFileSync(chunkPath, "utf8"))();
+      const chunkDefinition = /** @type {any} */ (browser.definitionOf(chunkId));
+      if (chunkDefinition === undefined) {
+        throw new Error(`chunk ${chunkId} 没有向 window.__ModuleLoader__ 注册`);
+      }
+      const chunkExports = chunkDefinition.factory(baseRequire);
+      return {
+        // biome-ignore lint/suspicious/noThenProperty: 故意做成同步 thenable（见上）
+        then(/** @type {(value: any) => void} */ onOk) {
+          const value = onOk(chunkExports);
+          // biome-ignore lint/suspicious/noThenProperty: 同上
+          return { catch: () => value, then: (/** @type {any} */ next) => next?.(value) };
+        },
+      };
+    };
+    Object.assign(baseRequire, { async: asyncRequire });
+    const module = definition.factory(/** @type {any} */ (baseRequire));
     return { api: module.__test, module, browser };
   } catch (error) {
     browser.restore();
