@@ -151,6 +151,35 @@ ARCH006 基线同时**收紧**到 18,173，B-1b 的 +21 增量登记随之清零
 3. **ARCH012 也漏了 chunk**：Remote「有人调」的判定只扫 `client.js`，搬走 `addMemoryFragment`
    的调用点后立刻误报死端点 —— 与 Stage 2 的四处同类修复一样，**凡是「扫 client 半」的规则都要扫 chunk**。
 
+## Stage 3b 落地（2026-11-30）
+
+第四块、也是**最大的顶层组件**：`ProjectsPanel`（侧栏主面板，1,154 行）→ `lib/client.panel.js`。
+`client.js` **17,910 → 16,828（净 −1,082 行）**。
+
+与 Stage 3a 相比多了两类新情况：
+
+### 1) 兄弟组件也要注入（chunk 之间不能互相 import）
+
+面板会渲染 `ProjectDetailSafe` / `PanelTrash` / `Popover` / `ToastStack` / `FirstRunGuide`，
+还有**另一个 chunk 的产物**（新建项目弹窗）。做法：全部走 deps，弹窗那类"异步工厂"再包一层
+`ensureNewProjectModal()` —— 由 `client.js` 实现（chunk 到货后创建一次、身份稳定），chunk 只调用它。
+
+### 2) 样式常量属于依赖（Stage 3a 教训的延续）
+
+`menuItemStyle` / `menuItemProps` / `rowGap8` 这几个模块级常量被面板直接引用 → 一并注入；
+`filterProjects` / `sortProjects` 只被该面板使用，仍留在 `client.js`（单测在用），同样注入。
+
+### 3) 源码级守卫终于收敛成一个入口
+
+Stage 2/3a 里「只扫 client.js」的守卫被逐个补成扫 chunk，一共踩了 6 次。这次加
+`packages/projects/test/lib-client-half-source.mjs` 的 `readClientHalfSource()`：
+`client-nits` / `client-ui` / `service-wiring-guards` 改用它，**从此新增守卫直接调这个函数**，
+不要再自己 `readFileSync(client.js)`。
+
+`ARCH012`（Remote「有人调」）也已在 Stage 3a 改为扫 chunk，本阶段无新增误报。
+
+验证：`probe:client-chunk --plugin projects` → `chunks {"interaction":true,"memory":true,"newProject":true,"panel":true}`。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；

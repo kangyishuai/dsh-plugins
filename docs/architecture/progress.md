@@ -8162,3 +8162,48 @@ pnpm probe:client-chunk --plugin projects  # PASS chunks {"interaction":true,"me
 Stage 3 的**大头还没动**：`threadRowView`（1,600 行）与 `body`（518 行）仍在 `ProjectDetail` 里，
 它们的依赖是 99 个调用点 + 12 个 setter —— 下一步要先把 setter 聚成一个「派发器」对象再整体注入，
 否则 deps 会长到不可读。
+
+## 第 204 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 3b** —— 把 client.js 里**最大的顶层组件**搬进 chunk。
+
+### 搬了什么（`projects/lib/client.js` 17,910 → **16,828**，净 −1,082 行）
+
+`ProjectsPanel`（侧栏主面板：项目列表/分组/搜索、新建入口、回收站入口、行菜单与删除确认，1,154 行）
+→ `lib/client.panel.js`（1,211 行），`createProjectsPanel(deps)` 注入 17 项依赖。
+
+两类新情况：
+
+1. **兄弟组件必须注入**（chunk 之间不能互相 import）：`ProjectDetailSafe` / `PanelTrash` / `Popover` /
+   `ToastStack` / `FirstRunGuide` 直接注入；**另一个 chunk 的产物**（新建项目弹窗）走
+   `ensureNewProjectModal()` —— 由 `client.js` 实现"到货后创建一次、身份稳定"，chunk 只调用；
+2. **样式常量也是依赖**：`menuItemStyle` / `menuItemProps` / `rowGap8` 一并注入；
+   `filterProjects` / `sortProjects` 只被该面板使用但仍留在 client.js（单测在用），同样注入。
+
+### 顺手把「源码级守卫」收敛成一个入口
+
+Stage 2 / 3a 期间，「只扫 client.js」的守卫被逐个补成扫 chunk，一共踩了 6 次。这轮新增
+`packages/projects/test/lib-client-half-source.mjs` 的 `readClientHalfSource()`，
+`client-nits` / `client-ui` / `service-wiring-guards` 全部改用它 —— **以后新守卫直接调这个函数**。
+
+### 验证
+
+```bash
+pnpm verify                                # V=0；架构检查 638 文件
+pnpm probe:client-chunk --plugin projects  # PASS chunks {interaction, memory, newProject, panel}
+```
+
+### 阶段汇总（ADR 0030）
+
+| 阶段         | 内容                          | client.js           | 收益       |
+| ------------ | ----------------------------- | ------------------- | ---------- |
+| Stage 1      | 交互辅助（焦点查询 / 影响面） | 18,620 → 18,601     | −19        |
+| Stage 2      | `NewProjectModal`             | 18,601 → 18,173     | −428       |
+| Stage 3a     | 记忆面板                      | 18,173 → 17,910     | −263       |
+| **Stage 3b** | **`ProjectsPanel`**           | **17,910 → 16,828** | **−1,082** |
+| 合计         | 4 片 chunk                    | 18,765 → 16,828     | **−1,937** |
+
+### 剩余
+
+`ProjectDetail`（约 7,100 行）本体还在：它靠 99 个调用点 + 12 个 setter 的闭包，直接注入会长到不可读。
+下一步（Stage 4）先把 setter 聚成 `actions`、把派生值聚成 `view`，再让 `threadRowView` 只吃这两个对象。
