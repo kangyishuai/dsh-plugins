@@ -80,6 +80,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 `service.js` · `run-advisor.js` · `decisions.js` · `settings.js` · `ledger.js` · `prompt.js` · `call.js` · `transcript.js` · `guard.js` · `catalog.js` · `tool-schema.js` · `redact.js` · `anchors.js` · `command-text.js` · `route.js` · `budget.js` · `messages.js` · `verifier.js` · `adoption.js` · `deadline.js` · `money.js` · `twopass.js` · `tool-result.js` · `day.js` · `trace.js` · `abort-reason.js`
 
 **client 半的 chunk（ADR 0030）**：`client.advisor-settings.js`（设置分节：模型/路由/预算/追踪/范围，2,134 行；`createAdvisorSettings(deps)`，client 侧经 `AdvisorSettingsLazy` 惰性挂载。行数 >2,000 属搬迁中间态，下一阶段继续拆）
+| 565 | `client.advisor-fields.js`（chunk） | **设置字段原语**：`group`/`subgroup` 分组壳、`fieldShell` 字段壳、数字/开关/下拉/模型/强度控件渲染器；`createAdvisorFields(deps)` → `buildAdvisorFields(env)`（env 每帧注入，ADR 0030 Stage 5b） |
 
 ### artifacts（9 个领域模块 / 2840 行）
 

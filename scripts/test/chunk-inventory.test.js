@@ -1,47 +1,62 @@
 // @ts-check
-// **chunk 清单与实现的对账守卫**（ADR 0030 收口）。
+// **chunk 清单与实现的对账守卫**（ADR 0030）。
 //
-// 为什么需要：client 半已经拆成 16 片 chunk，文档里那张清单表是「下一个 agent 的地图」。
-// 地图一过期就开始骗人（多一个没登记的，读者以为不存在；少一个已删的，读者去找空文件）。
-// 这条守卫把「ADR 0030 的清单表」与「lib/ 下真实存在的 client.*.js」对账。
+// 为什么需要：client 半已经按 ADR 0030 拆成多片 chunk（projects 16 片 + advisor 2 片 …），
+// 文档里那张清单是「下一个 agent 的地图」。地图一过期就开始骗人（多一个没登记的，读者以为不存在；
+// 少一个已删的，读者去找空文件）。这条守卫把 ADR 0030 里出现的 chunk 名与磁盘上的实际文件双向对账。
+//
+// 覆盖面：**所有包的 `lib/client.*.js`**（跨插件推广后不再只盯 projects）。
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..", "..");
-const LIB = join(ROOT, "packages", "projects", "lib");
 const ADR = join(ROOT, "docs", "adr", "0030-client-half-chunk-split.md");
+const CHUNK_NAME = /^client\.[A-Za-z0-9._-]+\.js$/u;
 
-/** ADR 清单表里登记的 chunk 文件名（表格行以 `| \`client.` 开头）。 */
+/**
+ * 文档里作为**示例**出现的文件名（命名规则讲解 / 代码片段），不是真实登记。
+ * 新增示例名要加到这里并注明出处。
+ */
+const DOC_EXAMPLE_NAMES = new Set(["client.settings.js"]);
+
+/** ADR 0030 正文/表格里出现的 chunk 名（反引号包住的文件名，可能带 `lib/` 前缀）。 */
 function registeredChunks() {
   const text = readFileSync(ADR, "utf8");
-  // 表格被格式化工具对齐过（列内补空格），所以 `|` 前允许任意空白。
-  const rows = [...text.matchAll(/\| `(client\.[A-Za-z0-9._-]+\.js)`\s+\|/gu)].map((m) => m[1]);
+  const rows = [...text.matchAll(/`(?:lib\/)?(client\.[A-Za-z0-9._-]+\.js)`/gu)]
+    .map((m) => m[1])
+    .filter((name) => !DOC_EXAMPLE_NAMES.has(name));
   return new Set(rows);
 }
 
-/** 磁盘上真实存在的 chunk。 */
+/** 所有包 `lib/` 下真实存在的 chunk 文件名。 */
 function actualChunks() {
-  return readdirSync(LIB)
-    .filter((name) => /^client\.[A-Za-z0-9._-]+\.js$/u.test(name))
-    .map((name) => name)
-    .sort();
+  /** @type {Set<string>} */
+  const out = new Set();
+  for (const pkg of readdirSync(join(ROOT, "packages"), { withFileTypes: true })) {
+    if (!pkg.isDirectory()) continue;
+    const lib = join(ROOT, "packages", pkg.name, "lib");
+    if (!existsSync(lib)) continue;
+    for (const name of readdirSync(lib)) {
+      if (CHUNK_NAME.test(name)) out.add(name);
+    }
+  }
+  return out;
 }
 
-test("ADR 0030 的 chunk 清单与 lib/ 实际文件一致（多一个/少一个都红）", () => {
+test("ADR 0030 里提到的 chunk 与各包 lib/ 实际文件一致（多一个/少一个都红）", () => {
   const registered = registeredChunks();
-  const actual = new Set(actualChunks());
+  const actual = actualChunks();
   /** @type {string[]} */
   const problems = [];
   for (const name of actual) {
-    if (!registered.has(name))
-      problems.push(`未登记：${name}（新增 chunk 要写进 ADR 0030 的清单表）`);
+    if (!registered.has(name)) problems.push(`未登记：${name}（新增 chunk 要写进 ADR 0030）`);
   }
   for (const name of registered) {
-    if (!actual.has(name)) problems.push(`已删除仍登记：${name}（删 chunk 要同步清单表）`);
+    if (!actual.has(name)) problems.push(`已删除仍登记：${name}（删 chunk 要同步 ADR 0030）`);
   }
   assert.deepEqual(problems, []);
 });
