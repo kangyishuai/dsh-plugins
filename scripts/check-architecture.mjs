@@ -449,7 +449,16 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
     // ---- ARCH012 Remote 端点必须真的有人调：client 半或冒烟脚本里出现不到的名字 = 死线缆面 ----
     if (sources.has(serviceRel)) {
       const serviceSource = sources.get(serviceRel) ?? "";
-      const clientSource = sources.get(clientRel) ?? "";
+      // client 半可以拆成 chunk（ADR 0030）：Remote 调用可能住在 `lib/client.<name>.js` 里，
+      // 所以「有人调」的判定要把同目录 chunk 一起算上，否则搬走调用点就会误报死端点。
+      const clientChunkDir = clientRel.replace(/client\.js$/u, "");
+      const clientChunkSource = [...sources.keys()]
+        .filter((rel) =>
+          new RegExp(`^${clientChunkDir}client\\.[A-Za-z0-9._-]+\\.js$`, "u").test(rel),
+        )
+        .map((rel) => sources.get(rel) ?? "")
+        .join("\n");
+      const clientSource = `${sources.get(clientRel) ?? ""}\n${clientChunkSource}`;
       const smokeSources = [`scripts/smoke-${plugin}.mjs`, `scripts/smoke-${plugin}-desktop.mjs`]
         .map((rel) => sources.get(rel) ?? "")
         .join("\n");
