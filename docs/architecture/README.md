@@ -92,6 +92,8 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 `markdown.js` · `handle.js` · `service.js` · `threads.js` · `subagent.js` · `bounded.js` · `settings.js` · `live.js` · `messages.js` · `notice.js` · `history.js` · `cost-hint.js` · `prompts.js` · `followup-queue.js` · `format.js` · `limits.js` · `badge.js` · `config.js`
 
+**client 半的 chunk（ADR 0030）**：`client.btw-body.js`（912 行，旁白面板主体 `BtwBody`：答案渲染 / 草稿同步 / 工具栏 / 折叠；`createBtwBody(deps)` → `buildBtwBody(env)`，env 每次 apply 注入）
+
 ### casefile（35 个领域模块 / 9064 行）
 
 | 行数 | 模块                       | 职责                                                                                         |

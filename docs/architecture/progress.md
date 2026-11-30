@@ -8932,3 +8932,35 @@ pnpm probe:client-chunk --plugin next-step     # nsViews true
 | 文件                      | 之前  | 现在      |
 | ------------------------- | ----- | --------- |
 | `next-step/lib/client.js` | 2,692 | **1,234** |
+
+## 第 224 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 5f** —— btw。
+
+### 搬了什么（`btw/lib/client.js` 2,623 → **1,838**，净 −785 行）
+
+旁白面板主体 `BtwBody`（答案渲染 / 草稿同步 / 工具栏 / 折叠，850 行）
+→ `lib/client.btw-body.js`（911 行），`createBtwBody(deps)` → `buildBtwBody(env)`。
+
+这一块在 `apply()` 闭包里（引用 t/store/callRemote/sendText/格式化函数）→ 用 **env 每次注入**
+（25 项），client 侧在 apply 里组装一次。
+
+### 三条守卫跟进（第 12–14 次同类）
+
+1. `client.test.js` 4 处源码断言 → 读 client 半全部；
+2. `index.test.js` promote 源码断言 → 同上；
+3. `paths-single-source` 误报新 chunk（`line = "/btw"` 是命令文本不是目录）→ 守卫排除 client 半文件。
+
+### 验证
+
+```bash
+pnpm verify                                # V=0；架构检查 660 文件
+node --test packages/btw/test/*.test.js     # 134 pass
+pnpm probe:client-chunk --plugin btw       # btwBody true
+```
+
+### 棘轮变化
+
+| 文件                | 之前  | 现在      |
+| ------------------- | ----- | --------- |
+| `btw/lib/client.js` | 2,623 | **1,838** |
