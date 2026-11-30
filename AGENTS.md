@@ -18,6 +18,8 @@
 | `pnpm verify`               | lint + typecheck + 规范检查 + 测试，**交付前必须通过**                                                                                                           |
 | `pnpm check`                | 插件规范 + 索引 meta 一致性 + **架构规则**（`check-plugins.mjs`、`build-index.mjs --check`、`check-architecture.mjs`）                                           |
 | `pnpm check:arch`           | 只跑架构检查（包隔离 / 依赖白名单 / 半分割 / 规范副本锁 / 文件体积棘轮）                                                                                         |
+| `pnpm chunk:plan`           | 规划 client 半的 chunk 提取（`--plugin <包> [--from fn --to fn] [--names a,b]`；只读，不改文件）                                                                 |
+| `pnpm probe:client-chunk`   | 真机验证 client 半的 chunk 能加载（`--plugin <包>`；装临时 profile 起宿主并读 `__dshClientChunks`）                                                              |
 | `pnpm tokens:host`          | DSH 升级后重抽宿主主题 token 快照（`--check` 只比对）                                                                                                            |
 | `pnpm check:public`         | 公开边界检查（见「公开边界」一节）                                                                                                                               |
 | `pnpm wt <branch>`          | 新建分支 + worktree（并行开发用，见下文）                                                                                                                        |
@@ -40,6 +42,7 @@
 1. 新插件：`pnpm new <name>`，然后 `pnpm install`
 2. 安装到本地验证：先打包再装——`cd packages/<name> && pnpm pack --pack-destination /tmp`，然后 `dsh plugin --profile desktop add /tmp/<tgz>`。**不要用 `link:`**：真实路径在 profile 外面，宿主注入的 `@deepseek-ai/*` 解析覆盖不到，插件会激活失败（见 [runtime](docs/runtime/0.2.1-rc.5.md) §6.9，该节在 0.2.2 仍然成立）
 3. host 半（`lib/index.js`）改动 → **重启 DSH 桌面版**；client 半（`lib/client.js`）改动 → 先刷新页面，但 DSH 0.2.2-rc.5 实测「换文件 + 刷新」可能仍跑宿主缓存的旧 bundle（`rev` 不是内容哈希），**改完 client 半最稳的是直接重启桌面版**（[runtime §8.2](docs/runtime/0.2.2-rc.5.md)）
+   - 有的插件把 client 半拆成了 chunk（`lib/client.*.js`）：改 `client.js` 前先看有没有 chunk，**两边要一起改**；新增/搬动 chunk 按 [ADR 0030](docs/adr/0030-client-half-chunk-split.md) 的 7 步动作，先用 `pnpm chunk:plan` 出计划，再用 `pnpm probe:client-chunk` 真机验证
 4. 验证完必须能在侧栏或设置里看到真实效果，不能只靠单元测试；有 client 半的插件**还必须**有桌面端自动化测试（见硬性约定 11）
 5. 需要发版的改动跑 `pnpm changeset`
 6. 新增插件时同步更新根目录两份 README 的插件清单，并在 `scripts/index-meta.json` 里登记分类、中英标题与中文描述（漏了 `pnpm check` 会拦）；`pnpm new` 已自动登记 `.github/labeler.yml` 和 bug 报告下拉，按它的提示在 GitHub 上建 `plugin:<name>` 标签

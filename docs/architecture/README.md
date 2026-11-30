@@ -67,7 +67,10 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 - **包之间零依赖**：包与包不许互相 import，也不许第三方运行时依赖（`ARCH001`/`ARCH002`）。
   这条不是洁癖：插件从 profile 里单独加载，跨包引用会让「只装一个插件」直接坏掉。
 
-## 2.1 各包的分层模块清单（2026-11-30 第 197 轮校准）
+## 2.1 各包的分层模块清单（2026-12-01 校准）
+
+行数是机械读数（`pnpm verify` 里的 `docs-module-inventory` 守卫会核对磁盘，漂了会红）；
+做「还能不能再加东西」的判断前，先看 [ADR 0026](../adr/0026-oversize-file-ratchet-vs-decomposition.md) 与 §2 的棘轮表。
 
 这一节是给并行 agent 的「新增功能该放哪」速查表：**先找领域模块，找不到再考虑新建**。
 行数是本轮的实测值（会漂移，以代码为准）；`service.js` 只做 Remote 转发与跨领域编排；
@@ -75,8 +78,8 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 ### advisor（27 个领域模块 / 5871 行）
 
-| 22 | `format.js` | **可读性格式化**：成本行的 token 数（K/M 两档，`1234.0k` 这种该进位没进位的写法被单测挡住） |
-| 147 | `command-handler.js` | **`/advisor` 命令处理**：子命令解析 → 改设置 / 跑顾问 / 出报告 / 体检 → 拼回执（依赖显式注入） |
+| 21 | `format.js` | **可读性格式化**：成本行的 token 数（K/M 两档，`1234.0k` 这种该进位没进位的写法被单测挡住） |
+| 148 | `command-handler.js` | **`/advisor` 命令处理**：子命令解析 → 改设置 / 跑顾问 / 出报告 / 体检 → 拼回执（依赖显式注入） |
 `service.js` · `run-advisor.js` · `decisions.js` · `settings.js` · `ledger.js` · `prompt.js` · `call.js` · `transcript.js` · `guard.js` · `catalog.js` · `tool-schema.js` · `redact.js` · `anchors.js` · `command-text.js` · `route.js` · `budget.js` · `messages.js` · `verifier.js` · `adoption.js` · `deadline.js` · `money.js` · `twopass.js` · `tool-result.js` · `day.js` · `trace.js` · `abort-reason.js`
 
 **client 半的 chunk（ADR 0030）**：`client.advisor-settings.js`（设置分节：模型/路由/预算/追踪/范围，1706 行；`createAdvisorSettings(deps)`，client 侧经 `AdvisorSettingsLazy` 惰性挂载）
@@ -85,8 +88,8 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 ### artifacts（9 个领域模块 / 2840 行）
 
-| 110 | `artifact-types.js` | **共享内核**：`ArtifactError` + 全部结构 typedef + 类型常量（零依赖，纯函数层与有状态层都只 import 它） |
-| 405 | `artifact-meta.js` | **纯函数层**：类型/扩展名/MIME 判定、meta 规整、字节统计、归属、筛选、写入载荷解码（不碰任何状态） |
+| 109 | `artifact-types.js` | **共享内核**：`ArtifactError` + 全部结构 typedef + 类型常量（零依赖，纯函数层与有状态层都只 import 它） |
+| 404 | `artifact-meta.js` | **纯函数层**：类型/扩展名/MIME 判定、meta 规整、字节统计、归属、筛选、写入载荷解码（不碰任何状态） |
 `store.js` · `library.js` · `tool.js` · `service.js` · `cover.js` · `route.js` · `audit.js`
 
 ### btw（18 个领域模块 / 3295 行）
@@ -99,41 +102,41 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 | 行数 | 模块                       | 职责                                                                                         |
 | ---- | -------------------------- | -------------------------------------------------------------------------------------------- |
-| 1076 | `tools.js`                 | tools.js：模型可调用的 12 个 casefile 工具                                                   |
-| 766  | `actions.js`               | actions.js：casefile 的全部业务动作（纯 Node，不 import 宿主包，可单测）                     |
-| 245  | `obligation-actions.js`    | **义务与检查**：增改、检查记录、关闭/重开闸门、陈旧刷新（原 actions.js 里 200 行）           |
-| 848  | `core/store.js`            | core/store.js：项目文件的读写、版本守卫、审计。纯 Node，可单测                               |
-| 98   | `core/records.js`          | **项目内 JSONL 记录**：文件表是唯一权威 + 同一 id 后者胜（文件仍 append-only）               |
-| 38   | `core/errors.js`           | **两种错误类型**（存储层 `CaseStoreError` / 业务层 `CasefileActionError`）的唯一定义处       |
-| 235  | `core/projects.js`         | **项目库**：建/读/改/归档 + 列表 + 「最近打开」（写入原子、更新走锁、列表可降级）            |
-| 105  | `core/builder-sessions.js` | **builder 会话索引**：集合语义（重复不记账）+ 按字节压缩 + 与读取同一套坏行容错              |
-| 92   | `core/audit-store.js`      | **审计落盘**：项目内 / 数据根级 `audit.jsonl` 的唯一读写处（两种读法原本各抄一份）           |
-| 278  | `core/trash.js`            | **项目回收站**：搬迁/列表/恢复/彻底删除 + 条目名与路径的唯一生成处（不认识的条目保留并计数） |
-| 735  | `service.js`               | service.js：casefile 的 Host 半。**薄桥接**：数据根解析 + Remote 声明 + 工具注册             |
-| 616  | `autonomy-actions.js`      | **自主度 / 构建者 / 构建循环**：把「案子推进到下一步」的自动化编排                           |
-| 512  | `core/report.js`           | core/report.js：覆盖率、关闭闸门与报告渲染。纯 Node，可单测                                  |
-| 488  | `core/checks.js`           | core/checks.js：build / cli 两类 checker。纯 Node；命令执行通过注入的 runner，便于单测       |
-| 446  | `core/model.js`            | core/model.js：实体构造、校验与常量。纯 Node，不 import 任何宿主包（可脱离 DSH 单测）        |
+| 1075 | `tools.js`                 | tools.js：模型可调用的 12 个 casefile 工具                                                   |
+| 765  | `actions.js`               | actions.js：casefile 的全部业务动作（纯 Node，不 import 宿主包，可单测）                     |
+| 244  | `obligation-actions.js`    | **义务与检查**：增改、检查记录、关闭/重开闸门、陈旧刷新（原 actions.js 里 200 行）           |
+| 413  | `core/store.js`            | core/store.js：项目文件的读写、版本守卫、审计。纯 Node，可单测                               |
+| 97   | `core/records.js`          | **项目内 JSONL 记录**：文件表是唯一权威 + 同一 id 后者胜（文件仍 append-only）               |
+| 37   | `core/errors.js`           | **两种错误类型**（存储层 `CaseStoreError` / 业务层 `CasefileActionError`）的唯一定义处       |
+| 245  | `core/projects.js`         | **项目库**：建/读/改/归档 + 列表 + 「最近打开」（写入原子、更新走锁、列表可降级）            |
+| 125  | `core/builder-sessions.js` | **builder 会话索引**：集合语义（重复不记账）+ 按字节压缩 + 与读取同一套坏行容错              |
+| 91   | `core/audit-store.js`      | **审计落盘**：项目内 / 数据根级 `audit.jsonl` 的唯一读写处（两种读法原本各抄一份）           |
+| 286  | `core/trash.js`            | **项目回收站**：搬迁/列表/恢复/彻底删除 + 条目名与路径的唯一生成处（不认识的条目保留并计数） |
+| 743  | `service.js`               | service.js：casefile 的 Host 半。**薄桥接**：数据根解析 + Remote 声明 + 工具注册             |
+| 614  | `autonomy-actions.js`      | **自主度 / 构建者 / 构建循环**：把「案子推进到下一步」的自动化编排                           |
+| 511  | `core/report.js`           | core/report.js：覆盖率、关闭闸门与报告渲染。纯 Node，可单测                                  |
+| 487  | `core/checks.js`           | core/checks.js：build / cli 两类 checker。纯 Node；命令执行通过注入的 runner，便于单测       |
+| 445  | `core/model.js`            | core/model.js：实体构造、校验与常量。纯 Node，不 import 任何宿主包（可脱离 DSH 单测）        |
 | 327  | `spec-actions.js`          | **规格包 / 报告 / 打包 / 外部报告摄入**：把案子导出成可交付物，或把外部报告读进案子          |
-| 311  | `core/brief.js`            | core/brief.js：规格包（SpecPack）生成、脱敏与 Markdown 渲染。纯 Node，可单测                 |
-| 220  | `core/ingest.js`           | core/ingest.js：外部 agent 产出报告的**通用摄入契约**                                        |
-| 213  | `core/runs.js`             | core/runs.js：构建/验收运行记录与循环停止条件。纯 Node，可单测                               |
-| 204  | `trash-actions.js`         | **回收站**：把案子移入回收站（可还原）、列出、还原、彻底清空                                 |
-| 188  | `core/png.js`              | core/png.js：极简 PNG 解码 + 像素比对。纯 Node（node:zlib），不引第三方依赖                  |
-| 184  | `core/login-wait.js`       | core/login-wait.js：等用户完成登录（轮询 CDP 页面就绪条件）                                  |
-| 144  | `core/autonomy.js`         | core/autonomy.js：自主性阶梯（L0–L3）的解锁与预算判定                                        |
-| 142  | `core/bundle.js`           | core/bundle.js：机器可读的「证据包」——给另一个 agent 读，也给自己复盘                        |
-| 132  | `core/digest.js`           | core/digest.js：内容寻址。纯 Node，可单测                                                    |
-| 118  | `core/manifest.js`         | core/manifest.js：REA 能力清单与契约测试用的纯逻辑                                           |
-| 116  | `core/app-bundle.js`       | core/app-bundle.js：macOS .app 的一屏摘要（勘察第一跳）                                      |
-| 112  | `core/ingest-craft.js`     | core/ingest-craft.js：把 Craft Anything 的报告映射成 casefile 的通用摄入契约                 |
-| 96   | `core/attestation.js`      | core/attestation.js：净室 attestation —— 记录「builder 到底收到了什么、被要求了什么」        |
-| 88   | `tool-handlers.js`         | 工具动作表：tools.js 的每个工具靠这张表拿到实现                                              |
+| 310  | `core/brief.js`            | core/brief.js：规格包（SpecPack）生成、脱敏与 Markdown 渲染。纯 Node，可单测                 |
+| 219  | `core/ingest.js`           | core/ingest.js：外部 agent 产出报告的**通用摄入契约**                                        |
+| 206  | `core/runs.js`             | core/runs.js：构建/验收运行记录与循环停止条件。纯 Node，可单测                               |
+| 202  | `trash-actions.js`         | **回收站**：把案子移入回收站（可还原）、列出、还原、彻底清空                                 |
+| 187  | `core/png.js`              | core/png.js：极简 PNG 解码 + 像素比对。纯 Node（node:zlib），不引第三方依赖                  |
+| 183  | `core/login-wait.js`       | core/login-wait.js：等用户完成登录（轮询 CDP 页面就绪条件）                                  |
+| 138  | `core/autonomy.js`         | core/autonomy.js：自主性阶梯（L0–L3）的解锁与预算判定                                        |
+| 141  | `core/bundle.js`           | core/bundle.js：机器可读的「证据包」——给另一个 agent 读，也给自己复盘                        |
+| 131  | `core/digest.js`           | core/digest.js：内容寻址。纯 Node，可单测                                                    |
+| 117  | `core/manifest.js`         | core/manifest.js：REA 能力清单与契约测试用的纯逻辑                                           |
+| 115  | `core/app-bundle.js`       | core/app-bundle.js：macOS .app 的一屏摘要（勘察第一跳）                                      |
+| 111  | `core/ingest-craft.js`     | core/ingest-craft.js：把 Craft Anything 的报告映射成 casefile 的通用摄入契约                 |
+| 95   | `core/attestation.js`      | core/attestation.js：净室 attestation —— 记录「builder 到底收到了什么、被要求了什么」        |
+| 87   | `tool-handlers.js`         | 工具动作表：tools.js 的每个工具靠这张表拿到实现                                              |
 | 20   | `core/audit-origin.js`     | core/audit-origin.js：审计记录的「来源」归一（谁发起：模型/命令/开关），纯 Node              |
-| 81   | `core/overview.js`         | core/overview.js：跨项目总览（只读聚合）。纯 Node，可单测                                    |
-| 80   | `core/closure.js`          | core/closure.js：证据闭包的**策略原语**（ADR 0024 的「结论必须有时效」）                     |
-| 67   | `core/provenance.js`       | core/provenance.js：把"当时用的哪套工具"锚进项目                                             |
-| 39   | `tool-schema.js`           | tool-schema.js：工具输出的公共 schema 与渲染器                                               |
+| 80   | `core/overview.js`         | core/overview.js：跨项目总览（只读聚合）。纯 Node，可单测                                    |
+| 79   | `core/closure.js`          | core/closure.js：证据闭包的**策略原语**（ADR 0024 的「结论必须有时效」）                     |
+| 66   | `core/provenance.js`       | core/provenance.js：把"当时用的哪套工具"锚进项目                                             |
+| 38   | `tool-schema.js`           | tool-schema.js：工具输出的公共 schema 与渲染器                                               |
 
 **client 半的 chunk（ADR 0030）**：`client.cf-panel.js`（1074 行，案卷面板 `CasefilePanel` 等；`createCasefilePanel(deps)` 返回 `{ CasefilePanel, CasefileIcon }`，client 侧惰性构建）
 
@@ -147,114 +150,114 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 | 行数       | 模块                                    | 职责                                                                                                                                                                                                                               |
 | ---------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 4624       | `service.js`                            | host 半的 Typert Remote Service：项目 CRUD、会话归属、上下文注入的挂载点                                                                                                                                                           |
-| 41         | `actions.js`                            | **动作词表的唯一权威**：危险动作全集 + 可预授权子集 + 文件夹闸门子集（申请面/执行面共用，含安全不变量）                                                                                                                            |
-| 642        | `projects-model.js`                     | **元数据模型层（纯函数）**：校验、归一、策略/视图/线程/通知/预算/规则/提醒/例程/路由的形状定义、`normalize()`、`newProjectId()`                                                                                                    |
-| 127        | `project-content.js`                    | **项目内容**：`instructions.md` / `MEMORY.md` / 审计尾巴的读写（含只读视图与字符上限）                                                                                                                                             |
-| 24         | `message-text.js`                       | **消息 → 纯文本**的唯一读数器（原 `overview.assistantText` / `service.extractText` 两份同体副本）                                                                                                                                  |
-| 1763       | `store.js`                              | 项目仓储：元数据的唯一真源                                                                                                                                                                                                         |
-| 928        | `execute.js`                            | 危险动作的「执行分支」：从 service 抽出，好处是**不依赖宿主包**，可以在单测里直接驱动                                                                                                                                              |
-| 767        | `routine-engine.js`                     | **Routine（定时任务）引擎**：把「六档频率」的项目 routine 映射成宿主的 `schedule`，并负责执行                                                                                                                                      |
-| 639        | `overview.js`                           | Overview 状态机：纯函数、零 I/O                                                                                                                                                                                                    |
-| 467        | `executor.js`                           | 危险动作执行器：闸门与命令计划。纯函数、零 I/O                                                                                                                                                                                     |
-| 135        | `merge-flow.js`                         | **合并判定内核**：读 PR / 允许合并方式 / 判据 / mergeable 有界重试；UI 按钮与审批执行共用（授权前置仍各自拥有）                                                                                                                    |
-| 65         | `client.interaction.js`（chunk）        | **client 半的交互期辅助**：弹层焦点查询 / 例程删除影响面文案；由 `client.js` 用 `require.async` 装载（ADR 0030，只搬首帧之外的东西）                                                                                               |
-| 512        | `client.new-project.js`（chunk）        | **新建项目弹窗组件**：两步（从零开始 / 已有文件夹）→ 目录与仓库上限 → 提交；依赖经 `createNewProjectModal(deps)` 注入（ADR 0030 Stage 2）                                                                                          |
-| 361        | `client.memory.js`（chunk）             | **记忆面板**：碎片列表（新增/预览/逐条忘掉）+ 指令编辑与追加 + 索引；`createMemoryViews(deps)` 构造两个组件（ADR 0030 Stage 3）                                                                                                    |
-| 1212       | `client.panel.js`（chunk）              | **侧栏主面板**：项目列表/分组/搜索、新建入口、回收站入口、行菜单与删除确认；`createProjectsPanel(deps)` 注入模块级工具与兄弟组件（ADR 0030 Stage 3b）                                                                              |
-| 950        | `client.settings-card.js`（chunk）      | **项目设置卡**：授权卡 / 线程默认模型 / 从会话开线程 / @ 源状态（通用·记忆·环境三区混装，按 pane 隐藏）；`createB3ContextCard(deps)` 注入（ADR 0030 Stage 3c）                                                                     |
+| 4544       | `service.js`                            | host 半的 Typert Remote Service：项目 CRUD、会话归属、上下文注入的挂载点                                                                                                                                                           |
+| 44         | `actions.js`                            | **动作词表的唯一权威**：危险动作全集 + 可预授权子集 + 文件夹闸门子集（申请面/执行面共用，含安全不变量）                                                                                                                            |
+| 639        | `projects-model.js`                     | **元数据模型层（纯函数）**：校验、归一、策略/视图/线程/通知/预算/规则/提醒/例程/路由的形状定义、`normalize()`、`newProjectId()`                                                                                                    |
+| 125        | `project-content.js`                    | **项目内容**：`instructions.md` / `MEMORY.md` / 审计尾巴的读写（含只读视图与字符上限）                                                                                                                                             |
+| 23         | `message-text.js`                       | **消息 → 纯文本**的唯一读数器（原 `overview.assistantText` / `service.extractText` 两份同体副本）                                                                                                                                  |
+| 1198       | `store.js`                              | 项目仓储：元数据的唯一真源                                                                                                                                                                                                         |
+| 878        | `execute.js`                            | 危险动作的「执行分支」：从 service 抽出，好处是**不依赖宿主包**，可以在单测里直接驱动                                                                                                                                              |
+| 766        | `routine-engine.js`                     | **Routine（定时任务）引擎**：把「六档频率」的项目 routine 映射成宿主的 `schedule`，并负责执行                                                                                                                                      |
+| 625        | `overview.js`                           | Overview 状态机：纯函数、零 I/O                                                                                                                                                                                                    |
+| 461        | `executor.js`                           | 危险动作执行器：闸门与命令计划。纯函数、零 I/O                                                                                                                                                                                     |
+| 186        | `merge-flow.js`                         | **合并判定内核**：读 PR / 允许合并方式 / 判据 / mergeable 有界重试；UI 按钮与审批执行共用（授权前置仍各自拥有）                                                                                                                    |
+| 66         | `client.interaction.js`（chunk）        | **client 半的交互期辅助**：弹层焦点查询 / 例程删除影响面文案；由 `client.js` 用 `require.async` 装载（ADR 0030，只搬首帧之外的东西）                                                                                               |
+| 511        | `client.new-project.js`（chunk）        | **新建项目弹窗组件**：两步（从零开始 / 已有文件夹）→ 目录与仓库上限 → 提交；依赖经 `createNewProjectModal(deps)` 注入（ADR 0030 Stage 2）                                                                                          |
+| 360        | `client.memory.js`（chunk）             | **记忆面板**：碎片列表（新增/预览/逐条忘掉）+ 指令编辑与追加 + 索引；`createMemoryViews(deps)` 构造两个组件（ADR 0030 Stage 3）                                                                                                    |
+| 1211       | `client.panel.js`（chunk）              | **侧栏主面板**：项目列表/分组/搜索、新建入口、回收站入口、行菜单与删除确认；`createProjectsPanel(deps)` 注入模块级工具与兄弟组件（ADR 0030 Stage 3b）                                                                              |
+| 949        | `client.settings-card.js`（chunk）      | **项目设置卡**：授权卡 / 线程默认模型 / 从会话开线程 / @ 源状态（通用·记忆·环境三区混装，按 pane 隐藏）；`createB3ContextCard(deps)` 注入（ADR 0030 Stage 3c）                                                                     |
 | — **新增** | `client.projects-settings.js`（chunk）  | **设置分节 `ProjectsSettings`**（1647 行）：设置页「项目」分节的字段与危险操作开关；`createProjectsSettings(deps)`，client 侧惰性构建（ADR 0030 Stage 6b）                                                                         |
-| 1223       | `client.views.js`（chunk）              | **库视图 + 例程视图**：文件面/产物面/记忆面；六档频率 + Run now + History + 成本提示 + 提醒；`createViews(deps)` 一次构造两个组件（ADR 0030 Stage 3d）                                                                             |
-| 980        | `client.misc.js`（chunk）               | **零散视图与浮层**：产物查看器 / 提醒面板 / 回收站面板 / 通知浮层 / 线程重命名；`createMisc(deps)` 构造五个组件，经 `ensureMisc()` 惰性注入给其它 chunk（ADR 0030 Stage 3e）                                                       |
-| 1697       | `client.thread-row.js`（chunk）         | **线程行渲染**：一条线程的整行（状态点 / 标题 / 副标题 / 动作条 / PR 卡 / 补丁面板），1,599 行从 `ProjectDetail` 里搬出；`createThreadRowView(deps)` + 每次渲染传 `ctx`（ADR 0030 Stage 4a）                                       |
-| 600        | `client.project-body.js`（chunk）       | **详情页 tab 内容**：线程列表 / 库 / 例程 / 视图 / 协调者等按 tab 分发（530 行从 `ProjectDetail` 里搬出）；`createProjectBody(deps)` + 每次渲染传 `ctx`（ADR 0030 Stage 4b）                                                       |
-| 668        | `client.detail-coordinator.js`（chunk） | **详情页协调者与线程状态**：发送/重启协调者、steer、模型选择、Create PR、自动修复、目录提交等 state 与回调（524 行 → 自定义 hook `useDetailCoordinator(ctx)`；chunk 就绪前详情页给占位以保证 hooks 顺序，ADR 0030 Stage 4c）       |
-| 646        | `client.detail-overview.js`（chunk）    | **详情页 Overview 交互状态**：药丸过滤 / 分组折叠 / 组内轮播 / 视图可见性 / 命令面板 / 右栏抽屉（504 行 → 自定义 hook `useDetailOverview(ctx)`；与 4c 同款的就绪门禁，ADR 0030 Stage 4d）                                          |
-| 905        | `client.project-rail.js`（chunk）       | **详情页右栏**：指令 / 记忆 / 上下文三段（值行 + 右侧小动作）+ 模板/预算/目录/提醒/库入口 RailSection（816 行从 `ProjectDetail` 里搬出）；`createProjectRail(deps)` + 每帧 `ctx`（ADR 0030 Stage 4e）                              |
-| 396        | `client.project-overlays.js`（chunk）   | **详情页覆盖层**：右栏值行编辑器（目录 / 指令 / 记忆）+ 删除确认 / 清空确认（324 行从 `ProjectDetail` 里搬出，chunk 返回数组由 client `...overlayElements` 摊平）；`createProjectOverlays(deps)` + 每帧 `ctx`（ADR 0030 Stage 4f） |
-| 396        | `client.project-header.js`（chunk）     | **详情页头部区**：返回 / 标题 / 收藏 / ⋯ 菜单 / 下一步 / 协调者区（329 行从 `ProjectDetail` 里搬出，返回数组由 client `...headerElements` 摊平）；`createProjectHeader(deps)` + 每帧 `ctx`（ADR 0030 Stage 4g）                    |
-| 1796       | `client.project-main.js`（chunk）       | **详情页主内容容器**：页签条 + tabpanel + 窄窗切换 + composer + 右栏挂载位（1,677 行从 `ProjectDetail` 里搬出）；`createProjectMain(deps)` + 每帧 `ctx`（含上游 chunk 产出的 `rail` / `body`）（ADR 0030 Stage 4h）                |
-| 870        | `client.detail-core.js`（chunk）        | **详情页核心状态与回调**：页签 / 数据加载 / 草稿 / 路线 / 删除 / 授权 / 清理 / 回收站 / 目录编辑（721 行 → 自定义 hook `useDetailCore(ctx)`；必须是三个 detail hook 里**最先**运行的那个，ADR 0030 Stage 4i）                      |
-| 421        | `pr-flow.js`                            | **PR 生命周期**：开 PR / 合并 PR 的编排（决策 → 执行 → 写回线程状态）                                                                                                                                                              |
-| 398        | `routines.js`                           | F36 Routines：把「六档频率」翻译成宿主 `schedule` 的 timing                                                                                                                                                                        |
-| 332        | `reminders.js`                          | F30 提醒（双模式）：timer（本机计时，免费）与 schedule（宿主定时任务，会跑模型）                                                                                                                                                   |
-| 325        | `thread-provisioning.js`                | **线程 / 协调者创建**：把「建会话 + 隔离 worktree + 应用 preset + 挂上下文」收成两个入口                                                                                                                                           |
-| 310        | `project-trash.js`                      | **项目回收站**：看（listTrash）/ 清单条（deleteTrashEntry）/ 还原（restoreTrash）/ 按保留期清                                                                                                                                      |
-| 304        | `tools.js`                              | 协调器工具篮子：定义与执行映射                                                                                                                                                                                                     |
-| 302        | `thread.js`                             | 建「隔离线程」：先建 worktree，再建会话（cwd 建后不可变，顺序不能反），最后落归属记录                                                                                                                                              |
-| 288        | `project-deletion.js`                   | **删除项目**：影响面预览 + 事务化进回收站（manifest 先写 → 搬内容 → 改 manifest → 删记录，失败回滚）                                                                                                                               |
-| 256        | `schedules.js`                          | 宿主定时任务（`ctx.schedule`）与项目生命周期的**对账**（审计 AUD-PROJ-02）                                                                                                                                                         |
-| 249        | `memory.js`                             | 项目记忆的写入逻辑：纯函数、零 I/O，方便单测；真正的写盘在 service 里                                                                                                                                                              |
-| 244        | `approvals.js`                          | 待审批队列：追加 / 分页 / 占位（claim）/ 过期收回 / 决议 / 已执行                                                                                                                                                                  |
-| 244        | `wake.js`                               | wake 信封：纯函数、零 I/O                                                                                                                                                                                                          |
-| 240        | `permission-narrow.js`                  | F52 权限**收窄**开关：把宿主 `permissionPresets` 的 {sandbox, approval} 组合翻译成人话                                                                                                                                             |
-| 227        | `preset-application.js`                 | **Preset 应用**：把「权限/工具/模型」预设真正作用到会话句柄上，并记录应用结果                                                                                                                                                      |
-| 224        | `write-paths.js`                        | 面板写路径的「核心」：发一句话 / steering / 换模型 / 开 PR                                                                                                                                                                         |
-| 223        | `coordinator-wake.js`                   | **协调者唤醒**：判定链（步数预算→并发闸→唤醒闸）+ 信封构造 + 限频留痕 + 重启对账                                                                                                                                                   |
-| 219        | `library-view.js`                       | **库视图**（`libraryView`）：把项目的「文件面 / 产物面 / 记忆面」收成一份只读视图                                                                                                                                                  |
-| 202        | `memory-store.js`                       | F37/F3：记忆碎片的磁盘读写（**根目录可注入**，service 与测试共用同一套实现）                                                                                                                                                       |
-| 196        | `observability.js`                      | 可观测（规格 §7.7.3）：从**持久会话事件**推导「这一步花了什么、改了什么」                                                                                                                                                          |
-| 192        | `worktree.js`                           | worktree 隔离的纯逻辑：命名、命令计划、判据。**不做 I/O**——                                                                                                                                                                        |
-| 190        | `budget.js`                             | 项目预算闸：纯函数、零 I/O                                                                                                                                                                                                         |
-| 183        | `automation.js`                         | **后台自动化**：auto-resolve / auto-retry / PR 轮询 / 提醒 arm 的启停与扫描（定时器纪律集中在一处）                                                                                                                                |
-| 181        | `autopr.js`                             | auto PR：档位决策与幂等。纯函数、零 I/O                                                                                                                                                                                            |
-| 172        | `pr-poll-runner.js`                     | **PR 轮询的一次性遍历**：按项目 → 按仓库分组跑 `gh pr list`，把 CI 状态写回线程                                                                                                                                                    |
-| 168        | `library.js`                            | F33/F34/U15：Library 的纯逻辑层（不碰宿主服务，便于单测）                                                                                                                                                                          |
-| 164        | `context.js`                            | 项目级上下文的渲染：纯函数，便于单测                                                                                                                                                                                               |
-| 157        | `pr-poll.js`                            | F21 auto-fix / PR 状态轮询：纯函数、零 I/O                                                                                                                                                                                         |
-| 156        | `routing.js`                            | 路由：规则优先、模型兜底。纯函数、零 I/O                                                                                                                                                                                           |
-| 155        | `branch-cleanup.js`                     | **分支/worktree 清理**：合并之后回收「我们自己的」分支                                                                                                                                                                             |
-| 142        | `settings.js`                           | 规格 §7.5 行 5a：模型可以申请「改本插件自己的配置」，但**不能**改安全约束本身                                                                                                                                                      |
-| 136        | `github.js`                             | F4：GitHub 连接检查。宿主没有 GitHub App 授权面，所以「连接检查」只能做**只读**的                                                                                                                                                  |
-| 124        | `reminder-timers.js`                    | **提醒的定时器生命周期**：把「到点要发生的事」挂成宿主进程内的 timer，并负责到点写回                                                                                                                                               |
-| 122        | `folder-auth.js`                        | F55 / U20：本地文件夹授权卡的三键语义                                                                                                                                                                                              |
-| 115        | `approval-view.js`                      | 危险动作审批卡片要展示的「影响面」投影（审计 AUD-PROJ-07）                                                                                                                                                                         |
-| 115        | `git-push.js`                           | 推送类危险动作的纯逻辑：命令形状 + 硬前提判定（规格 §7.5 行 1 / 行 2）                                                                                                                                                             |
-| 114        | `template.js`                           | 一键建项目模板（规格 §7.7.6）：决定"要写哪些文件、写什么"，写盘由 service 做                                                                                                                                                       |
-| 113        | `attach.js`                             | 把一个已归属项目的会话接上项目上下文                                                                                                                                                                                               |
-| 112        | `autofix.js`                            | auto-fix 循环：轮数上限、无进展即停、不碰测试断言。纯函数、零 I/O                                                                                                                                                                  |
-| 110        | `host-instructions.js`                  | F38：读取宿主 `dsh-agent-instructions` **也会注入**的 AGENTS.md / CLAUDE.md 正文                                                                                                                                                   |
-| 110        | `notify.js`                             | 通知的判定逻辑：纯函数、零 I/O                                                                                                                                                                                                     |
-| 101        | `mentions.js`                           | F62：`@` 提及 provider 的数据面。宿主 client 半有 `ctx.inputTriggers.registerSourc                                                                                                                                                 |
-| 99         | `untrusted.js`                          | 不可信输入隔离：纯函数、零 I/O                                                                                                                                                                                                     |
-| 98         | `purge.js`                              | 回收站保留期清理的纯逻辑（规格 §7.5 行 4c）：只挑「已在回收站且超保留期」的条目，                                                                                                                                                  |
-| 97         | `trash.js`                              | 删除项目的安全逻辑：回收站路径、影响面汇总、可恢复性判定。纯函数、零 I/O                                                                                                                                                           |
-| 91         | `artifact-ref.js`                       | F33 产物归属：从 artifacts 工具的 `tool/result` 里取出可记录的产物引用                                                                                                                                                             |
-| 90         | `model-choice.js`                       | 模型目录（`sessionController.modelCatalog`）的**判定与提示**（审计 AUD-PROJ-24）                                                                                                                                                   |
-| 88         | `project-files.js`                      | 项目内容文件（人可读、可 git 管理）的读取                                                                                                                                                                                          |
-| 86         | `autoresolve.js`                        | F29 自动 resolve：纯函数、零 I/O（服务层负责启动/每日触发与写审计）                                                                                                                                                                |
-| 81         | `memory-layout.js`                      | 项目记忆的**磁盘布局**：唯一权威来源                                                                                                                                                                                               |
-| 79         | `auto-retry.js`                         | 失败自动重试的判定：只在线程「以失败结束」时再发一句「继续」，生命周期内最多 2 次                                                                                                                                                  |
-| 67         | `coordinator-tools.js`                  | 协调器工具「挂到 agent 作用域」的唯一实现（不依赖宿主包，可单测）                                                                                                                                                                  |
-| 65         | `views.js`                              | 自定义视图（对齐 Claude 的 "+ Add view"）：名字 + 当前状态过滤 + 关键词，存进项目记录                                                                                                                                              |
-| 61         | `exec.js`                               | 子进程调用的薄封装：统一 stdout/stderr/exit code，**永远不抛**（失败也返回 code）                                                                                                                                                  |
-| 50         | `persona.js`                            | 协调器人格：纯函数、零 I/O                                                                                                                                                                                                         |
-| 37         | `row-subtitle.js`                       | 线程行的副标题/工具态投影（纯函数）                                                                                                                                                                                                |
-| 32         | `session-scope.js`                      | 项目目录 ↔ 会话作用域的映射（**纯函数**）                                                                                                                                                                                          |
+| 1222       | `client.views.js`（chunk）              | **库视图 + 例程视图**：文件面/产物面/记忆面；六档频率 + Run now + History + 成本提示 + 提醒；`createViews(deps)` 一次构造两个组件（ADR 0030 Stage 3d）                                                                             |
+| 986        | `client.misc.js`（chunk）               | **零散视图与浮层**：产物查看器 / 提醒面板 / 回收站面板 / 通知浮层 / 线程重命名；`createMisc(deps)` 构造五个组件，经 `ensureMisc()` 惰性注入给其它 chunk（ADR 0030 Stage 3e）                                                       |
+| 1696       | `client.thread-row.js`（chunk）         | **线程行渲染**：一条线程的整行（状态点 / 标题 / 副标题 / 动作条 / PR 卡 / 补丁面板），1,599 行从 `ProjectDetail` 里搬出；`createThreadRowView(deps)` + 每次渲染传 `ctx`（ADR 0030 Stage 4a）                                       |
+| 599        | `client.project-body.js`（chunk）       | **详情页 tab 内容**：线程列表 / 库 / 例程 / 视图 / 协调者等按 tab 分发（530 行从 `ProjectDetail` 里搬出）；`createProjectBody(deps)` + 每次渲染传 `ctx`（ADR 0030 Stage 4b）                                                       |
+| 667        | `client.detail-coordinator.js`（chunk） | **详情页协调者与线程状态**：发送/重启协调者、steer、模型选择、Create PR、自动修复、目录提交等 state 与回调（524 行 → 自定义 hook `useDetailCoordinator(ctx)`；chunk 就绪前详情页给占位以保证 hooks 顺序，ADR 0030 Stage 4c）       |
+| 645        | `client.detail-overview.js`（chunk）    | **详情页 Overview 交互状态**：药丸过滤 / 分组折叠 / 组内轮播 / 视图可见性 / 命令面板 / 右栏抽屉（504 行 → 自定义 hook `useDetailOverview(ctx)`；与 4c 同款的就绪门禁，ADR 0030 Stage 4d）                                          |
+| 904        | `client.project-rail.js`（chunk）       | **详情页右栏**：指令 / 记忆 / 上下文三段（值行 + 右侧小动作）+ 模板/预算/目录/提醒/库入口 RailSection（816 行从 `ProjectDetail` 里搬出）；`createProjectRail(deps)` + 每帧 `ctx`（ADR 0030 Stage 4e）                              |
+| 395        | `client.project-overlays.js`（chunk）   | **详情页覆盖层**：右栏值行编辑器（目录 / 指令 / 记忆）+ 删除确认 / 清空确认（324 行从 `ProjectDetail` 里搬出，chunk 返回数组由 client `...overlayElements` 摊平）；`createProjectOverlays(deps)` + 每帧 `ctx`（ADR 0030 Stage 4f） |
+| 395        | `client.project-header.js`（chunk）     | **详情页头部区**：返回 / 标题 / 收藏 / ⋯ 菜单 / 下一步 / 协调者区（329 行从 `ProjectDetail` 里搬出，返回数组由 client `...headerElements` 摊平）；`createProjectHeader(deps)` + 每帧 `ctx`（ADR 0030 Stage 4g）                    |
+| 1795       | `client.project-main.js`（chunk）       | **详情页主内容容器**：页签条 + tabpanel + 窄窗切换 + composer + 右栏挂载位（1,677 行从 `ProjectDetail` 里搬出）；`createProjectMain(deps)` + 每帧 `ctx`（含上游 chunk 产出的 `rail` / `body`）（ADR 0030 Stage 4h）                |
+| 869        | `client.detail-core.js`（chunk）        | **详情页核心状态与回调**：页签 / 数据加载 / 草稿 / 路线 / 删除 / 授权 / 清理 / 回收站 / 目录编辑（721 行 → 自定义 hook `useDetailCore(ctx)`；必须是三个 detail hook 里**最先**运行的那个，ADR 0030 Stage 4i）                      |
+| 451        | `pr-flow.js`                            | **PR 生命周期**：开 PR / 合并 PR 的编排（决策 → 执行 → 写回线程状态）                                                                                                                                                              |
+| 397        | `routines.js`                           | F36 Routines：把「六档频率」翻译成宿主 `schedule` 的 timing                                                                                                                                                                        |
+| 331        | `reminders.js`                          | F30 提醒（双模式）：timer（本机计时，免费）与 schedule（宿主定时任务，会跑模型）                                                                                                                                                   |
+| 327        | `thread-provisioning.js`                | **线程 / 协调者创建**：把「建会话 + 隔离 worktree + 应用 preset + 挂上下文」收成两个入口                                                                                                                                           |
+| 309        | `project-trash.js`                      | **项目回收站**：看（listTrash）/ 清单条（deleteTrashEntry）/ 还原（restoreTrash）/ 按保留期清                                                                                                                                      |
+| 302        | `tools.js`                              | 协调器工具篮子：定义与执行映射                                                                                                                                                                                                     |
+| 301        | `thread.js`                             | 建「隔离线程」：先建 worktree，再建会话（cwd 建后不可变，顺序不能反），最后落归属记录                                                                                                                                              |
+| 287        | `project-deletion.js`                   | **删除项目**：影响面预览 + 事务化进回收站（manifest 先写 → 搬内容 → 改 manifest → 删记录，失败回滚）                                                                                                                               |
+| 255        | `schedules.js`                          | 宿主定时任务（`ctx.schedule`）与项目生命周期的**对账**（审计 AUD-PROJ-02）                                                                                                                                                         |
+| 248        | `memory.js`                             | 项目记忆的写入逻辑：纯函数、零 I/O，方便单测；真正的写盘在 service 里                                                                                                                                                              |
+| 243        | `approvals.js`                          | 待审批队列：追加 / 分页 / 占位（claim）/ 过期收回 / 决议 / 已执行                                                                                                                                                                  |
+| 243        | `wake.js`                               | wake 信封：纯函数、零 I/O                                                                                                                                                                                                          |
+| 239        | `permission-narrow.js`                  | F52 权限**收窄**开关：把宿主 `permissionPresets` 的 {sandbox, approval} 组合翻译成人话                                                                                                                                             |
+| 226        | `preset-application.js`                 | **Preset 应用**：把「权限/工具/模型」预设真正作用到会话句柄上，并记录应用结果                                                                                                                                                      |
+| 223        | `write-paths.js`                        | 面板写路径的「核心」：发一句话 / steering / 换模型 / 开 PR                                                                                                                                                                         |
+| 222        | `coordinator-wake.js`                   | **协调者唤醒**：判定链（步数预算→并发闸→唤醒闸）+ 信封构造 + 限频留痕 + 重启对账                                                                                                                                                   |
+| 218        | `library-view.js`                       | **库视图**（`libraryView`）：把项目的「文件面 / 产物面 / 记忆面」收成一份只读视图                                                                                                                                                  |
+| 201        | `memory-store.js`                       | F37/F3：记忆碎片的磁盘读写（**根目录可注入**，service 与测试共用同一套实现）                                                                                                                                                       |
+| 195        | `observability.js`                      | 可观测（规格 §7.7.3）：从**持久会话事件**推导「这一步花了什么、改了什么」                                                                                                                                                          |
+| 191        | `worktree.js`                           | worktree 隔离的纯逻辑：命名、命令计划、判据。**不做 I/O**——                                                                                                                                                                        |
+| 189        | `budget.js`                             | 项目预算闸：纯函数、零 I/O                                                                                                                                                                                                         |
+| 182        | `automation.js`                         | **后台自动化**：auto-resolve / auto-retry / PR 轮询 / 提醒 arm 的启停与扫描（定时器纪律集中在一处）                                                                                                                                |
+| 190        | `autopr.js`                             | auto PR：档位决策与幂等。纯函数、零 I/O                                                                                                                                                                                            |
+| 171        | `pr-poll-runner.js`                     | **PR 轮询的一次性遍历**：按项目 → 按仓库分组跑 `gh pr list`，把 CI 状态写回线程                                                                                                                                                    |
+| 164        | `library.js`                            | F33/F34/U15：Library 的纯逻辑层（不碰宿主服务，便于单测）                                                                                                                                                                          |
+| 163        | `context.js`                            | 项目级上下文的渲染：纯函数，便于单测                                                                                                                                                                                               |
+| 156        | `pr-poll.js`                            | F21 auto-fix / PR 状态轮询：纯函数、零 I/O                                                                                                                                                                                         |
+| 155        | `routing.js`                            | 路由：规则优先、模型兜底。纯函数、零 I/O                                                                                                                                                                                           |
+| 154        | `branch-cleanup.js`                     | **分支/worktree 清理**：合并之后回收「我们自己的」分支                                                                                                                                                                             |
+| 141        | `settings.js`                           | 规格 §7.5 行 5a：模型可以申请「改本插件自己的配置」，但**不能**改安全约束本身                                                                                                                                                      |
+| 135        | `github.js`                             | F4：GitHub 连接检查。宿主没有 GitHub App 授权面，所以「连接检查」只能做**只读**的                                                                                                                                                  |
+| 123        | `reminder-timers.js`                    | **提醒的定时器生命周期**：把「到点要发生的事」挂成宿主进程内的 timer，并负责到点写回                                                                                                                                               |
+| 121        | `folder-auth.js`                        | F55 / U20：本地文件夹授权卡的三键语义                                                                                                                                                                                              |
+| 114        | `approval-view.js`                      | 危险动作审批卡片要展示的「影响面」投影（审计 AUD-PROJ-07）                                                                                                                                                                         |
+| 114        | `git-push.js`                           | 推送类危险动作的纯逻辑：命令形状 + 硬前提判定（规格 §7.5 行 1 / 行 2）                                                                                                                                                             |
+| 113        | `template.js`                           | 一键建项目模板（规格 §7.7.6）：决定"要写哪些文件、写什么"，写盘由 service 做                                                                                                                                                       |
+| 112        | `attach.js`                             | 把一个已归属项目的会话接上项目上下文                                                                                                                                                                                               |
+| 111        | `autofix.js`                            | auto-fix 循环：轮数上限、无进展即停、不碰测试断言。纯函数、零 I/O                                                                                                                                                                  |
+| 109        | `host-instructions.js`                  | F38：读取宿主 `dsh-agent-instructions` **也会注入**的 AGENTS.md / CLAUDE.md 正文                                                                                                                                                   |
+| 109        | `notify.js`                             | 通知的判定逻辑：纯函数、零 I/O                                                                                                                                                                                                     |
+| 100        | `mentions.js`                           | F62：`@` 提及 provider 的数据面。宿主 client 半有 `ctx.inputTriggers.registerSourc                                                                                                                                                 |
+| 98         | `untrusted.js`                          | 不可信输入隔离：纯函数、零 I/O                                                                                                                                                                                                     |
+| 97         | `purge.js`                              | 回收站保留期清理的纯逻辑（规格 §7.5 行 4c）：只挑「已在回收站且超保留期」的条目，                                                                                                                                                  |
+| 96         | `trash.js`                              | 删除项目的安全逻辑：回收站路径、影响面汇总、可恢复性判定。纯函数、零 I/O                                                                                                                                                           |
+| 90         | `artifact-ref.js`                       | F33 产物归属：从 artifacts 工具的 `tool/result` 里取出可记录的产物引用                                                                                                                                                             |
+| 89         | `model-choice.js`                       | 模型目录（`sessionController.modelCatalog`）的**判定与提示**（审计 AUD-PROJ-24）                                                                                                                                                   |
+| 87         | `project-files.js`                      | 项目内容文件（人可读、可 git 管理）的读取                                                                                                                                                                                          |
+| 85         | `autoresolve.js`                        | F29 自动 resolve：纯函数、零 I/O（服务层负责启动/每日触发与写审计）                                                                                                                                                                |
+| 80         | `memory-layout.js`                      | 项目记忆的**磁盘布局**：唯一权威来源                                                                                                                                                                                               |
+| 78         | `auto-retry.js`                         | 失败自动重试的判定：只在线程「以失败结束」时再发一句「继续」，生命周期内最多 2 次                                                                                                                                                  |
+| 66         | `coordinator-tools.js`                  | 协调器工具「挂到 agent 作用域」的唯一实现（不依赖宿主包，可单测）                                                                                                                                                                  |
+| 64         | `views.js`                              | 自定义视图（对齐 Claude 的 "+ Add view"）：名字 + 当前状态过滤 + 关键词，存进项目记录                                                                                                                                              |
+| 60         | `exec.js`                               | 子进程调用的薄封装：统一 stdout/stderr/exit code，**永远不抛**（失败也返回 code）                                                                                                                                                  |
+| 49         | `persona.js`                            | 协调器人格：纯函数、零 I/O                                                                                                                                                                                                         |
+| 36         | `row-subtitle.js`                       | 线程行的副标题/工具态投影（纯函数）                                                                                                                                                                                                |
+| 31         | `session-scope.js`                      | 项目目录 ↔ 会话作用域的映射（**纯函数**）                                                                                                                                                                                          |
 
 ### session-delete（19 个领域模块 / 4727 行）
 
 | 行数 | 模块                 | 职责                                                                                          |
 | ---- | -------------------- | --------------------------------------------------------------------------------------------- |
-| 1201 | `operations.js`      | 操作编排层：不依赖 typert，可在单元测试里用假 ctx 跑（真实宿主交互全部经 capability.js 探测） |
-| 40   | `errors.js`          | 错误原语（`messageOf` / `failure`）：把宿主异常归一成可展示的失败行                           |
-| 506  | `service.js`         | Typert Remote 包装层：把 operations 的方法暴露给浏览器，一条 /api 通道                        |
-| 479  | `recovery.js`        | 启动对账（AUD-SD-01）：journal 里的 intent 只说明「打算做什么」，真相在磁盘上                 |
-| 384  | `refs.js`            | 7 处引用的适配器表。每一处都实现同一组动作：snapshot / remove / restore / inspect             |
-| 380  | `trash.js`           | 回收站：原子移动 + meta.json + 恢复 + 彻底删除                                                |
-| 276  | `health.js`          | session-delete 的「体检」（只读扫描 + 清理失效引用）                                          |
-| 210  | `agent-tool.js`      | 模型工具的两段式控制器：先 plan 拿一次性 token，再 delete                                     |
-| 210  | `plan.js`            | plan 是纯函数：输入一份事实快照，输出可展示、可比对的影响面对象                               |
-| 188  | `restore.js`         | 恢复之后的校验（AUD-SD-02）：光把目录搬回来不算「恢复成功」——                                 |
-| 177  | `journal.js`         | 两阶段提交日志：先写 intent（打算做什么），执行，最后标记 done                                |
-| 130  | `locate.js`          | 定位一个会话在磁盘上的目录。优先用后端的 locate()（官方给出的路径），                         |
-| 113  | `capability.js`      | 宿主能力探测。整个插件对宿主内部契约的依赖只在这里出现一次，                                  |
-| 94   | `audit.js`           | 审计日志：append-only JSONL，一次操作一行。进程内串行写入，单行保持在 4KB 内，                |
-| 93   | `preferences.js`     | 界面偏好的持久化：目前只有一项 —— 删除确认框里「同时删除子会话」的初值                        |
-| 92   | `restore-finish.js`  | 「一次恢复做完收尾」的共享实现：快照 → 引用恢复（可选重试）→ 回执形状                         |
-| 64   | `workspace-state.js` | 工作区存储的只读快照。归档/置顶集合**没有公开的读接口**，只能读 storages/workspace.json：     |
-| 63   | `receipts.js`        | 删除回执：每次破坏性操作落一份 JSON，供界面展示与事后核对                                     |
-| 62   | `batch.js`           | 批量动作的共享编排：条目解析与上限、逐条执行、结果汇总                                        |
+| 1200 | `operations.js`      | 操作编排层：不依赖 typert，可在单元测试里用假 ctx 跑（真实宿主交互全部经 capability.js 探测） |
+| 25   | `errors.js`          | 错误原语（`messageOf` / `failure`）：把宿主异常归一成可展示的失败行                           |
+| 461  | `service.js`         | Typert Remote 包装层：把 operations 的方法暴露给浏览器，一条 /api 通道                        |
+| 478  | `recovery.js`        | 启动对账（AUD-SD-01）：journal 里的 intent 只说明「打算做什么」，真相在磁盘上                 |
+| 383  | `refs.js`            | 7 处引用的适配器表。每一处都实现同一组动作：snapshot / remove / restore / inspect             |
+| 379  | `trash.js`           | 回收站：原子移动 + meta.json + 恢复 + 彻底删除                                                |
+| 275  | `health.js`          | session-delete 的「体检」（只读扫描 + 清理失效引用）                                          |
+| 209  | `agent-tool.js`      | 模型工具的两段式控制器：先 plan 拿一次性 token，再 delete                                     |
+| 209  | `plan.js`            | plan 是纯函数：输入一份事实快照，输出可展示、可比对的影响面对象                               |
+| 187  | `restore.js`         | 恢复之后的校验（AUD-SD-02）：光把目录搬回来不算「恢复成功」——                                 |
+| 176  | `journal.js`         | 两阶段提交日志：先写 intent（打算做什么），执行，最后标记 done                                |
+| 129  | `locate.js`          | 定位一个会话在磁盘上的目录。优先用后端的 locate()（官方给出的路径），                         |
+| 112  | `capability.js`      | 宿主能力探测。整个插件对宿主内部契约的依赖只在这里出现一次，                                  |
+| 116  | `audit.js`           | 审计日志：append-only JSONL，一次操作一行。进程内串行写入，单行保持在 4KB 内，                |
+| 92   | `preferences.js`     | 界面偏好的持久化：目前只有一项 —— 删除确认框里「同时删除子会话」的初值                        |
+| 91   | `restore-finish.js`  | 「一次恢复做完收尾」的共享实现：快照 → 引用恢复（可选重试）→ 回执形状                         |
+| 63   | `workspace-state.js` | 工作区存储的只读快照。归档/置顶集合**没有公开的读接口**，只能读 storages/workspace.json：     |
+| 62   | `receipts.js`        | 删除回执：每次破坏性操作落一份 JSON，供界面展示与事后核对                                     |
+| 61   | `batch.js`           | 批量动作的共享编排：条目解析与上限、逐条执行、结果汇总                                        |
 
 **client 半的 chunk（ADR 0030）**：`client.sd-views.js`（1740 行，删除/回收站 UI 组件：删除确认框 / 回收站面板 / 回执行 / 设置分节 / toast；`createSdViews(deps)`，client 侧保留同名转发包装）
 
@@ -262,28 +265,28 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 | 行数 | 模块                | 职责                                                                                                                               |
 | ---- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| 1066 | `service.js`        | Typert Remote 包装层：服务名 sessionRewind                                                                                         |
-| 741  | `file-tracking.js`  | 文件追踪层：把宿主的工具执行事件接到 files.js 的存储上                                                                             |
-| 615  | `store-io.js`       | 文件引擎的**存储层**：布局（哪个目录放什么）、原子写、blob、entries、审计文件                                                      |
-| 50   | `workspace-path.js` | 工作区路径原语（`safeRelativePath` / `isInside`）：拒绝越界路径的唯一实现                                                          |
-| 434  | `plan.js`           | 纯函数层：不 import 任何 @deepseek-ai/*，可以脱离宿主单测                                                                          |
-| 429  | `restore-plan.js`   | 回溯**计划**层：把 entries + 现场状态算成「要恢复/要移走/要跳过/有冲突」的清单                                                     |
-| 410  | `capture.js`        | **捕获**层：把一次工具写入翻译成可回溯的 entry（读现状、判跳过、落 blob、写 entries）                                              |
-| 409  | `gc.js`             | **容量治理**（GC / prune）：把磁盘占用收在软上限内，且**绝不无副本删除数据**                                                       |
-| 380  | `orphans.js`        | 孤儿数据清理：会话被删除后，`<DSH_HOME>/session-rewind/` 里可能还留着它的                                                          |
-| 356  | `files.js`          | 文件还原引擎（host 侧、可注入、无宿主依赖）                                                                                        |
-| 354  | `apply.js`          | **应用**层：按计划把文件写回 / 移入回收站，失败就回滚，并把收尾写进审计                                                            |
-| 335  | `rescue.js`         | **救援点**层：回溯前先给受影响文件留一份「反悔药」，以及从救援点恢复回去                                                           |
-| 311  | `operations.js`     | 执行层：把一次 Remote 请求拆成「解析会话 → 校验 → 规划 → 追加 marker」的同步逻辑                                                   |
-| 255  | `tool.js`           | 只读 agent 工具 `session_rewind_candidates`：让模型自己看清「能退回到哪几步、退回去会丢什么」                                      |
-| 245  | `trash.js`          | **回收站**：回溯时被移走的文件暂存在这里，可以逐个恢复，也可以彻底清理                                                             |
-| 244  | `rewind-flow.js`    | 一次回溯的编排状态机（可注入、可单测，AUD-REW-10）                                                                                 |
-| 186  | `health.js`         | 诊断（doctor）检查项构造：把宿主/文件引擎的事实拼成 checks，**不 import 任何 @deepseek-ai/***，                                    |
-| 202  | `command.js`        | `/rewind` 命令：解析、`both` 模式的预览/确认/冲突文案、回执格式化，以及 `createRewindCommandHandler`（注入 preview/executeRewind） |
-| 109  | `agent-settle.js`   | 回溯前把运行中的回合停下来：取消（保留 inbox）→ 等 idle → 丢弃尚未投递的 steering                                                  |
-| 91   | `ghost.js`          | 幽灵历史：把每次回溯遮蔽掉的消息还原成可读列表（只读，不改任何状态）                                                               |
-| 73   | `audit.js`          | 审计日志（`audit.jsonl`，append-only）：谁在什么时候做了什么、失败了什么原因                                                       |
-| 72   | `state-changes.js`  | 「被撤回区间里改过哪些会话状态」的提示                                                                                             |
+| 1023 | `service.js`        | Typert Remote 包装层：服务名 sessionRewind                                                                                         |
+| 743  | `file-tracking.js`  | 文件追踪层：把宿主的工具执行事件接到 files.js 的存储上                                                                             |
+| 614  | `store-io.js`       | 文件引擎的**存储层**：布局（哪个目录放什么）、原子写、blob、entries、审计文件                                                      |
+| 49   | `workspace-path.js` | 工作区路径原语（`safeRelativePath` / `isInside`）：拒绝越界路径的唯一实现                                                          |
+| 455  | `plan.js`           | 纯函数层：不 import 任何 @deepseek-ai/*，可以脱离宿主单测                                                                          |
+| 428  | `restore-plan.js`   | 回溯**计划**层：把 entries + 现场状态算成「要恢复/要移走/要跳过/有冲突」的清单                                                     |
+| 409  | `capture.js`        | **捕获**层：把一次工具写入翻译成可回溯的 entry（读现状、判跳过、落 blob、写 entries）                                              |
+| 408  | `gc.js`             | **容量治理**（GC / prune）：把磁盘占用收在软上限内，且**绝不无副本删除数据**                                                       |
+| 379  | `orphans.js`        | 孤儿数据清理：会话被删除后，`<DSH_HOME>/session-rewind/` 里可能还留着它的                                                          |
+| 355  | `files.js`          | 文件还原引擎（host 侧、可注入、无宿主依赖）                                                                                        |
+| 355  | `apply.js`          | **应用**层：按计划把文件写回 / 移入回收站，失败就回滚，并把收尾写进审计                                                            |
+| 334  | `rescue.js`         | **救援点**层：回溯前先给受影响文件留一份「反悔药」，以及从救援点恢复回去                                                           |
+| 310  | `operations.js`     | 执行层：把一次 Remote 请求拆成「解析会话 → 校验 → 规划 → 追加 marker」的同步逻辑                                                   |
+| 256  | `tool.js`           | 只读 agent 工具 `session_rewind_candidates`：让模型自己看清「能退回到哪几步、退回去会丢什么」                                      |
+| 253  | `trash.js`          | **回收站**：回溯时被移走的文件暂存在这里，可以逐个恢复，也可以彻底清理                                                             |
+| 246  | `rewind-flow.js`    | 一次回溯的编排状态机（可注入、可单测，AUD-REW-10）                                                                                 |
+| 185  | `health.js`         | 诊断（doctor）检查项构造：把宿主/文件引擎的事实拼成 checks，**不 import 任何 @deepseek-ai/***，                                    |
+| 201  | `command.js`        | `/rewind` 命令：解析、`both` 模式的预览/确认/冲突文案、回执格式化，以及 `createRewindCommandHandler`（注入 preview/executeRewind） |
+| 108  | `agent-settle.js`   | 回溯前把运行中的回合停下来：取消（保留 inbox）→ 等 idle → 丢弃尚未投递的 steering                                                  |
+| 90   | `ghost.js`          | 幽灵历史：把每次回溯遮蔽掉的消息还原成可读列表（只读，不改任何状态）                                                               |
+| 110  | `audit.js`          | 审计日志（`audit.jsonl`，append-only）：谁在什么时候做了什么、失败了什么原因                                                       |
+| 71   | `state-changes.js`  | 「被撤回区间里改过哪些会话状态」的提示                                                                                             |
 
 ## 3. 机器可执行的架构规则
 
