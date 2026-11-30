@@ -100,6 +100,38 @@ vm 测试覆盖，chunk 也参与该测试：test runtime 现在会真加载同�
   与真机一致，避免所有测试都走降级分支；
 - 按 id 记录所有 `__ModuleLoader__.load`（主 client 半 + chunk），测试能取到 chunk 的导出。
 
+## Stage 2 落地（2026-11-30）
+
+第二块、也是第一块**整组件**搬迁：`NewProjectModal`（新建项目弹窗，461 行）搬进
+`lib/client.new-project.js`，`client.js` **18,601 → 18,173（净 −428 行）**。
+
+与 Stage 1 的区别是这次搬的是**带 hooks 的组件**，所以用「工厂 + 依赖注入」：
+
+```js
+// chunk
+return function createNewProjectModal(deps) {
+  const { h, useRef, useEffect, text, styles, T,
+          MAX_CONTEXT_DIRS, isSafeDirPath, baseName, uiIcon, isImeConfirmKey } = deps;
+  /** @param {any} props */ function NewProjectModal(props) { … }
+  return NewProjectModal;
+};
+```
+
+`client.js` 侧只留 12 行接线：chunk 到货时**只存模块**，首次渲染才用**当时的** `styles`/`T` 惰性创建组件
+（避免与常量定义顺序耦合——chunk 在工厂顶部就开始加载，那时 `styles` 还没赋值）。
+
+### 三个必须一起处理的连带问题（都在本次改了）
+
+1. **依赖不是「看起来几个」而是「编译期数出来的」**：初版只注入了 7 项，`pnpm typecheck` 一次报出
+   `isSafeDirPath` / `baseName` / `uiIcon` / `isImeConfirmKey` / `MAX_CONTEXT_DIRS` 五个漏项——
+   靠 `tsc` 把闭包依赖「数」出来，比人肉 grep 可靠。
+2. **源码级守卫要跟着扩域**：`client-ui.test.js` 的「8 个输入框都接了 IME 守卫」只扫 `client.js`，
+   搬走三个锚点后立刻红。改成扫「`client.js` + 同目录 `client.*.js`」，守卫才不失真。
+3. **`__test` 导出与测试 loader**：Stage 1 已让 loader 支持 chunk，本阶段无需再改。
+
+验证：`pnpm probe:client-chunk --plugin projects` → `chunks {"interaction":true,"newProject":true}`（真机）。
+ARCH006 基线同时**收紧**到 18,173，B-1b 的 +21 增量登记随之清零（已被这次搬迁吸收）。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；
