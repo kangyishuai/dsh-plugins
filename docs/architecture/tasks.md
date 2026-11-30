@@ -123,20 +123,20 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 所以 client 半的「变小」只有两条路：**删掉重复**（例如客户端自留的默认值/校验/状态机副本，改由 host 回传）
 和**文件内分层**（让读的人能按段跳读，行数不降）。
 
-| #    | 文件                                          | 行数（第 191 轮实测） | 方向与现状                                                                                        | 状态   |
-| ---- | --------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------- | ------ |
-| R-1  | `packages/projects/lib/client.js`             | 8,047                 | 已完成（ADR 0030 路线：拆成 16 片 chunk，18,765 → 8,047，−54.2%；基线同步收紧到实际值）           | 已完成 |
-| R-2  | `packages/projects/lib/service.js`            | 4,544                 | 已完成（§3-P3：7,404 → 4,616，抽出 13 个领域模块；第 106 轮删死方法后再降 33 行）                 | 已完成 |
-| R-3  | `packages/session-rewind/lib/client.js`       | 4,862                 | 进行中（ADR 0030 Stage 5c：回溯 UI 组件搬进 `client.rewind-views.js`，6,394 → 4,862；后续继续拆） | 进行中 |
-| R-4  | `packages/session-rewind/lib/files.js`        | 355                   | 已完成（§3-W1：2,731 → 355，拆成 9 个层模块）                                                     | 已完成 |
-| R-5  | `packages/advisor/lib/client.js`              | 3,334                 | 设置分节拆成两片（sales 1,707 + fields 565，均在 2,000 以下）；o主文件 +31 行装载已登记增量       | 进行中 |
-| R-6  | `packages/session-delete/lib/client.js`       | 2,007                 | 进行中（ADR 0030 Stage 5d：删除/回收站 UI 组件搬进 `client.sd-views.js`，3,443 → 2,007）          | 进行中 |
-| R-7  | `packages/next-step/lib/client.js`            | 1,234                 | 进行中（ADR 0030 Stage 5e：下一步 UI 组件搬进 `client.ns-views.js`，2,692 → 1,234）               | 进行中 |
-| R-8  | `packages/btw/lib/client.js`                  | 1,842                 | 进行中（ADR 0030 Stage 5f：BtwBody 搬进 `client.btw-body.js`，2,623 → 1,842）                     | 进行中 |
-| R-9  | `packages/casefile/lib/client.js`             | 1,233                 | 进行中（ADR 0030 Stage 5g：案卷面板 `CasefilePanel` 搬进 `client.cf-panel.js`，2,191 → 1,233）    | 进行中 |
-| R-10 | `scripts/smoke-projects.mjs`                  | 6,466                 | 抽公共冒烟 harness（§4-T2）；受 ARCH006 约束，每次必须先删后加                                    | 待开始 |
-| R-11 | `scripts/smoke-next-step.mjs`                 | 1,934                 | 同 R-10                                                                                           | 待开始 |
-| R-12 | `packages/session-rewind/test/client.test.js` | 3,050                 | 测试桩已支持 chunk 加载（+32 行，已登记增量）；按行为分组拆测试文件（测试不受棘轮约束）           | 待开始 |
+| #    | 文件                                          | 行数（第 191 轮实测） | 方向与现状                                                                                               | 状态   |
+| ---- | --------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------- | ------ |
+| R-1  | `packages/projects/lib/client.js`             | 8,047                 | 已完成（ADR 0030 路线：拆成 16 片 chunk，18,765 → 8,047，−54.2%；基线同步收紧到实际值）                  | 已完成 |
+| R-2  | `packages/projects/lib/service.js`            | 4,544                 | 已完成（§3-P3：7,404 → 4,616，抽出 13 个领域模块；第 106 轮删死方法后再降 33 行）                        | 已完成 |
+| R-3  | `packages/session-rewind/lib/client.js`       | 4,862                 | 进行中（ADR 0030 Stage 5c：回溯 UI 组件搬进 `client.rewind-views.js`，6,394 → 4,862；后续继续拆）        | 进行中 |
+| R-4  | `packages/session-rewind/lib/files.js`        | 355                   | 已完成（§3-W1：2,731 → 355，拆成 9 个层模块）                                                            | 已完成 |
+| R-5  | `packages/advisor/lib/client.js`              | 3,334                 | 设置分节拆成两片（sales 1,707 + fields 565，均在 2,000 以下）；o主文件 +31 行装载已登记增量              | 进行中 |
+| R-6  | `packages/session-delete/lib/client.js`       | 1,912                 | 已完成（两片 chunk；ADR 0030 Stage 5d + 收尾把 DeleteSessionMenuItem / TrashFooterButton 并入 sd-views） | 已完成 |
+| R-7  | `packages/next-step/lib/client.js`            | 1,234                 | 进行中（ADR 0030 Stage 5e：下一步 UI 组件搬进 `client.ns-views.js`，2,692 → 1,234）                      | 进行中 |
+| R-8  | `packages/btw/lib/client.js`                  | 1,842                 | 进行中（ADR 0030 Stage 5f：BtwBody 搬进 `client.btw-body.js`，2,623 → 1,842）                            | 进行中 |
+| R-9  | `packages/casefile/lib/client.js`             | 1,233                 | 进行中（ADR 0030 Stage 5g：案卷面板 `CasefilePanel` 搬进 `client.cf-panel.js`，2,191 → 1,233）           | 进行中 |
+| R-10 | `scripts/smoke-projects.mjs`                  | 6,466                 | 抽公共冒烟 harness（§4-T2）；受 ARCH006 约束，每次必须先删后加                                           | 待开始 |
+| R-11 | `scripts/smoke-next-step.mjs`                 | 1,934                 | 同 R-10                                                                                                  | 待开始 |
+| R-12 | `packages/session-rewind/test/client.test.js` | 3,050                 | 测试桩已支持 chunk 加载（+32 行，已登记增量）；按行为分组拆测试文件（测试不受棘轮约束）                  | 待开始 |
 
 > 「行数不降」的条目（R-3/R-6–R-9）做的是**让读的人能按段跳读**（加分区注释、把散落的同主题代码聚到一起），
 > 不是为了减少行数。任何需要**新增**包装层的拆分都会踩 ARCH006，见 ADR 0026。
