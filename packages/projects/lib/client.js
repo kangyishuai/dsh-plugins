@@ -22,6 +22,8 @@ window.__ModuleLoader__.load({
     // `interactionReady` 为 false 时调用点降级（焦点陷阱不装 / 影响面文案留空），不影响功能。
     // 新建项目弹窗住在 chunk 里（ADR 0030 Stage 2）：只在用户点「新建项目」后才用到。
     // 这里只**存模块**，组件在首次渲染时用当时的 styles/T 惰性创建（避免与常量定义顺序耦合）。
+    var memoryModule = /** @type {any} */ (null);
+    var memoryViews = /** @type {any} */ (null);
     var newProjectModule = /** @type {any} */ (null);
     var newProjectModal = /** @type {any} */ (null);
     var interaction = /** @type {any} */ ({});
@@ -70,6 +72,30 @@ window.__ModuleLoader__.load({
       /** @type {any} */ (window).__dshClientChunks = Object.assign(
         /** @type {any} */ (window).__dshClientChunks || {},
         { newProject: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
+      );
+    }
+    try {
+      if (typeof require.async === "function") {
+        require.async("./client.memory.js").then(
+          (mod) => {
+            memoryModule = mod;
+            /** @type {any} */ (window).__dshClientChunks = Object.assign(
+              /** @type {any} */ (window).__dshClientChunks || {},
+              { memory: true },
+            );
+          },
+          (error) => {
+            /** @type {any} */ (window).__dshClientChunks = Object.assign(
+              /** @type {any} */ (window).__dshClientChunks || {},
+              { memory: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
+            );
+          },
+        );
+      }
+    } catch (error) {
+      /** @type {any} */ (window).__dshClientChunks = Object.assign(
+        /** @type {any} */ (window).__dshClientChunks || {},
+        { memory: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
       );
     }
 
@@ -9350,113 +9376,6 @@ window.__ModuleLoader__.load({
         );
       };
 
-      // 记忆面板：从页签迁到「项目设置 › 记忆」（Claude 的 Memory 在设置里）
-      const memoryPane = (() => {
-        const content = data.content || {};
-        return h(
-          "div",
-          { "data-projects-memory": "" },
-          // F37：碎片列表 + 索引条目（新增 / 预览 / 逐条忘掉）
-          h(MemoryFragments, {
-            api: api,
-            t: t,
-            projectId: project.id,
-            content: content,
-            onChanged: load,
-          }),
-          h("h3", { style: styles.name }, text(t, "detail.instructions")),
-          // 走查发现这一页只读：用户看得到规则却写不进去。加编辑与追加两个入口。
-          mem.editing
-            ? h("textarea", {
-                style: { ...styles.input, minHeight: "140px", fontFamily: "inherit" },
-                value: mem.draft,
-                placeholder: text(t, "detail.memoryAppendPlaceholder"),
-                "data-projects-memory-editor": "",
-                onChange: (/** @type {any} */ event) =>
-                  setMem((/** @type {any} */ prev) => ({ ...prev, draft: event.target.value })),
-              })
-            : h(
-                "pre",
-                {
-                  style: { ...styles.meta, whiteSpace: "pre-wrap", margin: "4px 0 12px" },
-                  "data-projects-instructions-full": "",
-                },
-                content.instructions || text(t, "detail.emptyFile"),
-              ),
-          h(
-            "div",
-            { style: { display: "flex", gap: "8px", alignItems: "center", margin: "0 0 12px" } },
-            h(
-              "button",
-              {
-                type: "button",
-                style: styles.button,
-                "data-projects-memory-edit": "",
-                onClick: () =>
-                  setMem((/** @type {any} */ prev) => ({
-                    ...prev,
-                    editing: !prev.editing,
-                    draft: prev.editing ? prev.draft : String(content.instructions ?? ""),
-                    message: "",
-                  })),
-              },
-              mem.editing ? text(t, "detail.cancel") : text(t, "detail.memoryEdit"),
-            ),
-            mem.editing
-              ? h(
-                  "button",
-                  {
-                    type: "button",
-                    style: styles.button,
-                    "data-projects-memory-save": "",
-                    onClick: saveInstructions,
-                    disabled: mem.busy,
-                  },
-                  mem.busy ? text(t, "detail.memorySaving") : text(t, "detail.memorySave"),
-                )
-              : null,
-          ),
-          h(
-            "div",
-            { style: { display: "flex", gap: "8px", margin: "0 0 12px" } },
-            h("input", {
-              style: styles.input,
-              value: mem.append,
-              placeholder: text(t, "detail.memoryAppendPlaceholder"),
-              "data-projects-memory-append-input": "",
-              onChange: (/** @type {any} */ event) =>
-                setMem((/** @type {any} */ prev) => ({ ...prev, append: event.target.value })),
-              onKeyDown: (/** @type {any} */ event) => {
-                if (isImeConfirmKey(event)) return; // 复审 A4：IME 上词不追加
-                if (event.key === "Enter") appendMemoryLine();
-              },
-            }),
-            h(
-              "button",
-              {
-                type: "button",
-                style: styles.button,
-                "data-projects-memory-append": "",
-                onClick: appendMemoryLine,
-              },
-              text(t, "detail.memoryAppend"),
-            ),
-          ),
-          mem.message !== ""
-            ? h("div", { style: styles.meta, "data-projects-memory-result": "" }, mem.message)
-            : null,
-          h("h3", { style: styles.name }, text(t, "detail.memoryIndex")),
-          h(
-            "pre",
-            {
-              style: { ...styles.meta, whiteSpace: "pre-wrap", margin: "4px 0" },
-              "data-projects-memory-index": "",
-            },
-            content.memoryIndex || text(t, "detail.emptyFile"),
-          ),
-        );
-      })();
-
       const body = (() => {
         // 只有"从未加载过"才显示整页 loading：否则每次静默刷新都会把内容（含诊断行）整块换掉，
         // 页面高度跟着跳（审查实测 30px 抖动）
@@ -12097,7 +12016,33 @@ window.__ModuleLoader__.load({
                 },
                 "data-projects-memory-pane": "",
               },
-              memoryPane,
+              (() => {
+                // chunk 未就绪时该面板留空（用户切到「记忆」分区再切回即可）；
+                // 就绪后惰性创建一次，组件身份保持稳定。
+                if (memoryModule === null) return null;
+                if (memoryViews === null) {
+                  memoryViews = memoryModule({
+                    h,
+                    useState,
+                    call,
+                    text,
+                    styles,
+                    T,
+                    isImeConfirmKey,
+                  });
+                }
+                return h(memoryViews.MemoryPane, {
+                  api: api,
+                  t: t,
+                  projectId: project.id,
+                  content: data.content,
+                  mem: mem,
+                  setMem: setMem,
+                  load: load,
+                  saveInstructions: saveInstructions,
+                  appendMemoryLine: appendMemoryLine,
+                });
+              })(),
             ),
             // 环境/调试的分区内容还在宿主设置里（后续批次搬进来）
             panelPane === "environment"
@@ -17460,214 +17405,6 @@ window.__ModuleLoader__.load({
               view.message,
             )
           : null,
-      );
-    }
-
-    /**
-     * F37：记忆页签里的碎片列表 + 索引条目（新增 / 预览 / 逐条忘掉）。
-     * @param {any} props
-     */
-    function MemoryFragments(props) {
-      var api = props.api;
-      var t = props.t;
-      var projectId = props.projectId;
-      var content = props.content || {};
-      var fragments = Array.isArray(content.fragments) ? content.fragments : [];
-      var entries = Array.isArray(content.entries) ? content.entries : [];
-      var st = useState({ title: "", text: "", message: "", preview: "", busy: "" });
-      var view = st[0];
-      var setView = st[1];
-      var reload = props.onChanged;
-      var patch = (/** @type {any} */ next) => {
-        setView((/** @type {any} */ prev) => ({ ...prev, ...next }));
-      };
-      var fail = (/** @type {any} */ error) => {
-        patch({ message: String(error?.message ? error.message : error).slice(0, 160) });
-      };
-      var add = () => {
-        call(api.ctx, "addMemoryFragment", {
-          projectId: projectId,
-          title: view.title,
-          text: view.text,
-        }).then((/** @type {any} */ result) => {
-          patch({
-            title: "",
-            text: "",
-            message: text(t, "b3.fragAdded", { slug: String(result?.slug || "") }),
-          });
-          if (typeof reload === "function") reload();
-        }, fail);
-      };
-      var forget = (/** @type {string} */ kind, /** @type {string} */ id) => {
-        call(api.ctx, "forgetMemory", { projectId: projectId, kind: kind, id: id }).then(() => {
-          patch({ message: text(t, "b3.actionDone"), preview: "" });
-          if (typeof reload === "function") reload();
-        }, fail);
-      };
-      var preview = (/** @type {string} */ slug) => {
-        call(api.ctx, "readMemoryFragment", { projectId: projectId, slug: slug }).then(
-          (/** @type {any} */ result) => {
-            patch({ preview: String(result?.text || "") });
-          },
-          fail,
-        );
-      };
-      return h(
-        "div",
-        {
-          style: { display: "flex", flexDirection: "column", gap: "6px", margin: "10px 0 14px" },
-          "data-projects-fragments": "",
-        },
-        h(
-          "div",
-          { style: { display: "flex", gap: "8px", alignItems: "center" } },
-          h("h3", { style: styles.name }, text(t, "detail.fragmentsTitle")),
-          h(
-            "span",
-            { style: { ...styles.meta, color: T.faint }, "data-projects-frag-count": "" },
-            text(t, "b3.fragLimit", { count: fragments.length, limit: 100 }),
-          ),
-        ),
-        h("input", {
-          style: styles.input,
-          value: view.title,
-          placeholder: text(t, "b3.fragTitlePh"),
-          "data-projects-frag-title": "",
-          onChange: (/** @type {any} */ event) => {
-            patch({ title: event.target.value });
-          },
-        }),
-        h("textarea", {
-          style: { ...styles.input, minHeight: "64px", fontFamily: "inherit" },
-          value: view.text,
-          placeholder: text(t, "b3.fragTextPh"),
-          "data-projects-frag-text": "",
-          onChange: (/** @type {any} */ event) => {
-            patch({ text: event.target.value });
-          },
-        }),
-        h(
-          "div",
-          { style: { display: "flex", gap: "8px", alignItems: "center" } },
-          h(
-            "button",
-            { type: "button", style: styles.button, "data-projects-frag-add": "", onClick: add },
-            text(t, "b3.fragAdd"),
-          ),
-          view.message !== ""
-            ? h("span", { style: styles.meta, "data-projects-frag-message": "" }, view.message)
-            : null,
-        ),
-        fragments.length === 0
-          ? h(
-              "span",
-              { style: styles.meta, "data-projects-frag-empty": "" },
-              text(t, "b3.fragEmpty"),
-            )
-          : fragments.map((/** @type {any} */ fragment) =>
-              h(
-                "div",
-                {
-                  key: fragment.slug,
-                  style: {
-                    ...rowGap6,
-                    minWidth: 0,
-                    flexWrap: "wrap",
-                  },
-                  "data-projects-frag": fragment.slug,
-                },
-                h(
-                  "span",
-                  { style: { ...styles.meta, minWidth: 0 }, title: fragment.slug },
-                  fragment.title || fragment.slug,
-                ),
-                h(
-                  "span",
-                  { style: { ...styles.meta, color: T.faint } },
-                  text(t, "memory.chars", { count: String(fragment.chars) }),
-                ),
-                h(
-                  "button",
-                  {
-                    type: "button",
-                    style: styles.secondaryButton,
-                    "data-projects-frag-preview": fragment.slug,
-                    onClick: () => {
-                      preview(String(fragment.slug));
-                    },
-                  },
-                  text(t, "b3.fragPreview"),
-                ),
-                h(
-                  "button",
-                  {
-                    type: "button",
-                    style: styles.secondaryButton,
-                    "data-projects-frag-forget": fragment.slug,
-                    onClick: () => {
-                      forget("fragment", String(fragment.slug));
-                    },
-                  },
-                  text(t, "b3.fragForget"),
-                ),
-              ),
-            ),
-        view.preview !== ""
-          ? h(
-              "pre",
-              {
-                style: {
-                  ...styles.meta,
-                  whiteSpace: "pre-wrap",
-                  maxHeight: "180px",
-                  overflow: "auto",
-                },
-                "data-projects-frag-preview-text": "",
-              },
-              view.preview,
-            )
-          : null,
-        h("h4", { style: { ...styles.name, margin: "6px 0 0" } }, text(t, "b3.entriesTitle")),
-        entries.length === 0
-          ? h(
-              "span",
-              { style: styles.meta, "data-projects-entry-empty": "" },
-              text(t, "b3.entriesEmpty"),
-            )
-          : entries.map((/** @type {any} */ entry) =>
-              h(
-                "div",
-                {
-                  key: entry.id,
-                  style: { display: "flex", gap: "6px", alignItems: "center", minWidth: 0 },
-                  "data-projects-entry": entry.id,
-                },
-                h(
-                  "span",
-                  {
-                    style: {
-                      ...styles.meta,
-                      minWidth: 0,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                    },
-                  },
-                  String(entry.text || "").slice(0, 90),
-                ),
-                h(
-                  "button",
-                  {
-                    type: "button",
-                    style: styles.secondaryButton,
-                    "data-projects-entry-forget": entry.id,
-                    onClick: () => {
-                      forget("entry", String(entry.id));
-                    },
-                  },
-                  text(t, "b3.entryForget"),
-                ),
-              ),
-            ),
       );
     }
 
