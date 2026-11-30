@@ -23,6 +23,10 @@ window.__ModuleLoader__.load({
     /** @type {any} */
     let advisorSettingsModule = null;
     /** @type {any} */
+    let advisorFieldsModule = null;
+    /** @type {any} */
+    let buildAdvisorFields = null;
+    /** @type {any} */
     let advisorSettingsComponent = null;
 
     let h = React.createElement;
@@ -3215,6 +3219,32 @@ window.__ModuleLoader__.load({
       }),
     });
 
+    try {
+      if (typeof require.async === "function") {
+        require.async("./client.advisor-fields.js").then(
+          (mod) => {
+            advisorFieldsModule = mod;
+            buildAdvisorFields = advisorFieldsModule({ h });
+            /** @type {any} */ (window).__dshClientChunks = Object.assign(
+              /** @type {any} */ (window).__dshClientChunks || {},
+              { advisorFields: true },
+            );
+          },
+          (error) => {
+            /** @type {any} */ (window).__dshClientChunks = Object.assign(
+              /** @type {any} */ (window).__dshClientChunks || {},
+              { advisorFields: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
+            );
+          },
+        );
+      }
+    } catch (error) {
+      /** @type {any} */ (window).__dshClientChunks = Object.assign(
+        /** @type {any} */ (window).__dshClientChunks || {},
+        { advisorFields: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
+      );
+    }
+
     /**
      * 设置分节（chunk）的惰性工厂：未就绪返回 null，就绪后创建一次并复用。
      * @returns {any}
@@ -3258,6 +3288,7 @@ window.__ModuleLoader__.load({
           normalizeStringList,
           settingsUiState,
           tOf,
+          buildAdvisorFields,
         });
       }
       return advisorSettingsComponent;

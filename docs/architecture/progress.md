@@ -8804,3 +8804,36 @@ node --test packages/advisor/test/*.test.js   # 264 pass
 | 文件                    | 之前  | 现在      |
 | ----------------------- | ----- | --------- |
 | `advisor/lib/client.js` | 5,267 | **3,303** |
+
+## 第 220 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 5b** —— advisor 设置分节再拆一片，两片都回到 2,000 行以下。
+
+### 结果
+
+| 文件                         | 行数      | 说明                                                                     |
+| ---------------------------- | --------- | ------------------------------------------------------------------------ |
+| `client.advisor-settings.js` | **1,707** | 设置分节组件本体（状态 / 加载保存 / 渲染装配）                           |
+| `client.advisor-fields.js`   | 565       | **新增**：字段原语（group/subgroup/fieldShell/数字/开关/下拉/模型/强度） |
+| `client.js`                  | 3,334     | +31 行装载与注入（已登记增量）                                           |
+
+之前 2,134 行的中间态登记**已删除**（两片都在限内）。
+
+### 切分方法：`env` 每帧注入
+
+23 个闭包引用 → `fieldsEnv` 每帧组装，解构后**调用点一个都没改**。
+
+### 教训（已写进 ADR）
+
+第一次提取把 838–1330 行整段搬走，但那一段**末尾藏着一句早返回守卫**
+（`if (snap === null || draft === null) return …`）。它被当成函数一起搬走，
+组件首帧直接 `snap.totals` → 3 条保存态用例全红。
+`node --check` 不会报（语法合法、语义缺失）。**提取函数区段要确认区间内没混入语句块。**
+
+### 验证
+
+```bash
+pnpm verify                                  # V=0；架构检查 656 文件
+node --test packages/advisor/test/*.test.js   # 264 pass
+pnpm probe:client-chunk --plugin advisor     # advisorSettings + advisorFields 均 true
+```
