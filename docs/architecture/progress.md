@@ -8870,3 +8870,32 @@ pnpm probe:client-chunk --plugin session-rewind      # rewindViews true
 | ------------------------------------ | ----- | -------------------------------------- |
 | `session-rewind/lib/client.js`       | 6,394 | **4,862**                              |
 | `session-rewind/test/client.test.js` | 3,018 | 3,050（+32：测试桩支持 chunk，已登记） |
+
+## 第 222 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 5d** —— session-delete。
+
+### 搬了什么（`session-delete/lib/client.js` 3,443 → **2,007**，净 −1,436 行）
+
+删除/回收站 UI（删除确认框 / 回收站面板 / 回执行 / 设置分节 / toast，1,541 行）
+→ `lib/client.sd-views.js`（1,609 行），`createSdViews(deps)`；client 侧保留同名转发包装。
+
+### 两个新情况
+
+1. **`data-*` 锚点守卫**（第 11 次「只扫 client.js」问题）→ 改为读 client 半全部源码；
+2. **deps 键名是契约**：chunk 读 `deps.SETTINGS_SAVE_TIMING`，client 还传 `settingsSaveTiming`
+   → undefined → 3 条设置保存态用例全红（`reading 'resetMs'`）。两边必须同时改。
+
+### 验证
+
+```bash
+pnpm verify                                        # V=0；架构检查 658 文件
+node --test packages/session-delete/test/*.test.js   # 163 pass
+pnpm probe:client-chunk --plugin session-delete      # sdViews true
+```
+
+### 棘轮变化
+
+| 文件                           | 之前  | 现在      |
+| ------------------------------ | ----- | --------- |
+| `session-delete/lib/client.js` | 3,443 | **2,007** |
