@@ -8463,3 +8463,38 @@ pnpm probe:client-chunk --plugin projects  # PASS：9 片 chunk 全 true
 ### 剩余
 
 `ProjectDetail` 本体约 4,600 行：右栏三段（指令 / 记忆 / 上下文）、协调者区、各 tab 的配套逻辑。
+
+## 第 211 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 4c** —— 第一块「状态与回调」搬迁（协调者 / 线程 / 模型 / PR / 目录）。
+
+### 搬了什么（`projects/lib/client.js` 12,123 → **11,742**，净 −381 行）
+
+`ProjectDetail` 里 524 行的 state / 回调（94 个绑定：协调者发送与重启、steer、模型选择、
+Create PR、自动修复、目录提交、线程菜单悬停…）→ `lib/client.detail-coordinator.js`（658 行），
+导出**自定义 hook** `useDetailCoordinator(ctx)`；client 侧解构外部用得到的 56 个。
+
+### 新难点：hooks 顺序
+
+前面搬的都是纯渲染，随便调用；这一块是 `useState`/`useCallback`，搬走后成了自定义 hook，
+**React 要求 hook 调用次数与顺序稳定**。"未到货跳过、到货后补上"会让 hook 数量中途变化 → 崩。
+
+解法：`ProjectDetailSafe` 门口加**就绪门禁** —— chunk 未到货先渲染占位，到货后第一次真实渲染一次性
+跑完那批 hook。与主面板占位同一套语义。
+
+### 验证
+
+```bash
+pnpm verify                                # V=0；架构检查 647 文件
+pnpm probe:client-chunk --plugin projects  # PASS：10 片 chunk 全 true
+node --test packages/projects/test/*.test.js   # 884 pass
+```
+
+### 阶段汇总（ADR 0030）
+
+| 阶段                           | client.js           | 收益                 |
+| ------------------------------ | ------------------- | -------------------- |
+| 1 / 2 / 3a / 3b / 3c / 3d / 3e | 18,620 → 14,042     | −4,578               |
+| 4a / 4b                        | 14,042 → 12,123     | −1,919               |
+| **4c**                         | **12,123 → 11,742** | **−381**             |
+| 合计                           | **18,765 → 11,742** | **−7,023（−37.4%）** |

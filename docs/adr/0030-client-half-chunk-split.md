@@ -346,6 +346,33 @@ ctx 里带上 `tab`，由 `bodyCtx` 每帧组装。
 这一条比"渲染不抛错"更有价值：分发错位（把库页签画成线程列表）是这类搬迁最容易犯的错，
 而它现在会被用例直接抓住。
 
+## Stage 4c 落地（2026-11-30）
+
+第九块，也是**第一块"状态与回调"**：`ProjectDetail` 里 524 行的 state / 回调（协调者发送、重启、
+steer 线程、模型选择、Create PR、自动修复、目录提交、线程菜单悬停…共 94 个绑定）
+→ `lib/client.detail-coordinator.js`（658 行）。`client.js` **12,123 → 11,742（净 −381）**。
+
+### 与前两个阶段不同的难点：**hooks 顺序**
+
+前面搬的都是纯渲染（`deps` + `ctx`，随便调用）。这一块是 `useState` / `useCallback` ——
+搬走之后它在 chunk 里成了「自定义 hook」，而 **React 要求同一组件实例的 hook 调用次数与顺序稳定**。
+如果"chunk 未到时跳过、到货后补上"，hook 数量在中途变化，组件会直接崩。
+
+解法：**在 `ProjectDetailSafe` 门口加就绪门禁** —— chunk 未到货时先渲染占位，到货后第一次真实渲染
+一次性跑完那批 hook，此后顺序不变。代价是详情页首次出现会等一个 chunk（毫秒级），这与主面板
+`ProjectsPanelSafe` 的占位是同一套语义。
+
+### 契约
+
+```js
+// chunk
+createDetailCoordinator(deps) → useDetailCoordinator(ctx) → { ...94 个绑定 }
+// client.js
+const { /* 56 个外部用得到的 */ } = useDetailCoordinator({ api, data, project, t, props, ... });
+```
+
+`chunks-deps` 守卫自动覆盖它（`client.detail-coordinator.js` → `detailCoordinatorModule` 命名约定一致）。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；
