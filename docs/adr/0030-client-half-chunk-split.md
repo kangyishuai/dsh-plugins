@@ -655,6 +655,39 @@ next-step 有 **3 个测试文件**自己手搓 vm 沙箱（不走 `loadClientMo
 session-delete（2 个桩）、next-step（3 个桩）反复出现 —— 说明**手搓 vm 沙箱本身就是熵**。
 但把它们全部迁到 `loadClientModule` 是另一件事（各包桩的 DOM/React 桩差异大），先记录在案。
 
+## Stage 5f 落地（2026-11-30）：btw 的旁白面板主体搬进 chunk
+
+第七个推广对象：`packages/btw/lib/client.js`（2,623 行）。
+
+**旁白面板主体 `BtwBody`**（答案渲染 / 草稿同步 / 工具栏 / 折叠，850 行）
+→ `lib/client.btw-body.js`（911 行），`createBtwBody(deps)` → `buildBtwBody(env)`。
+`client.js` **2,623 → 1,842**（低于 2,000）。
+
+### 真机 smoke 抓到的真回归：`apply()` 里一次性构建 = 永久 null
+
+第一版把 `btwBody` 在 `apply()` 里一次性建好（`btwBodyModule === null ? null : mod(...)(env)`）。
+单测（同步 thenable）全绿，但 **web 冒烟**立刻红：点「旁问」打不开 tab、面板锚点全缺。
+
+原因：真机上 chunk 是**异步**到货的，`apply()` 跑的时候 `btwBodyModule` 还是 null →
+`btwBody` 被固化成 null，之后永远不重建。修法：**惰性构建**（在 `BtwBody` 里首次渲染时再建），
+与 projects 的 `ensureX()` 同款。
+
+教训：**「apply 里算一次」与「chunk 异步」天生冲突** —— 凡是依赖 chunk 产物的值，都必须在
+**渲染期**而不是 `apply` 期求值。这也是为什么 projects 全程用 `ensureX()` 惰性工厂。
+
+### 与前面几个的差异：这一块在 `apply()` 的闭包里
+
+`BtwBody` 不是模块级组件，而是 `apply(ctx)` 内部的闭包组件 —— 它引用 `t` / `store` /
+`callRemote` / `sendText` / 各种格式化函数。用的是 Stage 4 的 **env 每次注入**：
+chunk 里 `var X = env.X;`（25 项），client 在 apply 里组装 `btwBodyEnv` 一次传入。
+
+### 三条守卫要跟着走（第 12–14 次同类修复）
+
+1. `client.test.js` 的 4 处「源码里有锚点」断言 → 改为读 client 半全部；
+2. `index.test.js` 的「promote 必须用 fitDraftToLines」源码断言 → 同上；
+3. `paths-single-source.test.js` 的「其它 lib 文件不许拼插件目录名」**误报 new chunk**：
+   chunk 里 `line = "/btw"` 是**命令文本**不是目录 → 守卫排除 client 半文件（`client*.js`）。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；

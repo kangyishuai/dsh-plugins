@@ -8,8 +8,8 @@
 // 复制一份必然漂移；直接跑源码里的函数才有意义。
 // 注意：vm 沙箱里创建的对象/数组原型属于另一个 realm，deepEqual（非 strict）只做结构化比较。
 import assert from "node:assert";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
@@ -22,6 +22,17 @@ import { waitUntilForTest } from "../../../scripts/lib/client-test-runtime.mjs";
  */
 const here = fileURLToPath(new URL(".", import.meta.url));
 const clientPath = join(here, "..", "lib", "client.js");
+
+/** client 半的全部源码（client.js + 同目录 chunk；ADR 0030 之后源码断言必须覆盖全部）。 */
+function clientHalfSource() {
+  const dir = dirname(clientPath);
+  return [
+    readFileSync(clientPath, "utf8"),
+    ...readdirSync(dir)
+      .filter((name) => /^client\.[A-Za-z0-9._-]+\.js$/u.test(name))
+      .map((name) => readFileSync(join(dir, name), "utf8")),
+  ].join("\n");
+}
 
 /**
  * 在 vm 沙箱里执行 client.js（classic script），返回 factory 产出的 module.exports。
@@ -378,7 +389,7 @@ test("client 回退抽屉：openTab 抛错立刻落抽屉，700ms 后没面板�
 });
 
 test("client 回退抽屉：BtwDrawer 的渲染判定与打开降级共用同一实现（防漂移）", () => {
-  const source = readFileSync(clientPath, "utf8");
+  const source = clientHalfSource();
   assert.ok(
     source.includes("shouldRenderDrawer(shared, tabReady)"),
     "BtwDrawer 必须走 shouldRenderDrawer（否则行为测试与实现漂移，B1 会再退化成死代码）",
@@ -453,7 +464,7 @@ test("client 接线：宿主没有右侧栏服务时不抛（自动退化到浮�
 });
 
 test("client 接线：通知与追问提示的元素锚点在源码里（冒烟与桌面回归靠 data-* 定位）", () => {
-  const source = readFileSync(clientPath, "utf8");
+  const source = clientHalfSource();
   for (const anchor of [
     '"data-btw-toast-tray": "true"',
     '"data-btw-toast": tone',
@@ -487,7 +498,7 @@ test("client 接线：通知与追问提示的元素锚点在源码里（冒烟�
 });
 
 test("client 接线：转正草稿按行数预算（不回归 0.6.1 的修复）", () => {
-  const source = readFileSync(clientPath, "utf8");
+  const source = clientHalfSource();
   assert.ok(source.includes("fitDraftToLines(full"), "promote 必须用 fitDraftToLines");
   assert.ok(source.includes("promotedShort"));
 });
@@ -528,7 +539,7 @@ test("client toast 键盘可达（复审 B7）：role=button / tabIndex=0 / Ente
   assert.equal(hooks.toastStore.get(), null, "Space 也要触发");
   assert.equal(hooks.store.get().open, true);
   // 容器既有样式与抓取锚点仍在（冒烟与桌面回归靠它们定位）
-  const source = readFileSync(clientPath, "utf8");
+  const source = clientHalfSource();
   assert.ok(source.includes(".dsh-btw-toast:focus-visible{"), "键盘聚焦要有可见环");
   assert.ok(source.includes('"data-btw-toast": tone'), "data-btw-toast 锚点不能丢");
 });
