@@ -153,6 +153,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 361  | `client.memory.js`（chunk）        | **记忆面板**：碎片列表（新增/预览/逐条忘掉）+ 指令编辑与追加 + 索引；`createMemoryViews(deps)` 构造两个组件（ADR 0030 Stage 3）                                |
 | 1212 | `client.panel.js`（chunk）         | **侧栏主面板**：项目列表/分组/搜索、新建入口、回收站入口、行菜单与删除确认；`createProjectsPanel(deps)` 注入模块级工具与兄弟组件（ADR 0030 Stage 3b）          |
 | 950  | `client.settings-card.js`（chunk） | **项目设置卡**：授权卡 / 线程默认模型 / 从会话开线程 / @ 源状态（通用·记忆·环境三区混装，按 pane 隐藏）；`createB3ContextCard(deps)` 注入（ADR 0030 Stage 3c） |
+| 1223 | `client.views.js`（chunk）         | **库视图 + 例程视图**：文件面/产物面/记忆面；六档频率 + Run now + History + 成本提示 + 提醒；`createViews(deps)` 一次构造两个组件（ADR 0030 Stage 3d）         |
 | 421  | `pr-flow.js`                       | **PR 生命周期**：开 PR / 合并 PR 的编排（决策 → 执行 → 写回线程状态）                                                                                          |
 | 398  | `routines.js`                      | F36 Routines：把「六档频率」翻译成宿主 `schedule` 的 timing                                                                                                    |
 | 332  | `reminders.js`                     | F30 提醒（双模式）：timer（本机计时，免费）与 schedule（宿主定时任务，会跑模型）                                                                               |

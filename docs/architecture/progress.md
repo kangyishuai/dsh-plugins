@@ -8245,3 +8245,46 @@ pnpm probe:client-chunk --plugin projects  # PASS chunks {interaction, memory, n
 `ProjectDetail`（约 6,400 行）+ 几个中等组件（`RoutinesView` 709 / `LibraryView` 488 /
 `ArtifactViewer` 459 / `ThreadRename` 497 / `RemindersPanel` 355 / `PanelTrash` 311）。
 Stage 4 仍建议先做 `actions` / `view` 聚合再动 `ProjectDetail`。
+
+## 第 206 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 3d** —— 库视图 + 例程视图一起搬。
+
+### 搬了什么（`projects/lib/client.js` 15,968 → **14,890**，净 −1,078 行）
+
+| 搬走的         | 行数 | 说明                                                     |
+| -------------- | ---- | -------------------------------------------------------- |
+| `LibraryView`  | 449  | 库视图：文件面 / 产物面 / 记忆面                         |
+| `RoutinesView` | 708  | 例程视图：六档频率 + Run now + History + 成本提示 + 提醒 |
+
+→ `lib/client.views.js`（1,215 行），`createViews(deps)` 一次构造两个组件（依赖同构，合一个文件）。
+
+### 四个"搬家连带"坑（都记进 ADR 0030）
+
+1. **`__test` 里被删的组件**：`RoutinesView` 还被单测直接调用 → 保留惰性包装
+   `RoutinesView: (props) => ensureViews().RoutinesView(props)`（单测里 chunk 同步就绪）；
+2. **硬编码 CJK**：包装函数里的中文错误信息被 `client-i18n-guard` 抓住（渲染代码不许 CJK）→ 改 ASCII；
+3. **误删局部变量**：`const views = data.progress.views` 被「视图」页签用着，我误判为搬走代码的局部量
+   而删除 → `tsc` 立刻报错。**删任何"看起来只给搬走代码用"的变量前先 grep 全文件**；
+4. **注释也要搬**：`LibraryView` 说明留在原地 → ARCH015；`ensureViews` 插到 `ensureNewProjectModal`
+   的文档与函数之间 → 又一次 ARCH015。
+
+### 验证
+
+```bash
+pnpm verify                                # V=0；架构检查 640 文件
+pnpm probe:client-chunk --plugin projects  # PASS：6 片 chunk 全 true
+```
+
+### 阶段汇总（ADR 0030）
+
+| 阶段                 | 内容                                         | client.js           | 收益                 |
+| -------------------- | -------------------------------------------- | ------------------- | -------------------- |
+| 1 / 2 / 3a / 3b / 3c | 交互辅助 / 弹窗 / 记忆面板 / 主面板 / 设置卡 | 18,620 → 15,968     | −2,652               |
+| **3d**               | **库视图 + 例程视图**                        | **15,968 → 14,890** | **−1,078**           |
+| 合计                 | **6 片 chunk**                               | **18,765 → 14,890** | **−3,875（−20.7%）** |
+
+### 剩余中等组件
+
+`ThreadRename` 72 / `RemindersPanel` 355 / `PanelTrash` 311 / `ArtifactViewer` 459 / `ProjectsNotifier` 237 ——
+下一轮可以继续清；再之后才是 `ProjectDetail` 本体（约 6,400 行，需 actions/view 聚合）。
