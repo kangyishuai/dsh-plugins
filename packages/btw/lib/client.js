@@ -1324,11 +1324,15 @@ window.__ModuleLoader__.load({
         t,
         waitDraftSettled,
       };
-      const btwBody = btwBodyModule === null ? null : btwBodyModule({ React, h })(btwBodyEnv);
+      /** @type {any} */
+      let btwBody = null;
 
       /** @param {any} props */
       function BtwBody(props) {
-        return btwBody === null ? null : btwBody(props);
+        // 惰性构建：apply 跑的时候 chunk 可能还没到（真机上是异步的），到货后第一次渲染再建。
+        if (btwBodyModule === null) return null;
+        if (btwBody === null) btwBody = btwBodyModule({ React, h })(btwBodyEnv);
+        return btwBody(props);
       }
 
       function BtwToast() {
