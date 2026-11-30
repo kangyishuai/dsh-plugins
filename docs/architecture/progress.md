@@ -9192,3 +9192,35 @@ pnpm probe:client-chunk --plugin advisor     # advisorModel/Fields/Settings 三�
 | 文件                    | 之前  | 现在      |
 | ----------------------- | ----- | --------- |
 | `advisor/lib/client.js` | 3,358 | **2,455** |
+
+## 第 233 轮（2026-11-30）
+
+**目标**：用新工具（`pnpm chunk:plan` + `splitTscDiagnostics`）搬 session-rewind 的 `apply()` 纯逻辑层。
+
+### 结果：**没搬成，全部回滚** —— 但把边界钉死了
+
+工具给出的计划是「51 个可搬 / 3 个因副作用留下 / 913 行」。落到 tsc 闭环时暴露一条比「成本比」
+更硬的边界：**`apply()` 内层 + 可变外层状态 = 拆不动**。
+
+| 障碍                      | 具体                                                                                                                                        |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 写外层 `let` 的函数不能搬 | 4 个函数会写 `listSearchTimer` / `ghostSearchTimer` / `settingsSaveTimer` / `lastPrefsPatch`；env 按值传参 → 写入丢失（工具已能识别并排除） |
+| env 装配时序              | 余下 47 个函数引用 **49 个 env 名**；env 必须在 `apply()` 末尾组装才不 TDZ，而末尾本身依赖前面注册的状态机                                  |
+| 自动化会「修反方向」      | 迭代修 tsc 时，env 条目曾被当成冗余删掉（会静默失效），靠人工复核才发现                                                                     |
+
+### 同时修掉工具自身的 bug（#450）
+
+合并版 `buildChunkSource` 模板少一层花括号 → 生成物语法错误；当时的自测只 grep 字符串。
+已修，并补上「**生成物必须能 `new Function` 解析、函数表真能调用**」的回归用例（281 → 282 用例）。
+
+### 决定
+
+**接受现状**：`session-rewind` 停在 **3,955**（−38%）。真要继续减行应做**设计级重构**
+（`store` + `patch` + handler 抽成独立状态机，配新 ADR），不再按 chunk 切。
+
+### 验证
+
+```bash
+pnpm verify                              # V=0；架构检查 667 文件
+node --test scripts/test/client-chunk-extract.test.js   # 10 pass
+```
