@@ -1,0 +1,301 @@
+// @ts-check
+// client 半各 chunk 的**渲染结构回归网**（ADR 0030）。
+//
+// 为什么需要：`client.js` 拆成 8 片 chunk 后，组件都变成了「工厂 + deps 注入」的形态，
+// 于是可以脱离宿主直接挂载 —— 这给了我们一层过去没有的保障：**改依赖接线不会悄悄毁掉渲染**。
+// 每个 chunk 一条用例，锁「渲染不抛错 + `data-projects-*` 锚点集合」；
+// 不比对样式与文案（那些由 `client-ui.test.js`、locale 守卫与真机覆盖）。
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  createHooks,
+  installBrowserGlobals,
+  serializeElement,
+} from "../../../scripts/lib/client-test-runtime.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const LIB = join(HERE, "..", "lib");
+
+/** 一次性装好「浏览器 + hooks + 通用桩」，供每个 chunk 复用。 */
+function makeHarness() {
+  const hooks = createHooks();
+  const browser = installBrowserGlobals();
+  const h = hooks.React.createElement;
+  /** 任何 `styles.x` 都返回空对象；任何 `T.x` 都返回颜色串。 */
+  const styles = new Proxy({}, { get: () => ({}) });
+  const T = new Proxy({}, { get: () => "#000" });
+  /** `t()` 返回键名（便于断言「文案走 locale」，也避免中文混进快照）。 */
+  const text = (/** @type {any} */ _t, /** @type {string} */ key, /** @type {any} */ params) =>
+    params ? `${key}(${Object.keys(params).join(",")})` : key;
+  /** 同步 thenable：client 的调用风格是 `call(...).then(ok, err)`，这里只需要不抛错。 */
+  const thenable = (/** @type {any} */ value) => {
+    /** @type {any} */
+    const t = {
+      // biome-ignore lint/suspicious/noThenProperty: 测试桩，模拟同步 thenable（见上）
+      then: (/** @type {any} */ ok) => {
+        if (typeof ok === "function") ok(value);
+        return t;
+      },
+      catch: () => t,
+    };
+    return t;
+  };
+  const call = () => thenable({ ok: true });
+  const base = {
+    h,
+    React: hooks.React,
+    useState: hooks.React.useState,
+    useEffect: hooks.React.useEffect,
+    useCallback: hooks.React.useCallback,
+    useRef: hooks.React.useRef,
+    text,
+    call,
+    styles,
+    T,
+  };
+
+  /**
+   * 加载一个 chunk，并返回它的工厂产物（组件或组件表）。
+   * @param {string} file 例如 `client.misc.js`
+   * @param {string} id chunk 的注册 id
+   * @param {Record<string, any>} deps 该 chunk 额外需要的依赖
+   */
+  function loadChunk(file, id, deps) {
+    new Function(readFileSync(join(LIB, file), "utf8"))();
+    const definition = /** @type {any} */ (browser.definitionOf(id));
+    assert.ok(definition, `chunk ${file} 必须向 __ModuleLoader__ 注册`);
+    return definition.factory()({ ...base, ...deps });
+  }
+
+  /** 收集渲染树里所有 `data-projects-*` 锚点（不含 `data-modal-autofocus` 等通用锚点）。 */
+  function anchorsOf(/** @type {any} */ node) {
+    /** @type {Set<string>} */
+    const anchors = new Set();
+    /** @param {any} current */
+    const walk = (current) => {
+      if (current === null || current === undefined) return;
+      if (Array.isArray(current)) {
+        for (const child of current) walk(child);
+        return;
+      }
+      if (typeof current !== "object") return;
+      for (const key of Object.keys(current.props ?? {})) {
+        if (key.startsWith("data-projects-")) anchors.add(key);
+      }
+      walk(current.children ?? current.props?.children);
+    };
+    walk(serializeElement(node));
+    return [...anchors].sort();
+  }
+
+  /** 挂载组件，返回它渲染出的锚点集合。 */
+  function mountAnchors(/** @type {any} */ component, /** @type {any} */ props) {
+    const fiber = hooks.mount(component, props);
+    hooks.flush();
+    const anchors = anchorsOf(fiber.element ?? fiber);
+    hooks.unmount(fiber);
+    return anchors;
+  }
+
+  return { loadChunk, mountAnchors, restore: () => browser.restore() };
+}
+
+test("chunk 渲染：client.settings-card（项目设置卡）", () => {
+  const harness = makeHarness();
+  try {
+    const B3ContextCard = harness.loadChunk(
+      "client.settings-card.js",
+      "@kangyishuai/dsh-projects/client.settings-card.js",
+      { rowGap6: {}, rowGap8: {}, stackColumn6: {}, baseName: () => "dir" },
+    );
+    const anchors = harness.mountAnchors(B3ContextCard, {
+      api: { ctx: {} },
+      t: (/** @type {string} */ key) => key,
+      activePane: "",
+      project: { id: "p", dirs: [] },
+      onAddDir: () => {},
+      fragments: [],
+      entries: [],
+      onChanged: () => {},
+    });
+    assert.equal(anchors.length > 10, true, "设置卡应渲染出多个锚点");
+    for (const anchor of ["data-projects-b3-card", "data-projects-folder-auth"]) {
+      assert.ok(anchors.includes(anchor), `缺少锚点 ${anchor}`);
+    }
+  } finally {
+    harness.restore();
+  }
+});
+
+test("chunk 渲染：client.memory（记忆面板 / 碎片列表）", () => {
+  const harness = makeHarness();
+  try {
+    const { MemoryFragments, MemoryPane } = harness.loadChunk(
+      "client.memory.js",
+      "@kangyishuai/dsh-projects/client.memory.js",
+      { isImeConfirmKey: () => false },
+    );
+    const pane = harness.mountAnchors(MemoryPane, {
+      api: { ctx: {} },
+      t: (/** @type {string} */ key) => key,
+      projectId: "p",
+      content: {},
+      mem: {},
+      setMem: () => {},
+      load: () => {},
+      saveInstructions: () => {},
+      appendMemoryLine: () => {},
+    });
+    for (const anchor of ["data-projects-memory", "data-projects-memory-index"]) {
+      assert.ok(pane.includes(anchor), `MemoryPane 缺少锚点 ${anchor}`);
+    }
+    const fragments = harness.mountAnchors(MemoryFragments, {
+      api: { ctx: {} },
+      t: (/** @type {string} */ key) => key,
+      projectId: "p",
+      content: {},
+      onChanged: () => {},
+    });
+    assert.ok(
+      fragments.includes("data-projects-fragments"),
+      "MemoryFragments 缺少 data-projects-fragments",
+    );
+  } finally {
+    harness.restore();
+  }
+});
+
+test("chunk 渲染：client.misc（产物查看器 / 回收站 / 提醒 / 重命名 / 通知）", () => {
+  const harness = makeHarness();
+  try {
+    const misc = harness.loadChunk("client.misc.js", "@kangyishuai/dsh-projects/client.misc.js", {
+      Z: {},
+      menuItemProps: {},
+      parseArtifactBlocks: () => [],
+      renderArtifactBlocks: () => null,
+      smallButton: {},
+      stackColumn6: {},
+      summarize: () => ({}),
+      useModalLayer: () => {},
+      diffAttention: () => [],
+    });
+    const base = { api: { ctx: {} }, t: (/** @type {string} */ key) => key };
+    assert.deepEqual(
+      harness.mountAnchors(misc.PanelTrash, { ...base, reloadToken: 0, onChanged: () => {} }),
+      ["data-projects-trash"],
+    );
+    assert.deepEqual(
+      harness.mountAnchors(misc.ArtifactViewer, {
+        ...base,
+        artifact: { id: "a1", kind: "text" },
+        onClose: () => {},
+      }),
+      [
+        "data-projects-artifact-dialog",
+        "data-projects-artifact-viewer",
+        "data-projects-artifact-viewer-close",
+      ],
+    );
+    assert.deepEqual(
+      harness.mountAnchors(misc.ThreadRename, {
+        ...base,
+        row: { sessionId: "s" },
+        onDone: () => {},
+      }),
+      ["data-projects-thread-rename", "data-projects-thread-rename-row"],
+    );
+    assert.deepEqual(harness.mountAnchors(misc.ProjectsNotifier, base), ["data-projects-notifier"]);
+    const reminders = harness.mountAnchors(misc.RemindersPanel, { ...base, project: { id: "p" } });
+    assert.ok(
+      reminders.includes("data-projects-reminders"),
+      "RemindersPanel 缺少 data-projects-reminders",
+    );
+  } finally {
+    harness.restore();
+  }
+});
+
+test("chunk 渲染：client.panel（侧栏主面板）", () => {
+  const harness = makeHarness();
+  try {
+    const ProjectsPanel = harness.loadChunk(
+      "client.panel.js",
+      "@kangyishuai/dsh-projects/client.panel.js",
+      {
+        useModalLayer: () => {},
+        baseName: () => "dir",
+        isSafeDirPath: () => true,
+        MAX_CONTEXT_DIRS: 10,
+        relativeLabel: () => "now",
+        menuItemStyle: {},
+        menuItemProps: {},
+        rowGap8: {},
+        uiIcon: () => null,
+        filterProjects: (/** @type {any[]} */ list) => list,
+        sortProjects: (/** @type {any[]} */ list) => list,
+        ensureNewProjectModal: () => null,
+        getPanelTrash: () => null,
+        ProjectDetailSafe: () => null,
+        Popover: () => null,
+        ToastStack: () => null,
+        FirstRunGuide: () => null,
+      },
+    );
+    const anchors = harness.mountAnchors(ProjectsPanel, {
+      api: { ctx: {} },
+      t: (/** @type {string} */ key) => key,
+    });
+    for (const anchor of ["data-projects-panel", "data-projects-list", "data-projects-search"]) {
+      assert.ok(anchors.includes(anchor), `主面板缺少锚点 ${anchor}`);
+    }
+  } finally {
+    harness.restore();
+  }
+});
+
+test("chunk 渲染：client.views（库视图 / 例程视图）", () => {
+  const harness = makeHarness();
+  try {
+    const views = harness.loadChunk(
+      "client.views.js",
+      "@kangyishuai/dsh-projects/client.views.js",
+      {
+        getArtifactViewer: () => null,
+        getRemindersPanel: () => null,
+        baseName: () => "dir",
+        defaultRoutineDraft: () => ({}),
+        formatBytes: () => "0 B",
+        formatWhen: () => "now",
+        isImeConfirmKey: () => false,
+        libraryFilesPartialNote: () => "",
+        routineDeleteCloseAllowed: () => true,
+        RoutineDeleteDialog: () => null,
+        routineDraftAfterCreate: () => ({}),
+        smallButton: {},
+        stackColumn6: {},
+        useModalLayer: () => {},
+        artifactCardFor: () => null,
+      },
+    );
+    const base = {
+      api: { ctx: {} },
+      t: (/** @type {string} */ key) => key,
+      project: { id: "p" },
+      onChanged: () => {},
+    };
+    const library = harness.mountAnchors(views.LibraryView, { ...base, library: {} });
+    for (const anchor of ["data-projects-library", "data-projects-library-search"]) {
+      assert.ok(library.includes(anchor), `库视图缺少锚点 ${anchor}`);
+    }
+    const routines = harness.mountAnchors(views.RoutinesView, base);
+    for (const anchor of ["data-projects-routines", "data-projects-routine-name"]) {
+      assert.ok(routines.includes(anchor), `例程视图缺少锚点 ${anchor}`);
+    }
+  } finally {
+    harness.restore();
+  }
+});
