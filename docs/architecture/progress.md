@@ -8607,3 +8607,39 @@ node --test packages/projects/test/*.test.js   # 884 pass
 ### 剩余
 
 `ProjectDetail` 本体约 3,100 行（主列渲染区 + 其余回调）。
+
+## 第 215 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 4g** —— 详情页头部区。
+
+### 搬了什么（`projects/lib/client.js` 10,414 → **10,167**，净 −247 行）
+
+`ProjectDetail` 渲染参数列表**开头的一组兄弟元素**（返回 / 标题 / 收藏 / ⋯ 菜单 / 下一步 / 协调者区，
+329 行）→ `lib/client.project-header.js`（368 行），`createProjectHeader(deps)` 返回数组，
+client 侧 `...headerElements` 摊平。
+
+### 切分经验
+
+边界靠 `node --check` 试了 5 次：候选区间末行是 `          : null,`（三元兄弟元素），
+不是括号收尾行。**判定依据是「整段能被解析」，不是「末行长得像收尾」。**
+
+### 验证
+
+```bash
+pnpm verify                                # V=0；架构检查 651 文件
+pnpm probe:client-chunk --plugin projects  # PASS：14 片 chunk 全 true
+node --test packages/projects/test/*.test.js   # 884 pass
+```
+
+### 阶段汇总（ADR 0030）
+
+| 阶段          | client.js           | 收益                 |
+| ------------- | ------------------- | -------------------- |
+| 1 / 2 / 3a–3e | 18,620 → 14,042     | −4,578               |
+| 4a–4f         | 14,042 → 10,414     | −3,628               |
+| **4g**        | **10,414 → 10,167** | **−247**             |
+| 合计          | **18,765 → 10,167** | **−8,598（−45.8%）** |
+
+### 剩余
+
+`ProjectDetail` 本体约 2,900 行（主列 tabpanel 容器 + 其余回调）。

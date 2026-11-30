@@ -22,6 +22,8 @@ window.__ModuleLoader__.load({
     // `interactionReady` 为 false 时调用点降级（焦点陷阱不装 / 影响面文案留空），不影响功能。
     // 新建项目弹窗住在 chunk 里（ADR 0030 Stage 2）：只在用户点「新建项目」后才用到。
     // 这里只**存模块**，组件在首次渲染时用当时的 styles/T 惰性创建（避免与常量定义顺序耦合）。
+    var projectHeaderModule = /** @type {any} */ (null);
+    var projectHeaderImpl = /** @type {any} */ (null);
     var projectOverlaysModule = /** @type {any} */ (null);
     var projectOverlaysImpl = /** @type {any} */ (null);
     var projectRailModule = /** @type {any} */ (null);
@@ -365,6 +367,30 @@ window.__ModuleLoader__.load({
       /** @type {any} */ (window).__dshClientChunks = Object.assign(
         /** @type {any} */ (window).__dshClientChunks || {},
         { projectOverlays: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
+      );
+    }
+    try {
+      if (typeof require.async === "function") {
+        require.async("./client.project-header.js").then(
+          (mod) => {
+            projectHeaderModule = mod;
+            /** @type {any} */ (window).__dshClientChunks = Object.assign(
+              /** @type {any} */ (window).__dshClientChunks || {},
+              { projectHeader: true },
+            );
+          },
+          (error) => {
+            /** @type {any} */ (window).__dshClientChunks = Object.assign(
+              /** @type {any} */ (window).__dshClientChunks || {},
+              { projectHeader: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
+            );
+          },
+        );
+      }
+    } catch (error) {
+      /** @type {any} */ (window).__dshClientChunks = Object.assign(
+        /** @type {any} */ (window).__dshClientChunks || {},
+        { projectHeader: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
       );
     }
 
@@ -5400,6 +5426,48 @@ window.__ModuleLoader__.load({
       })();
 
       /**
+       * 头部区（chunk）的 per-render 上下文（ADR 0030 Stage 4g）。
+       */
+      const headerCtx = {
+        askDelete,
+        collapseAllGroups,
+        data,
+        del,
+        filter,
+        glyph,
+        menuItemProps,
+        menuItemStyle,
+        menuOpen,
+        narrow,
+        narrowPane,
+        oneLineEllipsis,
+        pinned,
+        Popover,
+        project,
+        props,
+        setCarousel,
+        setFilter,
+        setMenuOpen,
+        setNarrowPane,
+        setPanelSettingsOpen,
+        setSwitcherOpen,
+        stateIsArchived,
+        switcherOpen,
+        t,
+        tabListKeyDown,
+        threadInputRef,
+        toggleArchive,
+        togglePin,
+        uiIcon,
+      };
+      /** 头部 / 下一步 / 协调者区走 chunk；未就绪时这些区块不出现（下一次渲染即恢复）。 */
+      const headerElements = (() => {
+        const impl = ensureProjectHeader();
+        if (impl === null) return [];
+        return impl(headerCtx);
+      })();
+
+      /**
        * 覆盖层（chunk）的 per-render 上下文（ADR 0030 Stage 4f）。
        */
       const overlayCtx = {
@@ -5507,335 +5575,8 @@ window.__ModuleLoader__.load({
           : null,
         // —— 头部：返回 / 标题 / 收藏 / ⋯ ——
         // 头部与内容用同一套栅格：pin 与 ⋯ 贴**主列右缘**（1440 宽下不再跑到页面最右）。
-        h(
-          "div",
-          {
-            style: narrow ? styles.detailGridNarrow : styles.detailGrid,
-            "data-projects-detail-head": "",
-            "data-projects-state-actions": "",
-          },
-          h(
-            "div",
-            { style: styles.headMain, "data-projects-detail-head-main": "" },
-            h(
-              "button",
-              {
-                type: "button",
-                style: styles.iconButton,
-                "data-projects-detail-back": "",
-                "aria-label": text(t, "detail.back"),
-                onClick: () => props.onBack(),
-              },
-              "‹",
-            ),
-            // F7/U2：标题即项目切换器（下拉换项目，不用先回列表）
-            h(Popover, {
-              open: switcherOpen,
-              onClose: () => setSwitcherOpen(false),
-              anchor: h(
-                "button",
-                {
-                  type: "button",
-                  style: {
-                    ...styles.detailTitle,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    border: "none",
-                    background: "transparent",
-                    color: T.text,
-                    cursor: "pointer",
-                    padding: 0,
-                    minWidth: 0,
-                  },
-                  "data-projects-switcher": "",
-                  "data-projects-detail-title": "",
-                  "aria-haspopup": "menu",
-                  "aria-expanded": switcherOpen ? "true" : "false",
-                  "aria-label": text(t, "detail.switch"),
-                  title: text(t, "detail.switch"),
-                  onClick: () => setSwitcherOpen(!switcherOpen),
-                },
-                project.icon
-                  ? h("span", { "data-projects-detail-icon": "" }, String(project.icon))
-                  : null,
-                h(
-                  "span",
-                  {
-                    style: {
-                      ...oneLineEllipsis,
-                    },
-                  },
-                  project.name,
-                ),
-                h("span", { style: { color: T.dim, fontSize: "12px" } }, "▾"),
-              ),
-              menu: h(
-                "div",
-                { style: styles.switchList, "data-projects-switcher-menu": "" },
-                (Array.isArray(props.projects) ? props.projects : []).map(
-                  (/** @type {any} */ candidate) =>
-                    h(
-                      "button",
-                      {
-                        type: "button",
-                        key: candidate.id,
-                        role: "menuitem",
-                        style: {
-                          ...styles.switchRow,
-                          background: candidate.id === project.id ? T.hover : "transparent",
-                        },
-                        "data-projects-switcher-option": candidate.id,
-                        onClick: () => {
-                          setSwitcherOpen(false);
-                          if (
-                            candidate.id !== project.id &&
-                            typeof props.onSwitchProject === "function"
-                          ) {
-                            props.onSwitchProject(candidate.id);
-                          }
-                        },
-                      },
-                      candidate.icon ? h("span", {}, String(candidate.icon)) : null,
-                      h(
-                        "span",
-                        {
-                          style: {
-                            ...oneLineEllipsis,
-                          },
-                        },
-                        String(candidate.name),
-                      ),
-                      candidate.id === project.id
-                        ? h("span", { style: { marginLeft: "auto", color: T.accentText } }, "✓")
-                        : null,
-                    ),
-                ),
-                (Array.isArray(props.projects) ? props.projects : []).length === 0
-                  ? h("span", { style: styles.meta }, text(t, "detail.switchEmpty"))
-                  : null,
-              ),
-            }),
-            // U2：Overview（清过滤/展开分组，回到总览）
-            h(
-              "button",
-              {
-                type: "button",
-                style: { ...styles.secondaryButton, padding: "2px 10px", fontSize: "12px" },
-                "data-projects-overview": "",
-                onClick: () => {
-                  setFilter("");
-                  setCarousel({});
-                  collapseAllGroups(false);
-                  if (
-                    threadInputRef.current &&
-                    typeof threadInputRef.current.scrollIntoView === "function"
-                  ) {
-                    threadInputRef.current.scrollIntoView({ block: "start", behavior: "smooth" });
-                  }
-                },
-              },
-              text(t, "detail.overview"),
-            ),
-            // 通知铃铛：数量 = 需要你处理（等你 + 失败）。点一下直接筛到「等你」。
-            h(
-              "button",
-              {
-                type: "button",
-                style: { ...styles.iconButton, position: "relative" },
-                "data-projects-bell": String(Number(data.progress?.attention ?? 0) || 0),
-                "aria-label": text(t, "detail.bellTitle", {
-                  count: Number(data.progress?.attention ?? 0) || 0,
-                }),
-                title: text(t, "detail.bellTitle", {
-                  count: Number(data.progress?.attention ?? 0) || 0,
-                }),
-                onClick: () => {
-                  const attention = Number(data.progress?.attention ?? 0) || 0;
-                  setFilter(attention > 0 && filter !== "waiting-user" ? "waiting-user" : "");
-                },
-              },
-              h(
-                "span",
-                {
-                  style: {
-                    display: "inline-flex",
-                    color: Number(data.progress?.attention ?? 0) > 0 ? T.text : T.faint,
-                  },
-                },
-                glyph("bell", 15),
-              ),
-              Number(data.progress?.attention ?? 0) > 0
-                ? h(
-                    "span",
-                    {
-                      style: {
-                        position: "absolute",
-                        top: "0px",
-                        right: "0px",
-                        minWidth: "13px",
-                        height: "13px",
-                        borderRadius: "999px",
-                        background: T.brand,
-                        color: T.onBrand,
-                        fontSize: "9.5px",
-                        lineHeight: "13px",
-                        textAlign: "center",
-                        padding: "0 3px",
-                      },
-                      "data-projects-bell-count": "",
-                    },
-                    String(Number(data.progress?.attention ?? 0)),
-                  )
-                : null,
-            ),
-            // U2：⚙。宿主没有暴露"打开插件设置"的 client API（未验证），拿不到就明说去哪里找。
-            h(
-              "button",
-              {
-                type: "button",
-                style: styles.iconButton,
-                // 与设置面板根 `data-projects-settings` 区分开：否则"设置是否打开"会误判（桌面回归踩过）
-                "data-projects-header-settings": "",
-                "aria-label": text(t, "detail.settings"),
-                title: text(t, "detail.settings"),
-                onClick: () => {
-                  // 这个 ⚙ 的 aria-label 就是「项目设置」：打开本项目的设置抽屉。
-                  // 以前只调宿主设置页（可能被禁用），失败时给一句 toast，入口与行为不符。
-                  setPanelSettingsOpen(true);
-                },
-              },
-              "⚙",
-            ),
-            h("span", { style: { flex: "1 1 auto" } }),
-            h(
-              "button",
-              {
-                type: "button",
-                style: { ...styles.iconButton, color: pinned ? T.accentText : T.dim },
-                "data-projects-pin": "",
-                "data-pinned": pinned ? "true" : "false",
-                "aria-label": text(t, pinned ? "panel.unpin" : "panel.pin"),
-                "aria-pressed": pinned ? "true" : "false",
-                onClick: togglePin,
-              },
-              uiIcon(pinned ? "pin" : "unpin", "📌", 15),
-            ),
-            h(Popover, {
-              open: menuOpen,
-              onClose: () => setMenuOpen(false),
-              anchor: h(
-                "button",
-                {
-                  type: "button",
-                  style: styles.iconButton,
-                  "data-projects-row-menu": "",
-                  "aria-label": text(t, "detail.moreActions"),
-                  "aria-haspopup": "menu",
-                  "aria-expanded": menuOpen ? "true" : "false",
-                  onClick: () => setMenuOpen(!menuOpen),
-                },
-                uiIcon("more", "⋯", 16),
-              ),
-              menu: h(
-                "div",
-                {
-                  style: { display: "flex", flexDirection: "column", gap: "2px" },
-                  "data-projects-row-menu-list": project.id,
-                },
-                h(
-                  "button",
-                  {
-                    ...menuItemProps,
-                    "data-projects-row-menu-edit": "",
-                    onClick: () => {
-                      setMenuOpen(false);
-                      if (typeof props.onEditDetails === "function") props.onEditDetails(project);
-                    },
-                  },
-                  text(t, "panel.rowEdit"),
-                ),
-                h(
-                  "button",
-                  {
-                    ...menuItemProps,
-                    "data-projects-toggle-archive": "",
-                    onClick: toggleArchive,
-                  },
-                  stateIsArchived ? text(t, "detail.unarchive") : text(t, "panel.rowArchive"),
-                ),
-                h(
-                  "button",
-                  {
-                    type: "button",
-                    role: "menuitem",
-                    style: { ...menuItemStyle, color: T.danger },
-                    "data-projects-delete": "",
-                    disabled: del.busy,
-                    onClick: () => {
-                      setMenuOpen(false);
-                      askDelete();
-                    },
-                  },
-                  text(t, "detail.delete"),
-                ),
-              ),
-            }),
-          ),
-          narrow
-            ? null
-            : h("span", { style: { minWidth: 0 }, "data-projects-detail-head-rail": "" }),
-        ),
-        project.goal
-          ? h(
-              "span",
-              { style: { ...styles.meta, display: "block" }, "data-projects-detail-goal": "" },
-              project.goal,
-            )
-          : null,
-        narrow
-          ? h(
-              "div",
-              {
-                role: "tablist",
-                "aria-label": text(t, "detail.narrowTabsLabel"),
-                style: { display: "flex", gap: "4px", marginBottom: "4px" },
-                "data-projects-narrow-tabs": "",
-              },
-              ...[
-                ["chat", text(t, "detail.narrowChat")],
-                ["threads", text(t, "detail.narrowThreads")],
-              ].map(([id, label]) =>
-                h(
-                  "button",
-                  {
-                    key: id,
-                    type: "button",
-                    role: "tab",
-                    id: `projects-narrow-tab-${id}`,
-                    "aria-selected": narrowPane === id ? "true" : "false",
-                    "aria-controls": `projects-narrow-panel-${id}`,
-                    tabIndex: narrowPane === id ? 0 : -1,
-                    onKeyDown: tabListKeyDown(
-                      ["chat", "threads"],
-                      narrowPane,
-                      setNarrowPane,
-                      "data-projects-narrow-pane",
-                    ),
-                    "data-projects-narrow-pane": id,
-                    style: {
-                      ...styles.secondaryButton,
-                      fontSize: "12px",
-                      padding: "2px 10px",
-                      background: narrowPane === id ? T.hover : "transparent",
-                    },
-                    onClick: () => setNarrowPane(id),
-                  },
-                  label,
-                ),
-              ),
-            )
-          : null,
+        ...headerElements,
+        // ↑ 头部 / 下一步 / 协调者区（ADR 0030 Stage 4g）：已搬进 client.project-header.js
         h(
           "div",
           {
@@ -7584,6 +7325,18 @@ window.__ModuleLoader__.load({
         });
       }
       return viewsComponents;
+    }
+
+    /**
+     * 详情页头部区（chunk）的惰性工厂：未就绪返回 null，就绪后创建一次并复用。
+     * @returns {any}
+     */
+    function ensureProjectHeader() {
+      if (projectHeaderModule === null) return null;
+      if (projectHeaderImpl === null) {
+        projectHeaderImpl = projectHeaderModule({ h, styles, T, text });
+      }
+      return projectHeaderImpl;
     }
 
     /**
