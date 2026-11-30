@@ -69,7 +69,8 @@
     "typecheck": "tsc -p .",
     "verify": "pnpm lint && pnpm typecheck && pnpm check && pnpm check:docs && pnpm check:public && pnpm test",
     "version-packages": "changeset version && pnpm install --lockfile-only",
-    "wt": "node scripts/worktree.mjs"
+    "wt": "node scripts/worktree.mjs",
+    "chunk:plan": "node scripts/client-chunk-extract.mjs"
   },
   "simple-git-hooks": {
     "pre-commit": "pnpm exec lint-staged && node scripts/check-public.mjs",
