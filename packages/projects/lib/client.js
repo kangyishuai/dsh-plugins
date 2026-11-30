@@ -9879,7 +9879,21 @@ window.__ModuleLoader__.load({
     function ensureNewProjectModal() {
       if (newProjectModule === null) return null;
       if (newProjectModal === null) {
-        newProjectModal = newProjectModule({ h, useRef, useEffect, text, styles, T });
+        // 依赖必须与 chunk 的 `deps.*` 完全对齐（缺一项就会在读到时 TypeError）：
+        // 这是 Stage 2 搬走弹窗时漏掉的 5 项，真机点开「新建项目」/ 主面板时直接炸到 slot 层。
+        newProjectModal = newProjectModule({
+          h,
+          useRef,
+          useEffect,
+          text,
+          styles,
+          T,
+          MAX_CONTEXT_DIRS,
+          isSafeDirPath,
+          baseName,
+          uiIcon,
+          isImeConfirmKey,
+        });
       }
       return newProjectModal;
     }
