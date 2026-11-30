@@ -21,6 +21,7 @@ window.__ModuleLoader__.load({
       var call = deps.call;
       var styles = deps.styles;
       var T = deps.T;
+      var getPanelTrash = deps.getPanelTrash;
       var uiIcon = deps.uiIcon;
       var ProjectDetailSafe = deps.ProjectDetailSafe;
       var baseName = deps.baseName;
@@ -36,7 +37,6 @@ window.__ModuleLoader__.load({
       var Popover = deps.Popover;
       var ToastStack = deps.ToastStack;
       var FirstRunGuide = deps.FirstRunGuide;
-      var PanelTrash = deps.PanelTrash;
 
       /** @param {any} props */
       function ProjectsPanel(props) {
@@ -939,7 +939,7 @@ window.__ModuleLoader__.load({
             // 一个项目都没有时，详情页进不去——回收站必须在面板这层有出口，否则恢复入口自锁
             selectedProject
               ? null
-              : h(PanelTrash, {
+              : h(getPanelTrash() ?? (() => null), {
                   api: api,
                   t: t,
                   onChanged: refresh,
