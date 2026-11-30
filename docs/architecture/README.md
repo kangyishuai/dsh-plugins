@@ -79,6 +79,8 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 147 | `command-handler.js` | **`/advisor` 命令处理**：子命令解析 → 改设置 / 跑顾问 / 出报告 / 体检 → 拼回执（依赖显式注入） |
 `service.js` · `run-advisor.js` · `decisions.js` · `settings.js` · `ledger.js` · `prompt.js` · `call.js` · `transcript.js` · `guard.js` · `catalog.js` · `tool-schema.js` · `redact.js` · `anchors.js` · `command-text.js` · `route.js` · `budget.js` · `messages.js` · `verifier.js` · `adoption.js` · `deadline.js` · `money.js` · `twopass.js` · `tool-result.js` · `day.js` · `trace.js` · `abort-reason.js`
 
+**client 半的 chunk（ADR 0030）**：`client.advisor-settings.js`（设置分节：模型/路由/预算/追踪/范围，2,134 行；`createAdvisorSettings(deps)`，client 侧经 `AdvisorSettingsLazy` 惰性挂载。行数 >2,000 属搬迁中间态，下一阶段继续拆）
+
 ### artifacts（9 个领域模块 / 2840 行）
 
 | 110 | `artifact-types.js` | **共享内核**：`ArtifactError` + 全部结构 typedef + 类型常量（零依赖，纯函数层与有状态层都只 import 它） |

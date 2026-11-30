@@ -532,6 +532,29 @@ own initializer`。修法：**先把 `api/t/project` 从 props 取出来**，hoo
 2. **`ctx` 组装块必须在它引用的所有声明之后**（TS2448 TDZ 真实咬过一次）。
 3. **`deps` 稳定、`ctx` 每帧**；hooks 走门禁；chunk 只做渲染或状态，不持有外部句柄。
 
+## Stage 5a 落地（2026-11-30）：跨插件推广（advisor）
+
+projects 走通后，把同一套方法用到其它有 client 半的插件 —— 首个对象是棘轮里最大的非 projects 文件：
+`packages/advisor/lib/client.js`（5,267 行）。
+
+`AdvisorSettings`（设置分节：模型 / 路由 / 预算 / 追踪 / 范围，**2,054 行**，占原文件 39%）
+→ `lib/client.advisor-settings.js`（2,134 行），`createAdvisorSettings(deps)`。
+`client.js` **5,267 → 3,303（净 −1,964）**。
+
+### 与 projects 的差异
+
+1. 这里的 client 半是 `factory(require)` 形态、`module.exports` 风格 —— chunk 仍用
+   `window.__ModuleLoader__.load({ id, factory })` 自注册，机制不变。
+2. 设置分节是 **slot 注册的组件**（`ctx.slots.register(..., AdvisorSettings)`），
+   不能换成异步值，所以用 `AdvisorSettingsLazy` 包装：组件身份稳定，内部按需取 chunk，
+   未就绪时渲染 null（组件仍由宿主挂载，hooks 归属不变）。
+3. 依赖只有 **35 项模块级常量/纯函数**，一次注入即可，不需要 `ctx` 分层。
+
+### 中间态说明
+
+新 chunk 2,134 行 > 新文件上限 2,000 —— 按 ARCH006 的规矩「拆开，或先在基线登记并说明理由」，
+这里**登记**了（搬迁中间态），下一阶段（5b）继续拆它。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；
