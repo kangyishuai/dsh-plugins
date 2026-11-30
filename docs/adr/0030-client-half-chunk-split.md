@@ -592,6 +592,33 @@ if (snap === null || draft === null) { … return h(…) }
 修法：把守卫原样搬回组件本体（`node --check` 没报错是因为语法合法，**语义缺失**）。
 **教训：提取「函数区段」时要确认起止点之间没有混入语句块。**
 
+## Stage 5c 落地（2026-11-30）：session-rewind 的 UI 组件搬进 chunk
+
+按棘轮顺序推进到最大的一个：`packages/session-rewind/lib/client.js`（6,394 行）。
+
+**回溯 UI 组件**（确认浮层 / 候选列表 / 对话框 / toast / 抽屉四个页签 / 设置分节 / 会话头部入口，
+1,704 行）→ `lib/client.rewind-views.js`（1,792 行），`createRewindViews(deps)`。
+`client.js` **6,394 → 4,862**（+32 行是 19 个转发包装与装载，按 `oversizeAdjustments` 登记）。
+
+### 与 projects/advisor 的差异：组件是「具名导出」
+
+测试直接调 `api.ConfirmBody(props)` / `api.RewindOverlay(props)` 做元素树断言，所以不能只留
+"惰性挂载"——client 侧为每个组件保留**同名的转发包装**（chunk 未就绪渲染 null，就绪后转发），
+`__test` 里的名字与签名完全不变，测试一行没改（只给两个 vm 测试桩补了 `require.async`）。
+
+### 一个跨模块的坑：设置分节的依赖是「运行时赋值」
+
+`RewindSettingsSection` 读模块级 `settingsSectionDeps`，而它是在 `apply()` 里才被赋值的 ——
+搬到 chunk 后那个变量不在 client 里了。做法：chunk 内部持有 + 暴露 `setSettingsSectionDeps()`，
+client 侧用 `rewindSettingsDeps` 暂存、在 apply 赋值后与 chunk 到货后各推送一次
+（组件本身有兜底：依赖缺失时渲染空壳而不是崩）。
+
+### 测试桩要跟上
+
+session-rewind 的两个 vm 测试桩原本只有假 `require`，没有 `require.async` → chunk 加载被 try/catch
+吞掉、组件渲染 null。给两个桩补了「读文件 → 同 sandbox 执行 → 取 factory 结果 → 同步 thenable」
+的 20 行实现（与 `client-test-runtime.mjs` 同语义）。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；
