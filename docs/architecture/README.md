@@ -310,6 +310,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 > [audit-2026-11-30.md](audit-2026-11-30.md)（含「仍未收口」清单）。
 
 **client 半的 chunk（ADR 0030）**：`client.rewind-views.js`（1793 行，回溯 UI 组件：确认浮层 / 候选列表 / 对话框 / toast / 抽屉四页签 / 设置分节 / 会话头部入口；`createRewindViews(deps)`，client 侧未就绪时包装组件渲染 null）
+| — **新增** | `client.rewind-model.js`（chunk） | **回溯模型层**：状态 store / cut 解析 / 草稿召回 / 各类归一化与影响面判定 / 格式化（69 个纯函数 + 2 个 store hook）；`createRewindModel(deps)`，client 侧保留同名转发包装（ADR 0030 Stage 6a） |
 
 ### 3.1 契约守卫清单
 
