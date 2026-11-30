@@ -22,6 +22,8 @@ window.__ModuleLoader__.load({
     // `interactionReady` 为 false 时调用点降级（焦点陷阱不装 / 影响面文案留空），不影响功能。
     // 新建项目弹窗住在 chunk 里（ADR 0030 Stage 2）：只在用户点「新建项目」后才用到。
     // 这里只**存模块**，组件在首次渲染时用当时的 styles/T 惰性创建（避免与常量定义顺序耦合）。
+    var projectOverlaysModule = /** @type {any} */ (null);
+    var projectOverlaysImpl = /** @type {any} */ (null);
     var projectRailModule = /** @type {any} */ (null);
     var projectRailImpl = /** @type {any} */ (null);
     var detailOverviewModule = /** @type {any} */ (null);
@@ -337,6 +339,32 @@ window.__ModuleLoader__.load({
       /** @type {any} */ (window).__dshClientChunks = Object.assign(
         /** @type {any} */ (window).__dshClientChunks || {},
         { projectRail: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
+      );
+    }
+    try {
+      if (typeof require.async === "function") {
+        require.async("./client.project-overlays.js").then(
+          (mod) => {
+            projectOverlaysModule = mod;
+            /** @type {any} */ (window).__dshClientChunks = Object.assign(
+              /** @type {any} */ (window).__dshClientChunks || {},
+              { projectOverlays: true },
+            );
+          },
+          (error) => {
+            /** @type {any} */ (window).__dshClientChunks = Object.assign(
+              /** @type {any} */ (window).__dshClientChunks || {},
+              {
+                projectOverlays: String(/** @type {any} */ (error)?.message || error).slice(0, 200),
+              },
+            );
+          },
+        );
+      }
+    } catch (error) {
+      /** @type {any} */ (window).__dshClientChunks = Object.assign(
+        /** @type {any} */ (window).__dshClientChunks || {},
+        { projectOverlays: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
       );
     }
 
@@ -5372,6 +5400,44 @@ window.__ModuleLoader__.load({
       })();
 
       /**
+       * 覆盖层（chunk）的 per-render 上下文（ADR 0030 Stage 4f）。
+       */
+      const overlayCtx = {
+        closeDeleteConfirm,
+        confirmDelete,
+        coordinatorConfirm,
+        createCoordinator,
+        del,
+        deleteConfirmRef,
+        dirDraft,
+        dirEditing,
+        dirPending,
+        grants,
+        grantsDraft,
+        grantsEditing,
+        isImeConfirmKey,
+        MAX_CONTEXT_DIRS,
+        RailEditor,
+        restartCoordinator,
+        setCoordinatorConfirm,
+        setDirDraft,
+        setDirEditing,
+        setDirPending,
+        setGrants,
+        setGrantsDraft,
+        setGrantsEditing,
+        submitDir,
+        t,
+        Z,
+      };
+      /** 编辑器与确认框走 chunk；未就绪时这些覆盖层不出现（下一次渲染即恢复）。 */
+      const overlayElements = (() => {
+        const impl = ensureProjectOverlays();
+        if (impl === null) return [];
+        return impl(overlayCtx);
+      })();
+
+      /**
        * 详情页 tab 内容的 per-render 上下文（ADR 0030 Stage 4b）：把这一帧用到的局部量打包给 chunk。
        */
       const bodyCtx = {
@@ -7448,330 +7514,8 @@ window.__ModuleLoader__.load({
           // ↑ 右栏三段（ADR 0030 Stage 4e）：指令 / 记忆 / 上下文，已搬进 client.project-rail.js
         ),
         // 右栏值行的编辑入口：点「编辑 / ＋」才出输入（右栏本身不常驻 input）
-        h(RailEditor, {
-          t: t,
-          title: text(t, "detail.dirLabel"),
-          open: dirEditing,
-          attrs: { "data-projects-dir-editor": "" },
-          onClose: () => setDirEditing(false),
-          saveLabel: text(t, "detail.dirSave"),
-          saveAttrs: { "data-projects-dir-save": "" },
-          onSave: submitDir,
-          children: h(
-            "div",
-            { style: { display: "flex", flexDirection: "column", gap: "6px" } },
-            (Array.isArray(dirPending) ? dirPending : []).length > 0
-              ? h(
-                  "div",
-                  {
-                    style: { display: "flex", flexDirection: "column", gap: "2px" },
-                    "data-projects-dir-list": "",
-                  },
-                  dirPending.map((/** @type {any} */ item) =>
-                    h(
-                      "span",
-                      {
-                        key: String(item),
-                        style: {
-                          ...styles.dirBadge,
-                          maxWidth: "100%",
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "6px",
-                        },
-                        "data-projects-dir-item": String(item),
-                      },
-                      h(
-                        "span",
-                        { style: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" } },
-                        String(item),
-                      ),
-                      h(
-                        "button",
-                        {
-                          type: "button",
-                          style: {
-                            border: "none",
-                            background: "transparent",
-                            color: T.faint,
-                            cursor: "pointer",
-                            padding: "0 2px",
-                          },
-                          "aria-label": text(t, "detail.dirRemove"),
-                          "data-projects-dir-remove": String(item),
-                          onClick: () =>
-                            setDirPending(
-                              (Array.isArray(dirPending) ? dirPending : []).filter(
-                                (candidate) => candidate !== item,
-                              ),
-                            ),
-                        },
-                        "×",
-                      ),
-                    ),
-                  ),
-                )
-              : null,
-            h("input", {
-              style: styles.input,
-              value: dirDraft,
-              placeholder: text(t, "detail.dirPlaceholder"),
-              "aria-label": text(t, "detail.dirLabel"),
-              "data-projects-dir-input": "",
-              onChange: (/** @type {any} */ event) => setDirDraft(event.target.value),
-              onKeyDown: (/** @type {any} */ event) => {
-                if (isImeConfirmKey(event)) return; // 复审 A4：IME 上词不提交
-                if (event.key === "Enter") submitDir();
-              },
-            }),
-            h(
-              "span",
-              { style: styles.meta, "data-projects-dir-limit": "" },
-              text(t, "detail.dirLimit", {
-                count: MAX_CONTEXT_DIRS,
-                used: Array.isArray(dirPending) ? dirPending.length : 0,
-              }),
-            ),
-          ),
-        }),
-        h(RailEditor, {
-          t: t,
-          title: text(t, "detail.grantsLabel"),
-          open: grantsEditing,
-          attrs: { "data-projects-grants-editor": "" },
-          onClose: () => setGrantsEditing(false),
-          saveLabel: text(t, "detail.grantAdd"),
-          onSave: () => setGrantsEditing(false),
-          children: h(
-            "div",
-            { style: { display: "flex", flexDirection: "column", gap: "8px" } },
-            h(
-              "div",
-              { style: styles.meta },
-              grants.length > 0 ? grants.join(" · ") : text(t, "detail.grantsEmpty"),
-            ),
-            h(
-              "div",
-              { style: { display: "flex", gap: "6px", alignItems: "center" } },
-              h("input", {
-                style: styles.input,
-                value: grantsDraft,
-                placeholder: "owner/repo",
-                "data-projects-grant-input": "",
-                onInput: (/** @type {any} */ event) => setGrantsDraft(event.target.value),
-              }),
-              h(
-                "button",
-                {
-                  type: "button",
-                  style: styles.secondaryButton,
-                  "data-projects-grant-add": "",
-                  onClick: () => {
-                    const slug = String(grantsDraft).trim();
-                    if (!/^[\w.-]+\/[\w.-]+$/u.test(slug)) return;
-                    setGrants([...grants, slug]);
-                    setGrantsDraft("");
-                  },
-                },
-                text(t, "detail.grantAdd"),
-              ),
-            ),
-            grants.length > 0
-              ? h(
-                  "div",
-                  { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
-                  ...grants.map((/** @type {string} */ slug) =>
-                    h(
-                      "button",
-                      {
-                        key: slug,
-                        type: "button",
-                        style: { ...styles.button, fontSize: "11px" },
-                        "data-projects-grant-remove": slug,
-                        onClick: () => setGrants(grants.filter((item) => item !== slug)),
-                      },
-                      `${slug} ✕`,
-                    ),
-                  ),
-                )
-              : null,
-          ),
-        }),
-        coordinatorConfirm !== ""
-          ? h(
-              "div",
-              { style: styles.backdrop, "data-projects-coordinator-confirm": "" },
-              h(
-                "div",
-                {
-                  role: "alertdialog",
-                  "aria-modal": "true",
-                  "aria-labelledby": "projects-coordinator-confirm-title",
-                  "aria-describedby": "projects-coordinator-confirm-impact",
-                  "data-projects-coordinator-confirm-dialog": "",
-                  style: { ...styles.dialog, maxWidth: "440px" },
-                },
-                h(
-                  "div",
-                  { style: styles.dialogTitle, id: "projects-coordinator-confirm-title" },
-                  text(
-                    t,
-                    coordinatorConfirm === "create"
-                      ? "detail.coordinatorCreateConfirmTitle"
-                      : "detail.coordinatorRestartConfirmTitle",
-                  ),
-                ),
-                h(
-                  "div",
-                  { style: { color: T.text }, id: "projects-coordinator-confirm-impact" },
-                  text(
-                    t,
-                    coordinatorConfirm === "create"
-                      ? "detail.coordinatorCreateConfirmImpact"
-                      : "detail.coordinatorRestartConfirmImpact",
-                  ),
-                ),
-                h(
-                  "div",
-                  { style: { display: "flex", gap: "8px", justifyContent: "flex-end" } },
-                  h(
-                    "button",
-                    {
-                      type: "button",
-                      style: styles.secondaryButton,
-                      "data-projects-coordinator-confirm-cancel": "",
-                      onClick: () => setCoordinatorConfirm(""),
-                    },
-                    text(t, "detail.cancel"),
-                  ),
-                  h(
-                    "button",
-                    {
-                      type: "button",
-                      style: styles.primaryButton,
-                      "data-projects-coordinator-confirm-go": "",
-                      "data-modal-autofocus": "",
-                      onClick: () => {
-                        var action = coordinatorConfirm;
-                        setCoordinatorConfirm("");
-                        if (action === "create") createCoordinator();
-                        else restartCoordinator();
-                      },
-                    },
-                    text(
-                      t,
-                      coordinatorConfirm === "create"
-                        ? "detail.confirmCreate"
-                        : "detail.confirmRestart",
-                    ),
-                  ),
-                ),
-              ),
-            )
-          : null,
-        del.confirming
-          ? h(
-              // 破坏性确认要挡住整页：内联渲染会把详情顶出视口（审查实测标题 y=-48），
-              // 而且背景仍可点。改成 fixed 覆盖层 + aria-modal；Esc/点遮罩 = 取消。
-              "div",
-              {
-                style: {
-                  position: "fixed",
-                  inset: 0,
-                  background: "rgba(0, 0, 0, 0.38)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  padding: "20px",
-                  zIndex: Z.modal,
-                },
-                "data-projects-delete-confirm-backdrop": "",
-                onClick: (/** @type {any} */ event) => {
-                  if (event?.target === event?.currentTarget) closeDeleteConfirm();
-                },
-                onKeyDown: (/** @type {any} */ event) => {
-                  if (event?.key === "Escape") {
-                    event.preventDefault();
-                    closeDeleteConfirm();
-                  }
-                },
-              },
-              h(
-                "div",
-                {
-                  role: "alertdialog",
-                  "aria-modal": "true",
-                  "aria-labelledby": "projects-delete-title",
-                  "aria-describedby": "projects-delete-impact",
-                  ref: deleteConfirmRef,
-                  style: {
-                    border: `1px solid ${T.danger}`,
-                    borderRadius: "12px",
-                    padding: "16px",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "10px",
-                    background: T.panel,
-                    width: "100%",
-                    maxWidth: "420px",
-                    boxShadow: "0 18px 48px rgba(0, 0, 0, 0.35)",
-                  },
-                  "data-projects-delete-confirm-panel": "",
-                },
-                h(
-                  "div",
-                  { id: "projects-delete-title", style: styles.dialogTitle },
-                  text(t, "detail.delete"),
-                ),
-                h(
-                  "div",
-                  {
-                    id: "projects-delete-impact",
-                    style: { color: T.text },
-                    "data-projects-delete-impact": "",
-                  },
-                  del.impact?.impact?.summary ?? "",
-                ),
-                h(
-                  "details",
-                  { style: { ...styles.meta } },
-                  h("summary", { "data-projects-disclosure": "" }, text(t, "detail.deleteDetails")),
-                  h(
-                    "code",
-                    { style: { ...styles.meta, whiteSpace: "pre-wrap" } },
-                    String(del.impact?.contentDir ?? ""),
-                  ),
-                ),
-                h(
-                  "div",
-                  { style: { display: "flex", gap: "8px", justifyContent: "flex-end" } },
-                  h(
-                    "button",
-                    {
-                      type: "button",
-                      style: styles.secondaryButton,
-                      "data-projects-delete-cancel": "",
-                      onClick: () => closeDeleteConfirm(),
-                    },
-                    text(t, "detail.deleteCancel"),
-                  ),
-                  h(
-                    "button",
-                    {
-                      type: "button",
-                      style: { ...styles.secondaryButton, borderColor: T.danger, color: T.danger },
-                      "data-projects-delete-confirm": "",
-                      "data-projects-danger": "",
-                      "data-modal-autofocus": "",
-                      onClick: confirmDelete,
-                      disabled: del.busy,
-                    },
-                    del.busy ? text(t, "detail.deleting") : text(t, "detail.deleteConfirm"),
-                  ),
-                ),
-              ),
-            )
-          : null,
+        ...overlayElements,
+        // ↑ 编辑器与确认框（ADR 0030 Stage 4f）：已搬进 client.project-overlays.js
       );
     }
 
@@ -7840,6 +7584,18 @@ window.__ModuleLoader__.load({
         });
       }
       return viewsComponents;
+    }
+
+    /**
+     * 详情页覆盖层（chunk）的惰性工厂：未就绪返回 null，就绪后创建一次并复用。
+     * @returns {any}
+     */
+    function ensureProjectOverlays() {
+      if (projectOverlaysModule === null) return null;
+      if (projectOverlaysImpl === null) {
+        projectOverlaysImpl = projectOverlaysModule({ h, styles, T, text });
+      }
+      return projectOverlaysImpl;
     }
 
     /**

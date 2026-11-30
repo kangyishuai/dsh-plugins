@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
 import { parseArtifactMarkdown } from "./artifact-render-oracle.js";
+import { readClientHalfSource } from "./lib-client-half-source.mjs";
 
 const CLIENT_URL = new URL("../lib/client.js", import.meta.url);
 const PACKAGE_ID = "@kangyishuai/dsh-projects";
@@ -416,7 +417,9 @@ test("AUD-01/A4：其余 8 个 Enter 提交输入框也接了 IME 守卫（复�
 });
 
 test("A3：目录超限 toast 传齐两个占位符（{count} + {used}），不再渲染裸占位符", async () => {
-  const source = await readFile(CLIENT_URL, "utf8");
+  // chunk 拆分后，`detail.dirLimit` 的两处调用可能住在不同文件（ADR 0030），
+  // 所以读「client 半的全部源码」而不是只看 client.js。
+  const source = readClientHalfSource();
   const calls = [...source.matchAll(/text\(t, "detail\.dirLimit", \{[\s\S]{0,240}?\}\)/gu)];
   // 两处：详情页输入框旁的上限提示行 + 超限 toast。
   assert.equal(calls.length, 2, `detail.dirLimit 的调用点数量变了：${calls.length}`);
