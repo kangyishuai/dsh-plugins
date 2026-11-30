@@ -8764,3 +8764,43 @@ node --test packages/projects/test/*.test.js   # 884 pass
 | chunk 数量       | **16 片**，共 ≈11,700 行                        |
 | 单测 / 守卫      | 884 pass / 55 文件 272 用例                     |
 | 架构检查         | 654 个源文件，0 error                           |
+
+## 第 219 轮（2026-11-30）
+
+**目标**：ADR 0030 方法**跨插件推广**（Stage 5a，advisor）。
+
+### 前置：`pnpm gate:all` 全量门禁
+
+先跑了一遍全量门禁：**8/8 发布插件全绿**（839 秒）——
+web 冒烟 + 桌面回归（advisor 16 / artifacts / btw / casefile 31+1SKIP / next-step / projects 24+1SKIP /
+session-delete / session-rewind 35 全 PASS），说明拆 projects 没影响到其它插件。
+
+### 搬了什么（`projects/advisor/lib/client.js` 5,267 → **3,303**，净 −1,964 行）
+
+`AdvisorSettings`（设置分节，2,054 行，占原文件 39%）→ `lib/client.advisor-settings.js`（2,134 行），
+`createAdvisorSettings(deps)` 注入 35 项模块级常量/纯函数；client 侧用 `AdvisorSettingsLazy` 惰性包装
+（组件身份稳定，未就绪渲染 null）。
+
+### 与 projects 的差异（记进 ADR）
+
+1. advisor 的 client 半是 `factory(require)` + `module.exports` 形态，chunk 机制不变；
+2. 设置分节是 **slot 注册的组件**，不能换成异步值 → 用惰性包装组件；
+3. 依赖只有 35 项，一次注入即可，不需要 ctx 分层。
+
+### 中间态
+
+新 chunk 2,134 行 > 2,000 新文件上限：按规矩在基线**登记为中间态**，Stage 5b 继续拆。
+
+### 验证
+
+```bash
+pnpm verify                                # V=0；架构检查 655 文件
+pnpm probe:client-chunk --plugin advisor   # PASS：advisorSettings true
+node --test packages/advisor/test/*.test.js   # 264 pass
+```
+
+### 棘轮变化
+
+| 文件                    | 之前  | 现在      |
+| ----------------------- | ----- | --------- |
+| `advisor/lib/client.js` | 5,267 | **3,303** |
