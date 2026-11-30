@@ -45,10 +45,34 @@ function bootPluginInto(browser, hooks) {
   const definition = browser.definition();
   assert.ok(definition !== null, "client.js 没有向 window.__ModuleLoader__ 注册");
   assert.equal(definition.id, "@kangyishuai/dsh-next-step");
-  const module = definition.factory((/** @type {string} */ name) => {
+  /** @param {string} name */
+  const requireBase = (name) => {
     if (name === "react") return hooks.React;
     throw new Error(`未预期的 require：${name}`);
-  });
+  };
+  // chunk 加载（ADR 0030）：读同包 chunk 文件、真执行、按 id 取 factory，返回同步 thenable。
+  /** @param {string} spec @returns {any} */
+  requireBase.async = (spec) => {
+    const rel = String(spec).replace(/^\.\//u, "");
+    const chunkPath = join(dirname(CLIENT), rel);
+    new Function(readFileSync(chunkPath, "utf8"))();
+    const chunkDefinition = /** @type {any} */ (
+      browser.definitionOf(`@kangyishuai/dsh-next-step/${rel}`)
+    );
+    if (chunkDefinition === undefined) throw new Error(`chunk 未注册：${rel}`);
+    const chunkExports = chunkDefinition.factory(requireBase);
+    /** @type {any} */
+    const thenable = {
+      // biome-ignore lint/suspicious/noThenProperty: 测试桩，模拟同步 thenable（见上）
+      then: (/** @type {any} */ onOk) => {
+        if (typeof onOk === "function") onOk(chunkExports);
+        return thenable;
+      },
+      catch: () => thenable,
+    };
+    return thenable;
+  };
+  const module = definition.factory(requireBase);
 
   /** @type {{path: string, method: string, payload: any}[]} */
   const calls = [];
