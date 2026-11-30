@@ -5,10 +5,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { readClientHalfSource } from "./lib-client-half-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const serviceSource = readFileSync(join(here, "..", "lib", "service.js"), "utf8");
-const clientSource = readFileSync(join(here, "..", "lib", "client.js"), "utf8");
+const clientSource = readClientHalfSource();
 // PR 生命周期（openPr / mergePr）在 2026-11-29 抽到独立模块：守卫跟着实现走。
 const prFlowSource = readFileSync(join(here, "..", "lib", "pr-flow.js"), "utf8");
 // 库视图（libraryView）也在 2026-11-29 抽成独立模块：守卫跟着实现走。
@@ -458,7 +459,7 @@ describe("最终自查补漏", () => {
   });
 
   it("详情页只在从未加载时显示整页 loading（静默刷新不换掉内容）", () => {
-    const raw = readFileSync(join(here, "..", "lib", "client.js"), "utf8");
+    const raw = readClientHalfSource();
     assert.match(raw, /if \(data\.loading && !data\.progress\)/u);
   });
 });
@@ -586,7 +587,7 @@ describe("第二轮独立复审修复（P0/P1）", () => {
 });
 
 describe("删除确认框默认焦点统一（约定 §7.4.2：主按钮回车即执行）", () => {
-  const clientSource = readFileSync(join(here, "..", "lib", "client.js"), "utf8");
+  const clientSource = readClientHalfSource();
   it("列表行删除弹窗：焦点在「确认删除」，取消按钮不再抢默认焦点", () => {
     const cancelStart = clientSource.indexOf('"data-projects-row-delete-cancel": ""');
     assert.ok(cancelStart >= 0);
@@ -659,7 +660,7 @@ describe("第 3 轮复审 P0/P1 守卫", () => {
 });
 
 describe("第 3 轮 UI 复审补充：行菜单点击不能打开详情", () => {
-  const client = readFileSync(join(here, "..", "lib", "client.js"), "utf8");
+  const client = readClientHalfSource();
   it("项目行 onClick 忽略行内按钮/菜单的冒泡", () => {
     const start = client.indexOf('"data-projects-row": project.id');
     assert.ok(start >= 0);
@@ -870,7 +871,7 @@ describe("第 2 轮复审（N1/N5/N11）：契约与文案", () => {
 
 describe("文案不当协议：线程创建的失败分类必须看结构化字段", () => {
   it("client 不解析 warning 前缀，改用 promptFailed / promptFailureReason", () => {
-    const client = readFileSync(join(here, "..", "lib", "client.js"), "utf8");
+    const client = readClientHalfSource();
     assert.doesNotMatch(client, /warning\.startsWith\("prompt-failed:"\)/u, "不许按文案前缀分类");
     assert.match(client, /created\?\.promptFailed === true/u, "分类要看结构化 flag");
     const provisioning = readFileSync(join(here, "..", "lib", "thread-provisioning.js"), "utf8");

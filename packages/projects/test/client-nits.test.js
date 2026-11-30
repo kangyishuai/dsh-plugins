@@ -9,11 +9,11 @@
 // 做法：用迷你 hooks 运行时驱动**真实 client.js** 里导出的组件/纯函数，
 // 不复制实现、不 mock 业务逻辑；渲染树直接断言 data-* 锚点与回调用途。
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createHooks, loadClientModule } from "../../../scripts/lib/client-test-runtime.mjs";
+import { readClientHalfSource } from "./lib-client-half-source.mjs";
 
 const CLIENT = join(dirname(fileURLToPath(import.meta.url)), "..", "lib", "client.js");
 const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -246,7 +246,7 @@ test("O1：回收站区块在 reloadToken 变化时复用 load 路径重新拉�
 });
 
 test("O1：删除项目成功后 bump trash epoch（源码接线守卫）", () => {
-  const source = readFileSync(CLIENT, "utf8");
+  const source = readClientHalfSource();
   // 列表行删除成功分支必须 bump epoch —— 只刷新项目列表不会更新回收站。
   const rowDelete = source.slice(
     source.indexOf("var confirmRowDelete = useCallback"),
@@ -299,7 +299,7 @@ test("O4：默认草稿 + 成功清空 / 失败保留", () => {
 });
 
 test("O4：创建 handler 在成功后应用重置（源码接线守卫）", () => {
-  const source = readFileSync(CLIENT, "utf8");
+  const source = readClientHalfSource();
   const createHandler = source.slice(
     source.indexOf('"data-projects-routine-create"'),
     source.indexOf('"data-projects-routine-message"'),
@@ -401,7 +401,7 @@ test("O3：busy 时不允许关闭确认框（Esc 与取消按钮行为一致）
     assert.equal(api.routineDeleteCloseAllowed({ busy: false }), true);
     assert.equal(api.routineDeleteCloseAllowed({ busy: true }), false);
     // 接线：onClose 经过这个守卫（源码守卫；真实 Esc 由 useModalLayer 统一接管）。
-    const source = readFileSync(CLIENT, "utf8");
+    const source = readClientHalfSource();
     const layer = source.slice(
       source.indexOf('selector: "[data-projects-routine-delete-dialog]"'),
       source.indexOf('selector: "[data-projects-routine-delete-dialog]"') + 400,
