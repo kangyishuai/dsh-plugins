@@ -257,6 +257,37 @@ h(getPanelTrash() ?? (() => null), props);
 
 验证：`probe:client-chunk --plugin projects` → **7 片 chunk 全 `true`**。
 
+## Stage 4a 落地（2026-11-30）—— 拆分路线最后一块硬骨头
+
+`threadRowView`（线程行渲染，1,599 行）从 `ProjectDetail` 里搬进
+`lib/client.thread-row.js`（1,696 行）。`client.js` **14,042 → 12,553（净 −1,489 行）**。
+
+它是整条路线上依赖最重的一块：闭包引用 **60 个名字**（局部状态、12 个 setter、十几个本地回调、
+若干样式常量）。直接把这 60 个塞进 chunk 的 `deps` 会立刻过期（`data` / `project` 每帧都在变），
+所以这里把依赖**按生命周期切成两半**：
+
+| 类别                       | 什么时候给 | 装什么                                                 |
+| -------------------------- | ---------- | ------------------------------------------------------ |
+| `deps`（chunk 创建时一次） | 稳定       | `h` / `styles` / `T` / `text` / `call`                 |
+| `ctx`（**每次渲染新建**）  | 每帧       | 60 个局部量与回调，由 `ProjectDetail` 组装成对象字面量 |
+
+chunk 侧只在函数顶部解构一次（`var api = ctx.api; …`），**函数体逐字未改**；
+`client.js` 侧的 `threadRowView(row, focused)` 变成「取 chunk → 传 ctx」的薄包装。
+
+### 为什么这样切而不是继续聚合 setter
+
+原本的计划是「先把 12 个 setter 聚成 `actions`、派生值聚成 `view`，再整体注入」。实际做下来发现：
+**`ctx` 就是那个聚合体**——它已经是一次性的、按帧的、结构清晰的入口，而且不需要改写 1,599 行函数体。
+把 setter 再单独分一层，只会多一层间接。ADR 0026 的 Deletion Test：多一层 `actions` 并不减少任何复杂度。
+
+### 一个副作用值得记
+
+`ctx` 里 60 个名字是 `tsc` **报错报出来的**（先什么都不声明，让它一个个报「Cannot find name」），
+不是我人肉数的 —— 这也是前面几个阶段验证过的做法。以后再有「大函数搬 chunk」，
+照这个流程：**先搬空壳 → 让 tsc 列出依赖 → 生成解构 → 补 client 侧 ctx**。
+
+验证：`probe:client-chunk --plugin projects` → **8 片 chunk 全 `true`**。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；
