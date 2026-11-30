@@ -5,7 +5,7 @@
     "packages/advisor/lib/client.js": 3303,
     "packages/btw/lib/client.js": 2623,
     "packages/casefile/lib/client.js": 2191,
-    "packages/next-step/lib/client.js": 2692,
+    "packages/next-step/lib/client.js": 1234,
     "packages/projects/lib/client.js": 8047,
     "packages/projects/lib/service.js": 4544,
     "packages/session-delete/lib/client.js": 2007,

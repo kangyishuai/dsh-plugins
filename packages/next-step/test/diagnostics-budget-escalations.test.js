@@ -76,10 +76,46 @@ function loadClient() {
   vm.createContext(sandbox);
   vm.runInContext(code, sandbox, { filename: CLIENT });
   assert.ok(captured !== null, "client.js 没有向 window.__ModuleLoader__ 注册");
-  const exported = captured.factory((/** @type {string} */ name) => {
+  /** @param {string} name */
+  const requireBase = (name) => {
     if (name === "react") return reactStub;
     throw new Error(`未预期的 require：${name}`);
-  });
+  };
+
+  // chunk 加载（ADR 0030）：client 用 `require.async("./client.x.js")` 取 chunk。
+  // 沙箱里按宿主语义实现：读文件 → 同 vm 执行 → 取 factory 结果 → 同步 thenable。
+  /** @param {string} spec @returns {any} */
+  requireBase.async = (spec) => {
+    const rel = String(spec).replace(/^\.\//u, "");
+    const chunkPath = join(dirname(CLIENT), rel);
+    const chunkCode = readFileSync(chunkPath, "utf8");
+    /** @type {any} */
+    let capturedChunk = null;
+    const previousLoad = sandbox.window.__ModuleLoader__.load;
+    /** @param {any} options */
+    sandbox.window.__ModuleLoader__.load = (options) => {
+      capturedChunk = options;
+    };
+    try {
+      vm.runInContext(chunkCode, sandbox, { filename: chunkPath });
+    } finally {
+      sandbox.window.__ModuleLoader__.load = previousLoad;
+    }
+    if (capturedChunk === null) throw new Error(`chunk 未注册：${rel}`);
+    const chunkExports = capturedChunk.factory(requireBase);
+    /** @type {any} */
+    const thenable = {
+      // biome-ignore lint/suspicious/noThenProperty: 测试桩，模拟同步 thenable（见上）
+      then: (/** @type {any} */ onOk) => {
+        if (typeof onOk === "function") onOk(chunkExports);
+        return thenable;
+      },
+      catch: () => thenable,
+    };
+    return thenable;
+  };
+
+  const exported = captured.factory(requireBase);
   assert.ok(exported?.__test, "module.exports.__test 缺失（单测出口）");
   return exported;
 }

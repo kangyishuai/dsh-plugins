@@ -636,6 +636,25 @@ session-rewind 的两个 vm 测试桩原本只有假 `require`，没有 `require
    设置自动保存的 3 条用例全红（`Cannot read properties of undefined (reading 'resetMs')`）。
    **教训：deps 的键名是契约，改名要两边一起改。**
 
+## Stage 5e 落地（2026-11-30）：next-step 的决策卡/幽灵卡/设置分节搬进 chunk
+
+第六个推广对象：`packages/next-step/lib/client.js`（2,692 行）。
+
+**下一步 UI**（决策卡 `NextStepTail` / 幽灵卡 `NextStepGhost` / 设置分节 `NextStepSettings` /
+诊断文本，1,574 行）→ `lib/client.ns-views.js`（1,643 行），`createNsViews(deps)`。
+`client.js` **2,692 → 1,234**（首次低于 2,000 上限）。
+
+### 一个跨包的测试基建缺口
+
+next-step 有 **3 个测试文件**自己手搓 vm 沙箱（不走 `loadClientModule`），它们的 require 桩没有
+`require.async` → chunk 加载被 try/catch 吞掉 → 卡片渲染 null → **9 条用例假红**（都是「⌘↵ 接管」类）。
+这轮给 `scripts/lib/client-test-runtime.mjs` 加了 `chunkRequire({ clientPath, ownerId, browser })`
+公共辅助（读文件 → 当前/指定沙箱执行 → 按 id 取 factory → 同步 thenable），并在各测试里按需接上。
+
+**观察**：这套「测试桩跟不上 chunk」的问题在 advisor（0 次）、session-rewind（2 个桩）、
+session-delete（2 个桩）、next-step（3 个桩）反复出现 —— 说明**手搓 vm 沙箱本身就是熵**。
+但把它们全部迁到 `loadClientModule` 是另一件事（各包桩的 DOM/React 桩差异大），先记录在案。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；

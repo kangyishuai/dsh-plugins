@@ -136,6 +136,8 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 `service.js` · `session-view.js` · `diagnostics.js` · `card-pipeline.js` · `reasons.js` · `prompt.js` · `report.js` · `events.js` · `generation-recovery.js` · `settings.js` · `followup.js` · `card-data.js` · `inflight.js` · `build-info.js` · `generate-status.js` · `projection.js` · `gates.js` · `scheme.js` · `generation-budget.js` · `session-records.js` · `turn-dispatch.js` · `abort-reason.js` · `write-plan.js` · `queue-gate.js`
 
+**client 半的 chunk（ADR 0030）**：`client.ns-views.js`（1644 行，下一步 UI：决策卡 NextStepTail / 幽灵卡 NextStepGhost / 设置分节 NextStepSettings / 诊断文本；`createNsViews(deps)`，client 侧保留同名转发包装）
+
 ### projects（66 个领域模块 / 18844 行）
 
 | 行数 | 模块                                    | 职责                                                                                                                                                                                                                               |
