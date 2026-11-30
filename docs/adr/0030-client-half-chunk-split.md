@@ -733,6 +733,29 @@ client 侧仍有 67 处引用 → **67 个转发包装**（每个 3 行，共 ~2
 `applyHarness`（`client.test.js` 里的第二套 vm 沙箱）也没有 `require.async` → 模型层包装全返回
 undefined → **19 条 apply 走查用例红**。这是第 4 个需要补的桩（累计 6 个）。
 
+## Stage 6b 落地（2026-11-30）：projects 第二轮 —— 设置分节
+
+projects 第一轮（Stage 1–4）把 client.js 从 18,765 拆到 8,047（16 片）。这一轮搬**最大的一块组件**：
+
+**设置分节 `ProjectsSettings`**（设置页「项目」分节的字段与危险操作开关，1,575 行）
+→ `lib/client.projects-settings.js`（1,647 行），`createProjectsSettings(deps)`。
+`client.js` **8,047 → 6,542**（两轮累计 −12,223，−65%）。
+
+### 试过但不该拆的：**装配层**
+
+第一版尝试把 `ProjectDetail`（详情页装配，1,573 行）也拆出去 —— 立刻暴露出 **51 项依赖**，
+且其中大半是 `ensureThreadRow` / `projectBodyImpl` / `panelComponent` 这类**client 侧惰性构建的
+chunk 产物**。要拆就得把「惰性 ensure」链也复制进 chunk，等于把接线总览再写一遍。
+
+**结论（重要）**：`ProjectDetail` 是**接线hub**，它的价值恰恰是「一眼看清谁装谁」。
+拆它不减少复杂度，只把耦合藏起来。8,047 → 6,542 之后剩下的主文件也主要是装配 ——
+**projects 的拆分到此该停了**，再拆是负收益。
+
+### 教训补充：切组件要看「尾」
+
+第一次切 `ProjectsSettings` 时把文件尾的 `exports.__test = { … }`（450 行）一起切进了 chunk
+（因为按「到 EOF」取块）。正确做法是**按括号配对找组件的真实结尾**，而不是假设它到文件尾。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；
