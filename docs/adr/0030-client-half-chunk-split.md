@@ -180,6 +180,21 @@ Stage 2/3a 里「只扫 client.js」的守卫被逐个补成扫 chunk，一共�
 
 验证：`probe:client-chunk --plugin projects` → `chunks {"interaction":true,"memory":true,"newProject":true,"panel":true}`。
 
+## Stage 3c 落地（2026-11-30）
+
+第五块：`B3ContextCard`（项目设置卡，902 行）→ `lib/client.settings-card.js`。
+`client.js` **16,828 → 15,968（净 −860 行）**。
+
+这张卡是「三区混装」：通用 / 记忆 / 环境按 `activePane` 隐藏而不是卸载，所以它同时引用
+`MemoryFragments` 之外的一整套行组件与 locale 键 —— 搬法仍是「工厂 + deps 注入」，
+`client.js` 侧只留「未就绪留空 + 就绪后惰性创建一次」。
+
+本阶段没有新的坑：`rowGap6` / `rowGap8` / `stackColumn6` / `baseName` 这几个模块级依赖照例注入；
+被搬走的 `F55/U20` 说明注释跟着代码一起进 chunk（否则 `client.js` 会留一段孤立 JSDoc → ARCH015）。
+
+验证：`probe:client-chunk --plugin projects` →
+`chunks {"interaction":true,"memory":true,"newProject":true,"panel":true,"settingsCard":true}`。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；
