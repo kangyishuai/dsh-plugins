@@ -9097,3 +9097,35 @@ pnpm probe:client-chunk --plugin projects    # projectsSettings true
 pnpm verify                              # V=0；架构检查 663 文件；文档 0 错误
 node --test scripts/test/chunk-inventory.test.js   # 1 pass（ADR 清单 ↔ 实际文件双向对账）
 ```
+
+## 第 229 轮（2026-11-30）
+
+**目标**：按 ADR 成本表继续 —— **session-rewind 第三轮**（ADR 0030 Stage 6c）。
+
+### 搬了什么（`session-rewind/lib/client.js` 3,931 → **3,479**，净 −452）
+
+抽屉数据层（抽屉/回收站/救援点/审计/prefs/健康检查的加载与动作，31 个函数，601 行）
+→ `lib/client.rewind-drawer.js`（701 行），`createRewindDrawer()` → `buildRewindDrawer(env)`。
+
+三轮累计：6,394 → 3,479（**−46%**，三片 chunk）。
+
+### 两个新收获
+
+1. **`apply()` 内层函数的首选搬法：返回函数表 + destructure**
+   —— 31 个函数只花 1 行接线（未就绪时返回一组空实现），比逐个转发包装省 2/3 代码。
+2. **别拿「第一个 `return {`」当定位锚**：它撞上了 `openDrawer` 身体里的 `return {…}`，
+   把函数体截断（`node --check` 报 `missing )`）。函数表要按构造生成或取最后一个匹配。
+
+### 验证
+
+```bash
+pnpm verify                                         # V=0；架构检查 664 文件
+node --test packages/session-rewind/test/*.test.js   # 335 pass
+pnpm probe:client-chunk --plugin session-rewind      # 三片全 true
+```
+
+### 棘轮变化
+
+| 文件                           | 之前  | 现在      |
+| ------------------------------ | ----- | --------- |
+| `session-rewind/lib/client.js` | 3,931 | **3,479** |
