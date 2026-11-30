@@ -184,13 +184,15 @@ describe("事件回写：高频路径必须合并写盘（saveSoon）", () => {
 
 describe("客户端轮询：后台标签页不轮询", () => {
   it("详情页 5s 轮询里有 document.hidden 门控", () => {
-    const anchor = clientSource.indexOf("const timer = setInterval(() => load(true), 5000);");
-    // 新写法不是单行，改为找 load(true) 附近的 setInterval 片段
-    const fallback = clientSource.indexOf("load(true);");
-    const index = anchor >= 0 ? anchor : fallback;
-    assert.ok(index >= 0);
-    const region = clientSource.slice(Math.max(0, index - 600), index + 200);
-    assert.match(region, /hidden === true/u);
+    // 轮询代码已搬进 chunk（ADR 0030 Stage 4i），且写成多行。这里改为**反向锚定**：
+    // 找到 `hidden === true` 门控，再要求同一段里既有 `setInterval(` 也有 `load(true)`。
+    const markers = [...clientSource.matchAll(/hidden === true/gu)].map((match) => match.index);
+    assert.ok(markers.length > 0, "找不到 document.hidden 门控");
+    const gated = markers.some((index) => {
+      const region = clientSource.slice(Math.max(0, index - 400), index + 400);
+      return /setInterval\(/u.test(region) && /load\(true\)/u.test(region);
+    });
+    assert.ok(gated, "hidden 门控必须紧邻 setInterval 轮询里的 load(true)");
   });
 });
 
