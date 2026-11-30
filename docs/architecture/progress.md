@@ -8207,3 +8207,41 @@ pnpm probe:client-chunk --plugin projects  # PASS chunks {interaction, memory, n
 
 `ProjectDetail`（约 7,100 行）本体还在：它靠 99 个调用点 + 12 个 setter 的闭包，直接注入会长到不可读。
 下一步（Stage 4）先把 setter 聚成 `actions`、把派生值聚成 `view`，再让 `threadRowView` 只吃这两个对象。
+
+## 第 205 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 3c** —— 项目设置卡搬迁。
+
+### 搬了什么（`projects/lib/client.js` 16,828 → **15,968**，净 −860 行）
+
+`B3ContextCard`（902 行：授权卡 / 线程默认模型 / 从会话开线程 / @ 源状态；通用·记忆·环境三区混装，
+按 `activePane` 隐藏而非卸载）→ `lib/client.settings-card.js`（945 行），
+`createB3ContextCard(deps)` 注入 13 项依赖。
+
+本阶段没有新坑，两条既有教训照例适用：
+1. 模块级依赖（`rowGap6` / `rowGap8` / `stackColumn6` / `baseName`）继续走注入；
+2. **说明注释要跟着代码走** —— 搬走后 client.js 留了一段孤立 JSDoc，ARCH015 立刻报出来。
+
+### 验证
+
+```bash
+pnpm verify                                # V=0；架构检查 639 文件
+pnpm probe:client-chunk --plugin projects  # PASS chunks {interaction, memory, newProject, panel, settingsCard}
+```
+
+### 阶段汇总（ADR 0030）
+
+| 阶段         | 内容                | client.js           | 收益       |
+| ------------ | ------------------- | ------------------- | ---------- |
+| Stage 1      | 交互辅助            | 18,620 → 18,601     | −19        |
+| Stage 2      | `NewProjectModal`   | 18,601 → 18,173     | −428       |
+| Stage 3a     | 记忆面板            | 18,173 → 17,910     | −263       |
+| Stage 3b     | `ProjectsPanel`     | 17,910 → 16,828     | −1,082     |
+| **Stage 3c** | **`B3ContextCard`** | **16,828 → 15,968** | **−860**   |
+| 合计         | 5 片 chunk          | **18,765 → 15,968** | **−2,797** |
+
+### 剩余
+
+`ProjectDetail`（约 6,400 行）+ 几个中等组件（`RoutinesView` 709 / `LibraryView` 488 /
+`ArtifactViewer` 459 / `ThreadRename` 497 / `RemindersPanel` 355 / `PanelTrash` 311）。
+Stage 4 仍建议先做 `actions` / `view` 聚合再动 `ProjectDetail`。
