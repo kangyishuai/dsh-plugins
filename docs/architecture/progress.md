@@ -9158,3 +9158,37 @@ pnpm smoke:advisor                   # 16 PASS / 0 FAIL
 | `advisor`        | 3,023  | **3,358**（回滚 6d + 就绪订阅） |
 | `session-rewind` | 3,479  | **3,955**（回滚 6c + 就绪订阅） |
 | `projects`       | 6,542  | **6,581**（就绪订阅）           |
+
+## 第 232 轮（2026-11-30）
+
+**目标**：任务 1 —— 按第 9 条铁律的正确切法，搬**模块级纯函数层**（低风险路径）。
+
+### 搬了什么（`advisor/lib/client.js` 3,358 → **2,455**，净 −903）
+
+数据模型层（RPC 返回值归一化与解释 / 设置草稿比较合并 / 金额与计数格式化 / 路由与回执解析，
+**49 个纯函数**，1,196 行）→ `lib/client.advisor-model.js`（1,186 行）。
+
+### 三个关键做法（与失败的两轮对比）
+
+| 做法                   | 为什么                                                                                 |
+| ---------------------- | -------------------------------------------------------------------------------------- |
+| **先做副作用分类**     | 脚本扫函数体命中 `ctx.` / `React.useEffect` / `addEventListener` 就排除；这次命中 0 个 |
+| **常量留在 client**    | 13 个设置/严重度常量两边都要用 → 定义留 client、chunk 用 deps 取                       |
+| **运行时解析的函数表** | `deferredChunkTable`：调用时才解析，避免「apply 时 destructure 固化 stub」             |
+
+### 验证顺序改了：先真机再合并
+
+`pnpm smoke:advisor` → **16 PASS / 0 FAIL**（上一轮事故的教训：单测全绿 ≠ 真机可用）。
+
+```bash
+pnpm verify                                  # V=0；架构检查 664 文件
+node --test packages/advisor/test/*.test.js   # 264 pass
+pnpm smoke:advisor                           # 16 PASS / 0 FAIL
+pnpm probe:client-chunk --plugin advisor     # advisorModel/Fields/Settings 三片全 true
+```
+
+### 棘轮变化
+
+| 文件                    | 之前  | 现在      |
+| ----------------------- | ----- | --------- |
+| `advisor/lib/client.js` | 3,358 | **2,455** |

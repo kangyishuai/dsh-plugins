@@ -807,6 +807,27 @@ function useChunkReady() {
 
 装载成功处 `markChunkReady()`；包装组件第一行 `useChunkReady()`。
 
+## Stage 6g 落地（2026-11-30）：advisor 数据模型层（按第 9 条铁律的正确切法）
+
+上一轮（Stage 6d）失败后，按第 9 条铁律重做：**先分类副作用，再只搬纯逻辑**。
+
+**数据模型层**（RPC 返回值归一化与解释 / 设置草稿比较合并 / 金额与计数格式化 / 路由与回执解析，
+**49 个纯函数**，1,196 行）→ `lib/client.advisor-model.js`（1,186 行）。
+`advisor/lib/client.js` **3,358 → 2,455**（−903）。
+
+### 三个关键做法
+
+1. **分类先行**：脚本扫描每个函数的函数体，命中 `ctx.` / `React.useEffect` / `addEventListener`
+   就排除。这次命中 0 个（整段都是纯函数），所以可以整段搬。
+2. **常量留在 client**：`SETTINGS_DEFAULTS` / `SETTINGS_LIMITS` / `ADVICE_SEVERITIES` 等 13 个常量
+   被设置分节 chunk 也要用 → **定义留在 client**，chunk 通过 deps 取（其中 7 个 chunk 自己要用）。
+3. **运行时解析的函数表**（`deferredChunkTable`）：client 侧 49 个名字是「调用时才解析」的薄函数，
+   避免「apply 时 destructure 把 stub 固化」的坑（Stage 6c/6d 的教训）。
+
+### 验证顺序（这次先验真机再合并）
+
+`pnpm smoke:advisor` → **16 PASS / 0 FAIL**，然后才提交。上一轮的教训：单测全绿不代表真机可用。
+
 ## 收口（最终，2026-11-30）：跨插件推广完成
 
 ADR 0030 的 8 个 Stage 全部落地。**8 个有 client 半的插件里，7 个的目标组件已搬进 chunk**：

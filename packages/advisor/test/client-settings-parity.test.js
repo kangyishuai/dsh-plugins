@@ -24,7 +24,9 @@ function loadClientTables() {
    * @returns {any}
    */
   const tableOf = (name) => {
-    const match = new RegExp(`let ${name} = \\{([\\s\\S]*?)\\n\\s*\\};`, "u").exec(source);
+    const match = new RegExp(`(?:let|const) ${name} = \\{([\\s\\S]*?)\\n\\s*\\};`, "u").exec(
+      source,
+    );
     assert.ok(match, `client.js 里找不到 ${name}`);
     // 用 vm 求值对象字面量：比正则解析值更可靠（数组/布尔/null 都能原样还原）。
     return vm.runInNewContext(`({${match[1]}})`, {}, { timeout: 1000 });
