@@ -9098,68 +9098,63 @@ pnpm verify                              # V=0；架构检查 663 文件；文�
 node --test scripts/test/chunk-inventory.test.js   # 1 pass（ADR 清单 ↔ 实际文件双向对账）
 ```
 
-## 第 229 轮（2026-11-30）
+## 第 231 轮（2026-11-30）
 
-**目标**：按 ADR 成本表继续 —— **session-rewind 第三轮**（ADR 0030 Stage 6c）。
+**目标**：全量 `pnpm gate:all` 验收 —— 结果 **5/8 通过**，抓到两类真问题，已修。
 
-### 搬了什么（`session-rewind/lib/client.js` 3,931 → **3,479**，净 −452）
+### 🔴 问题 1：`apply()` 期副作用不能进异步 chunk（越界拆分，已回滚）
 
-抽屉数据层（抽屉/回收站/救援点/审计/prefs/健康检查的加载与动作，31 个函数，601 行）
-→ `lib/client.rewind-drawer.js`（701 行），`createRewindDrawer()` → `buildRewindDrawer(env)`。
+`gate:all` 里 **advisor web 冒烟 3 项红**（设置页找不到顾问卡片）。真机截图确认：
+**设置页根本没有「顾问」页签**。
 
-三轮累计：6,394 → 3,479（**−46%**，三片 chunk）。
+根因：Stage 6d 把 `buildOptions..loadAdvice` 一段搬进 chunk 时，**把 `settings.section` 的注册也一起搬走了**
+（那段 `ctx.effect(... ctx.slots.register(...))` 位于同一个 `apply()` 闭包区域）。chunk 是异步的，
+`apply()` 跑的时候注册代码还没到 → 页签永不注册。
 
-### 两个新收获
+> **铁律（补进 ADR）**：`apply()` 里的**副作用**（slot 注册、事件订阅、服务装饰）必须留在 client；
+> chunk 只能装「纯函数 + 组件」。搬之前先确认区间内没有 `ctx.effect` / `ctx.slots.register` / `ctx.inject`。
 
-1. **`apply()` 内层函数的首选搬法：返回函数表 + destructure**
-   —— 31 个函数只花 1 行接线（未就绪时返回一组空实现），比逐个转发包装省 2/3 代码。
-2. **别拿「第一个 `return {`」当定位锚**：它撞上了 `openDrawer` 身体里的 `return {…}`，
-   把函数体截断（`node --check` 报 `missing )`）。函数表要按构造生成或取最后一个匹配。
+已回滚 Stage 6d（advisor）与同类的 Stage 6c（session-rewind 抽屉数据层）。回滚后
+`smoke:advisor` **16/16 PASS**。
+
+### 🔴 问题 2：惰性包装在 chunk 到达后不重渲染（已修）
+
+`AdvisorSettingsLazy` / `ProjectsSettings` / `RewindSettingsSection` 在首帧返回 null，
+chunk 到货后没有任何东西触发重渲染 → 永远空白。三包各加：
+
+```js
+let chunkReadyVersion = 0;
+const chunkReadyListeners = new Set();
+function markChunkReady() {
+  chunkReadyVersion += 1;
+  for (const l of chunkReadyListeners) l();
+}
+function useChunkReady() {
+  React.useSyncExternalStore(subscribe, () => chunkReadyVersion);
+}
+```
+
+装载成功处调 `markChunkReady()`，包装组件里先调 `useChunkReady()`。
+
+### 其余失败项：环境（模型/数据）相关，非回归
+
+- `projects` web 冒烟：模型落到 `local / mlx-community/Qwen3.8-27B`，回合跑不起来 →
+  线程六态、Overview 计数、副标题、协调者会话等**级联断言**全红；日志里
+  `projects: session controller unavailable` 也是同一原因。
+- `session-rewind` web 冒烟：需要「≥2 条用户消息的会话」做夹具，本机当前没有 → `SMOKE_STATE 缺失`。
 
 ### 验证
 
 ```bash
-pnpm verify                                         # V=0；架构检查 664 文件
-node --test packages/session-rewind/test/*.test.js   # 335 pass
-pnpm probe:client-chunk --plugin session-rewind      # 三片全 true
+pnpm verify                          # V=0；架构检查 663 文件
+pnpm smoke:advisor                   # 16 PASS / 0 FAIL
+三包单测                              # advisor 264 / projects 884 / session-rewind 335
 ```
 
-### 棘轮变化
+### 数字回退（诚实记录）
 
-| 文件                           | 之前  | 现在      |
-| ------------------------------ | ----- | --------- |
-| `session-rewind/lib/client.js` | 3,931 | **3,479** |
-
-## 第 230 轮（2026-11-30）
-
-**目标**：继续按成本表推进 —— **advisor 第二轮**（ADR 0030 Stage 6d）。
-
-### 搬了什么（`advisor/lib/client.js` 3,334 → **3,023**，净 −311）
-
-命令面板与建议加载层（`/advisor` 选项构建 / 候选抓取 / 草稿写入 / 选中动作 / 建议加载，
-7 个函数，390 行）→ `lib/client.advisor-commands.js`（454 行），
-`createAdvisorCommands()` → `buildAdvisorCommands(env)`（24 项 env）。
-
-两轮累计：5,267 → 3,023（**−43%**，三片 chunk）。
-
-### 复用 Stage 6c 的技巧
-
-「返回函数表 + destructure」：接线成本 ≈ **10 行**（搬走 390 行），chunk 未就绪时返回空实现。
-
-### 又一次测试桩（第 6、7 个）
-
-advisor 两个 vm 桩都没有 `require.async` → chunk 不加载 → 4 条 slots / 命令回执用例红。
-
-### 验证
-
-```bash
-pnpm verify                                   # V=0；架构检查 665 文件
-node --test packages/advisor/test/*.test.js    # 264 pass
-pnpm probe:client-chunk --plugin advisor      # 三片全 true
-```
-
-### 棘轮变化
-
-| 文件                    | 之前  | 现在      |
-| ----------------------- | ----- | --------- |
-| `advisor/lib/client.js` | 3,334 | **3,023** |
+| 插件             | 拆分后 | 回滚/修复后                     |
+| ---------------- | ------ | ------------------------------- |
+| `advisor`        | 3,023  | **3,358**（回滚 6d + 就绪订阅） |
+| `session-rewind` | 3,479  | **3,955**（回滚 6c + 就绪订阅） |
+| `projects`       | 6,542  | **6,581**（就绪订阅）           |

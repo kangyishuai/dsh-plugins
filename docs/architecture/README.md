@@ -81,7 +81,6 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 **client 半的 chunk（ADR 0030）**：`client.advisor-settings.js`（设置分节：模型/路由/预算/追踪/范围，1706 行；`createAdvisorSettings(deps)`，client 侧经 `AdvisorSettingsLazy` 惰性挂载）
 | 565 | `client.advisor-fields.js`（chunk） | **设置字段原语**：`group`/`subgroup` 分组壳、`fieldShell` 字段壳、数字/开关/下拉/模型/强度控件渲染器；`createAdvisorFields(deps)` → `buildAdvisorFields(env)`（env 每帧注入，ADR 0030 Stage 5b） |
-| — **新增** | `client.advisor-commands.js`（chunk） | **命令面板与建议加载层**：`/advisor` 选项构建 / 候选抓取 / 草稿写入 / 选中动作 / 建议加载（7 个函数）；`createAdvisorCommands()` → `buildAdvisorCommands(env)`，client 侧 destructure（ADR 0030 Stage 6d） |
 
 ### artifacts（9 个领域模块 / 2840 行）
 
@@ -313,7 +312,6 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 **client 半的 chunk（ADR 0030）**：`client.rewind-views.js`（1792 行，回溯 UI 组件：确认浮层 / 候选列表 / 对话框 / toast / 抽屉四页签 / 设置分节 / 会话头部入口；`createRewindViews(deps)`，client 侧未就绪时包装组件渲染 null）
 | — **新增** | `client.rewind-model.js`（chunk） | **回溯模型层**：状态 store / cut 解析 / 草稿召回 / 各类归一化与影响面判定 / 格式化（69 个纯函数 + 2 个 store hook）；`createRewindModel(deps)`，client 侧保留同名转发包装（ADR 0030 Stage 6a） |
-| — **新增** | `client.rewind-drawer.js`（chunk） | **抽屉数据层**：抽屉/回收站/救援点/审计/prefs/健康检查的加载与动作（31 个函数）；`createRewindDrawer()` → `buildRewindDrawer(env)`，client 侧 destructure 使用（ADR 0030 Stage 6c） |
 
 ### 3.1 契约守卫清单
 

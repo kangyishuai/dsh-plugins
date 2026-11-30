@@ -757,32 +757,6 @@ chunk 产物**。要拆就得把「惰性 ensure」链也复制进 chunk，等�
 第一次切 `ProjectsSettings` 时把文件尾的 `exports.__test = { … }`（450 行）一起切进了 chunk
 （因为按「到 EOF」取块）。正确做法是**按括号配对找组件的真实结尾**，而不是假设它到文件尾。
 
-## Stage 6c 落地（2026-11-30）：session-rewind 第三轮 —— 抽屉数据层
-
-按 Stage 6a 结尾的成本结论选目标：切 **`apply()` 里的成套逻辑**（预期 ≈4–6 : 1），而不是纯函数。
-
-**抽屉数据层**（抽屉/回收站/救援点/审计/prefs/健康检查的加载与动作，31 个函数，601 行）
-→ `lib/client.rewind-drawer.js`（701 行），`createRewindDrawer()` → `buildRewindDrawer(env)`。
-`session-rewind/lib/client.js` **3,931 → 3,479**（三轮累计 6,394 → 3,479，−46%）。
-
-### 这一轮验证了成本预测，也带来一个新技巧：**destructure 代替转发包装**
-
-这些函数都定义在 `apply()` 里、client 侧通过**名称**调用。搬走后不需要 31 个包装，只需要一行：
-
-```js
-const { openDrawer, refreshDrawer, loadGhost, …, restoreImages } = ensureRewindDrawer();
-```
-
-`ensureRewindDrawer()` 在 chunk 未就绪时返回**一组空实现**（`function () {}`），既不会崩，
-也不需要每个函数写三行包装。**这是 `apply()` 内层函数的首选搬法**：
-「返回函数表 + destructure」比「逐个转发包装」省 2/3 的接线代码。
-
-### 一个操作细节：别让「第一个 `return {`」当块尾
-
-第一次生成 chunk 时用「遇到第一个 `return {` 就收尾」定位函数表位置 —— 结果撞上了 `openDrawer`
-身体里的 `return {…}`，把整段函数体截断（`node --check` 报 `missing )`）。
-**函数表必须按最后一个 `return {` 或按构造生成**，不能按首个匹配。
-
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；
@@ -791,23 +765,47 @@ const { openDrawer, refreshDrawer, loadGhost, …, restoreImages } = ensureRewin
 
 每阶段都必须：`pnpm probe:client-chunk` 通过 + 桌面只读回归通过 + ARCH006 基线收紧。
 
-## Stage 6d 落地（2026-11-30）：advisor 第二轮 —— 命令面板与建议加载层
+## 铁律补充（2026-11-30，来自 gate:all 验收）：chunk 只能装纯函数与组件
 
-同样按成本表切 `apply()` 成套逻辑：`/advisor` 命令的选项构建 / 候选抓取 / 草稿写入 / 选中动作 /
-建议加载（7 个函数，390 行）→ `lib/client.advisor-commands.js`（454 行），
-`createAdvisorCommands()` → `buildAdvisorCommands(env)`（24 项 env）。
-`advisor/lib/client.js` **3,334 → 3,023**（两轮累计 5,267 → 3,023，−43%）。
+`gate:all` 抓到一次真实事故，值得单独成节：
 
-### 复用 Stage 6c 的技巧
+### 事故
 
-**「返回函数表 + destructure」**：client 侧只需
-`const { onSelect, loadAdvice, … } = ensureAdvisorCommands();`，chunk 未就绪时返回空实现。
-本轮接线成本 ≈ **10 行**（对比被搬走 390 行）。
+Stage 6d 把 advisor 的 `buildOptions … loadAdvice`（`apply()` 闭包内的一段）搬进 chunk 时，
+**区间里夹着 `ctx.effect(() => ctx.slots.inject("settings.section", …))`** —— 结果是
+`apply()` 里那段注册永远不执行，**设置页「顾问」页签从 UI 上消失**（真机冒烟 3 项红）。
 
-### 又一次测试桩（第 6、7 个）
+### 规则（第 9 条铁律）
 
-advisor 的两个 vm 桩（`client.test.js` / `client-wiring.test.js`）都没有 `require.async` →
-chunk 不加载 → 4 条「slots / 命令回执」用例红。补上后 264 pass。
+**chunk 里只放纯函数与组件。**`apply()` 里的副作用必须留在 client：
+
+| 不能搬                      | 例子                             |
+| --------------------------- | -------------------------------- |
+| `ctx.effect(...)` 注册      | slot 注册、locale 注册、样式注入 |
+| `ctx.slots.register/inject` | 设置分节、面板、toast overlay    |
+| `ctx.on(...)` / 事件订阅    | storage 广播、命令回执           |
+| 服务装饰                    | `commandUi.decorate(...)`        |
+
+搬之前**先 grep 区间**：`ctx.effect|ctx.slots|ctx.inject|ctx.on|decorate`，命中就别整段搬。
+
+### 连带修复：惰性包装必须主动重渲染
+
+chunk 异步到达，`XxxLazy` / `Xxx` 包装首帧返回 null 后**没有任何东西会再触发渲染**。
+统一加：
+
+```js
+let chunkReadyVersion = 0;
+const chunkReadyListeners = new Set();
+function markChunkReady() {
+  chunkReadyVersion += 1;
+  for (const l of chunkReadyListeners) l();
+}
+function useChunkReady() {
+  React.useSyncExternalStore(subscribe, () => chunkReadyVersion);
+}
+```
+
+装载成功处 `markChunkReady()`；包装组件第一行 `useChunkReady()`。
 
 ## 收口（最终，2026-11-30）：跨插件推广完成
 
