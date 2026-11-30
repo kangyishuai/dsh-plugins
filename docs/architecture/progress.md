@@ -8964,3 +8964,31 @@ pnpm probe:client-chunk --plugin btw       # btwBody true
 | 文件                | 之前  | 现在      |
 | ------------------- | ----- | --------- |
 | `btw/lib/client.js` | 2,623 | **1,838** |
+
+## 第 225 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 5g** —— casefile（推广最后一个）。
+
+### 搬了什么（`casefile/lib/client.js` 2,191 → **1,233**，净 −958 行）
+
+案卷面板 `CasefilePanel`（证据 / 义务 / 自主性三区，1,030 行）→ `lib/client.cf-panel.js`（1,074 行），
+`createCasefilePanel(deps)` 返回 `{ CasefilePanel, CasefileIcon }`；client 侧惰性构建。
+
+### 新情况
+
+被搬的块里**顺带带走了别人也在用的组件** `CasefileIcon` → chunk 一起导出 + client 侧同名转发包装
+（与 Stage 5c 同款）。另外 `client-ux.test.js` 是又一个手搓 vm 沙箱，补了 `require.async`。
+
+### 验证
+
+```bash
+pnpm verify                                  # V=0；架构检查 661 文件
+node --test packages/casefile/test/*.test.js   # 326 pass
+pnpm probe:client-chunk --plugin casefile     # cfPanel true
+```
+
+### 棘轮变化
+
+| 文件                     | 之前  | 现在      |
+| ------------------------ | ----- | --------- |
+| `casefile/lib/client.js` | 2,191 | **1,233** |

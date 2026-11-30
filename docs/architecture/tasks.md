@@ -133,7 +133,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | R-6  | `packages/session-delete/lib/client.js`       | 2,007                 | 进行中（ADR 0030 Stage 5d：删除/回收站 UI 组件搬进 `client.sd-views.js`，3,443 → 2,007）          | 进行中 |
 | R-7  | `packages/next-step/lib/client.js`            | 1,234                 | 进行中（ADR 0030 Stage 5e：下一步 UI 组件搬进 `client.ns-views.js`，2,692 → 1,234）               | 进行中 |
 | R-8  | `packages/btw/lib/client.js`                  | 1,842                 | 进行中（ADR 0030 Stage 5f：BtwBody 搬进 `client.btw-body.js`，2,623 → 1,842）                     | 进行中 |
-| R-9  | `packages/casefile/lib/client.js`             | 2,191                 | 文件内分层（locale 表 / rpc / 面板子组件 / 设置）                                                 | 待开始 |
+| R-9  | `packages/casefile/lib/client.js`             | 1,233                 | 进行中（ADR 0030 Stage 5g：案卷面板 `CasefilePanel` 搬进 `client.cf-panel.js`，2,191 → 1,233）    | 进行中 |
 | R-10 | `scripts/smoke-projects.mjs`                  | 6,466                 | 抽公共冒烟 harness（§4-T2）；受 ARCH006 约束，每次必须先删后加                                    | 待开始 |
 | R-11 | `scripts/smoke-next-step.mjs`                 | 1,934                 | 同 R-10                                                                                           | 待开始 |
 | R-12 | `packages/session-rewind/test/client.test.js` | 3,050                 | 测试桩已支持 chunk 加载（+32 行，已登记增量）；按行为分组拆测试文件（测试不受棘轮约束）           | 待开始 |

@@ -4,7 +4,7 @@
   "oversize": {
     "packages/advisor/lib/client.js": 3303,
     "packages/btw/lib/client.js": 1844,
-    "packages/casefile/lib/client.js": 2191,
+    "packages/casefile/lib/client.js": 1233,
     "packages/next-step/lib/client.js": 1234,
     "packages/projects/lib/client.js": 8047,
     "packages/projects/lib/service.js": 4544,

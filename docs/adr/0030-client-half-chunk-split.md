@@ -688,6 +688,25 @@ chunk 里 `var X = env.X;`（25 项），client 在 apply 里组装 `btwBodyEnv`
 3. `paths-single-source.test.js` 的「其它 lib 文件不许拼插件目录名」**误报 new chunk**：
    chunk 里 `line = "/btw"` 是**命令文本**不是目录 → 守卫排除 client 半文件（`client*.js`）。
 
+## Stage 5g 落地（2026-11-30）：casefile 的案卷面板搬进 chunk
+
+第八个（最后一个）推广对象：`packages/casefile/lib/client.js`（2,191 行）。
+
+**案卷面板 `CasefilePanel`**（证据 / 义务 / 自主性三区，1,030 行）
+→ `lib/client.cf-panel.js`（1,074 行），`createCasefilePanel(deps)` 返回
+`{ CasefilePanel, CasefileIcon }`；client 侧惰性构建（吸取 Stage 5f 的教训）。
+`client.js` **2,191 → 1,233**（低于 2,000）。
+
+### 新情况：被搬的块里**顺带带走了别人用的组件**
+
+`CasefileIcon`（18 行）原本定义在面板块内部，但 client 里还有别处引用它。做法：chunk 把它一起导出，
+client 侧留一个同名转发包装（惰性构建）—— 与 Stage 5c 的「具名导出 + 转发包装」同款。
+
+### 又一个手搓沙箱
+
+`client-ux.test.js` 自己建 vm sandbox + 假 React shim，require 桩无 `require.async` →
+14 条渲染用例假红。按前几轮模式补上（读 chunk → 同 sandbox 执行 → 同步 thenable）。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；
