@@ -195,6 +195,29 @@ Stage 2/3a 里「只扫 client.js」的守卫被逐个补成扫 chunk，一共�
 验证：`probe:client-chunk --plugin projects` →
 `chunks {"interaction":true,"memory":true,"newProject":true,"panel":true,"settingsCard":true}`。
 
+## Stage 3d 落地（2026-11-30）
+
+第六块：`LibraryView`（库视图，449 行）+ `RoutinesView`（例程视图，708 行）合并成一个 chunk
+`lib/client.views.js`（1,215 行），`createViews(deps)` 一次构造两个组件。
+`client.js` **15,968 → 14,890（净 −1,078 行）**。
+
+两个组件依赖同构（props + 少量模块级工具），合在一个文件省掉一层跳转；拆开也只是两个工厂函数。
+
+### 本阶段踩到的四个小坑（都是"搬家时的连带")
+
+1. **`__test` 里被删掉的组件**：`RoutinesView` 还在单测里被直接调用，从 `__test` 移除后单测红。
+   做法：保留惰性包装 `RoutinesView: (props) => ensureViews().RoutinesView(props)` —— 单测里
+   chunk 同步就绪，等价于"已加载"。
+2. **硬编码 CJK 字面量**：包装函数里写了中文错误信息，被 `client-i18n-guard` 抓住（渲染代码不许有 CJK）
+   → 改成 ASCII（它只出现在测试路径）。
+3. **局部变量被搬空**：`const views = data.progress.views` 被"视图"页签用着，我误以为它是被搬走的
+   `LibraryView` 的局部量而删掉 → `tsc` 立刻报错。**删除任何"看起来只给搬走代码用"的变量前，
+   先 `grep` 全文件确认**。
+4. **注释也要搬**：`LibraryView` 的说明注释留在原地 → ARCH015 报"堆叠 JSDoc"；
+   而 `ensureViews` 插到 `ensureNewProjectModal` 的文档与函数之间 → 又一次 ARCH015。
+
+验证：`probe:client-chunk --plugin projects` → 6 片 chunk 全 `true`。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；
