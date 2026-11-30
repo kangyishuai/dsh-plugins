@@ -167,6 +167,40 @@ test("buildChunkSource：自注册 id、factory 与返回表齐全", () => {
   assert.ok(source.includes("说明"));
 });
 
+test("buildChunkSource：生成的 chunk 必须是**可解析**的自注册脚本（回归：模板少一层花括号）", () => {
+  // 这条用例是补漏来的：合并版模板在 `return build;` 之后写成 `});\n});`，
+  // 生成物语法错误，但当时的用例只 grep 了 id/factory，没发现。真机上要到加载才炸。
+  const source = buildChunkSource({
+    names: ["alpha", "beta"],
+    bodies: [
+      "      function alpha() {\n        return 1;\n      }",
+      "      function beta() {\n        return 2;\n      }",
+    ],
+    ownerId: "@scope/pkg",
+    fileName: "client.thing.js",
+    factoryName: "createThing",
+    depsDecls: ["var X = deps.X;"],
+  });
+  assert.doesNotThrow(() => new Function(source), "生成的 chunk 必须能通过语法解析");
+  /** @type {{ definition: any }} */
+  const captured = { definition: null };
+  new Function("window", source)({
+    __ModuleLoader__: {
+      /** @param {any} def */
+      load: (def) => {
+        captured.definition = def;
+      },
+    },
+  });
+  assert.equal(captured.definition.id, "@scope/pkg/client.thing.js");
+  // factory() → createThing；createThing() → build；build(deps) → 函数表
+  const build = captured.definition.factory()();
+  const table = build({ X: 1 });
+  assert.equal(typeof table.alpha, "function");
+  assert.equal(table.alpha(), 1);
+  assert.equal(table.beta(), 2);
+});
+
 test("splitTscDiagnostics：同一句报错按文件分流（chunk 缺 deps vs client 缺 facade）", () => {
   const output = [
     "packages/x/lib/client.thing.js(3,9): error TS2304: Cannot find name 'alpha'.",

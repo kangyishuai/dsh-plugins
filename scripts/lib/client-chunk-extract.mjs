@@ -316,7 +316,7 @@ ${returnList}
 
       return build;
     };
-  });
+  },
 });
 `;
 }
