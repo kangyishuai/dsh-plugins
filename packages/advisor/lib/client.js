@@ -18,6 +18,27 @@ window.__ModuleLoader__.load({
 
     /** @type {any} */
     let React = require("react");
+    // chunk 就绪版本：惰性包装在 chunk 到达后必须**主动触发一次重渲染**，否则会永远停在 null
+    // （真机冒烟实测：设置分节在 chunk 就绪后仍不出现）。
+    let chunkReadyVersion = 0;
+    /** @type {Set<() => void>} */
+    const chunkReadyListeners = new Set();
+
+    function markChunkReady() {
+      chunkReadyVersion += 1;
+      for (const listener of chunkReadyListeners) listener();
+    }
+
+    /** 订阅「chunk 已就绪」；包装组件里调用，chunk 到达后触发重渲染。 */
+    function useChunkReady() {
+      React.useSyncExternalStore(
+        (/** @type {() => void} */ onChange) => {
+          chunkReadyListeners.add(onChange);
+          return () => chunkReadyListeners.delete(onChange);
+        },
+        () => chunkReadyVersion,
+      );
+    }
 
     // ADR 0030 Stage 5a：设置分节住在 chunk 里（`lib/client.advisor-settings.js`）。
     /** @type {any} */
@@ -3224,6 +3245,7 @@ window.__ModuleLoader__.load({
         require.async("./client.advisor-fields.js").then(
           (mod) => {
             advisorFieldsModule = mod;
+            markChunkReady();
             buildAdvisorFields = advisorFieldsModule({ h });
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
@@ -3299,6 +3321,7 @@ window.__ModuleLoader__.load({
         require.async("./client.advisor-settings.js").then(
           (mod) => {
             advisorSettingsModule = mod;
+            markChunkReady();
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
               { advisorSettings: true },
@@ -3324,6 +3347,7 @@ window.__ModuleLoader__.load({
     /** 设置分节的惰性包装：组件身份稳定，内部按需取 chunk（hooks 归属本组件）。 */
     /** @param {any} props */
     function AdvisorSettingsLazy(props) {
+      useChunkReady(); // chunk 到达后触发一次重渲染（否则会永远停在 null）
       const impl = ensureAdvisorSettings();
       if (impl === null) return null;
       return h(impl, props);
