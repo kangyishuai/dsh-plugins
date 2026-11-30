@@ -19,5 +19,14 @@
       "casefile": ["setAutonomy", "autonomyStatus", "loopStatus"]
     }
   },
-  "oversizeAdjustments": {}
+  "oversizeAdjustments": {
+    "packages/projects/lib/client.js": [
+      {
+        "delta": 14,
+        "reason": "补全新项目弹窗 chunk 的 5 项注入依赖（真机崩溃修复：整片面板崩到 slot 层）",
+        "adr": "docs/adr/0030-client-half-chunk-split.md",
+        "at": "2026-11-30"
+      }
+    ]
+  }
 }

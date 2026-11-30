@@ -8388,3 +8388,40 @@ node --test packages/projects/test/*.test.js   # 873 pass
 
 `ProjectDetail` 本体剩约 4,900 行（含 `body` 518 行、各组 tab 渲染、协调者区、设置段等）。
 继续按同样方法分段搬即可，已无未知风险。
+
+## 第 209 轮（2026-11-30）
+
+**目标**：用 CDP 在**真实桌面版**上验证 Stage 4a（不再只靠单测与 probe）。
+
+### 做法
+
+备份桌面版 profile 里的插件目录 → 把分支构建的 `lib/client*.js` 覆盖进去 → CDP 刷新页面 →
+点验各面板（截图 + 多模态读图）→ 验完**原样还原**并确认回到已发布版本。
+
+### 抓到并修掉的真 bug
+
+- **现象**：点开「项目」面板一片空白，DOM 只剩 `<div data-slot-error="main"></div>`；
+  控制台 `TypeError: uiIcon is not a function at NewProjectModal (client.new-project.js:278)`。
+- **根因**：Stage 2 搬弹窗时，chunk 需要 11 个 `deps.*`，创建点只注入了 6 个
+  （缺 `uiIcon` / `baseName` / `isSafeDirPath` / `isImeConfirmKey` / `MAX_CONTEXT_DIRS`）。
+  弹窗被面板渲染到树上，读 `uiIcon` 即抛，异常冲出组件边界 → 宿主把整片 slot 标红。
+- **为什么之前没抓到**：单测不碰弹窗；`chunks-render` 用例是直接注入正确 deps；`probe` 只证明能加载。
+- **修复**：创建点补 5 项 + 新增 `test/chunks-deps.test.js`（需求方 `deps.*` ↔ 供给方创建点 key 对账），
+  并验证「修复前该守卫失败、修复后通过」。
+
+### 真机确认
+
+| 区域         | 结果                                      |
+| ------------ | ----------------------------------------- |
+| 主面板       | 项目头/统计/搜索/新建/项目行/回收站提示 ✓ |
+| 新建项目弹窗 | 两入口 + 自动聚焦 ✓（修复前白屏）         |
+| 线程行       | 状态点/标题/副标题/分组/计数/筛选 ✓       |
+| 库视图       | 产物库计量/文件面/搜索/空态 ✓             |
+| 例程视图     | 表单/提醒区 ✓                             |
+| 项目设置卡   | 协调者 compaction/PR 轮询/监听项 ✓        |
+
+8 片 chunk 全 `true`，`data-slot-error` = 0；还原后 `__dshClientChunks` 回到 none、无 slot error。
+
+### 结论
+
+`probe` 证明「chunk 能加载」，但**证明不了「创建点注入的依赖够用」** —— 这条对账必须有测试兜住。

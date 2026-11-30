@@ -288,6 +288,43 @@ chunk 侧只在函数顶部解构一次（`var api = ctx.api; …`），**函数
 
 验证：`probe:client-chunk --plugin projects` → **8 片 chunk 全 `true`**。
 
+## Stage 4a 真机验证（2026-11-30，CDP 驱动桌面版）
+
+用 CDP 把分支构建装进桌面版 profile（备份→覆盖 `lib/client*.js`→刷新页面），在**真实宿主 + 真实数据**上
+逐块点验，然后原样还原。这一步抓到了一个**单测与 probe 都没覆盖到的真 bug**：
+
+### 抓到的 bug：新建项目弹窗缺 5 项依赖，整片面板崩到 slot 层
+
+- 现象：点开「项目」面板一片空白，DOM 里只剩 `<div data-slot-error="main"></div>`；
+  控制台是 `TypeError: uiIcon is not a function at NewProjectModal (client.new-project.js:278)`。
+- 根因：Stage 2 把弹窗搬进 chunk 时，`client.new-project.js` 需要 **11** 个 `deps.*`，
+  而 `client.js` 的创建点只注入了 **6** 个（缺 `uiIcon` / `baseName` / `isSafeDirPath` /
+  `isImeConfirmKey` / `MAX_CONTEXT_DIRS`）。弹窗被面板渲染到树上，一读 `uiIcon` 就抛，
+  异常跳出组件边界 → 宿主把整片 slot 标红。
+- 为什么之前没抓到：单测只测纯逻辑、`chunks-render` 用例是我**后来**才补的（当时用的是直接注入正确
+  deps 的方式），`probe:client-chunk` 只证明「chunk 文件能加载」，都不检查「创建点给的依赖是否够用」。
+- 修复：创建点补齐 5 项；新增**依赖完整性守卫** `test/chunks-deps.test.js` ——
+  逐 chunk 解析 `deps.*` 需求，与 `client.js` 创建点的对象字面量 key 对账，缺一项就红。
+  已验证：这条守卫在修复前会失败、修复后通过（不是"写完就算"）。
+
+### 真机确认过的部分（分支构建跑在桌面版里）
+
+| 区域                                 | 结果                                                            |
+| ------------------------------------ | --------------------------------------------------------------- |
+| 主面板（`client.panel`）             | 项目头、统计、搜索、新建按钮、项目行、回收站提示 ✓              |
+| 新建项目弹窗（`client.new-project`） | 两个入口 + 自动聚焦 ✓（**修复前这里直接白屏**）                 |
+| 线程行（`client.thread-row`）        | 状态点 / 标题 / 副标题 / 分组 / 计数 / 筛选条 ✓                 |
+| 库视图（`client.views` LibraryView） | 产物库计量、文件面、搜索、空态说明 ✓                            |
+| 例程视图（RoutinesView）             | 新建定时任务表单、提醒区（含 `client.misc` 的 RemindersPanel）✓ |
+| 项目设置卡（`client.settings-card`） | 协调者 compaction 说明、PR 轮询行、CI/PR 监听项 ✓               |
+
+8 片 chunk 全部 `true`，`data-slot-error` 计数为 0。
+
+### 方法沉淀
+
+`probe:client-chunk` 只能证明**chunk 能加载**；「创建点注入的依赖是否够用」必须另有守卫。
+凡是「工厂 + 依赖注入」的写法，都要有 **需求方（chunk 的 `deps.*`）与供给方（创建点对象字面量）的对账测试**。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；
