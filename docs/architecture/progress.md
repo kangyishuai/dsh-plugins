@@ -8570,3 +8570,40 @@ node --test packages/projects/test/*.test.js   # 884 pass
 ### 剩余
 
 `ProjectDetail` 本体约 3,300 行（其余渲染区 + 剩余回调）。
+
+## 第 214 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 4f** —— 详情页覆盖层（编辑器 + 确认框）。
+
+### 搬了什么（`projects/lib/client.js` 10,658 → **10,414**，净 −244 行）
+
+`ProjectDetail` 渲染参数列表尾部的一组兄弟元素（右栏值行编辑器 ×3 + 删除确认 + 清空确认，324 行）
+→ `lib/client.project-overlays.js`（363 行），`createProjectOverlays(deps)` 返回**数组**，
+client 侧 `...overlayElements` 摊平。
+
+### 第 8 次「扫 client.js」的守卫修复
+
+`A3：目录超限 toast` 断言 `detail.dirLimit` 有 2 处调用，其中一处随编辑器搬进 chunk 后变 1。
+修法同前：改用 `readClientHalfSource()`。
+**结论已稳定**：任何对 client 半做源码断言的守卫都必须读「client 半全部」。
+
+### 验证
+
+```bash
+pnpm verify                                # V=0；架构检查 650 文件
+pnpm probe:client-chunk --plugin projects  # PASS：13 片 chunk 全 true
+node --test packages/projects/test/*.test.js   # 884 pass
+```
+
+### 阶段汇总（ADR 0030）
+
+| 阶段          | client.js           | 收益                 |
+| ------------- | ------------------- | -------------------- |
+| 1 / 2 / 3a–3e | 18,620 → 14,042     | −4,578               |
+| 4a–4e         | 14,042 → 10,658     | −3,384               |
+| **4f**        | **10,658 → 10,414** | **−244**             |
+| 合计          | **18,765 → 10,414** | **−8,351（−44.5%）** |
+
+### 剩余
+
+`ProjectDetail` 本体约 3,100 行（主列渲染区 + 其余回调）。
