@@ -8337,3 +8337,91 @@ pnpm probe:client-chunk --plugin projects  # PASS：7 片 chunk 全 true
 
 只剩 `ProjectDetail` 本体（约 6,000 行）——A 路线（清中等组件）到此收尾，下一步进入 B：
 先做 `actions` / `view` 聚合，再整体搬。
+
+## 第 208 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 4a** —— 拆分路线最后一块硬骨头（`threadRowView`）。
+
+### 搬了什么（`projects/lib/client.js` 14,042 → **12,553**，净 −1,489 行）
+
+`threadRowView`（线程行渲染，1,599 行：状态点 / 标题 / 副标题 / 动作条 / PR 卡 / 补丁面板…）
+→ `lib/client.thread-row.js`（1,696 行）。它闭包引用 **60 个名字**，是整条路线上依赖最重的一块。
+
+### 关键设计：依赖按**生命周期**切成两半
+
+| 类别                       | 何时给 | 装什么                                     |
+| -------------------------- | ------ | ------------------------------------------ |
+| `deps`（chunk 创建时一次） | 稳定   | `h` / `styles` / `T` / `text` / `call`     |
+| `ctx`（**每次渲染新建**）  | 每帧   | 60 个局部量与回调，由 `ProjectDetail` 组装 |
+
+chunk 只在函数顶部解构一次，**1,599 行函数体逐字未改**；`client.js` 侧的 `threadRowView(row, focused)`
+变成「取 chunk → 传 ctx」的薄包装。
+
+### 与原计划的偏差（诚实记录）
+
+原计划先做「actions / view 聚合」作为独立一步。实际做下来发现 **`ctx` 本身就是那个聚合体**：
+它一次性、按帧、结构清晰，且不必改写函数体；再套一层 `actions` 只是多一层间接（Deletion Test 不通过）。
+所以合并成一步，并把理由写进 ADR。
+
+### 方法沉淀（可直接复用）
+
+「先搬空壳 → 让 `tsc` 列出依赖 → 生成解构 → 补 client 侧 ctx」——
+60 个名字全是 `tsc` 报出来的，不是人肉数的。
+
+### 验证
+
+```bash
+pnpm verify                                # V=0；架构检查 642 文件
+pnpm probe:client-chunk --plugin projects  # PASS：8 片 chunk 全 true
+node --test packages/projects/test/*.test.js   # 873 pass
+```
+
+### 阶段汇总（ADR 0030）
+
+| 阶段                           | 内容                | client.js           | 收益                 |
+| ------------------------------ | ------------------- | ------------------- | -------------------- |
+| 1 / 2 / 3a / 3b / 3c / 3d / 3e | 交互辅助 → 零散视图 | 18,620 → 14,042     | −4,578               |
+| **4a**                         | **`threadRowView`** | **14,042 → 12,553** | **−1,489**           |
+| 合计                           | **8 片 chunk**      | **18,765 → 12,553** | **−6,212（−33.1%）** |
+
+### 剩余
+
+`ProjectDetail` 本体剩约 4,900 行（含 `body` 518 行、各组 tab 渲染、协调者区、设置段等）。
+继续按同样方法分段搬即可，已无未知风险。
+
+## 第 209 轮（2026-11-30）
+
+**目标**：用 CDP 在**真实桌面版**上验证 Stage 4a（不再只靠单测与 probe）。
+
+### 做法
+
+备份桌面版 profile 里的插件目录 → 把分支构建的 `lib/client*.js` 覆盖进去 → CDP 刷新页面 →
+点验各面板（截图 + 多模态读图）→ 验完**原样还原**并确认回到已发布版本。
+
+### 抓到并修掉的真 bug
+
+- **现象**：点开「项目」面板一片空白，DOM 只剩 `<div data-slot-error="main"></div>`；
+  控制台 `TypeError: uiIcon is not a function at NewProjectModal (client.new-project.js:278)`。
+- **根因**：Stage 2 搬弹窗时，chunk 需要 11 个 `deps.*`，创建点只注入了 6 个
+  （缺 `uiIcon` / `baseName` / `isSafeDirPath` / `isImeConfirmKey` / `MAX_CONTEXT_DIRS`）。
+  弹窗被面板渲染到树上，读 `uiIcon` 即抛，异常冲出组件边界 → 宿主把整片 slot 标红。
+- **为什么之前没抓到**：单测不碰弹窗；`chunks-render` 用例是直接注入正确 deps；`probe` 只证明能加载。
+- **修复**：创建点补 5 项 + 新增 `test/chunks-deps.test.js`（需求方 `deps.*` ↔ 供给方创建点 key 对账），
+  并验证「修复前该守卫失败、修复后通过」。
+
+### 真机确认
+
+| 区域         | 结果                                      |
+| ------------ | ----------------------------------------- |
+| 主面板       | 项目头/统计/搜索/新建/项目行/回收站提示 ✓ |
+| 新建项目弹窗 | 两入口 + 自动聚焦 ✓（修复前白屏）         |
+| 线程行       | 状态点/标题/副标题/分组/计数/筛选 ✓       |
+| 库视图       | 产物库计量/文件面/搜索/空态 ✓             |
+| 例程视图     | 表单/提醒区 ✓                             |
+| 项目设置卡   | 协调者 compaction/PR 轮询/监听项 ✓        |
+
+8 片 chunk 全 `true`，`data-slot-error` = 0；还原后 `__dshClientChunks` 回到 none、无 slot error。
+
+### 结论
+
+`probe` 证明「chunk 能加载」，但**证明不了「创建点注入的依赖够用」** —— 这条对账必须有测试兜住。
