@@ -478,10 +478,43 @@ function loadClient() {
     },
   };
 
-  const moduleExports = descriptor.factory((/** @type {string} */ name) => {
+  /** @param {string} name */
+  const requireBase = (name) => {
     if (name === "react") return shim.React;
     throw new Error(`client.js require 了未预期的模块：${name}`);
-  });
+  };
+  // chunk 加载（ADR 0030）：读同目录 chunk → 同 sandbox 执行 → 取 factory 结果 → 同步 thenable。
+  /** @param {string} spec @returns {any} */
+  requireBase.async = (spec) => {
+    const rel = String(spec).replace(/^\.\//u, "");
+    const chunkPath = join(import.meta.dirname, "..", "lib", rel);
+    const chunkCode = readFileSync(chunkPath, "utf8");
+    /** @type {any} */
+    let capturedChunk = null;
+    const previousLoad = sandbox.window.__ModuleLoader__.load;
+    /** @param {any} options */
+    sandbox.window.__ModuleLoader__.load = (options) => {
+      capturedChunk = options;
+    };
+    try {
+      vm.runInContext(chunkCode, sandbox, { filename: chunkPath });
+    } finally {
+      sandbox.window.__ModuleLoader__.load = previousLoad;
+    }
+    if (capturedChunk === null) throw new Error(`chunk 未注册：${rel}`);
+    const chunkExports = capturedChunk.factory(requireBase);
+    /** @type {any} */
+    const thenable = {
+      // biome-ignore lint/suspicious/noThenProperty: 测试桩，模拟同步 thenable（见上）
+      then: (/** @type {any} */ onOk) => {
+        if (typeof onOk === "function") onOk(chunkExports);
+        return thenable;
+      },
+      catch: () => thenable,
+    };
+    return thenable;
+  };
+  const moduleExports = descriptor.factory(requireBase);
   moduleExports.apply(ctx);
 
   return {

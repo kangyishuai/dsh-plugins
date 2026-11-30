@@ -134,6 +134,8 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 67   | `core/provenance.js`       | core/provenance.js：把"当时用的哪套工具"锚进项目                                             |
 | 39   | `tool-schema.js`           | tool-schema.js：工具输出的公共 schema 与渲染器                                               |
 
+**client 半的 chunk（ADR 0030）**：`client.cf-panel.js`（1075 行，案卷面板 `CasefilePanel` 等；`createCasefilePanel(deps)` 返回 `{ CasefilePanel, CasefileIcon }`，client 侧惰性构建）
+
 ### next-step（24 个领域模块 / 5071 行）
 
 `service.js` · `session-view.js` · `diagnostics.js` · `card-pipeline.js` · `reasons.js` · `prompt.js` · `report.js` · `events.js` · `generation-recovery.js` · `settings.js` · `followup.js` · `card-data.js` · `inflight.js` · `build-info.js` · `generate-status.js` · `projection.js` · `gates.js` · `scheme.js` · `generation-budget.js` · `session-records.js` · `turn-dispatch.js` · `abort-reason.js` · `write-plan.js` · `queue-gate.js`

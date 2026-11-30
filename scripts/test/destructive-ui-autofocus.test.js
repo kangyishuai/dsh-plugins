@@ -64,7 +64,14 @@ test("有破坏性 Remote 的插件，其 client 半必须有焦点契约", () =
     if (NO_DESTRUCTIVE_UI[/** @type {keyof typeof NO_DESTRUCTIVE_UI} */ (plugin)] !== undefined)
       continue;
     if (!hasDestructiveRemote(plugin)) continue;
-    const client = readFileSync(clientRel, "utf8");
+    // chunk 拆分后（ADR 0030），焦点管理可能住在 `client.<x>.js` 里：读 client 半全部源码。
+    const clientDir = join(root, "packages", plugin, "lib");
+    const client = [
+      readFileSync(clientRel, "utf8"),
+      ...readdirSync(clientDir)
+        .filter((name) => /^client\.[A-Za-z0-9._-]+\.js$/u.test(name))
+        .map((name) => readFileSync(join(clientDir, name), "utf8")),
+    ].join("\n");
     if (!hasFocusContract(client)) {
       problems.push(
         `${plugin}: 有破坏性 Remote，但 client 半既没有 data-modal-autofocus 也没有显式焦点管理`,
@@ -80,7 +87,14 @@ test("NO_DESTRUCTIVE_UI 的条目仍然成立（允许清单不许腐烂）", ()
     assert.ok(existsSync(clientRel), `${plugin}: 没有 client 半，请从清单删掉`);
     assert.ok(reason.length > 10, `${plugin}: 允许理由太短`);
     // 一旦它开始出现确认/删除类界面，这条允许就过期了。
-    const client = readFileSync(clientRel, "utf8");
+    // chunk 拆分后（ADR 0030），焦点管理可能住在 `client.<x>.js` 里：读 client 半全部源码。
+    const clientDir = join(root, "packages", plugin, "lib");
+    const client = [
+      readFileSync(clientRel, "utf8"),
+      ...readdirSync(clientDir)
+        .filter((name) => /^client\.[A-Za-z0-9._-]+\.js$/u.test(name))
+        .map((name) => readFileSync(join(clientDir, name), "utf8")),
+    ].join("\n");
     assert.equal(
       /data-modal-autofocus|确认删除|确认清空/u.test(client),
       false,
