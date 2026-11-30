@@ -619,6 +619,23 @@ session-rewind 的两个 vm 测试桩原本只有假 `require`，没有 `require
 吞掉、组件渲染 null。给两个桩补了「读文件 → 同 sandbox 执行 → 取 factory 结果 → 同步 thenable」
 的 20 行实现（与 `client-test-runtime.mjs` 同语义）。
 
+## Stage 5d 落地（2026-11-30）：session-delete 的删除/回收站 UI 搬进 chunk
+
+第五个推广对象：`packages/session-delete/lib/client.js`（3,443 行）。
+
+**删除/回收站 UI**（删除确认框 / 回收站面板 / 回执行 / 设置分节 / toast，1,541 行）
+→ `lib/client.sd-views.js`（1,609 行），`createSdViews(deps)`。
+`client.js` **3,443 → 2,007**。
+
+### 两个新情况
+
+1. **`data-*` 锚点守卫**：`client.test.js` 有一条「稳定锚点必须存在」的源码扫描，锚点随组件搬走后
+   立刻假红。改成读「client 半全部源码」（这是第 11 次同类修复，已集中到各包的测试里）。
+2. **注入键名要对齐**：chunk 里声明的是 `var SETTINGS_SAVE_TIMING = deps.SETTINGS_SAVE_TIMING`，
+   而 client 侧 loader 还写着 `settingsSaveTiming: SETTINGS_SAVE_TIMING` → 值 undefined →
+   设置自动保存的 3 条用例全红（`Cannot read properties of undefined (reading 'resetMs')`）。
+   **教训：deps 的键名是契约，改名要两边一起改。**
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；

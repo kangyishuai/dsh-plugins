@@ -15,7 +15,8 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..", "..");
 const ADR = join(ROOT, "docs", "adr", "0030-client-half-chunk-split.md");
-const CHUNK_NAME = /^client\.[A-Za-z0-9._-]+\.js$/u;
+// 只认真正的 chunk：`client.<name>.js`，且排除测试文件（`client.test.js` 之类）。
+const CHUNK_NAME = /^client\.(?!test\.)[A-Za-z0-9._-]+\.js$/u;
 
 /**
  * 文档里作为**示例**出现的文件名（命名规则讲解 / 代码片段），不是真实登记。
@@ -28,7 +29,7 @@ function registeredChunks() {
   const text = readFileSync(ADR, "utf8");
   const rows = [...text.matchAll(/`(?:lib\/)?(client\.[A-Za-z0-9._-]+\.js)`/gu)]
     .map((m) => m[1])
-    .filter((name) => !DOC_EXAMPLE_NAMES.has(name));
+    .filter((name) => CHUNK_NAME.test(name) && !DOC_EXAMPLE_NAMES.has(name));
   return new Set(rows);
 }
 

@@ -130,7 +130,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | R-3  | `packages/session-rewind/lib/client.js`       | 4,862                 | 进行中（ADR 0030 Stage 5c：回溯 UI 组件搬进 `client.rewind-views.js`，6,394 → 4,862；后续继续拆） | 进行中 |
 | R-4  | `packages/session-rewind/lib/files.js`        | 355                   | 已完成（§3-W1：2,731 → 355，拆成 9 个层模块）                                                     | 已完成 |
 | R-5  | `packages/advisor/lib/client.js`              | 3,334                 | 设置分节拆成两片（sales 1,707 + fields 565，均在 2,000 以下）；o主文件 +31 行装载已登记增量       | 进行中 |
-| R-6  | `packages/session-delete/lib/client.js`       | 3,443                 | 文件内分层（面板 / 确认框 / 列表行），行数不降                                                    | 待开始 |
+| R-6  | `packages/session-delete/lib/client.js`       | 2,007                 | 进行中（ADR 0030 Stage 5d：删除/回收站 UI 组件搬进 `client.sd-views.js`，3,443 → 2,007）          | 进行中 |
 | R-7  | `packages/next-step/lib/client.js`            | 2,692                 | 文件内分层 + `phaseOf` 收敛到 host 状态机                                                         | 待开始 |
 | R-8  | `packages/btw/lib/client.js`                  | 2,623                 | 文件内分层                                                                                        | 待开始 |
 | R-9  | `packages/casefile/lib/client.js`             | 2,191                 | 文件内分层（locale 表 / rpc / 面板子组件 / 设置）                                                 | 待开始 |

@@ -8,7 +8,7 @@
     "packages/next-step/lib/client.js": 2692,
     "packages/projects/lib/client.js": 8047,
     "packages/projects/lib/service.js": 4544,
-    "packages/session-delete/lib/client.js": 3443,
+    "packages/session-delete/lib/client.js": 2007,
     "packages/session-rewind/lib/client.js": 4830,
     "packages/session-rewind/test/client.test.js": 3018,
     "scripts/smoke-projects.mjs": 6466

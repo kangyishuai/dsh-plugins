@@ -248,6 +248,8 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 63   | `receipts.js`        | 删除回执：每次破坏性操作落一份 JSON，供界面展示与事后核对                                     |
 | 62   | `batch.js`           | 批量动作的共享编排：条目解析与上限、逐条执行、结果汇总                                        |
 
+**client 半的 chunk（ADR 0030）**：`client.sd-views.js`（1610 行，删除/回收站 UI 组件：删除确认框 / 回收站面板 / 回执行 / 设置分节 / toast；`createSdViews(deps)`，client 侧保留同名转发包装）
+
 ### session-rewind（23 个领域模块 / 7431 行）
 
 | 行数 | 模块                | 职责                                                                                                                               |
