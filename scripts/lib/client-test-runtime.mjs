@@ -487,3 +487,36 @@ export async function waitUntilForTest(predicate, options = {}) {
   options.onTick?.();
   return predicate();
 }
+
+/**
+ * 给「自己手搓 require」的 vm 测试桩补上 `require.async`（ADR 0030）。
+ *
+ * 有些测试不走 `loadClientModule`，而是自己 `new Function(clientCode)` + 自建 require。
+ * chunk 拆分后它们需要同样的能力：读同包 chunk 文件 → 在当前全局执行 → 取 factory 结果，
+ * 并返回**同步 thenable**（测试同步断言等不了真 Promise）。
+ *
+ * @param {{ clientPath: string, ownerId: string, browser: { definitionOf: (id: string) => any } }} options
+ *   `clientPath` 用于定位同目录 chunk；`ownerId` 是主 client 半的注册 id（chunk id 以它开头）。
+ * @returns {(spec: string) => any}
+ */
+export function chunkRequire({ clientPath, ownerId, browser }) {
+  return (spec) => {
+    const rel = String(spec).replace(/^\.\//u, "");
+    const chunkPath = join(dirname(clientPath), rel);
+    const chunkId = `${ownerId}/${rel}`;
+    new Function(readFileSync(chunkPath, "utf8"))();
+    const definition = browser.definitionOf(chunkId);
+    if (definition === undefined) throw new Error(`chunk ${chunkId} 没有注册`);
+    const chunkExports = definition.factory();
+    /** @type {any} */
+    const thenable = {
+      // biome-ignore lint/suspicious/noThenProperty: 故意做成同步 thenable（见上）
+      then: (/** @type {(value: any) => void} */ onOk) => {
+        const value = onOk(chunkExports);
+        // biome-ignore lint/suspicious/noThenProperty: 同上
+        return { catch: () => value, then: (/** @type {any} */ next) => next?.(value) };
+      },
+    };
+    return thenable;
+  };
+}

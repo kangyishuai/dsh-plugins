@@ -8899,3 +8899,36 @@ pnpm probe:client-chunk --plugin session-delete      # sdViews true
 | 文件                           | 之前  | 现在      |
 | ------------------------------ | ----- | --------- |
 | `session-delete/lib/client.js` | 3,443 | **2,007** |
+
+## 第 223 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 5e** —— next-step。
+
+### 搬了什么（`next-step/lib/client.js` 2,692 → **1,234**，净 −1,458 行）
+
+下一步 UI（决策卡 `NextStepTail` / 幽灵卡 `NextStepGhost` / 设置分节 `NextStepSettings` / 诊断文本，
+1,574 行）→ `lib/client.ns-views.js`（1,643 行），`createNsViews(deps)`；client 侧保留同名转发包装。
+**首次低于 2,000 行上限。**
+
+### 测试基建缺口
+
+3 个测试文件自己手搓 vm 沙箱、require 桩没有 `require.async` → chunk 被吞、9 条「⌘↵ 接管」用例假红。
+给 `scripts/lib/client-test-runtime.mjs` 加了公共辅助 `chunkRequire({ clientPath, ownerId, browser })`，
+再按需接到各桩上。
+
+**观察**：这类问题在 session-rewind（2 桩）、session-delete（2 桩）、next-step（3 桩）反复出现 ——
+「手搓 vm 沙箱」本身是熵，但统一到 `loadClientModule` 是另一件事，先记录在案。
+
+### 验证
+
+```bash
+pnpm verify                                    # V=0；架构检查 659 文件
+node --test packages/next-step/test/*.test.js   # 307 pass
+pnpm probe:client-chunk --plugin next-step     # nsViews true
+```
+
+### 棘轮变化
+
+| 文件                      | 之前  | 现在      |
+| ------------------------- | ----- | --------- |
+| `next-step/lib/client.js` | 2,692 | **1,234** |
