@@ -69,39 +69,6 @@ function loadClient() {
   };
   sandbox.globalThis = sandbox;
 
-  // chunk 加载（ADR 0030）：client 用 `require.async("./client.x.js")` 取 chunk。
-  // 按宿主语义实现：读文件 → 本 sandbox 执行 → 取 factory 结果 → 同步 thenable。
-  /** @param {string} spec @returns {any} */
-  sandbox.require.async = (spec) => {
-    const rel = String(spec).replace(/^\.\//u, "");
-    const file = path.join(path.dirname(clientPath), rel);
-    const chunkCode = fs.readFileSync(file, "utf8");
-    /** @type {any} */
-    let capturedChunk = null;
-    const previousLoad = sandbox.window.__ModuleLoader__.load;
-    /** @param {any} options */
-    sandbox.window.__ModuleLoader__.load = (options) => {
-      capturedChunk = options;
-    };
-    try {
-      vm.runInContext(chunkCode, sandbox, { filename: file });
-    } finally {
-      sandbox.window.__ModuleLoader__.load = previousLoad;
-    }
-    if (capturedChunk === null) throw new Error(`chunk 未注册：${rel}`);
-    const moduleExports = capturedChunk.factory(sandbox.require);
-    /** @type {any} */
-    const thenable = {
-      // biome-ignore lint/suspicious/noThenProperty: 测试桩，模拟同步 thenable（见上）
-      then: (/** @type {any} */ onFulfilled) => {
-        if (typeof onFulfilled === "function") onFulfilled(moduleExports);
-        return thenable;
-      },
-      catch: () => thenable,
-    };
-    return thenable;
-  };
-
   vm.createContext(sandbox);
   vm.runInContext(code, sandbox, { filename: clientPath });
   assert.ok(captured, "window.__ModuleLoader__.load was not called");

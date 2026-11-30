@@ -9129,37 +9129,3 @@ pnpm probe:client-chunk --plugin session-rewind      # 三片全 true
 | 文件                           | 之前  | 现在      |
 | ------------------------------ | ----- | --------- |
 | `session-rewind/lib/client.js` | 3,931 | **3,479** |
-
-## 第 230 轮（2026-11-30）
-
-**目标**：继续按成本表推进 —— **advisor 第二轮**（ADR 0030 Stage 6d）。
-
-### 搬了什么（`advisor/lib/client.js` 3,334 → **3,023**，净 −311）
-
-命令面板与建议加载层（`/advisor` 选项构建 / 候选抓取 / 草稿写入 / 选中动作 / 建议加载，
-7 个函数，390 行）→ `lib/client.advisor-commands.js`（454 行），
-`createAdvisorCommands()` → `buildAdvisorCommands(env)`（24 项 env）。
-
-两轮累计：5,267 → 3,023（**−43%**，三片 chunk）。
-
-### 复用 Stage 6c 的技巧
-
-「返回函数表 + destructure」：接线成本 ≈ **10 行**（搬走 390 行），chunk 未就绪时返回空实现。
-
-### 又一次测试桩（第 6、7 个）
-
-advisor 两个 vm 桩都没有 `require.async` → chunk 不加载 → 4 条 slots / 命令回执用例红。
-
-### 验证
-
-```bash
-pnpm verify                                   # V=0；架构检查 665 文件
-node --test packages/advisor/test/*.test.js    # 264 pass
-pnpm probe:client-chunk --plugin advisor      # 三片全 true
-```
-
-### 棘轮变化
-
-| 文件                    | 之前  | 现在      |
-| ----------------------- | ----- | --------- |
-| `advisor/lib/client.js` | 3,334 | **3,023** |

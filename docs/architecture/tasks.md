@@ -129,7 +129,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | R-2  | `packages/projects/lib/service.js`            | 4,544                 | 已完成（§3-P3：7,404 → 4,616，抽出 13 个领域模块；第 106 轮删死方法后再降 33 行）       | 已完成 |
 | R-3  | `packages/session-rewind/lib/client.js`       | 3,479                 | 进行中（三片 chunk：视图 1,792 + 模型 1,397 + 抽屉 701；6,394 → 3,479，−46%）           | 进行中 |
 | R-4  | `packages/session-rewind/lib/files.js`        | 355                   | 已完成（§3-W1：2,731 → 355，拆成 9 个层模块）                                           | 已完成 |
-| R-5  | `packages/advisor/lib/client.js`              | 3,023                 | 进行中（三片 chunk：设置分节 1,706 + 字段原语 565 + 命令层 454；5,267 → 3,023，−43%）   | 进行中 |
+| R-5  | `packages/advisor/lib/client.js`              | 3,334                 | 进行中（两片 chunk：设置分节 1,706 + 字段原语 565；5,267 → 3,334）                      | 进行中 |
 | R-6  | `packages/session-delete/lib/client.js`       | 1,912                 | 已完成（sd-views 一片；3,443 → 1,912）                                                  | 已完成 |
 | R-7  | `packages/next-step/lib/client.js`            | 1,234                 | 已完成（ns-views 一片；2,692 → 1,234）                                                  | 已完成 |
 | R-8  | `packages/btw/lib/client.js`                  | 1,842                 | 已完成（btw-body 一片；2,623 → 1,842）                                                  | 已完成 |
