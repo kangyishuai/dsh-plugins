@@ -4445,6 +4445,20 @@ window.__ModuleLoader__.load({
       const api = props.api;
       const t = props.t;
       const project = props.project;
+
+      // ================= 详情页接线总览（ADR 0030）================
+      // 这个组件现在只做三件事：
+      //   ① 跑三个状态 hook（core → coordinator → overview，顺序固定，别动）；
+      //   ② 组装各 chunk 的 per-render ctx，并按依赖顺序产出元素；
+      //   ③ 把元素拼成渲染树（最后 return）。
+      //
+      // 元素产出的依赖顺序（后面的能读到前面的产物）：
+      //   threadRowView（线程行）← bodyCtx
+      //   rail（右栏）→ mainCtx（主容器要渲染 rail 与 body）
+      //   body（tab 内容）→ mainCtx
+      //   headerElements / overlayElements：彼此不依赖，最后摊进参数位
+      // ===========================================================
+
       // ADR 0030 Stage 4i：核心态与回调已搬进 client.detail-core.js（useDetailCore）
       /** @type {Record<string, any>} */
       const coreState = /** @type {any} */ (ensureDetailCore())({
@@ -4687,6 +4701,7 @@ window.__ModuleLoader__.load({
         t,
         useModalLayer,
       });
+      // —— 各 chunk 的 per-render 上下文（按产出依赖顺序排列）——
       const threadCtx = {
         api,
         applyModel,
@@ -4824,6 +4839,7 @@ window.__ModuleLoader__.load({
         trash,
       };
       /** 右栏走 chunk；未就绪时整栏留空（下一次渲染即恢复）。 */
+      // —— 元素产出：右栏 / 头部 / 覆盖层 / tab 内容 / 主容器 ——
       const rail = (() => {
         const impl = ensureProjectRail();
         if (impl === null) return null;
@@ -5056,6 +5072,7 @@ window.__ModuleLoader__.load({
         return impl(mainCtx);
       })();
 
+      // —— 渲染：把上面产出的元素拼成树 ——
       return h(
         "div",
         {
