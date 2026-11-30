@@ -290,7 +290,17 @@ export function checkRepo(root = REPO_ROOT) {
     // 否则选择器写错了断言会"空转通过"（拿到 null 也能被写成宽容断言）。
     const clientFile = join(base, "lib", "client.js");
     if (existsSync(clientFile)) {
-      const clientSrc = readFileSync(clientFile, "utf8");
+      // client 半可以拆成 chunk（ADR 0030）：锚点可能住在 `lib/client.<name>.js` 里，
+      // 所以把 client.js 与同目录的 chunk 拼起来再找——否则「代码搬到 chunk」会把这条
+      // 检查变成假红（第 202 轮实测：搬 NewProjectModal 后 7 个锚点报不存在）。
+      const clientLibDir = join(base, "lib");
+      const chunkFiles = readdirSync(clientLibDir).filter((name) =>
+        /^client\.[A-Za-z0-9._-]+\.js$/u.test(name),
+      );
+      const clientSrc = [
+        readFileSync(clientFile, "utf8"),
+        ...chunkFiles.map((name) => readFileSync(join(clientLibDir, name), "utf8")),
+      ].join("\n");
       for (const smokeName of [`smoke-${dir}.mjs`, `smoke-${dir}-desktop.mjs`]) {
         const smokePath = join(root, "scripts", smokeName);
         if (!existsSync(smokePath)) continue;
