@@ -6,7 +6,7 @@
     "packages/btw/lib/client.js": 2623,
     "packages/casefile/lib/client.js": 2191,
     "packages/next-step/lib/client.js": 2692,
-    "packages/projects/lib/client.js": 12553,
+    "packages/projects/lib/client.js": 12123,
     "packages/projects/lib/service.js": 4544,
     "packages/session-delete/lib/client.js": 3443,
     "packages/session-rewind/lib/client.js": 6394,
@@ -18,15 +18,5 @@
     "unusedRemotes": {
       "casefile": ["setAutonomy", "autonomyStatus", "loopStatus"]
     }
-  },
-  "oversizeAdjustments": {
-    "packages/projects/lib/client.js": [
-      {
-        "delta": 14,
-        "reason": "补全新项目弹窗 chunk 的 5 项注入依赖（真机崩溃修复：整片面板崩到 slot 层）",
-        "adr": "docs/adr/0030-client-half-chunk-split.md",
-        "at": "2026-11-30"
-      }
-    ]
   }
 }
