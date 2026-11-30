@@ -12,6 +12,28 @@ window.__ModuleLoader__.load({
 
     /** @type {any} */
     var React = require("react");
+    // chunk 就绪版本：惰性包装在 chunk 到达后必须**主动触发一次重渲染**，否则会永远停在 null
+    // （真机冒烟实测：设置分节在 chunk 就绪后仍不出现）。
+    let chunkReadyVersion = 0;
+    /** @type {Set<() => void>} */
+    const chunkReadyListeners = new Set();
+
+    function markChunkReady() {
+      chunkReadyVersion += 1;
+      for (const listener of chunkReadyListeners) listener();
+    }
+
+    /** 订阅「chunk 已就绪」；包装组件里调用，chunk 到达后触发重渲染。 */
+    function useChunkReady() {
+      React.useSyncExternalStore(
+        (/** @type {() => void} */ onChange) => {
+          chunkReadyListeners.add(onChange);
+          return () => chunkReadyListeners.delete(onChange);
+        },
+        () => chunkReadyVersion,
+      );
+    }
+
     var h = React.createElement;
     var useEffect = React.useEffect;
     var useState = React.useState;
@@ -81,6 +103,7 @@ window.__ModuleLoader__.load({
         require.async("./client.new-project.js").then(
           (mod) => {
             newProjectModule = mod;
+            markChunkReady();
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
               { newProject: true },
@@ -105,6 +128,7 @@ window.__ModuleLoader__.load({
         require.async("./client.memory.js").then(
           (mod) => {
             memoryModule = mod;
+            markChunkReady();
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
               { memory: true },
@@ -129,6 +153,7 @@ window.__ModuleLoader__.load({
         require.async("./client.panel.js").then(
           (mod) => {
             panelModule = mod;
+            markChunkReady();
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
               { panel: true },
@@ -153,6 +178,7 @@ window.__ModuleLoader__.load({
         require.async("./client.settings-card.js").then(
           (mod) => {
             settingsCardModule = mod;
+            markChunkReady();
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
               { settingsCard: true },
@@ -177,6 +203,7 @@ window.__ModuleLoader__.load({
         require.async("./client.views.js").then(
           (mod) => {
             viewsModule = mod;
+            markChunkReady();
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
               { views: true },
@@ -201,6 +228,7 @@ window.__ModuleLoader__.load({
         require.async("./client.misc.js").then(
           (mod) => {
             miscModule = mod;
+            markChunkReady();
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
               { misc: true },
@@ -225,6 +253,7 @@ window.__ModuleLoader__.load({
         require.async("./client.thread-row.js").then(
           (mod) => {
             threadRowModule = mod;
+            markChunkReady();
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
               { threadRow: true },
@@ -249,6 +278,7 @@ window.__ModuleLoader__.load({
         require.async("./client.project-body.js").then(
           (mod) => {
             projectBodyModule = mod;
+            markChunkReady();
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
               { projectBody: true },
@@ -273,6 +303,7 @@ window.__ModuleLoader__.load({
         require.async("./client.detail-coordinator.js").then(
           (mod) => {
             detailCoordinatorModule = mod;
+            markChunkReady();
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
               { detailCoordinator: true },
@@ -302,6 +333,7 @@ window.__ModuleLoader__.load({
         require.async("./client.detail-overview.js").then(
           (mod) => {
             detailOverviewModule = mod;
+            markChunkReady();
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
               { detailOverview: true },
@@ -328,6 +360,7 @@ window.__ModuleLoader__.load({
         require.async("./client.project-rail.js").then(
           (mod) => {
             projectRailModule = mod;
+            markChunkReady();
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
               { projectRail: true },
@@ -352,6 +385,7 @@ window.__ModuleLoader__.load({
         require.async("./client.project-overlays.js").then(
           (mod) => {
             projectOverlaysModule = mod;
+            markChunkReady();
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
               { projectOverlays: true },
@@ -378,6 +412,7 @@ window.__ModuleLoader__.load({
         require.async("./client.project-header.js").then(
           (mod) => {
             projectHeaderModule = mod;
+            markChunkReady();
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
               { projectHeader: true },
@@ -402,6 +437,7 @@ window.__ModuleLoader__.load({
         require.async("./client.project-main.js").then(
           (mod) => {
             projectMainModule = mod;
+            markChunkReady();
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
               { projectMain: true },
@@ -426,6 +462,7 @@ window.__ModuleLoader__.load({
         require.async("./client.detail-core.js").then(
           (mod) => {
             detailCoreModule = mod;
+            markChunkReady();
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
               { detailCore: true },
@@ -6022,6 +6059,7 @@ window.__ModuleLoader__.load({
 
     /** @param {any} props @returns {any} */
     function ProjectsSettings(props) {
+      useChunkReady(); // chunk 到达后触发一次重渲染
       // 惰性构建（chunk 异步到货，渲染期再建）。
       if (projectsSettingsModule === null) return null;
       if (projectsSettings === null) {
@@ -6060,6 +6098,7 @@ window.__ModuleLoader__.load({
         require.async("./client.projects-settings.js").then(
           (mod) => {
             projectsSettingsModule = mod;
+            markChunkReady();
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
               { projectsSettings: true },
