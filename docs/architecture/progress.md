@@ -9027,3 +9027,42 @@ pnpm probe:client-chunk --plugin session-rewind       # rewindModel true
 | 文件                           | 之前  | 现在      |
 | ------------------------------ | ----- | --------- |
 | `session-rewind/lib/client.js` | 4,862 | **3,931** |
+
+## 第 227 轮（2026-11-30）
+
+**目标**：任务 3 —— projects 第二轮（ADR 0030 Stage 6b）。
+
+### 搬了什么（`projects/lib/client.js` 8,047 → **6,542**，净 −1,505）
+
+设置分节 `ProjectsSettings`（设置页「项目」分节字段 + 危险操作开关，1,575 行）
+→ `lib/client.projects-settings.js`（1,647 行），`createProjectsSettings(deps)`（20 项依赖，惰性构建）。
+
+两轮累计：18,765 → 6,542（**−65%**，18 片 chunk）。
+
+### 一条重要的「不该拆」结论
+
+先试了把 `ProjectDetail`（详情页装配，1,573 行）也拆出去 —— 立刻暴露 **51 项依赖**，且大半是
+`ensureThreadRow` / `projectBodyImpl` / `panelComponent` 这类 client 侧**惰性构建的 chunk 产物**。
+要拆就得把「惰性 ensure」链复制进 chunk，等于把接线总览再写一遍。
+
+**`ProjectDetail` 是接线 hub，拆它不减少复杂度、只把耦合藏起来。**
+→ **projects 的拆分到此为止**，再拆是负收益。
+
+### 另一个教训：切组件要看「尾」
+
+第一次切设置分节时把文件尾的 `exports.__test = {…}`（450 行）一起切进了 chunk（按「到 EOF」取块）。
+正确做法是**按括号配对找组件真实结尾**。
+
+### 验证
+
+```bash
+pnpm verify                                  # V=0；架构检查 663 文件
+node --test packages/projects/test/*.test.js  # 884 pass
+pnpm probe:client-chunk --plugin projects    # projectsSettings true
+```
+
+### 棘轮变化
+
+| 文件                     | 之前  | 现在      |
+| ------------------------ | ----- | --------- |
+| `projects/lib/client.js` | 8,047 | **6,542** |
