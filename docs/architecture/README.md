@@ -301,6 +301,8 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 > **验收审计**：七条工程属性与八条验收标准 ←→ 可复算证据的对照表，见
 > [audit-2026-11-30.md](audit-2026-11-30.md)（含「仍未收口」清单）。
 
+**client 半的 chunk（ADR 0030）**：`client.rewind-views.js`（1793 行，回溯 UI 组件：确认浮层 / 候选列表 / 对话框 / toast / 抽屉四页签 / 设置分节 / 会话头部入口；`createRewindViews(deps)`，client 侧未就绪时包装组件渲染 null）
+
 ### 3.1 契约守卫清单
 
 > 守卫的**可信度分层**（结构型 / 契约型 / 文本型）与「必须做一次负向验证」的要求见

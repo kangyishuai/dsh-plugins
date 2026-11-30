@@ -8837,3 +8837,36 @@ pnpm verify                                  # V=0；架构检查 656 文件
 node --test packages/advisor/test/*.test.js   # 264 pass
 pnpm probe:client-chunk --plugin advisor     # advisorSettings + advisorFields 均 true
 ```
+
+## 第 221 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 5c** —— session-rewind（棘轮里最大的 client 半）。
+
+### 搬了什么（`session-rewind/lib/client.js` 6,394 → **4,862**，净 −1,532 行）
+
+回溯 UI 组件（确认浮层 / 候选列表 / 对话框 / toast / 抽屉四页签 / 设置分节 / 会话头部入口，
+1,704 行）→ `lib/client.rewind-views.js`（1,792 行），`createRewindViews(deps)`。
+
+### 三个新情况（都写进 ADR）
+
+1. **组件是「具名导出」给测试用的** → client 侧保留 19 个**同名转发包装**，`__test` 名字与签名不变，
+   测试一行没改；
+2. **设置分节的依赖是运行时赋值**（`apply()` 里才挂）→ chunk 内部持有 + `setSettingsSectionDeps()`，
+   client 侧暂存并在两处推送（组件有兜底）；
+3. **vm 测试桩要支持 `require.async`**：给两个桩补了「读文件 → 同 sandbox 执行 → factory 结果 →
+   同步 thenable」的实现，否则 chunk 加载被吞、组件渲染 null、6 个用例假红。
+
+### 验证
+
+```bash
+pnpm verify                                   # V=0；架构检查 657 文件
+node --test packages/session-rewind/test/*.test.js   # 335 pass
+pnpm probe:client-chunk --plugin session-rewind      # rewindViews true
+```
+
+### 棘轮变化
+
+| 文件                                 | 之前  | 现在                                   |
+| ------------------------------------ | ----- | -------------------------------------- |
+| `session-rewind/lib/client.js`       | 6,394 | **4,862**                              |
+| `session-rewind/test/client.test.js` | 3,018 | 3,050（+32：测试桩支持 chunk，已登记） |
