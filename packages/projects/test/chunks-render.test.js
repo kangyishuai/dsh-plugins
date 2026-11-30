@@ -299,3 +299,101 @@ test("chunk 渲染：client.views（库视图 / 例程视图）", () => {
     harness.restore();
   }
 });
+
+test("chunk 渲染：client.project-body（详情页 tab 内容）", () => {
+  const harness = makeHarness();
+  try {
+    const projectBody = harness.loadChunk(
+      "client.project-body.js",
+      "@kangyishuai/dsh-projects/client.project-body.js",
+      {},
+    );
+    // 这一块依赖几乎全是「这一帧的局部量」，最值得锁的是**它按 tab 分发是否正确**：
+    // 同一个 ctx 只换 `tab`，渲染出的锚点必须跟着变（这也是 Stage 4b 搬迁时最容易错的地方）。
+    /** @type {Record<string, any>} */
+    const baseCtx = {
+      api: { ctx: {} },
+      data: { loading: false, error: "", progress: null, content: {}, threads: {}, library: {} },
+      project: { id: "p", dirs: [], policy: {} },
+      t: (/** @type {string} */ key) => key,
+      colorScheme: {},
+      text: (/** @type {any} */ _t, /** @type {string} */ key) => key,
+      threadRowView: () => null,
+      ensureViews: () => null, // 下面会被 spy 覆盖
+      ensureMisc: () => null,
+    };
+    for (const name of [
+      "carousel",
+      "chipButton",
+      "cleanThreadTitle",
+      "collapseAllGroups",
+      "collapsedGroups",
+      "deleteView",
+      "filter",
+      "groupHover",
+      "groupLabel",
+      "groupMenu",
+      "load",
+      "menuItemProps",
+      "moveCarousel",
+      "panelQuery",
+      "Popover",
+      "rowGap8",
+      "saveView",
+      "setFilter",
+      "setGroupCollapsed",
+      "setGroupHover",
+      "setGroupMenu",
+      "setPanelQuery",
+      "setTab",
+      "setViewName",
+      "toggleVisibleView",
+      "uiIcon",
+      "viewName",
+      "views",
+      "visibleTabs",
+    ]) {
+      baseCtx[name] = () => null;
+    }
+    baseCtx.panelQuery = "";
+    baseCtx.viewName = "";
+    /** 每次渲染时记录「是否请求了 views chunk 的委托」。 */
+    const renderTab = (/** @type {string} */ tab) => {
+      let viewRequests = 0;
+      const ctx = {
+        ...baseCtx,
+        tab,
+        ensureViews: () => {
+          viewRequests += 1;
+          return null;
+        },
+      };
+      const anchors = harness.mountAnchors(() => projectBody(ctx), {});
+      return { anchors, viewRequests };
+    };
+
+    const threads = renderTab("threads");
+    assert.ok(
+      threads.anchors.includes("data-projects-threads") ||
+        threads.anchors.includes("data-projects-threads-empty"),
+      `线程页签应渲染线程列表或空态，实际：${JSON.stringify(threads.anchors)}`,
+    );
+    assert.equal(threads.viewRequests, 0, "线程页签不应该去请求库/例程 chunk");
+
+    // 库 / 例程 / 视图三个页签都是**委托**给 `client.views` chunk 的：桩环境里没有那些组件，
+    // 所以断言「确实发起了委托」，而不是「渲染出了锚点」——前者才是这段分发逻辑的职责。
+    // 库 / 例程两个页签委托给 `client.views` chunk；`views` 页签自己渲染（不借 chunk）。
+    for (const tab of ["library", "routines"]) {
+      const { viewRequests } = renderTab(tab);
+      assert.ok(viewRequests > 0, `页签 ${tab} 应委托给 views chunk`);
+    }
+    const viewsTab = renderTab("views");
+    assert.equal(viewsTab.viewRequests, 0, "视图页签由本 chunk 自己渲染");
+    assert.ok(
+      viewsTab.anchors.length > 0,
+      `视图页签应渲染出内容，实际：${JSON.stringify(viewsTab.anchors)}`,
+    );
+  } finally {
+    harness.restore();
+  }
+});
