@@ -8643,3 +8643,46 @@ node --test packages/projects/test/*.test.js   # 884 pass
 ### 剩余
 
 `ProjectDetail` 本体约 2,900 行（主列 tabpanel 容器 + 其余回调）。
+
+## 第 216 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 4h** —— 详情页主内容容器（单阶段最大一块）。
+
+### 搬了什么（`projects/lib/client.js` 10,167 → **8,627**，净 −1,540 行）
+
+`ProjectDetail` 的主内容容器（页签条 + tabpanel + 窄窗切换 + composer + 右栏挂载位，**1,677 行**）
+→ `lib/client.project-main.js`（1,714 行），`createProjectMain(deps)` + 每帧 `ctx`（85 项）。
+
+**首次出现 chunk 依赖上游 chunk 产物**：主容器要渲染 `body`（`client.project-body`）与
+`rail`（`client.project-rail`）—— 两者都是别的 chunk 返回的元素，从 ctx 传入即可。
+
+### 两个坑
+
+1. **TDZ**：`mainCtx` 引用 `body`，但 `body` 的 `const` 声明在其后 →
+   `TS2448: Block-scoped variable 'body' used before its declaration`；
+   修法是把 `mainCtx`/`mainPane` 整块移到 `body` 之后。**ctx 组装块必须在它引用的所有声明之后。**
+2. **第 9 次「只扫 client.js」的守卫**：`AUD-01 composer composition` 守卫假红 →
+   改用 `readClientHalfSource()`。
+
+### 验证
+
+```bash
+pnpm verify                                # V=0；架构检查 652 文件
+pnpm probe:client-chunk --plugin projects  # PASS：15 片 chunk 全 true
+node --test packages/projects/test/*.test.js   # 884 pass
+```
+
+### 里程碑
+
+`client.js` **首次跌破 9,000 行**（18,765 → 8,627）。
+
+| 阶段          | client.js          | 收益                  |
+| ------------- | ------------------ | --------------------- |
+| 1 / 2 / 3a–3e | 18,620 → 14,042    | −4,578                |
+| 4a–4g         | 14,042 → 10,167    | −3,875                |
+| **4h**        | **10,167 → 8,627** | **−1,540**            |
+| 合计          | **18,765 → 8,627** | **−10,138（−54.0%）** |
+
+### 剩余
+
+`ProjectDetail` 本体约 2,300 行（其余回调 + 少量渲染）。

@@ -439,6 +439,27 @@ client 侧在参数位写 `...overlayElements` 摊平。这样既不破坏参数
 候选区间的末行是 `          : null,`（一个三元表达式兄弟元素），不是括号收尾行 ——
 **判定依据是「整段能被解析」，不是「末行长得像收尾」**。
 
+## Stage 4h 落地（2026-11-30）—— 里程碑：`client.js` 跌破 9,000 行
+
+第十四块：**详情页主内容容器**（页签条 + tabpanel + 窄窗切换 + composer + 右栏挂载位，**1,677 行**）
+→ `lib/client.project-main.js`（1,714 行）。`client.js` **10,167 → 8,627（净 −1,540）**。
+
+这是单阶段最大的一块，也第一次出现**chunk 依赖上游 chunk 产物**的情况：
+主内容容器要渲染 `body`（`client.project-body`）与 `rail`（`client.project-rail`），
+两者都是别的 chunk 返回的元素 —— 通过 ctx 传入即可，无需特殊机制。
+
+### 一个真实的坑：声明顺序（TDZ）
+
+`mainCtx` 里引用 `body`，但 `body` 的 `const` 声明在它之后 →
+`error TS2448: Block-scoped variable 'body' used before its declaration`。
+修法是把 `mainCtx` / `mainPane` 整块**移到 `body` 声明之后**。
+教训：ctx 组装块必须**在所有它引用的声明之后**（这类错误 tsc 会直接指出来）。
+
+### 再一条「只扫 client.js」的守卫（第 9 次）
+
+`AUD-01 composer composition 事件` 守卫只读 `client.js`，composer 随主容器搬走后立刻假红。
+同样改用 `readClientHalfSource()`。**这 9 次全是同一个根因**：拆分初期规则直接 `readFileSync(client.js)`。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；
