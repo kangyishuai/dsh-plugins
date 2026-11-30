@@ -8127,3 +8127,38 @@ ARCH006 基线**收紧**到 18,173，B-1b 的 +21 增量登记清零（已被这
 
 Stage 3：`ProjectDetail`（7,239 行单函数）—— 最大也最麻烦：它有几十个闭包依赖，需要先按
 「可注入的 deps」把它切成几段（协调者区 / 抢救点页签 / 产物/文件卡），再逐段搬。
+
+## 第 203 轮（2026-11-30）
+
+**目标**：ADR 0030 **Stage 3a** —— 从 `ProjectDetail`（7,239 行单函数）里拆出第一段视图。
+
+### 搬了什么（`projects/lib/client.js` 18,173 → **17,910**，净 −263 行）
+
+| 搬走的               | 行数 | 说明                                                       |
+| -------------------- | ---- | ---------------------------------------------------------- |
+| `MemoryFragments`    | 204  | 碎片列表：新增 / 预览 / 逐条忘掉（依赖全是 props）         |
+| `memoryPane`（IIFE） | 107  | 指令编辑 + 追加 + 索引（改成 `MemoryPane` 组件，props 化） |
+
+→ `lib/client.memory.js`（360 行），`createMemoryViews(deps)` 一次构造两个组件；
+`client.js` 侧只留接线 + 降级（chunk 未到时该分区留空）。
+
+### 三个实操教训
+
+1. **替换「作为参数的表达式」要保住兄弟行的括号**：把 `memoryPane,` 换成 IIFE 时顺手删掉了外层
+   `),` → `node --check` 报「missing ) after argument list」，定位花了些步骤；
+2. **chunk 里不能用 client.js 的样式常量**：`...rowGap6` 编译失败 → 改成等价内联（常量也是依赖）；
+3. **ARCH012 同样漏了 chunk**：Remote「有人调」只扫 `client.js`，搬走 `addMemoryFragment` 调用点后
+   误报死端点 → 规则改为扫「client.js + 同目录 client.*.js」（与 Stage 2 四处修复同类）。
+
+### 验证
+
+```bash
+pnpm verify                                # V=0；架构检查 636 文件
+pnpm probe:client-chunk --plugin projects  # PASS chunks {"interaction":true,"memory":true,"newProject":true}
+```
+
+### 剩余
+
+Stage 3 的**大头还没动**：`threadRowView`（1,600 行）与 `body`（518 行）仍在 `ProjectDetail` 里，
+它们的依赖是 99 个调用点 + 12 个 setter —— 下一步要先把 setter 聚成一个「派发器」对象再整体注入，
+否则 deps 会长到不可读。

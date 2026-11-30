@@ -132,6 +132,25 @@ return function createNewProjectModal(deps) {
 验证：`pnpm probe:client-chunk --plugin projects` → `chunks {"interaction":true,"newProject":true}`（真机）。
 ARCH006 基线同时**收紧**到 18,173，B-1b 的 +21 增量登记随之清零（已被这次搬迁吸收）。
 
+## Stage 3a 落地（2026-11-30）
+
+第三块：**从 `ProjectDetail`（7,239 行单函数）里拆出第一段视图** —— 记忆面板。
+
+- `MemoryFragments`（204 行，碎片列表：新增 / 预览 / 逐条忘掉）与 `memoryPane`
+  （107 行，指令编辑 + 追加 + 索引）→ `lib/client.memory.js`，`createMemoryViews(deps)` 一次构造两个组件；
+- `client.js` **18,173 → 17,910（净 −263）**；ARCH006 基线同步收紧；
+- 真机：`probe:client-chunk --plugin projects` → `chunks {"interaction":true,"memory":true,"newProject":true}`。
+
+### 这一阶段的三个实操教训
+
+1. **删块要连「外层调用的收尾」一起对**：把 `h("div", {…}, memoryPane,)` 里的 `memoryPane,`
+   换成 IIFE 时，我顺手把外层 `),` 也删了 —— `node --check` 报「missing ) after argument list」，
+   定位花了几步。**替换「作为一个参数的表达式」时，要保住兄弟行的括号**。
+2. **chunk 里不能用 client.js 的样式常量**：`...rowGap6` 直接编译失败（chunk 独立作用域）——
+   改成等价内联属性（ADR 0030 约束 3 的延伸：常量也属于「依赖」，要么注入要么内联）。
+3. **ARCH012 也漏了 chunk**：Remote「有人调」的判定只扫 `client.js`，搬走 `addMemoryFragment`
+   的调用点后立刻误报死端点 —— 与 Stage 2 的四处同类修复一样，**凡是「扫 client 半」的规则都要扫 chunk**。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；
