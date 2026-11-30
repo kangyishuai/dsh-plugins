@@ -69,6 +69,39 @@ function loadClient() {
       throw new Error(`unexpected require: ${name}`);
     },
   };
+
+  // chunk 加载（ADR 0030）：client 用 `require.async("./client.x.js")` 取 chunk。
+  // 按宿主语义实现：读文件 → 本 sandbox 执行 → 取 factory 结果，返回**同步 thenable**。
+  /** @param {string} spec @returns {any} */
+  sandbox.require.async = (spec) => {
+    const rel = String(spec).replace(/^\.\//u, "");
+    const file = path.join(path.dirname(clientPath), rel);
+    const chunkCode = fs.readFileSync(file, "utf8");
+    /** @type {any} */
+    let capturedChunk = null;
+    const previousLoad = sandbox.window.__ModuleLoader__.load;
+    sandbox.window.__ModuleLoader__.load = (/** @type {any} */ options) => {
+      capturedChunk = options;
+    };
+    try {
+      vm.runInContext(chunkCode, sandbox, { filename: file });
+    } finally {
+      sandbox.window.__ModuleLoader__.load = previousLoad;
+    }
+    if (!capturedChunk) throw new Error(`chunk 未注册：${rel}`);
+    const moduleExports = capturedChunk.factory();
+    /** @type {any} */
+    const thenable = {
+      // biome-ignore lint/suspicious/noThenProperty: 测试桩，模拟同步 thenable（见上）
+      then: (/** @type {any} */ onFulfilled) => {
+        if (typeof onFulfilled === "function") onFulfilled(moduleExports);
+        return thenable;
+      },
+      catch: () => thenable,
+    };
+    return thenable;
+  };
+
   sandbox.globalThis = sandbox;
 
   vm.createContext(sandbox);
@@ -774,7 +807,15 @@ describe("partial result messaging", () => {
 // ---------------------------------------------------------------------------
 describe("stable data-* anchors", () => {
   it("declares the anchors the web/desktop smokes rely on", () => {
-    const source = fs.readFileSync(clientPath, "utf8");
+    // chunk 拆分后（ADR 0030），锚点可能住在任一 client.*.js 里：读 client 半全部源码。
+    const libDir = path.dirname(clientPath);
+    const source = [
+      fs.readFileSync(clientPath, "utf8"),
+      ...fs
+        .readdirSync(libDir)
+        .filter((name) => /^client\.[A-Za-z0-9._-]+\.js$/u.test(name))
+        .map((name) => fs.readFileSync(path.join(libDir, name), "utf8")),
+    ].join("\n");
     const anchors = [
       "data-session-delete-footer",
       "data-session-delete-count",
