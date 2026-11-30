@@ -707,6 +707,32 @@ client 侧留一个同名转发包装（惰性构建）—— 与 Stage 5c 的�
 `client-ux.test.js` 自己建 vm sandbox + 假 React shim，require 桩无 `require.async` →
 14 条渲染用例假红。按前几轮模式补上（读 chunk → 同 sandbox 执行 → 同步 thenable）。
 
+## Stage 6a 落地（2026-11-30）：session-rewind 第二轮 —— 模型层
+
+第一轮（Stage 5c）把**视图层**搬走了（`client.rewind-views.js`），client 仍有 3,378 行。
+这一轮搬**模型层**：状态 store、cut 解析、草稿召回、各类归一化与影响面判定、格式化，
+69 个纯函数 + 2 个 store hook（1,490 行）→ `lib/client.rewind-model.js`（1,417 行）。
+
+`session-rewind/lib/client.js` **4,862 → 3,931**（累计 −2,463）。
+
+### 这一层是「模块级纯函数」——与前几轮的差别在**包装成本**
+
+前面几轮搬的是组件：client 里通常只留 **1–19 个**转发包装。这次被搬的是 **69 个模块级函数**，
+client 侧仍有 67 处引用 → **67 个转发包装**（每个 3 行，共 ~200 行），再加上：
+
+- **共享声明回迁**：`activeSession` / `DoubleEscape` / `useStore` / 若干常量**两边都要用**，
+  定义留在 client、chunk 通过 deps 取（12 项）；
+- **装载器**：模型 chunk 的 deps 袋约 20 行。
+
+净收益 1,490 → 931 行。**结论：纯函数层的「搬走/包装」比 ≈ 2.5 : 1，而组件层 ≈ 8 : 1。**
+下一轮如果要继续压 session-rewind，应该切 **`apply()` 里的成套 UI 逻辑**（内层函数多但 client
+侧引用少），而不是再找纯函数。
+
+### 又一次被测试桩绊住
+
+`applyHarness`（`client.test.js` 里的第二套 vm 沙箱）也没有 `require.async` → 模型层包装全返回
+undefined → **19 条 apply 走查用例红**。这是第 4 个需要补的桩（累计 6 个）。
+
 ## 分阶段计划
 
 1. **Stage 1（低风险）**：搬「只在用户交互后才用」的纯渲染辅助（弹窗影响面、diff 关注点、设置分节）；

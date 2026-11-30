@@ -8992,3 +8992,38 @@ pnpm probe:client-chunk --plugin casefile     # cfPanel true
 | 文件                     | 之前  | 现在      |
 | ------------------------ | ----- | --------- |
 | `casefile/lib/client.js` | 2,191 | **1,233** |
+
+## 第 226 轮（2026-11-30）
+
+**目标**：任务 2 —— session-rewind 第二轮（ADR 0030 Stage 6a，模型层）。
+
+### 搬了什么（`session-rewind/lib/client.js` 4,862 → **3,931**，净 −931）
+
+模型层（状态 store / cut 解析 / 草稿召回 / 归一化 / 影响面 / 格式化，69 个纯函数 + 2 个 store hook，
+1,490 行）→ `lib/client.rewind-model.js`（1,417 行）。
+
+### 这一轮的真正收获：**搬纯函数的性价比**
+
+被搬的是 69 个模块级函数，client 侧仍有 67 处引用 → 67 个转发包装（~200 行）+ 12 项共享声明回迁
+- 装载器。净收益 1,490 → 931，比率约 **2.5 : 1**；而组件层（Stage 5a–5g）约 **8 : 1**。
+
+**结论（写进 ADR）**：要给 session-rewind 继续减行，下一轮该切 `apply()` 里的**成套 UI 逻辑**
+（内层函数多，但 client 侧引用少），不要再找纯函数。
+
+### 又一次测试桩
+
+`applyHarness` 也没有 `require.async` → 19 条 apply 走查红；这是第 4 个补的桩（累计 6 个）。
+
+### 验证
+
+```bash
+pnpm verify                                          # V=0；架构检查 662 文件
+node --test packages/session-rewind/test/*.test.js    # 335 pass
+pnpm probe:client-chunk --plugin session-rewind       # rewindModel true
+```
+
+### 棘轮变化
+
+| 文件                           | 之前  | 现在      |
+| ------------------------------ | ----- | --------- |
+| `session-rewind/lib/client.js` | 4,862 | **3,931** |
