@@ -1,5 +1,11 @@
 # @kangyishuai/dsh-projects
 
+## 0.12.1
+
+### Patch Changes
+
+- [#461](https://github.com/kangyishuai/dsh-plugins/pull/461) [`9012f34`](https://github.com/kangyishuai/dsh-plugins/commit/9012f34777399232cc806fb538691fae9336a833) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 修复分组折叠状态在「返回列表再进详情」后丢失：折叠状态改为跨组件实例共享（详情可能被挂载两次，写入落在旧实例上，新实例渲染时仍是展开）。宿主侧的 storageDomain 持久化与回读本来正常。
+
 ## 0.12.0
 
 ### Minor Changes
