@@ -2409,6 +2409,10 @@ ${PROJECTS_BROWSER_HELPERS}
       hasModelSelect: q("[data-projects-thread-model]") !== null,
       manualOpen: q("[data-projects-thread-effort-manual]") !== null,
       readbackBefore: q("[data-projects-thread-defaults]")?.getAttribute("data-projects-thread-defaults-value") ?? null,
+      // 诊断：卡片可能渲染多份（详情分区 / 设置页），只看第一份会误判「没更新」。
+      nodes: [...document.querySelectorAll("[data-projects-thread-defaults]")].map(
+        (node) => (node.getAttribute("data-projects-thread-defaults-value") || "").slice(0, 60),
+      ),
     };
     saveNode?.click();
     // 回读是异步的（RPC → setView → 重渲染），固定 500ms 在慢机器上会读到空值。
