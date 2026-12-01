@@ -1586,11 +1586,6 @@ const openProjectsPanel = async (timeout = 20000) => {
     button.click();
     return "clicked";
   }, result.resolvedThreadId);
-    const button = document.querySelector("[data-projects-thread-resolve]");
-    if (!button) return "no-button";
-    button.click();
-    return "clicked";
-  });
   await page.waitForTimeout(1600);
   const resolvedState = await page.evaluate((rowId) => {
     const pills = {};
