@@ -19,6 +19,9 @@ window.__ModuleLoader__.load({
       var text = deps.text;
       var call = deps.call;
 
+      /** @type {Record<string, boolean>} 跨实例共享的最后折叠状态（#460：详情可能挂载两次） */
+      var lastCollapsedGroups = {};
+
       /**
        * @param {Record<string, any>} ctx 逐帧的局部量与回调（见 client.js 的组装处）
        * @returns {Record<string, any>}
@@ -46,9 +49,17 @@ window.__ModuleLoader__.load({
         const filterState = useState("");
         const filter = filterState[0];
         const setFilter = filterState[1];
-        const collapsedState = useState({});
+        const collapsedState = useState(() => ({ ...lastCollapsedGroups }));
         const collapsedGroups = collapsedState[0];
-        const setCollapsedGroups = collapsedState[1];
+        const setCollapsedGroupsRaw = collapsedState[1];
+        const setCollapsedGroups = useCallback(
+          (/** @type {any} */ next) => {
+            const value = typeof next === "function" ? next(lastCollapsedGroups) : next;
+            lastCollapsedGroups = { ...(value ?? {}) };
+            setCollapsedGroupsRaw(lastCollapsedGroups);
+          },
+          [setCollapsedGroupsRaw],
+        );
         const carouselState = useState({});
         const carousel = carouselState[0];
         const setCarousel = carouselState[1];
