@@ -1,5 +1,107 @@
 # @kangyishuai/dsh-next-step
 
+## 0.5.5
+
+### Patch Changes
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 纯注释整理（无行为变化）：清掉最后 10 处**堆叠 JSDoc**（一段多行注释结束后紧跟另一段，
+  多为方法搬走后留下的孤儿文档），并在 `scripts/check-architecture.mjs` 增加 **ARCH015**
+  机器检查防止再长回来（`@typedef` 声明块例外）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 原子写收敛为跨包统一实现（`lib/fs-atomic.js`，`pnpm check` 逐字节校验），修掉五处并发写互相踩的缺陷：
+  
+  - **固定临时文件名的并发写会互相截断/覆盖**：session-delete 的 journal / receipts / 偏好、
+    next-step 设置、projects 的 store、advisor 的设置文件都改成唯一临时名（pid + 进程内序号 + 随机后缀）。
+  - **回收站条目 meta 之前是裸写**：崩溃会留下「有数据但没 meta」的条目，只能进 unknown；改为原子写。
+  - **删掉 `<trash>/.history`**：只写不读（恢复动作本身已进 audit 日志），升级前的旧文件不受影响。
+  - 落盘 JSON 统一为「两空格缩进 + 结尾换行」；`projects` 的元数据仍是紧凑 JSON（体积/耗时考虑），
+    只是换成了原子写原语。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 数据根解析收敛为跨包统一实现（`lib/paths.js`，逐字节副本由 `pnpm check` 校验），修正三处行为：
+  
+  - **永远返回绝对路径**：配置或 `$DSH_HOME` 为相对路径、或 `HOME` 缺失时，此前会返回相对路径或 `.dsh`，上层 `join()` 把数据写到进程当前目录；现在统一按进程 CWD 解析成绝对路径，`HOME` 缺失时用 `os.homedir()` 兜底。
+  - **session-rewind 包内两处解析合一**：`service.js` 与文件引擎此前一个 `resolve` 一个不 `resolve`，同一份配置可能指向两个位置。
+  - **casefile 探测 REA 版本**：两个候选路径（`$DSH_HOME`、`~/.dsh`）本来就是同一个概念，收成「数据根下的 `cordis.patch.yml`」一处。
+  
+  `config.dataRoot` 的既有语义保持不变（projects / casefile 里它仍然指插件自己的数据目录，README 已承诺）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 删除已无调用方的旧实现与死线缆面（纯删除，无行为变化）：
+  
+  - advisor：删掉 4 个零调用的 Remote 端点（state / settings / routes / report）。客户端用的
+    9 个方法保持不变，删完后声明与调用严格 1:1。
+  - next-step：删掉被 `generation-budget.recoveryFor` 取代的 `prompt.recoveryPlan`（两套恢复词表合一）。
+  - projects：删掉 worktree V1 删分支判据（@deprecated、生产零调用，`git branch --merged` 两向误判）；
+    `shouldDeleteBranchV2` 更名为 `shouldDeleteBranch`。测试专用参照实现移出 `lib/`。
+  - btw / session-delete / casefile：删掉零调用导出（`parseInline`、`NOTICE_STATES`、
+    `describeTrashRoot`、`DEFAULT_SETTINGS` re-export），两个仅文件内使用的函数收回 export。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 排队闸阈值与兜底预算各自收敛到唯一来源（无行为变化）：
+  
+  - 「用户已排 ≥2 条消息就不再出卡」这条规则此前写在 `queue-gate.js`（权威常量）、`gates.js`
+    （写死 `>= 2`）与 `service.js`（`? 2 : 0` 把布尔反编码成数字）三处；现在闸内部调用
+    `shouldSkipForQueue`，service 直接传真实排队数，阈值可覆盖/可关闭也真正生效。
+  - 「设置不可用时的兜底输出预算 500」此前在 `generation-budget` 与 `generation-recovery` 各写一份
+    （后者靠注释声称口径一致）；现在由 `DEFAULT_BASE_TOKENS` 单点拥有。
+  - 相关测试不再手抄默认值：基线预算从 `DEFAULT_SETTINGS.maxTokens` 派生。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：三处「从宿主上下文取服务」的实现升级为跨包规范副本
+  `host-service-lookup`（`cross-cutting.md` 规格 + 逐字节块，ARCH008 机器锁）。
+  它是「两条路都试、任何异常都退化成 undefined」这条规则的唯一权威——不是随手写的容错。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 修复（内存缓慢增长）：两处「每会话一张表」补淘汰上限 —— `advisor` 的每会话回合表（512 条）与
+  `next-step` 的曝光去重表（4096 条）。宿主没有会话关闭事件可挂，这类表只增不减；长跑进程里会随
+  会话数累积。淘汰策略在注释里写明了各自治什么（回合号重数 / 极老会话曝光可能重复计一次），
+  均不影响正确性。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：收窄「只在本文件用」的导出面 —— 这些符号从未被同包其它文件、测试或脚本引用，
+  去掉 `export` 后模块的公开面与实际契约一致（累计 advisor 15 / btw 5 / casefile 18 / next-step 12 /
+  projects 48 / session-delete 10 / session-rewind 10）。顺带删掉 projects 里唯一的死常量 `ARTIFACT_KINDS`。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：卡片生成流水线（一次补全 → 多层重试 → 宽容解析 → 落地校验）从 service 搬进
+  `lib/card-pipeline.js`，能力显式注入（llm / 诊断 / 日志 / 路由 / 语言）。`service.js` 1,544 → 1,311 行，
+  只剩 RPC 与编排；连同第 145–146 轮的 `session-view.js`、`diagnostics.js`，N3 拆分完成。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：运行计数与「最近一次没出卡的原因」搬进 `lib/diagnostics.js` 容器，
+  `lastSkip` 在结构上只有一个写入点（此前 4 个方法各写一份对象字面量、3 处漏了 160 字截断）。
+  四条记录口径（中止/被取代/失败/跳过）现在各有单测钉住。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 修复（并发串号）：生成失败的原因改为**随返回值传递**，不再经实例字段 `lastError` 中转。该字段是
+  进程级「最近一次失败」，而生成是按会话并发的——用字段传递时，一个会话的诊断事件里可能写着另一个
+  会话的失败原因（单会话串行跑永远看不出来）。字段保留给诊断面板，声明处已注明「不许当数据通道」。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：`lastSkip`（「为什么没出卡片」）收敛为**唯一写入点** `setLastSkip(kind, reason)`。
+  此前 4 个方法各写一份对象字面量，其中三处漏了 160 字截断，同一块面板上有的原因被截断、有的铺满一行。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：模型路由与界面语言这两个**无状态适配**从 service 类里剥进
+  `lib/session-view.js`，接口改成能力注入（`routeFor(services, session, settings)` / `localeName(config)`）。
+  该模块不 import 任何东西，可脱离宿主实例单测。「取 live 会话」留在 service —— 它要抛 `RemoteError`，
+  属于 RPC 界面的一部分。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：`session-records.js` 里吞掉解析错误的 catch 补上说明注释。
+  新增守卫 `scripts/test/silent-catch-reasons.test.js`——块内既无语句也无注释的「空 catch」判失败，
+  确属有意降级的必须写注释或进白名单并说明理由（当前仅 session-delete/client.js 因棘轮行数基线入白）。
+
+- [#438](https://github.com/kangyishuai/dsh-plugins/pull/438) [`522d03c`](https://github.com/kangyishuai/dsh-plugins/commit/522d03ceb59778110bd00e179670df5f5be0d2e6) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除加载期降级）：下一步 UI 组件（决策卡 `NextStepTail` / 幽灵卡 `NextStepGhost` /
+  设置分节 `NextStepSettings` / 诊断文本，1,574 行）搬进同包 chunk `lib/client.ns-views.js`，
+  `createNsViews(deps)`（ADR 0030 Stage 5e）。`client.js` 2,692 → 1,234 行（净 −1,458，首次低于 2,000）。
+  
+  client 侧保留同名转发包装（chunk 未就绪渲染 null）。
+  测试侧：新增公共辅助 `scripts/lib/client-test-runtime.mjs` 的 `chunkRequire({ clientPath, ownerId, browser })`，
+  三个自己手搓 vm 沙箱的测试文件接上了 `require.async`（此前 chunk 被吞、9 条「⌘↵ 接管」用例假红）。
+  
+  验证：`pnpm probe:client-chunk --plugin next-step` → `nsViews: true`；
+  next-step 单测 307 pass；`pnpm verify` V=0。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 设置/偏好的「读 → 合并 → 写」改为进程内按文件串行（`serializeByPath`，随原子写规范副本一起分发）：
+  
+  - 此前同一个设置文件被两处并发保存时（设置页 + 命令、两个面板同时改），后写的会把先写的字段吞掉。
+    受影响：advisor 设置、btw 设置、next-step 设置、session-delete 界面偏好。
+  - 单纯整份替换不需要排队（原子写本身是原子的），只有读-改-写需要。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：`isSubagentSession` 升级为**跨包规范副本**（第 7 个概念 `subagent-session`）——
+  两个包判断「是不是子代理会话」用的是同一组宿主事实（`header.origin === "subagent"` 或
+  `header.delegationDepth > 0`），以前是两份自由副本，现在由 ARCH008 逐字节锁住，漂移立刻红灯。
+
 ## 0.5.4
 
 ### Patch Changes

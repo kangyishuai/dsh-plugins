@@ -1,5 +1,67 @@
 # @kangyishuai/dsh-btw
 
+## 0.6.6
+
+### Patch Changes
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 原子写收敛为跨包统一实现（`lib/fs-atomic.js`，`pnpm check` 逐字节校验），修掉五处并发写互相踩的缺陷：
+  
+  - **固定临时文件名的并发写会互相截断/覆盖**：session-delete 的 journal / receipts / 偏好、
+    next-step 设置、projects 的 store、advisor 的设置文件都改成唯一临时名（pid + 进程内序号 + 随机后缀）。
+  - **回收站条目 meta 之前是裸写**：崩溃会留下「有数据但没 meta」的条目，只能进 unknown；改为原子写。
+  - **删掉 `<trash>/.history`**：只写不读（恢复动作本身已进 audit 日志），升级前的旧文件不受影响。
+  - 落盘 JSON 统一为「两空格缩进 + 结尾换行」；`projects` 的元数据仍是紧凑 JSON（体积/耗时考虑），
+    只是换成了原子写原语。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：白名单只剩两个来源 —— 配置（静态默认）与设置文件（动态覆盖）。
+  删掉此前缓存第三份可变副本的字段：它可能既不是配置值也不是最新设置值，而 `/btw` 用哪份取决于
+  那一刻读到的是字段还是设置文件。现在「有设置以设置为准，没有设置才回落到配置」边界清晰。
+
+- [#439](https://github.com/kangyishuai/dsh-plugins/pull/439) [`e6cdac3`](https://github.com/kangyishuai/dsh-plugins/commit/e6cdac3b18e20243575888443e081639587582de) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除加载期降级）：旁白面板主体 `BtwBody`（答案渲染 / 草稿同步 / 工具栏 /
+  折叠，850 行）搬进同包 chunk `lib/client.btw-body.js`，`createBtwBody(deps)` → `buildBtwBody(env)`
+  （ADR 0030 Stage 5f）。`client.js` 2,623 → 1,838 行（净 −785）。
+  
+  这一块在 `apply()` 闭包里，用「env 每次注入」（25 项）搬走；chunk 未就绪时面板主体渲染 null。
+  三条源码守卫跟着改为读 client 半全部，其中 `paths-single-source` 需排除 client 半文件
+  （chunk 里的 `"/btw"` 是命令文本，不是目录名）。
+  
+  验证：`pnpm probe:client-chunk --plugin btw` → `btwBody: true`；btw 单测 134 pass；`pnpm verify` V=0。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：删掉两个 locale 文件里没人引用的键 `btw.answer.questionHeading`（中英各一行）。
+  它是重启文案改版后留下的死字符串——多一个键要双语各维护一遍，而且不会报错。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：`/btw` 的命令处理（参数解析、抽屉追问、两种旁问模式、失败回执）从
+  `service.js` 搬进 `lib/handle.js`，依赖显式注入，不再借用类的字段。`service.js` 629 → 442 行，
+  只剩构造依赖与 RPC 转发。默认文案字典 `FALLBACK` 同时搬进 `messages.js`（它本来就属于文案模块）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：插件目录名收敛为 `paths.js` 的 `PLUGIN_DIR` 唯一权威，`settingsPath()` 改为由
+  `btwRoot()` 推导。此前目录名在 `paths.js` 与 `settings.js` 各写一份，改目录名漏改一处会让
+  「设置写进 A 目录、历史读 B 目录」，且不报错。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 数据根解析收敛为跨包统一实现（`lib/paths.js`，逐字节副本由 `pnpm check` 校验），修正三处行为：
+  
+  - **永远返回绝对路径**：配置或 `$DSH_HOME` 为相对路径、或 `HOME` 缺失时，此前会返回相对路径或 `.dsh`，上层 `join()` 把数据写到进程当前目录；现在统一按进程 CWD 解析成绝对路径，`HOME` 缺失时用 `os.homedir()` 兜底。
+  - **session-rewind 包内两处解析合一**：`service.js` 与文件引擎此前一个 `resolve` 一个不 `resolve`，同一份配置可能指向两个位置。
+  - **casefile 探测 REA 版本**：两个候选路径（`$DSH_HOME`、`~/.dsh`）本来就是同一个概念，收成「数据根下的 `cordis.patch.yml`」一处。
+  
+  `config.dataRoot` 的既有语义保持不变（projects / casefile 里它仍然指插件自己的数据目录，README 已承诺）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 删除已无调用方的旧实现与死线缆面（纯删除，无行为变化）：
+  
+  - advisor：删掉 4 个零调用的 Remote 端点（state / settings / routes / report）。客户端用的
+    9 个方法保持不变，删完后声明与调用严格 1:1。
+  - next-step：删掉被 `generation-budget.recoveryFor` 取代的 `prompt.recoveryPlan`（两套恢复词表合一）。
+  - projects：删掉 worktree V1 删分支判据（@deprecated、生产零调用，`git branch --merged` 两向误判）；
+    `shouldDeleteBranchV2` 更名为 `shouldDeleteBranch`。测试专用参照实现移出 `lib/`。
+  - btw / session-delete / casefile：删掉零调用导出（`parseInline`、`NOTICE_STATES`、
+    `describeTrashRoot`、`DEFAULT_SETTINGS` re-export），两个仅文件内使用的函数收回 export。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 设置/偏好的「读 → 合并 → 写」改为进程内按文件串行（`serializeByPath`，随原子写规范副本一起分发）：
+  
+  - 此前同一个设置文件被两处并发保存时（设置页 + 命令、两个面板同时改），后写的会把先写的字段吞掉。
+    受影响：advisor 设置、btw 设置、next-step 设置、session-delete 界面偏好。
+  - 单纯整份替换不需要排队（原子写本身是原子的），只有读-改-写需要。
+
 ## 0.6.5
 
 ### Patch Changes
