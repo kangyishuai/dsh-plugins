@@ -1,5 +1,155 @@
 # @kangyishuai/dsh-session-rewind
 
+## 0.8.4
+
+### Patch Changes
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 纯注释整理（无行为变化）：清掉最后 10 处**堆叠 JSDoc**（一段多行注释结束后紧跟另一段，
+  多为方法搬走后留下的孤儿文档），并在 `scripts/check-architecture.mjs` 增加 **ARCH015**
+  机器检查防止再长回来（`@typedef` 声明块例外）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 原子写收敛为跨包统一实现（`lib/fs-atomic.js`，`pnpm check` 逐字节校验），修掉五处并发写互相踩的缺陷：
+  
+  - **固定临时文件名的并发写会互相截断/覆盖**：session-delete 的 journal / receipts / 偏好、
+    next-step 设置、projects 的 store、advisor 的设置文件都改成唯一临时名（pid + 进程内序号 + 随机后缀）。
+  - **回收站条目 meta 之前是裸写**：崩溃会留下「有数据但没 meta」的条目，只能进 unknown；改为原子写。
+  - **删掉 `<trash>/.history`**：只写不读（恢复动作本身已进 audit 日志），升级前的旧文件不受影响。
+  - 落盘 JSON 统一为「两空格缩进 + 结尾换行」；`projects` 的元数据仍是紧凑 JSON（体积/耗时考虑），
+    只是换成了原子写原语。
+
+- [#447](https://github.com/kangyishuai/dsh-plugins/pull/447) [`460593a`](https://github.com/kangyishuai/dsh-plugins/commit/460593a1e3a3090d83d6ff0a9fa83a63d4659167) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 修（真机 web 冒烟抓到）：chunk 异步到达后，**惰性包装不会自己重渲染**，设置分节会一直停在 null。
+  
+  三个插件的 client 半各加一个极小的「chunk 就绪版本」订阅：
+  `markChunkReady()`（装载成功时调用）+ `useChunkReady()`（包装组件里
+  `useSyncExternalStore` 订阅），chunk 到货即触发一次重渲染。
+  `AdvisorSettingsLazy` / `ProjectsSettings` / `RewindSettingsSection` 已接入。
+  
+  同时**回滚了两处越界拆分**（见下），因为它们在 `apply()` 里执行副作用，不能放进异步 chunk：
+  
+  - Revert "refactor(advisor): 命令面板与建议加载层搬进 chunk（Stage 6d）"
+    —— 把 `settings.section` 注册一起搬走了 → 设置页「顾问」页签直接消失（真机冒烟 3 项红）。
+  - Revert "refactor(session-rewind): 抽屉数据层搬进 chunk（Stage 6c）"
+    —— 同一类风险（`apply` 期副作用进异步 chunk）。
+  
+  验证：`pnpm smoke:advisor` 16/16 PASS；三包单测 264 / 884 / 335 全绿；`pnpm verify` V=0。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 数据根解析收敛为跨包统一实现（`lib/paths.js`，逐字节副本由 `pnpm check` 校验），修正三处行为：
+  
+  - **永远返回绝对路径**：配置或 `$DSH_HOME` 为相对路径、或 `HOME` 缺失时，此前会返回相对路径或 `.dsh`，上层 `join()` 把数据写到进程当前目录；现在统一按进程 CWD 解析成绝对路径，`HOME` 缺失时用 `os.homedir()` 兜底。
+  - **session-rewind 包内两处解析合一**：`service.js` 与文件引擎此前一个 `resolve` 一个不 `resolve`，同一份配置可能指向两个位置。
+  - **casefile 探测 REA 版本**：两个候选路径（`$DSH_HOME`、`~/.dsh`）本来就是同一个概念，收成「数据根下的 `cordis.patch.yml`」一处。
+  
+  `config.dataRoot` 的既有语义保持不变（projects / casefile 里它仍然指插件自己的数据目录，README 已承诺）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 纯注释整理（无行为变化）：清掉 29 处**堆叠 JSDoc**（一段注释结束紧接另一段），
+  其中多数是方法被搬走后留下的「真孤儿」——文档描述的方法已不在原处，形成「文档说 A、代码是 B」。
+  处理方式：真孤儿删除、叙事+签名两段式合并、params-only 孤儿删除；另把两条真约束
+  （`#` 私有方法在 Cordis Proxy 下会抛、`gh` 必须能传 cwd）并入正确的文档位置。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：三处「从宿主上下文取服务」的实现升级为跨包规范副本
+  `host-service-lookup`（`cross-cutting.md` 规格 + 逐字节块，ARCH008 机器锁）。
+  它是「两条路都试、任何异常都退化成 undefined」这条规则的唯一权威——不是随手写的容错。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：收窄「只在本文件用」的导出面 —— 这些符号从未被同包其它文件、测试或脚本引用，
+  去掉 `export` 后模块的公开面与实际契约一致（累计 advisor 15 / btw 5 / casefile 18 / next-step 12 /
+  projects 48 / session-delete 10 / session-rewind 10）。顺带删掉 projects 里唯一的死常量 `ARTIFACT_KINDS`。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 修复（取证面可靠性）：审计日志 `audit.jsonl` 现在**有上限并滚动**（2 MB → `audit.jsonl.1`，
+  旧 `.1` 覆盖），读侧同时读滚动历史与当前文件。此前该文件无界增长（一次回溯写十几条，长期跑会把
+  数据根撑爆）；追加也改为进程内串行，避免并发写让两行 JSON 交错、读侧整行丢弃。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（纯增量）：审计记录在写入路径上自动补 `ts`（ISO 8601），与 `session-delete` 的口径一致。
+  历史字段 `time`（毫秒）保留、读侧两者都认——ADR 0027 的「最小信封」只约束**新**记录，
+  不做字段改名迁移（审计是取证面，迁移出错就是销毁证据）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：`files.js`（1866 → 1470 行）的**捕获层**抽成 `lib/capture.js` ——
+  工具写入 → entry 的全部护栏（大小上限、二进制、符号链接、工作区外、`.git`/`node_modules`、
+  存储闸、skipped entry 落盘、自动清理通知）；纯路径校验独立成 `lib/workspace-path.js`。
+  新增 5 条捕获层单测（逐条护栏都断言「原因 + 落盘的 skipped entry」）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：一次回溯的「聊天影响面」四数字（`removedCount` / `removedMessageCount` /
+  `tokens` / `crossesOpenToolCall`）收敛到 `plan.js` 的 `chatImpact()`。此前执行响应、审计记录、
+  预览回执、agent 工具四处各算一遍，漂移时不会报错，只会让「用户看到的回执」与「落盘的审计」不一致。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化，W1 完结）：`files.js` **2731 → 368 行**，拆成 9 个职责单一的分层模块 ——
+  `store-io`（存储/布局）、`restore-plan`（计划）、`capture`（捕获护栏）、`apply`（写回与回滚）、
+  `rescue`（救援点）、`trash`（回收站）、`audit`（审计）、`gc`（容量治理）、`workspace-path`（纯路径校验）
+  与 `reasons`（原因词表）。`files.js` 只剩常量与装配，对外 `createFileStore` 形状不变。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：孤儿清理不再自己拼插件数据布局，改为消费调用方注入的
+  `paths`（即文件引擎的 `store.paths`），未注入时用 `paths.js` 的 `pluginDataDir` 兜底。
+  同一棵数据树现在只有一个布局所有者；新增 1 条「布局可注入」的单测。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：`files.js`（1470 → 950 行）的**救援点层**与**应用层**分别抽成
+  `lib/rescue.js`（创建/列出/恢复/丢弃救援点）与 `lib/apply.js`（按计划写回、失败回滚、收尾审计）。
+  应用层的依赖全部显式注入（计划层、救援点层、捕获层的路径校验、审计写入口），执行顺序与回滚语义不变。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：`files.js`（2256 → 1866 行）的**计划层**抽成 `lib/restore-plan.js`
+  （normalizeQuery / currentStateOf / 哈希比对 / planRestore / summarize），计划不再与写盘回滚混在一起；
+  `SKIP_REASONS` / `CONFLICT_REASONS` 这两个对外词表独立成 `lib/reasons.js`（两层共用一份），
+  `messageOf` / `isSeq` 收敛到存储层。新增 5 条不经编排层的计划层单测。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：文件引擎的**存储层**从 `files.js`（2731 → 2256 行）抽成
+  `lib/store-io.js` —— 布局（paths/session/trash/rescue/blob 路径）、原子写、blob 与 entries 读写、
+  `FileStoreError` / 失败码 / `safeSegment` / `hexOf` / `errorCode`。编排层（捕获、plan、rescue、apply）
+  只依赖这一层的返回对象；`orphans.js` 与本模块因此共用同一份布局。新增 5 条存储层单测。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 修复（数据可解释性）：回收站面板**静默跳过**「manifest 缺失/损坏」的条目。ADR 0002 要求未知条目
+  保留并告警——静默跳过会让「面板里少一条」和「已经清干净」无法区分，而目录还占着磁盘。
+  现在会 `console.warn` 一句（与 artifacts 口径一致），条目本身保持不动。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：「是不是真人用户消息」的判定收敛为 `plan.js` 的**唯一实现**
+  `isHumanUserMessageEvent`（`countVisibleMessages` 与候选消息列表改为复用它）。
+  `file-tracking.js` 保留一份等价副本（它的文件头规定刻意不 import 任何东西以便单测），
+  由 `test/user-source-single-source.test.js` 保证两边逐形状一致。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 设置/偏好的「读 → 合并 → 写」改为进程内按文件串行（`serializeByPath`，随原子写规范副本一起分发）：
+  
+  - 此前同一个设置文件被两处并发保存时（设置页 + 命令、两个面板同时改），后写的会把先写的字段吞掉。
+    受影响：advisor 设置、btw 设置、next-step 设置、session-delete 界面偏好。
+  - 单纯整份替换不需要排队（原子写本身是原子的），只有读-改-写需要。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除非历史上有遗漏）：审计记录的 `action` 字段成为**显式必填**——
+  写入点守卫（扫描所有 `appendAudit({…})` 调用逐块断言含 `action`，负向验证过），
+  以及 `appendAudit` 内的兜底归一化（缺 `action` 时写 `unknown` 而不抛错，审计失败不该让业务失败）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：`client.js` 里 13 处逐字相同的「异步数据空状态」三行
+  （`loading:false` / `errorKey:null` / `errorParams:null`）抽成 `EMPTY_ASYNC_STATUS`，
+  各点再补自己的字段。文件 6,417 → 6,394 行，ARCH006 基线同步收紧。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：`/rewind` 命令的**分支决策**（both 模式的预览/确认/冲突判断、运行中会话拒绝、
+  回执拼装）从 `service.js` 回到它该在的 `command.js`（`createRewindCommandHandler`，依赖注入
+  `preview` / `executeRewind`）。service 1,070 → 1,021 行；解析、分支、文案三个面现在同处一文件。
+
+- [#442](https://github.com/kangyishuai/dsh-plugins/pull/442) [`c44fe33`](https://github.com/kangyishuai/dsh-plugins/commit/c44fe33ecf57196364c599016d95d7223a83f900) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除加载期降级）：回溯**模型层**（状态 store / cut 解析 / 草稿召回 / 各类归一化与
+  影响面判定 / 格式化，69 个纯函数 + 2 个 store hook，1,490 行）搬进同包 chunk
+  `lib/client.rewind-model.js`，`createRewindModel(deps)`（ADR 0030 Stage 6a）。
+  `client.js` 4,862 → 3,931 行（净 −931；两轮累计 −2,463）。
+  
+  - client 侧对 67 个仍被引用的函数保留**同名转发包装**（chunk 未就绪返回 undefined）；
+  - `activeSession` / `DoubleEscape` / `useStore` 等两边都要用的声明**留在 client**，chunk 通过 deps 取；
+  - `client.test.js` 里的 `applyHarness`（第二套 vm 沙箱）补上 `require.async`。
+  
+  验证：`pnpm probe:client-chunk --plugin session-rewind` → `rewindModel: true`；
+  session-rewind 单测 335 pass；`pnpm verify` V=0。
+
+- [#436](https://github.com/kangyishuai/dsh-plugins/pull/436) [`3708ec6`](https://github.com/kangyishuai/dsh-plugins/commit/3708ec61b7b53f65f130691e8a092a6015b4514b) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除加载期降级）：回溯 UI 组件（确认浮层 / 候选列表 / 对话框 / toast /
+  抽屉四个页签 / 设置分节 / 会话头部入口，1,704 行）搬进同包 chunk `lib/client.rewind-views.js`，
+  `createRewindViews(deps)`（ADR 0030 Stage 5c）。`client.js` 6,394 → 4,862 行（净 −1,532）。
+  
+  - 测试通过 `__test` 的具名导出调用这些组件，所以 client 侧保留了 19 个**同名转发包装**：
+    名字与签名不变，测试无需改动；chunk 未就绪时包装渲染 null。
+  - 设置分节的依赖是 `apply()` 里运行时赋值的，改为 chunk 内部持有 + `setSettingsSectionDeps()`
+    推送（组件自带兜底），client 侧在 apply 与 chunk 到货两处推送。
+  - 两个 vm 测试桩补上了 `require.async`（读文件 → 同 sandbox 执行 → factory 结果 → 同步 thenable）。
+  
+  验证：`pnpm probe:client-chunk --plugin session-rewind` → `rewindViews: true`；
+  session-rewind 单测 335 pass；`pnpm verify` V=0。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：`isSubagentSession` 升级为**跨包规范副本**（第 7 个概念 `subagent-session`）——
+  两个包判断「是不是子代理会话」用的是同一组宿主事实（`header.origin === "subagent"` 或
+  `header.delegationDepth > 0`），以前是两份自由副本，现在由 ARCH008 逐字节锁住，漂移立刻红灯。
+
 ## 0.8.3
 
 ### Patch Changes

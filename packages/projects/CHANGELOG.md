@@ -1,5 +1,442 @@
 # @kangyishuai/dsh-projects
 
+## 0.12.0
+
+### Minor Changes
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 清掉没人调用的 Remote 端点（客户端半与冒烟脚本都不再引用）：
+  
+  - casefile：13 个 RPC 包装删除（updateProject / listEvidence / searchClaims / listFeatures /
+    listUnknowns / resolveUnknown / listChecks / reopenObligation / inspectApp / provenanceInfo /
+    archiveProject / awaitLogin / exportBundle）。**能力不变**：这些动作都由 12 个 agent 工具触达。
+    L3 无人值守的三个入口（setAutonomy / autonomyStatus / loopStatus）保留，等 L3 接线。
+  - projects：3 个真死端点（debugAttached / setRealtimeCi / consumeFolderGrant）方法与声明一起删；
+    11 个只在内部使用的端点摘掉 Remote 声明（方法保留：被 store / deps / 测试引用）。
+  
+  如果有外部脚本直接 `POST /api/<service>/<method>` 调这些方法，需要改为通过 agent 工具或客户端操作
+  （本仓库内没有任何这样的调用方）。
+
+- [#415](https://github.com/kangyishuai/dsh-plugins/pull/415) [`212ba11`](https://github.com/kangyishuai/dsh-plugins/commit/212ba11fb9e934d5afffdf7ca1d5f05c5f49422c) Thanks [@kangyishuai](https://github.com/kangyishuai)! - **行为变更**：合并 PR 的授权模型改为「点击即授权」（B-1b 定案）。
+  
+  - **UI 合并按钮不再被项目级 `danger.autoMerge` 开关挡住**：用户点「合并」并二次确认，就是这一次的授权；
+    `danger.autoMerge` 仍然守**模型发起**的合并（那条走审批队列，需过 `folderGate` / `checkExecutable`）。
+  - **新增「本文件夹内的合并不再询问」**：二次确认状态下多一个「以后不再询问」按钮；合并**成功后**
+    才把当前仓库写进 `policy.merge.quietFolders`，之后该仓库合并点一次即执行。可用
+    `setMergeQuiet`… 见下文：清除入口为删除该仓库的 policy 记录。
+  - 审计新增 `pr/merge-quiet-folder`；`pr/merged` / `pr/merge-refused` 记录增加
+    `authorizedByClick` / `quietFolder` 两个字段，便于回答「这次是谁授权的」。
+  - `canMergePr` 的拒绝原因由 `need-confirm` / `danger-off` 合并为 `need-authorization`。
+
+### Patch Changes
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 纯注释整理（无行为变化）：清掉最后 10 处**堆叠 JSDoc**（一段多行注释结束后紧跟另一段，
+  多为方法搬走后留下的孤儿文档），并在 `scripts/check-architecture.mjs` 增加 **ARCH015**
+  机器检查防止再长回来（`@typedef` 声明块例外）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 原子写收敛为跨包统一实现（`lib/fs-atomic.js`，`pnpm check` 逐字节校验），修掉五处并发写互相踩的缺陷：
+  
+  - **固定临时文件名的并发写会互相截断/覆盖**：session-delete 的 journal / receipts / 偏好、
+    next-step 设置、projects 的 store、advisor 的设置文件都改成唯一临时名（pid + 进程内序号 + 随机后缀）。
+  - **回收站条目 meta 之前是裸写**：崩溃会留下「有数据但没 meta」的条目，只能进 unknown；改为原子写。
+  - **删掉 `<trash>/.history`**：只写不读（恢复动作本身已进 audit 日志），升级前的旧文件不受影响。
+  - 落盘 JSON 统一为「两空格缩进 + 结尾换行」；`projects` 的元数据仍是紧凑 JSON（体积/耗时考虑），
+    只是换成了原子写原语。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：ARCH006 基线收紧（`projects/service.js` 4,617 → 4,545、`smoke-projects.mjs`
+  6,476 → 6,466）。新增守卫 `scripts/test/baseline-tightness.test.js`——基线余量超过 25 行即红，
+  防止「文件变小但基线没同步」积累未使用额度、让棘轮名存实亡。
+
+- [#447](https://github.com/kangyishuai/dsh-plugins/pull/447) [`460593a`](https://github.com/kangyishuai/dsh-plugins/commit/460593a1e3a3090d83d6ff0a9fa83a63d4659167) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 修（真机 web 冒烟抓到）：chunk 异步到达后，**惰性包装不会自己重渲染**，设置分节会一直停在 null。
+  
+  三个插件的 client 半各加一个极小的「chunk 就绪版本」订阅：
+  `markChunkReady()`（装载成功时调用）+ `useChunkReady()`（包装组件里
+  `useSyncExternalStore` 订阅），chunk 到货即触发一次重渲染。
+  `AdvisorSettingsLazy` / `ProjectsSettings` / `RewindSettingsSection` 已接入。
+  
+  同时**回滚了两处越界拆分**（见下），因为它们在 `apply()` 里执行副作用，不能放进异步 chunk：
+  
+  - Revert "refactor(advisor): 命令面板与建议加载层搬进 chunk（Stage 6d）"
+    —— 把 `settings.section` 注册一起搬走了 → 设置页「顾问」页签直接消失（真机冒烟 3 项红）。
+  - Revert "refactor(session-rewind): 抽屉数据层搬进 chunk（Stage 6c）"
+    —— 同一类风险（`apply` 期副作用进异步 chunk）。
+  
+  验证：`pnpm smoke:advisor` 16/16 PASS；三包单测 264 / 884 / 335 全绿；`pnpm verify` V=0。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 数据根解析收敛为跨包统一实现（`lib/paths.js`，逐字节副本由 `pnpm check` 校验），修正三处行为：
+  
+  - **永远返回绝对路径**：配置或 `$DSH_HOME` 为相对路径、或 `HOME` 缺失时，此前会返回相对路径或 `.dsh`，上层 `join()` 把数据写到进程当前目录；现在统一按进程 CWD 解析成绝对路径，`HOME` 缺失时用 `os.homedir()` 兜底。
+  - **session-rewind 包内两处解析合一**：`service.js` 与文件引擎此前一个 `resolve` 一个不 `resolve`，同一份配置可能指向两个位置。
+  - **casefile 探测 REA 版本**：两个候选路径（`$DSH_HOME`、`~/.dsh`）本来就是同一个概念，收成「数据根下的 `cordis.patch.yml`」一处。
+  
+  `config.dataRoot` 的既有语义保持不变（projects / casefile 里它仍然指插件自己的数据目录，README 已承诺）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 删除已无调用方的旧实现与死线缆面（纯删除，无行为变化）：
+  
+  - advisor：删掉 4 个零调用的 Remote 端点（state / settings / routes / report）。客户端用的
+    9 个方法保持不变，删完后声明与调用严格 1:1。
+  - next-step：删掉被 `generation-budget.recoveryFor` 取代的 `prompt.recoveryPlan`（两套恢复词表合一）。
+  - projects：删掉 worktree V1 删分支判据（@deprecated、生产零调用，`git branch --merged` 两向误判）；
+    `shouldDeleteBranchV2` 更名为 `shouldDeleteBranch`。测试专用参照实现移出 `lib/`。
+  - btw / session-delete / casefile：删掉零调用导出（`parseInline`、`NOTICE_STATES`、
+    `describeTrashRoot`、`DEFAULT_SETTINGS` re-export），两个仅文件内使用的函数收回 export。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 删除最后一批全仓零引用的导出（纯删除，无行为变化）：
+  
+  - advisor：`CURRENCIES`（币种校验由 `normalizeCurrency` 内联实现）
+  - casefile：`findPageTarget`（CDP 目标发现，awaitLogin 内部用自己的轮询）、
+    `OBLIGATION_STATUSES` / `CHECK_VERDICTS` / `PROJECT_STATES`（校验用内联字面量）
+  - projects：`FORGET_KINDS`（forget kind 校验内联）、`FREQUENCY_LABELS`、`SCHEDULE_ACTIONS`
+  
+  删前逐个确认它们声称的规则仍然存在，删的是「只剩注释价值的旧脚手架」。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 纯注释整理（无行为变化）：清掉 29 处**堆叠 JSDoc**（一段注释结束紧接另一段），
+  其中多数是方法被搬走后留下的「真孤儿」——文档描述的方法已不在原处，形成「文档说 A、代码是 B」。
+  处理方式：真孤儿删除、叙事+签名两段式合并、params-only 孤儿删除；另把两条真约束
+  （`#` 私有方法在 Cordis Proxy 下会抛、`gh` 必须能传 cwd）并入正确的文档位置。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：**本地日键**升级为跨包规范副本 —— `advisor/lib/day.js` 的 `dayKey` 与
+  `projects/lib/store.js` 的 `localDateKey` 合并为同一份实现（统一命名 `localDateKey`），
+  规格写进 `docs/architecture/cross-cutting.md`，由 ARCH008 逐字节锁定（新增「发现式」检查，
+  带同名标记的副本自动受锁）。数据格式里的 `dayKey` 字段名保持不变（那是存储契约）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 项目记忆的磁盘布局收敛到唯一权威（`lib/memory-layout.js`，无行为变化）：
+  
+  `<dataRoot>/<projectId>/memory/{MEMORY.md, fragments/*.md}` 这套路径此前在 memory.js /
+  memory-store.js / project-files.js / service.js 里各拼一次，`"MEMORY.md"`、`"instructions.md"`、
+  `"fragments"` 三个字面量也有多份。现在常量与路径函数只有一处，其余模块 import；
+  并新增单测守卫「不许再在 `join(...)` 里拼这些布局字面量」。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：收窄「只在本文件用」的导出面 —— 这些符号从未被同包其它文件、测试或脚本引用，
+  去掉 `export` 后模块的公开面与实际契约一致（累计 advisor 15 / btw 5 / casefile 18 / next-step 12 /
+  projects 48 / session-delete 10 / session-rewind 10）。顺带删掉 projects 里唯一的死常量 `ARTIFACT_KINDS`。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，安全面加固）：动作词表收敛为唯一权威 `lib/actions.js`。此前 `tools.js` 的
+  `REQUESTABLE_ACTIONS`（申请面）与 `executor.js` 的 `DANGER_ACTIONS`（执行面）是**同一个集合的两份手写副本**，
+  漂移时表现为「审批收下了执行器永远拒绝的动作」或「执行器接受未经审批的动作」。现在两者引用同一个冻结数组，
+  可预授权/文件夹闸门子集也用 filter 派生，并补了不变式测试。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：审批队列的状态机（上限与淘汰、占位 claim / TTL 接管、过期回收、
+  已执行不可再动、分页、审计留痕）从 `store.js` 抽到 `lib/approvals.js`；`store.js`
+  保留同名门面方法，`MAX_APPROVALS` / `APPROVAL_CLAIM_TTL_MS` 继续从 store 导出。
+  新增 6 条不依赖 projects.json 的队列单测。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化，`service.js` 拆分收口）：**后台自动化**抽成 `lib/automation.js` ——
+  auto-resolve（每日一次）、auto-retry（失败后挂重试定时器）、PR 轮询开关、提醒 arm、唤醒对账的启动。
+  这些定时器共享同一纪律（进程内资源、`unref()`、dispose 全停、单例防重入），现在集中在一处；
+  `service.js` 7404 → 4624 行（−38%），只剩 Remote 转发与跨领域编排。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：`service.js`（6726 → 6371 行）再抽出两个模块 ——
+  `lib/branch-cleanup.js`（分支/worktree 清理：线程忙 → 分支归属 → 已合并 → 未推送 → worktree 干净，
+  默认 dry-run、真删要 confirm）与 `lib/project-trash.js`（回收站看/清单条/还原/保留期清理）。
+  六个源码守卫跟着实现搬到新文件。
+
+- [#424](https://github.com/kangyishuai/dsh-plugins/pull/424) [`d9343e5`](https://github.com/kangyishuai/dsh-plugins/commit/d9343e5e22e5eff5acfc1ed05ded6cdb2db5615d) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无产品代码改动）：新增 `test/chunks-render.test.js`（5 条用例）——**每个 client chunk 的渲染结构回归网**。
+  
+  拆成 chunk 后组件都变成「工厂 + deps 注入」，于是可以脱离宿主直接挂载：每条用例加载一个 chunk、
+  注入桩依赖、挂载组件、断言 `data-projects-*` 锚点集合（不比对样式与文案）。
+  
+  覆盖：`client.settings-card`（项目设置卡）、`client.memory`（记忆面板 / 碎片列表）、
+  `client.misc`（产物查看器 / 回收站 / 提醒 / 重命名 / 通知）、`client.panel`（侧栏主面板）、
+  `client.views`（库视图 / 例程视图）。
+  
+  意义：以前「deps 少接了一项」只有真机点击才会暴露；现在由用例直接在 CI 里抓住。
+
+- [#433](https://github.com/kangyishuai/dsh-plugins/pull/433) [`3500dac`](https://github.com/kangyishuai/dsh-plugins/commit/3500dac7e50d830ccfcb600bd8a8bb7a456a9947) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：ADR 0030 拆分路线**收口**。
+  
+  - `ProjectDetail` 剩余部分整理成有分区的「接线」形态（三个状态 hook → 各 chunk 的 ctx →
+    元素产出（按依赖顺序）→ 渲染），新增接线总览注释；
+  - ADR 0030 增加**收口小节**：16 片 chunk 的清单表 + 「新增一个 chunk 的标准动作」6 步 +
+    全程沉淀的三条铁律；
+  - 新增守卫 `scripts/test/chunk-inventory.test.js`：ADR 0030 的 chunk 清单表与 `lib/client.*.js`
+    实际文件**双向对账**（负向验证过：加一个未登记 chunk 立即红）。
+  
+  最终数字：`client.js` 18,765 → 8,047 行（−54.2%），16 片 chunk，真机 16/16 通过、`data-slot-error` = 0。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：`client.js` 里逐字相同的四行样式组合（`minWidth: 0` + overflow/textOverflow/
+  whiteSpace）出现 9 次，抽成 `oneLineEllipsis` 一份，9 处改用展开。文件 18,765 → 18,747 行，
+  ARCH006 基线同步收紧。**只替换完全一致的 9 处**：另有 6 处少 `whiteSpace`、7 处少 `minWidth`，
+  替它们会改掉样式语义。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：`client.js` 再抽两个重复组合常量——`inlineCenter`（8 处居中 inline-flex）、
+  `chipButton`（7 处小号胶囊按钮）。文件 18,647 → 18,621 行，ARCH006 基线同步收紧；
+  四轮合计 18,765 → 18,621（−144 行）。`chipButton` 是 `styles.secondaryButton` 的快照，
+  成立前提是该对象为模块级常量（本文件如此）。
+
+- [#417](https://github.com/kangyishuai/dsh-plugins/pull/417) [`6c8fd9a`](https://github.com/kangyishuai/dsh-plugins/commit/6c8fd9ab2ad1fcc6f6e012fc1a232fb5e71e9c0a) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理 + 一处可观察的降级：client 半里「用户交互之后才用」的两块代码（弹层焦点查询 `modalFocusables`、
+  例程删除影响面文案 `routineDeleteImpact`）搬进同包 chunk `lib/client.interaction.js`
+  （宿主 `require.async` 动态加载，见 ADR 0030）。`client.js` 18,620 → 18,601 行。
+  
+  **降级语义**（chunk 加载失败或尚未到达时）：弹层不装焦点陷阱（Esc/Tab 循环失效，弹层本身可用）；
+  删除例程确认框的「影响面」一行留空。真机验证：`pnpm probe:client-chunk --plugin projects`
+  → `chunks {"interaction":true}`。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：`client.js` 里四处逐字重复的属性组合抽成常量——`menuItemProps`（13 处）、
+  `rowGap6`（11 处）、`rowGap8`（9 处）、`inlineRowGap4`（8 处），共 41 处改用展开。文件 18,721 → 18,647 行，
+  ARCH006 基线同步收紧；三轮合计 18,765 → 18,647（−118 行）。
+  `menuItemProps` 必须声明在 `menuItemStyle` 之后（var 提升会让 `style` 静默变 undefined）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：`client.js` 里逐字相同的三行纵向 flex 栈（`display:flex` / `flexDirection:column` /
+  `gap:6px`）出现 15 次，抽成 `stackColumn6` 一份，15 处改用展开（各自后续属性保留）。
+  文件 18,747 → 18,721 行，ARCH006 基线同步收紧。与上一轮合计 18,765 → 18,721（−44 行）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：`client.js` 再抽两个组合常量——`minWidthStack`（6 处左列文本块）、
+  `ghostButtonBase`（4 处无边框图标按钮基础四行）。文件 18,621 → 18,606 行，ARCH006 基线同步收紧；
+  五轮合计 18,765 → 18,606（−159 行），全部等价删减。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：`client.js` 里 8 处「四行齐整」的线程操作终态对象字面量收敛成
+  `setThreadOk` / `setThreadFail` 两个 helper。文件 18,606 → 18,580 行，ARCH006 基线同步收紧；
+  六轮合计 18,765 → 18,580（−185 行）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：项目内容（`instructions.md` / `MEMORY.md` / 审计尾巴）的四个读写方法从
+  `service.js` 拆进 `lib/project-content.js`（仅注入「取 store」与数据根）。`service.js` 4,616 → 4,564 行；
+  「项目内容由哪些文件组成」现在集中在一处。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：**协调者唤醒**从 `service.js`（5083 → 4930 行）抽成
+  `lib/coordinator-wake.js` —— 判定链（单线程步数预算 → 并发闸 → 项目级唤醒闸 → 信封构造 → 投递）、
+  限频留痕（同一项目 6 小时内不重复写审计）与重启后对账集中到一处。三条源码守卫跟着搬家。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 安全面常量收敛与契约测试（无行为变化）：
+  
+  - 六个危险开关的键名收敛到 `lib/executor.js` 的 `DANGER_KEYS`（此前 executor 的映射 switch、
+    service 的审计面、client 半各有一份手抄）。
+  - 新增 4 条 parity 测试：client 半的 `DANGER_KEYS` / `PR_TIERS` / `PREAPPROVE_ACTIONS`
+    必须与 host 半一致；且每个危险动作映射到的开关都存在于 `DANGER_KEYS`、每个键都有动作在使用。
+
+- [#454](https://github.com/kangyishuai/dsh-plugins/pull/454) [`78fb9e9`](https://github.com/kangyishuai/dsh-plugins/commit/78fb9e9d9fefa50ed4f5c71fa4da5a717667d4ba) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 修复删除项目永远失败（P0）：`createProjectDeletion()` 在 `this.dataRoot` 还是空串时**按值**捕获了它（`service` 到 `init()` 才赋值），于是每次删除都抛 `projects: trashDirFor requires dataRoot`，项目既删不掉、也进不了回收站。改为传 getter、用 `rootOf()` 惰性读取；同一处 `previewDeleteProject` 的内容目录与工作区目录也要跟着用真值（原先会拼出 `/<id>`）。
+
+- [#426](https://github.com/kangyishuai/dsh-plugins/pull/426) [`dd33c52`](https://github.com/kangyishuai/dsh-plugins/commit/dd33c520988f506ef07659ace2071468d090f083) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除一处加载期占位）：`ProjectDetail` 里的协调者/线程/模型/PR/目录相关 state 与回调
+  （524 行、94 个绑定）搬进同包 chunk `lib/client.detail-coordinator.js`，导出自定义 hook
+  `useDetailCoordinator(ctx)`（ADR 0030 Stage 4c）。`client.js` 12,123 → 11,742 行（净 −381），
+  ARCH006 基线同步收紧。
+  
+  **hooks 顺序保障**：这批是 `useState`/`useCallback`，所以 `ProjectDetailSafe` 加了就绪门禁——
+  chunk 未到货时先渲染占位，到货后第一次真实渲染一次性跑完 hooks，之后顺序不变。
+  
+  **降级语义**：详情页首次出现会等一个 chunk（毫秒级占位），与主面板占位同一套语义。
+  真机验证：`pnpm probe:client-chunk --plugin projects` → 10 片 chunk 全 true。
+
+- [#432](https://github.com/kangyishuai/dsh-plugins/pull/432) [`e093fad`](https://github.com/kangyishuai/dsh-plugins/commit/e093fade3bddc4d38c1ec06f9ec78417e97dbeba) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除加载期占位多等一个 chunk）：`ProjectDetail` 里最后一大块状态与回调
+  （页签 / 数据加载 / 草稿 / 路线 / 删除 / 授权 / 清理 / 回收站 / 目录编辑，721 行、92 个绑定）
+  搬进同包 chunk `lib/client.detail-core.js`，导出 `useDetailCore(ctx)`（ADR 0030 Stage 4i）。
+  `client.js` 8,627 → 8,030 行（净 −597），ARCH006 基线同步收紧。
+  
+  **顺序约束**：三个 detail hook chunk 的运行顺序固定为 core → coordinator → overview
+  （后两个通过 ctx 读前者产出的状态），门禁要求三个都到货才渲染详情。
+  真机验证：`pnpm probe:client-chunk --plugin projects` → 16 片 chunk 全 true。
+
+- [#427](https://github.com/kangyishuai/dsh-plugins/pull/427) [`1e23eaf`](https://github.com/kangyishuai/dsh-plugins/commit/1e23eaf9d6616e1009acbe417a74bd6b61e614d2) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除加载期占位多等一个 chunk）：`ProjectDetail` 里的 Overview 交互状态
+  （504 行、75 个绑定：药丸过滤 / 分组折叠 / 组内轮播 / 视图可见性 / 命令面板 / 右栏抽屉）
+  搬进同包 chunk `lib/client.detail-overview.js`，导出自定义 hook `useDetailOverview(ctx)`
+  （ADR 0030 Stage 4d）。`client.js` 11,742 → 11,359 行（净 −383），ARCH006 基线同步收紧。
+  
+  **hooks 顺序**：`ProjectDetailSafe` 的就绪门禁现在要求两个 hook chunk 都到货才渲染详情。
+  真机验证：`pnpm probe:client-chunk --plugin projects` → 11 片 chunk 全 true。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：库视图（`libraryView`）从 `service.js`（7004 → 6793 行）抽成
+  `lib/library-view.js` —— 文件面 / 产物面 / 记忆面与「一次调用最多列多少目录」的取数预算放在一起；
+  「目录 → 会话作用域」的判定独立成纯函数模块 `lib/session-scope.js`，库视图与文件搜索共用一份。
+  源码守卫跟着改读新模块。
+
+- [#419](https://github.com/kangyishuai/dsh-plugins/pull/419) [`1569577`](https://github.com/kangyishuai/dsh-plugins/commit/15695770a5a522842db398330d00d9a519f3da30) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除一处加载期降级）：`ProjectDetail` 里的记忆面板搬进同包 chunk
+  `lib/client.memory.js` —— 碎片列表 `MemoryFragments`（204 行）与指令编辑面板 `memoryPane`（107 行）
+  改为 `MemoryPane` 组件，依赖经 `createMemoryViews(deps)` 注入（ADR 0030 Stage 3a）。
+  `client.js` 18,173 → 17,910 行（净 −263），ARCH006 基线同步收紧。
+  
+  **降级语义**：chunk 未到达时「记忆」分区留空（切走再切回即可）。
+  真机验证：`pnpm probe:client-chunk --plugin projects` → `chunks {"interaction":true,"memory":true,"newProject":true}`。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：合并 PR 的判定内核抽成 `lib/merge-flow.js`——PR 字段清单、项目合并策略默认值、
+  读 PR / 读允许合并方式、`mergeable` 未算好时的有界重试，现在由**两条入口共用**
+  （UI 合并按钮 `pr-flow.js` 与审批执行 `execute.js` 的 merge 分支）。
+  
+  **授权语义未动**：审批路径的 `folderGate` / `checkExecutable` 仍各自拥有（「UI 点合并是否等同授权」
+  是待定产品决策，见 `docs/architecture/tasks.md §0.1` 的 B-1b/P1）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：`overview.js` 的 `assistantText` 与 `service.js` 的 `extractText` 是同一段
+  「消息 → 纯文本」逻辑的两份同体副本，合并进 `lib/message-text.js` 的 `messageText()`。
+  该逻辑编码的是宿主消息形状这一事实，形状变化时只需改一处；守卫禁止两份副本回流。
+
+- [#423](https://github.com/kangyishuai/dsh-plugins/pull/423) [`d26ca14`](https://github.com/kangyishuai/dsh-plugins/commit/d26ca142a504667f1c61baf79ae8349315e18616) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除加载期降级）：产物查看器 `ArtifactViewer`、回收站面板 `PanelTrash`、
+  提醒面板 `RemindersPanel`、通知浮层 `ProjectsNotifier`、线程重命名 `ThreadRename` 五个组件搬进同包 chunk
+  `lib/client.misc.js`，由 `createMisc(deps)` 构造（ADR 0030 Stage 3e）。`client.js` 14,890 → 14,042 行
+  （净 −848），ARCH006 基线同步收紧。
+  
+  chunk 之间改为通过 **getter** 取组件（`getValue: () => ensureMisc()?.X ?? null`），谁先加载完都不影响；
+  未就绪时渲染空组件。真机验证：`pnpm probe:client-chunk --plugin projects` → 7 片 chunk 全 true。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：项目元数据的**模型层**（校验、归一、策略/视图/线程/通知/预算/规则/提醒/例程/路由
+  的形状定义、`normalize()`、`newProjectId()`，共 641 行纯函数）从 `lib/store.js` 拆进
+  `lib/projects-model.js`。`store.js` 1,762 → 1,198 行，只剩持久化与变更；对外导出面不变，调用方零改动。
+
+- [#418](https://github.com/kangyishuai/dsh-plugins/pull/418) [`a306a32`](https://github.com/kangyishuai/dsh-plugins/commit/a306a32343882e7a1773312a5487f34bbfde192e) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除一处加载期降级）：新建项目弹窗（`NewProjectModal`，461 行）搬进同包 chunk
+  `lib/client.new-project.js`，用 `createNewProjectModal(deps)` 显式注入 11 项依赖（ADR 0030 Stage 2）。
+  `client.js` 18,601 → 18,173 行（净 −428），ARCH006 基线同步收紧。
+  
+  **降级语义**：chunk 尚未到达时弹窗不渲染（用户再点一次即可）；到达后惰性创建一次，组件身份保持稳定。
+  真机验证：`pnpm probe:client-chunk --plugin projects` → `chunks {"interaction":true,"newProject":true}`。
+
+- [#424](https://github.com/kangyishuai/dsh-plugins/pull/424) [`d9343e5`](https://github.com/kangyishuai/dsh-plugins/commit/d9343e5e22e5eff5acfc1ed05ded6cdb2db5615d) Thanks [@kangyishuai](https://github.com/kangyishuai)! - **修复（真机发现）**：新建项目弹窗 chunk 缺少 5 项注入依赖，导致「新建项目 / 主面板」整片崩到宿主 slot 层
+  （`data-slot-error`，面板白屏）。根因是 Stage 2 搬弹窗时 `client.new-project.js` 需要 11 个 `deps.*`
+  而创建点只注入了 6 个（缺 `uiIcon` / `baseName` / `isSafeDirPath` / `isImeConfirmKey` / `MAX_CONTEXT_DIRS`）。
+  弹窗被面板渲染到树上，读 `uiIcon` 即抛 → 异常冲出组件边界。
+  
+  同时新增**依赖完整性守卫** `test/chunks-deps.test.js`：逐 chunk 解析 `deps.*` 需求，与 `client.js`
+  创建点的对象字面量 key 对账，缺一项就红（已验证修复前失败、修复后通过）。
+  
+  验证方式：CDP 把分支构建装进桌面版 profile，在真实宿主 + 真实数据上点验（主面板 / 新建项目弹窗 /
+  线程行 / 库视图 / 例程视图 / 项目设置卡 全部 ✓，8 片 chunk 全 true，`data-slot-error` = 0），验完原样还原。
+
+- [#420](https://github.com/kangyishuai/dsh-plugins/pull/420) [`86ff034`](https://github.com/kangyishuai/dsh-plugins/commit/86ff03447fa189b9eb97118d23adcbfd04bf56b2) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除一处加载期降级）：侧栏主面板 `ProjectsPanel`（1,154 行）搬进同包 chunk
+  `lib/client.panel.js`，依赖经 `createProjectsPanel(deps)` 注入（含兄弟组件与另一个 chunk 的弹窗工厂）
+  （ADR 0030 Stage 3b）。`client.js` 17,910 → 16,828 行（净 −1,082），ARCH006 基线同步收紧。
+  
+  **降级语义**：主面板 chunk 未到达时渲染一行占位 `…`（秒级内即恢复）。
+  真机验证：`pnpm probe:client-chunk --plugin projects` →
+  `chunks {"interaction":true,"memory":true,"newProject":true,"panel":true}`。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：PR 生命周期（`openPr` / `mergePr`）从 `service.js`（7404 → 7004 行）
+  抽到 `lib/pr-flow.js`（453 行），service 只注入三项依赖并转调。判定链、闸门顺序、push 兜底与
+  写回线程状态的语义完全不变；3 条源码守卫改为扫描新模块。
+  另修 session-delete 一条满负载下会偶发假的定时器测试（固定 sleep → 轮询）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：PR 轮询的**一次性遍历**从 `service.js`（6371 → 6241 行）抽成
+  `lib/pr-poll-runner.js` —— 按项目 → 按仓库分组跑 `gh pr list`、解析、算线程 patch、写回 CI 状态；
+  轮询节奏（定时器/开关/退避）仍留在 service。三条源码守卫跟着实现搬到新文件。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：**Preset 应用**从 `service.js`（5248 → 5083 行）抽成
+  `lib/preset-application.js` —— 把权限/工具/模型预设作用到会话句柄，含「句柄拿不到时退回会话级参数」
+  的降级路径与「读不到 override ≠ 没有 override」的回读纪律。三个方法变成转调，本地 `hostOverride`
+  副本删除。
+
+- [#425](https://github.com/kangyishuai/dsh-plugins/pull/425) [`6fd750d`](https://github.com/kangyishuai/dsh-plugins/commit/6fd750d188df033042b1f7b23e6fa7e0b0034a19) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除加载期降级）：`ProjectDetail` 里的详情页 tab 内容分发（`body`，530 行）
+  搬进同包 chunk `lib/client.project-body.js`（ADR 0030 Stage 4b）。deps 注入 `h`/`styles`/`T`/`text`
+  与 `ensureViews` 委托，逐帧 `ctx` 传局部量。`client.js` 12,567 → 12,123 行（净 −444），
+  ARCH006 基线同步收紧（Stage 4a 的 +14 增量登记已随文件缩小删除）。
+  
+  **降级语义**：chunk 未到达时该页签留空（下一次渲染即恢复）。
+  守卫补强：`chunks-render` 新增 project-body 用例，锁「哪个页签委托给哪个 chunk」的分发关系。
+  真机验证：`pnpm probe:client-chunk --plugin projects` → 9 片 chunk 全 true。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：**删除项目**从 `service.js`（4930 → 4708 行）抽成
+  `lib/project-deletion.js` —— 影响面预览 + 事务化删除（校验 → 宿主定时对账 → manifest → 搬内容 →
+  改 manifest → 删记录，任一失败回滚）。顺序与回滚逻辑集中在一处；五条源码守卫跟着搬家。
+
+- [#430](https://github.com/kangyishuai/dsh-plugins/pull/430) [`ea17703`](https://github.com/kangyishuai/dsh-plugins/commit/ea177033907cfb6867a3f7b7bdb421f4b6b8ac2f) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除加载期降级）：`ProjectDetail` 渲染参数列表开头的头部区（返回 / 标题 / 收藏 /
+  ⋯ 菜单 / 下一步 / 协调者区，329 行）搬进同包 chunk `lib/client.project-header.js`，
+  `createProjectHeader(deps)` 返回数组、client 侧 `...headerElements` 摊平（ADR 0030 Stage 4g）。
+  `client.js` 10,414 → 10,167 行（净 −247），ARCH006 基线同步收紧。
+  
+  **降级语义**：头部区 chunk 未到达时这些区块不出现（下一次渲染即恢复）。
+  真机验证：`pnpm probe:client-chunk --plugin projects` → 14 片 chunk 全 true。
+
+- [#431](https://github.com/kangyishuai/dsh-plugins/pull/431) [`f9bddd4`](https://github.com/kangyishuai/dsh-plugins/commit/f9bddd41a25dfc709f101f8bd0d6a7e76e21fb9e) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除加载期降级）：`ProjectDetail` 的主内容容器（页签条 + tabpanel + 窄窗切换 +
+  composer + 右栏挂载位，1,677 行）搬进同包 chunk `lib/client.project-main.js`，
+  `createProjectMain(deps)` + 每帧 `ctx`（ADR 0030 Stage 4h）。`client.js` 10,167 → 8,627 行
+  （净 −1,540，首次跌破 9,000 行），ARCH006 基线同步收紧。
+  
+  **注意**：该 chunk 会渲染上游 chunk 产出的 `body`（`client.project-body`）与
+  `rail`（`client.project-rail`），通过 ctx 传入。
+  **降级语义**：容器 chunk 未到达时主内容区留空（下一次渲染即恢复）。
+  真机验证：`pnpm probe:client-chunk --plugin projects` → 15 片 chunk 全 true。
+
+- [#429](https://github.com/kangyishuai/dsh-plugins/pull/429) [`db55f64`](https://github.com/kangyishuai/dsh-plugins/commit/db55f6481c919374a63a0862267e16794b478e31) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除加载期降级）：`ProjectDetail` 渲染参数列表尾部的覆盖层组（右栏值行编辑器
+  目录/指令/记忆 ×3、删除确认、清空确认，324 行）搬进同包 chunk `lib/client.project-overlays.js`，
+  `createProjectOverlays(deps)` **返回数组**、client 侧 `...overlayElements` 摊平（ADR 0030 Stage 4f）。
+  `client.js` 10,658 → 10,414 行（净 −244），ARCH006 基线同步收紧。
+  
+  **顺带**：`A3` 守卫（目录超限 toast 文案）改用统一的 `readClientHalfSource()`——这已是第 8 次
+  「只扫 client.js 的守卫」修复。
+  **降级语义**：覆盖层 chunk 未到达时这些编辑器/确认框不出现（下一次渲染即恢复）。
+  真机验证：`pnpm probe:client-chunk --plugin projects` → 13 片 chunk 全 true。
+
+- [#428](https://github.com/kangyishuai/dsh-plugins/pull/428) [`0f3c093`](https://github.com/kangyishuai/dsh-plugins/commit/0f3c093e23050ea47a5664efea6359e061db6746) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除加载期占位）：`ProjectDetail` 的右栏（指令 / 记忆 / 上下文三段 +
+  模板/预算/目录/提醒/库入口 RailSection，816 行）搬进同包 chunk `lib/client.project-rail.js`，
+  `createProjectRail(deps)` + 每帧 `ctx`（ADR 0030 Stage 4e）。`client.js` 11,359 → 10,658 行
+  （净 −701），ARCH006 基线同步收紧。
+  
+  **顺带**：`chunks-deps` 守卫的搜索范围从 `client.js` 扩到 client 半全部源码 —— 右栏 chunk 自己
+  创建设置卡与记忆面板，创建点不再住在 `client.js`。
+  **降级语义**：右栏 chunk 未到达时整栏留空（下一次渲染即恢复）。
+  真机验证：`pnpm probe:client-chunk --plugin projects` → 12 片 chunk 全 true。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：线程创建失败的分类改为**看结构化字段**（`promptFailed` / `promptFailureReason`），
+  不再解析 `warning` 的 `"prompt-failed:"` 文案前缀。后者等于把人类可读文案当协议：前缀一改解析就静默失效，
+  界面会把「任务没送达」误报成「隔离降级」。`warning` 文案仍保留（给工具/日志读），新增守卫禁止按前缀分类。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：提醒的**进程内定时器生命周期**从 `service.js`（6241 → 6151 行）抽成
+  `lib/reminder-timers.js` —— `armReminders`（按盘上记录重建、幂等）、`fireReminder`（到点写回/未到点再排）、
+  `dispose`、`state`。提醒的持久化 CRUD 仍留在 service；`setTimeout` 2^31 上限、重启补投、`unref`
+  这些边界现在只在一处。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：**Routine 引擎**从 `service.js`（6241 → 5494 行）抽成
+  `lib/routine-engine.js` —— 宿主的 `schedule.*` 调用（创建/更新/启停/删除/立即执行/历史/对账）
+  与三个契约助手（`scheduleHost` / `scheduleEntry` / `holdSchedulePaused`）集中到一处：
+  「建后必须回读」「宿主不认 `patch.status`」这些规则现在只有一个实现位置。八条源码守卫跟着搬家。
+
+- [#421](https://github.com/kangyishuai/dsh-plugins/pull/421) [`909e9ba`](https://github.com/kangyishuai/dsh-plugins/commit/909e9ba2f8260daa30d2026ad1ff04b4f413a32c) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除一处加载期降级）：项目设置卡 `B3ContextCard`（902 行：授权卡 / 线程默认模型 /
+  从会话开线程 / @ 源状态）搬进同包 chunk `lib/client.settings-card.js`，依赖经 `createB3ContextCard(deps)`
+  注入（ADR 0030 Stage 3c）。`client.js` 16,828 → 15,968 行（净 −860），ARCH006 基线同步收紧。
+  
+  **降级语义**：设置卡 chunk 未到达时该段留空（切走再切回即可）。
+  真机验证：`pnpm probe:client-chunk --plugin projects` → 5 片 chunk 全 true。
+
+- [#443](https://github.com/kangyishuai/dsh-plugins/pull/443) [`655863a`](https://github.com/kangyishuai/dsh-plugins/commit/655863a3760435cdf31075d32a15caf8fe28e37f) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除加载期降级）：设置分节 `ProjectsSettings`（设置页「项目」分节字段与
+  危险操作开关，1,575 行）搬进同包 chunk `lib/client.projects-settings.js`，
+  `createProjectsSettings(deps)`（ADR 0030 Stage 6b）。`client.js` 8,047 → 6,542 行
+  （两轮累计 18,765 → 6,542，**−65%**，18 片 chunk）。
+  
+  client 侧惰性构建（chunk 异步到货，渲染期再建）；20 项依赖一次性注入。
+  
+  **一条「不该拆」的结论也写进了 ADR**：详情页 `ProjectDetail` 是接线 hub，试拆一次立刻暴露 51 项
+  依赖（大半是 client 侧惰性构建的 chunk 产物），拆它只把耦合藏起来 → **projects 的拆分到此为止**。
+  
+  验证：`pnpm probe:client-chunk --plugin projects` → `projectsSettings: true`；
+  projects 单测 884 pass；`pnpm verify` V=0。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 修复（微小的显示一致性）：字节格式化原来有**两份**实现 —— 文件作用域用 `B/KiB/MiB`，
+  `ProjectDetail` 闭包里另用 `B/KB/MB`。同一个面板上「回收站行」与「文件表」的单位写法不同，
+  且这种差异不会报错。现只保留文件作用域那一份（`KiB/MiB` 才是 /1024 的正确单位），
+  闭包里的调用点自然解析到它；`ProjectDetail` 顺带少 6 行（7,234 → 7,227）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：**线程 / 协调者创建**从 `service.js`（5494 → 5248 行）抽成
+  `lib/thread-provisioning.js` —— 建会话 + 隔离 worktree + 应用 preset + F42 默认模型 + prompt 失败留痕，
+  以及协调者会话的创建与工具挂载。失败语义与回滚顺序集中在一处；五条源码守卫跟着搬家。
+
+- [#424](https://github.com/kangyishuai/dsh-plugins/pull/424) [`d9343e5`](https://github.com/kangyishuai/dsh-plugins/commit/d9343e5e22e5eff5acfc1ed05ded6cdb2db5615d) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除加载期降级）：`ProjectDetail` 里的线程行渲染 `threadRowView`（1,599 行）
+  搬进同包 chunk `lib/client.thread-row.js`（ADR 0030 Stage 4a）。依赖按生命周期切成两半：
+  `deps`（稳定：`h` / `styles` / `T` / `text` / `call`）+ `ctx`（每次渲染新建的 60 个局部量与回调）。
+  `client.js` 14,042 → 12,553 行（净 −1,489），ARCH006 基线同步收紧。
+  
+  **降级语义**：chunk 未到达时线程行留空（下一次渲染即恢复）。
+  真机验证：`pnpm probe:client-chunk --plugin projects` → 8 片 chunk 全 true。
+
+- [#424](https://github.com/kangyishuai/dsh-plugins/pull/424) [`d9343e5`](https://github.com/kangyishuai/dsh-plugins/commit/d9343e5e22e5eff5acfc1ed05ded6cdb2db5615d) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无产品代码改动）：给搬进 chunk 的线程行渲染补**结构级回归网**
+  `test/thread-row.test.js`（4 条用例）——直接驱动 `lib/client.thread-row.js` 的 `threadRowView(row, focused, ctx)`：
+  
+  - 锚点与状态映射（`data-projects-thread-row` / `-state`，覆盖 working/failed/waiting-user/idle/resolved）
+  - 文案全部走 `t()` 键名（渲染结果里不允许出现硬编码中文）
+  - 结构快照：元素类型 + 全部 `data-projects-*` 锚点集合（抗重构，不比对样式）
+  
+  现在是**产品代码零改动**的一批，只是把「靠真机点一遍」变成可自动回归的测试。
+
+- [#454](https://github.com/kangyishuai/dsh-plugins/pull/454) [`78fb9e9`](https://github.com/kangyishuai/dsh-plugins/commit/78fb9e9d9fefa50ed4f5c71fa4da5a717667d4ba) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 修复回收站为空与协调者/会话创建不可用（同一类 P0）：`ProjectsService` 构造期按值接收了 `this.dataRoot`（`""`）与 `this.sessionController`（`undefined`）——两者都要到 `init()` 才赋值，于是 `projectTrash.listTrash()` 在 `./trash` 里找、`deleteProject` 抛 `trashDirFor requires dataRoot`、`sendToCoordinator` 报 `session controller unavailable`。
+  
+  - `dataRoot` 改为**构造时**就 `projectsRoot(config)` 赋好（纯函数，只依赖 config），五个协作对象不再捕获空串；
+  - `sessionController` 改为惰性 getter（`coordinatorWake` / `provisioning` / `presets` 三处），运行时调用点保持值语义。
+
+- [#422](https://github.com/kangyishuai/dsh-plugins/pull/422) [`43ce3bf`](https://github.com/kangyishuai/dsh-plugins/commit/43ce3bfd53acbdf2160a8fae07db7c1d898bc42d) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除一处加载期降级）：库视图 `LibraryView`（449 行）与例程视图 `RoutinesView`（708 行）
+  搬进同包 chunk `lib/client.views.js`，依赖经 `createViews(deps)` 注入（ADR 0030 Stage 3d）。
+  `client.js` 15,968 → 14,890 行（净 −1,078），ARCH006 基线同步收紧。
+  
+  **降级语义**：对应页签 chunk 未到达时该页签留空（切走再切回即可）。
+  真机验证：`pnpm probe:client-chunk --plugin projects` → 6 片 chunk 全 true。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 设置/偏好的「读 → 合并 → 写」改为进程内按文件串行（`serializeByPath`，随原子写规范副本一起分发）：
+  
+  - 此前同一个设置文件被两处并发保存时（设置页 + 命令、两个面板同时改），后写的会把先写的字段吞掉。
+    受影响：advisor 设置、btw 设置、next-step 设置、session-delete 界面偏好。
+  - 单纯整份替换不需要排队（原子写本身是原子的），只有读-改-写需要。
+
 ## 0.11.2
 
 ### Patch Changes

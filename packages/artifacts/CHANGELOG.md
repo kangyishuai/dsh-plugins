@@ -1,5 +1,59 @@
 # @kangyishuai/dsh-artifacts
 
+## 0.2.5
+
+### Patch Changes
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：摘掉**未使用的 locale 注入** —— 客户端 `exports.inject` 与 `package.json` 的
+  `dsh.client.inject` 里都声明了对 `@deepseek-ai/dsh-client-locale` 的依赖，但客户端一次都没用过
+  （界面文案目前全内联）。声明虚假依赖会让加载图与「这个插件需要什么」的判断失真。
+  界面双语的迁移（108 处文案）记为待决策项 B-6。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：工件元数据的**纯函数层**（类型/扩展名/MIME 判定、meta 规整、字节统计、
+  归属、筛选、写入载荷解码，共 19 个函数）从 `store.js` 搬进 `lib/artifact-meta.js`，
+  只依赖零依赖内核 `artifact-types.js`。`store.js` 1,068 → 647 行，只留有状态部分（写队列、版本抢占、
+  原子发布、回收站）；对外导出面不变，调用方零改动。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（纯增量，无行为变化）：`meta.json` 写入时带上结构版本 `schema: 1`（`META_SCHEMA`）。
+  meta 是持久格式——没有版本号时「以后改字段语义」无法安全迁移，旧条目会被新代码按新语义读错。
+  读侧 `normalizeMeta` 忽略不认识的字段，所以旧文件照样能读；下一次写入自然升级。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：目录布局收归 `paths.js` —— 新增 `PLUGIN_DIR`、`artifactsDir()`、
+  `artifactsTrashDir()`，`store.js` 不再手拼 `artifacts/` 与 `artifacts-trash/`。
+  目录名写两处时，改布局漏改一处不会报错，只会让「读 A 目录、写 B 目录」。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：新增 `lib/artifact-types.js` **共享内核**——`ArtifactError`、全部结构 typedef
+  与类型常量（`ARTIFACT_KINDS` / `KIND_INFO` / `IMAGE_EXT` / `MAX_BYTES`）搬进一个零依赖模块。
+  `store.js` 从内核 import 并保留 re-export，调用方零改动；依赖方向变成
+  `artifact-types.js ← store.js`（此前这三样住在 store 里，导致纯函数层无法单独拆出）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 原子写收敛为跨包统一实现（`lib/fs-atomic.js`，`pnpm check` 逐字节校验），修掉五处并发写互相踩的缺陷：
+  
+  - **固定临时文件名的并发写会互相截断/覆盖**：session-delete 的 journal / receipts / 偏好、
+    next-step 设置、projects 的 store、advisor 的设置文件都改成唯一临时名（pid + 进程内序号 + 随机后缀）。
+  - **回收站条目 meta 之前是裸写**：崩溃会留下「有数据但没 meta」的条目，只能进 unknown；改为原子写。
+  - **删掉 `<trash>/.history`**：只写不读（恢复动作本身已进 audit 日志），升级前的旧文件不受影响。
+  - 落盘 JSON 统一为「两空格缩进 + 结尾换行」；`projects` 的元数据仍是紧凑 JSON（体积/耗时考虑），
+    只是换成了原子写原语。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 数据根解析收敛为跨包统一实现（`lib/paths.js`，逐字节副本由 `pnpm check` 校验），修正三处行为：
+  
+  - **永远返回绝对路径**：配置或 `$DSH_HOME` 为相对路径、或 `HOME` 缺失时，此前会返回相对路径或 `.dsh`，上层 `join()` 把数据写到进程当前目录；现在统一按进程 CWD 解析成绝对路径，`HOME` 缺失时用 `os.homedir()` 兜底。
+  - **session-rewind 包内两处解析合一**：`service.js` 与文件引擎此前一个 `resolve` 一个不 `resolve`，同一份配置可能指向两个位置。
+  - **casefile 探测 REA 版本**：两个候选路径（`$DSH_HOME`、`~/.dsh`）本来就是同一个概念，收成「数据根下的 `cordis.patch.yml`」一处。
+  
+  `config.dataRoot` 的既有语义保持不变（projects / casefile 里它仍然指插件自己的数据目录，README 已承诺）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：收窄没有调用方的导出（advisor 7 个、artifacts 2 个），并新增
+  `scripts/test/export-surface.test.js` 守住「`lib/` 的导出必须真的有人用」。
+  `export` 会掩盖死代码（TS 的 `noUnusedLocals` 对导出符号不生效）——本轮收尾后全仓此类导出为 0。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 设置/偏好的「读 → 合并 → 写」改为进程内按文件串行（`serializeByPath`，随原子写规范副本一起分发）：
+  
+  - 此前同一个设置文件被两处并发保存时（设置页 + 命令、两个面板同时改），后写的会把先写的字段吞掉。
+    受影响：advisor 设置、btw 设置、next-step 设置、session-delete 界面偏好。
+  - 单纯整份替换不需要排队（原子写本身是原子的），只有读-改-写需要。
+
 ## 0.2.4
 
 ### Patch Changes

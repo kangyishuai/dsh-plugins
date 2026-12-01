@@ -1,5 +1,94 @@
 # @kangyishuai/dsh-session-delete
 
+## 0.6.3
+
+### Patch Changes
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 测试补充（无行为变化）：为跨半手抄常量补对照测试 —— advisor 的 `COMMAND_NAME`（命令名漂移会让
+  提示与实际注册的斜杠命令对不上）、session-delete 的 `BATCH_CHUNK`（分块超上限会「全选后点了没反应」）。
+  约定写进 `docs/plugin-conventions.md` §7.7.5。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 纯注释整理（无行为变化）：清掉最后 10 处**堆叠 JSDoc**（一段多行注释结束后紧跟另一段，
+  多为方法搬走后留下的孤儿文档），并在 `scripts/check-architecture.mjs` 增加 **ARCH015**
+  机器检查防止再长回来（`@typedef` 声明块例外）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 原子写收敛为跨包统一实现（`lib/fs-atomic.js`，`pnpm check` 逐字节校验），修掉五处并发写互相踩的缺陷：
+  
+  - **固定临时文件名的并发写会互相截断/覆盖**：session-delete 的 journal / receipts / 偏好、
+    next-step 设置、projects 的 store、advisor 的设置文件都改成唯一临时名（pid + 进程内序号 + 随机后缀）。
+  - **回收站条目 meta 之前是裸写**：崩溃会留下「有数据但没 meta」的条目，只能进 unknown；改为原子写。
+  - **删掉 `<trash>/.history`**：只写不读（恢复动作本身已进 audit 日志），升级前的旧文件不受影响。
+  - 落盘 JSON 统一为「两空格缩进 + 结尾换行」；`projects` 的元数据仍是紧凑 JSON（体积/耗时考虑），
+    只是换成了原子写原语。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 数据根解析收敛为跨包统一实现（`lib/paths.js`，逐字节副本由 `pnpm check` 校验），修正三处行为：
+  
+  - **永远返回绝对路径**：配置或 `$DSH_HOME` 为相对路径、或 `HOME` 缺失时，此前会返回相对路径或 `.dsh`，上层 `join()` 把数据写到进程当前目录；现在统一按进程 CWD 解析成绝对路径，`HOME` 缺失时用 `os.homedir()` 兜底。
+  - **session-rewind 包内两处解析合一**：`service.js` 与文件引擎此前一个 `resolve` 一个不 `resolve`，同一份配置可能指向两个位置。
+  - **casefile 探测 REA 版本**：两个候选路径（`$DSH_HOME`、`~/.dsh`）本来就是同一个概念，收成「数据根下的 `cordis.patch.yml`」一处。
+  
+  `config.dataRoot` 的既有语义保持不变（projects / casefile 里它仍然指插件自己的数据目录，README 已承诺）。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 删除已无调用方的旧实现与死线缆面（纯删除，无行为变化）：
+  
+  - advisor：删掉 4 个零调用的 Remote 端点（state / settings / routes / report）。客户端用的
+    9 个方法保持不变，删完后声明与调用严格 1:1。
+  - next-step：删掉被 `generation-budget.recoveryFor` 取代的 `prompt.recoveryPlan`（两套恢复词表合一）。
+  - projects：删掉 worktree V1 删分支判据（@deprecated、生产零调用，`git branch --merged` 两向误判）；
+    `shouldDeleteBranchV2` 更名为 `shouldDeleteBranch`。测试专用参照实现移出 `lib/`。
+  - btw / session-delete / casefile：删掉零调用导出（`parseInline`、`NOTICE_STATES`、
+    `describeTrashRoot`、`DEFAULT_SETTINGS` re-export），两个仅文件内使用的函数收回 export。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 纯注释整理（无行为变化）：清掉 29 处**堆叠 JSDoc**（一段注释结束紧接另一段），
+  其中多数是方法被搬走后留下的「真孤儿」——文档描述的方法已不在原处，形成「文档说 A、代码是 B」。
+  处理方式：真孤儿删除、叙事+签名两段式合并、params-only 孤儿删除；另把两条真约束
+  （`#` 私有方法在 Cordis Proxy 下会抛、`gh` 必须能传 cwd）并入正确的文档位置。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：收窄「只在本文件用」的导出面 —— 这些符号从未被同包其它文件、测试或脚本引用，
+  去掉 `export` 后模块的公开面与实际契约一致（累计 advisor 15 / btw 5 / casefile 18 / next-step 12 /
+  projects 48 / session-delete 10 / session-rewind 10）。顺带删掉 projects 里唯一的死常量 `ARTIFACT_KINDS`。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 设置/偏好的「读 → 合并 → 写」改为进程内按文件串行（`serializeByPath`，随原子写规范副本一起分发）：
+  
+  - 此前同一个设置文件被两处并发保存时（设置页 + 命令、两个面板同时改），后写的会把先写的字段吞掉。
+    受影响：advisor 设置、btw 设置、next-step 设置、session-delete 界面偏好。
+  - 单纯整份替换不需要排队（原子写本身是原子的），只有读-改-写需要。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 修复（取证面可靠性）：审计日志 `audit.log` 现在**有上限并滚动**（2 MB → `audit.log.1`，旧 `.1` 覆盖），
+  读侧同时读历史与当前文件。此前只有单行 4 KB 上限、文件本身无界增长——每次删除操作一行，长期跑会把
+  数据根撑爆。与 advisor / next-step / session-rewind 的口径一致。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：批量恢复与批量彻底删除共用 `lib/batch.js` —— 条目上限
+  （200）、界面分批规模（20）、id 解析与超限校验、逐条执行与结果汇总各收敛成一处。
+  两个批量方法从各 30 行缩到 4 行委托；`operations.js` 1245 → 1205 行。新增 5 条脱库单测。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：体检功能从 `operations.js`（1531 → 1288 行）抽成 `lib/health.js`
+  （只注入 dataRoot / refreshHost / note，可对着假能力探测单测）；`messageOf` / `failure`
+  收敛到 `lib/errors.js`（此前 `operations.js` 与 `recovery.js` 各有一份）。
+  新增 3 条不经过宿主 ctx 的 health 模块用例。
+
+- [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) [`acb609a`](https://github.com/kangyishuai/dsh-plugins/commit/acb609ad9fb4c2eb6408e1952f927900aa890bb3) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部结构整理（无行为变化）：恢复的两条入口（用户点「恢复」与崩溃后的启动对账）共用
+  `lib/restore-finish.js` —— 删除前引用快照的归一（此前三处）、引用恢复 + 失败重试（此前两份）、
+  回执形状（重检读它，此前两份）各收敛成一处。各入口独有的失败语义与字段保持原样。
+  `operations.js` 1288 → 1245 行；新增 5 条 restore-finish 单测。
+
+- [#441](https://github.com/kangyishuai/dsh-plugins/pull/441) [`0b52730`](https://github.com/kangyishuai/dsh-plugins/commit/0b5273098afbc95b65b947efea298612c5fdfca8) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化）：`DeleteSessionMenuItem` 与 `TrashFooterButton` 并入已有 chunk
+  `lib/client.sd-views.js`（复用同一个装载器，不新增文件）。`client.js` 2,007 → **1,912** 行，
+  **棘轮完成**（低于 2,000 上限，基线增量登记已清除）。
+  
+  验证：session-delete 单测 163 pass；`pnpm verify` V=0；`pnpm probe:client-chunk --plugin session-delete` → `sdViews: true`。
+
+- [#437](https://github.com/kangyishuai/dsh-plugins/pull/437) [`fa06524`](https://github.com/kangyishuai/dsh-plugins/commit/fa065243285dc2287df87db5b1406d99544f2380) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部整理（无行为变化，除加载期降级）：删除/回收站 UI 组件（删除确认框 / 回收站面板 / 回执行 /
+  设置分节 / toast，1,541 行）搬进同包 chunk `lib/client.sd-views.js`，`createSdViews(deps)`
+  （ADR 0030 Stage 5d）。`client.js` 3,443 → 2,007 行（净 −1,436）。
+  
+  client 侧保留同名转发包装（chunk 未就绪渲染 null）；测试侧两处改动：
+  `data-*` 锚点守卫改为读「client 半全部源码」，两个 vm 测试桩补上 `require.async`。
+  同时修掉一个注入键名不一致（`SETTINGS_SAVE_TIMING` vs `settingsSaveTiming`）。
+  
+  验证：`pnpm probe:client-chunk --plugin session-delete` → `sdViews: true`；
+  session-delete 单测 163 pass；`pnpm verify` V=0。
+
 ## 0.6.2
 
 ### Patch Changes
