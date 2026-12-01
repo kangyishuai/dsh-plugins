@@ -26,7 +26,7 @@
     ],
     "scripts/smoke-projects.mjs": [
       {
-        "delta": 164,
+        "delta": 193,
         "reason": "失败即落 DOM 快照 + 删除拒绝文案 + 3 项改 SKIP + 面板入口稳定锚点 + INFRA 诊断",
         "adr": "ADR-0002",
         "at": "2026-12-01"

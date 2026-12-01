@@ -2514,7 +2514,16 @@ const openProjectsPanel = async (timeout = 20000) => {
       targetModel === ""
         ? manualEffort
         : (q("[data-projects-thread-effort]")?.value ?? "");
-    q("[data-projects-thread-defaults-save]")?.click();
+    // 诊断：保存按钮/下拉是否存在、是否被禁用（读回为空时先排除"根本没点到"）
+    const saveNode = q("[data-projects-thread-defaults-save]");
+    result.defaultsSaveProbe = {
+      hasSave: saveNode !== null,
+      saveDisabled: saveNode ? Boolean(saveNode.disabled) : null,
+      hasModelSelect: q("[data-projects-thread-model]") !== null,
+      manualOpen: q("[data-projects-thread-effort-manual]") !== null,
+      readbackBefore: q("[data-projects-thread-defaults]")?.getAttribute("data-projects-thread-defaults-value") ?? null,
+    };
+    saveNode?.click();
     await wait(500);
     // D3：协调者默认模型（与线程默认独立）——选一个具体值后保存
     const cModel = q("[data-projects-coordinator-model]");
@@ -2921,6 +2930,7 @@ const openProjectsPanel = async (timeout = 20000) => {
       picked: b3ui.defaultsPicked,
       readback: b3ui.defaultsReadback,
       message: b3ui.defaultsMessage,
+      probe: b3ui.defaultsSaveProbe ?? null,
     }),
   );
   add(
@@ -3181,17 +3191,36 @@ const openProjectsPanel = async (timeout = 20000) => {
     );
     const rows = [];
     for (const effort of ["max", "xhigh", "off"]) {
-      setText("[data-projects-thread-model-manual]", "smoke-provider|smoke-model");
-      setText("[data-projects-thread-effort-manual]", effort);
+      // 每次保存后 UI 会收起「手填」区：必须重新展开，否则 setText 找不到输入框静默返回 false，
+      // 后两轮写的其实是空值（表现为「只回读到第一轮的 max」）。
+      if (!q("[data-projects-thread-effort-manual]")) {
+        q("[data-projects-thread-manual-toggle]")?.click();
+        await wait(400);
+      }
+      const modelOk = setText("[data-projects-thread-model-manual]", "smoke-provider|smoke-model");
+      const effortOk = setText("[data-projects-thread-effort-manual]", effort);
+      const hasSave = Boolean(q("[data-projects-thread-defaults-save]"));
       await wait(250);
       q("[data-projects-thread-defaults-save]")?.click();
       await wait(900);
       const readback = JSON.parse(
         q("[data-projects-thread-defaults]")?.getAttribute("data-projects-thread-defaults-value") || "{}",
       );
-      rows.push({ effort, readback: String(readback.reasoningEffort || "") });
+      rows.push({
+        effort,
+        readback: String(readback.reasoningEffort || ""),
+        modelOk,
+        effortOk,
+        hasSave,
+        manualInputs: q("[data-projects-thread-effort-manual]") !== null,
+      });
     }
     // 复原成这轮 UI 最初选的默认值：后面的 Node 断言按那组值逐字段比对 projects.json。
+    // 复原也必须先展开手填区（每轮保存后 UI 会收起），否则 setText 静默失败、库里留下 smoke-provider。
+    if (!q("[data-projects-thread-effort-manual]")) {
+      q("[data-projects-thread-manual-toggle]")?.click();
+      await wait(400);
+    }
     setText(
       "[data-projects-thread-model-manual]",
       original.provider && original.model ? original.provider + "|" + original.model : "",
