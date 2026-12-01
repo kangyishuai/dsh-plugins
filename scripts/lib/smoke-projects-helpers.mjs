@@ -122,4 +122,60 @@ const openProjectsPanel = async (timeout = 20000) => {
     await page.waitForTimeout(400);
     return clicked;
   };
+
+// 详情页右栏的「设置抽屉 → 分区」：B3 卡片按分区隐藏（display:none），
+// 若在隐藏分区里对 select/按钮赋值再点击，handler 不会产生任何回执——
+// 表现就是"保存了但读不到"。这里先把抽屉打开并切到 general，再等卡片真正可见。
+const openGeneralPane = async (timeout = 15000) => {
+  // 抽屉关着时卡片仍挂载（aside 是 display:none），所以「页签存在」不等于「卡片可见」：
+  // 必须按 data-panel-settings-drawer 的状态先把抽屉打开。
+  const isDrawerOpen = () =>
+    page.evaluate(
+      () =>
+        document
+          .querySelector("[data-panel-settings-drawer]")
+          ?.getAttribute("data-panel-settings-drawer") === "open",
+    );
+  if (!(await isDrawerOpen())) {
+    await page.evaluate(() => document.querySelector("[data-panel-settings-open]")?.click());
+    await waitUntil(isDrawerOpen, 4000, 150);
+  }
+  await page.evaluate(() =>
+    document.querySelector('[data-panel-settings-pane="general"]')?.click(),
+  );
+  const visible = await waitUntil(
+    async () =>
+      (await page.evaluate(() => {
+        const node = document.querySelector("[data-projects-thread-defaults-save]");
+        return node !== null && node.offsetParent !== null;
+      })) === true,
+    timeout,
+    200,
+  );
+  const facts = await page.evaluate(() => ({
+    hasOpen: document.querySelector("[data-panel-settings-open]") !== null,
+    hasPaneTab: document.querySelector('[data-panel-settings-pane="general"]') !== null,
+    saveExists: document.querySelector("[data-projects-thread-defaults-save]") !== null,
+    saveVisible:
+      document.querySelector("[data-projects-thread-defaults-save]")?.offsetParent !== null,
+    // 第一个把它藏起来的祖先（display:none / visibility:hidden），修法取决于它是谁
+    hiddenAncestor: (() => {
+      let node = document.querySelector("[data-projects-thread-defaults-save]");
+      while (node && node !== document.body) {
+        const style = getComputedStyle(node);
+        if (style.display === "none" || style.visibility === "hidden") {
+          return (
+            (node.getAttribute("data-projects-rail-body") !== null ? "rail-body " : "") +
+            node.tagName +
+            "." +
+            String(node.className || "").split(" ")[0]
+          );
+        }
+        node = node.parentElement;
+      }
+      return "none";
+    })(),
+  }));
+  return { visible: visible === true, ...facts };
+};
 `;

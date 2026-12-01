@@ -2278,6 +2278,9 @@ ${PROJECTS_BROWSER_HELPERS}
     document.querySelector('[data-projects-tab="threads"]')?.click();
   });
   await page.waitForTimeout(700);
+  // 先切到 general 分区并确保卡片可见：隐藏分区里点击不产生回执（见 harness 注释）。
+  const generalPane = await openGeneralPane();
+  add("线程默认卡片已切到可见的 general 分区", generalPane.visible === true, JSON.stringify(generalPane));
   const b3ui = await page.evaluate(async () => {
     const q = (sel) => document.querySelector(sel);
     const all = (sel) => [...document.querySelectorAll(sel)];
