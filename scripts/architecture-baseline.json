@@ -26,8 +26,8 @@
     ],
     "scripts/smoke-projects.mjs": [
       {
-        "delta": 184,
-        "reason": "抽公共 harness 后保留的诊断/修复（累计口径见 tasks.md §4-T2）",
+        "delta": 119,
+        "reason": "§4-T2 抽 harness 后保留的修复与诊断",
         "adr": "ADR-0002",
         "at": "2026-12-01"
       }

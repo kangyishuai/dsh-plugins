@@ -279,75 +279,10 @@ ${PROJECTS_BROWSER_HELPERS}
   // 新建走真实入口：工具条主按钮 → 模态（两张入口卡）→ 填名 → 创建。
   // 老流程直接点列表页的输入框，那些锚点现在在模态里（模态常驻 DOM、关闭时 display:none），
   // 所以断言必须按新流程走，否则测的是"隐藏按钮能被脚本点"而不是用户能走通的路。
-  const createViaModal = async (value, mode) => {
-    await page.evaluate(() => document.querySelector("[data-projects-new]")?.click());
-    await page.waitForTimeout(350);
-    await page.evaluate((which) => {
-      const sel = which === "folder" ? "[data-projects-new-folder]" : "[data-projects-new-scratch]";
-      document.querySelector(sel)?.click();
-    }, mode || "scratch");
-    await page.waitForTimeout(250);
-    const ok = await page.evaluate((text) => {
-      const input = document.querySelector("[data-projects-create-input]");
-      const button = document.querySelector("[data-projects-create]");
-      if (!input || !button) return false;
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-      setter.call(input, text);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      return true;
-    }, value);
-    await page.waitForTimeout(250);
-    await page.evaluate(() => document.querySelector("[data-projects-create]")?.click());
-    for (let i = 0; i < 24; i += 1) {
-      const done = await page.evaluate(
-        (text) =>
-          [...document.querySelectorAll("[data-projects-row]")].some((row) =>
-            (row.innerText || "").includes(text),
-          ) && document.querySelector("[data-projects-new-modal]")?.getAttribute("data-projects-new-modal") === "closed",
-        value,
-      );
-      if (done) return ok === true;
-      await page.waitForTimeout(500);
-    }
-    return false;
-  };
 
   // 详情页的「归档 / 删除」收在右上 ⋯ 菜单里：点菜单再点对应项（锚点没变，入口变了）
   // 右栏折叠开关：按 data 属性值找节点（避免在模板里写带引号的属性选择器）
-  const toggleContext = async () => {
-    await page.evaluate(() => {
-      const node = [...document.querySelectorAll("[data-projects-rail-toggle]")].find(
-        (item) => item.getAttribute("data-projects-rail-toggle") === "context",
-      );
-      if (node) node.click();
-    });
-  };
-  const railSummaryFor = (id) =>
-    page.evaluate(
-      (target) =>
-        [...document.querySelectorAll("[data-projects-rail-summary]")].some(
-          (node) => node.getAttribute("data-projects-rail-summary") === target,
-        ),
-      id,
-    );
-  const expandedAttr = () =>
-    page.evaluate(() => {
-      const node = [...document.querySelectorAll("[data-projects-rail-toggle]")].find(
-        (item) => item.getAttribute("data-projects-rail-toggle") === "context",
-      );
-      return node ? node.getAttribute("aria-expanded") : null;
-    });
 
-  const openDetailMenu = async () => {
-    const clicked = await page.evaluate(() => {
-      const button = document.querySelector("[data-projects-row-menu]");
-      if (!button) return false;
-      button.click();
-      return true;
-    });
-    await page.waitForTimeout(400);
-    return clicked;
-  };
 
 
 

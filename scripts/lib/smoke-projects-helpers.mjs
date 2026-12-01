@@ -54,4 +54,72 @@ const openProjectsPanel = async (timeout = 20000) => {
   const rows = await page.evaluate(() => document.querySelectorAll("[data-projects-row]").length);
   return { clicked, opened: opened === true, rows };
 };
+
+  const createViaModal = async (value, mode) => {
+    await page.evaluate(() => document.querySelector("[data-projects-new]")?.click());
+    await page.waitForTimeout(350);
+    await page.evaluate((which) => {
+      const sel = which === "folder" ? "[data-projects-new-folder]" : "[data-projects-new-scratch]";
+      document.querySelector(sel)?.click();
+    }, mode || "scratch");
+    await page.waitForTimeout(250);
+    const ok = await page.evaluate((text) => {
+      const input = document.querySelector("[data-projects-create-input]");
+      const button = document.querySelector("[data-projects-create]");
+      if (!input || !button) return false;
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+      setter.call(input, text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    }, value);
+    await page.waitForTimeout(250);
+    await page.evaluate(() => document.querySelector("[data-projects-create]")?.click());
+    for (let i = 0; i < 24; i += 1) {
+      const done = await page.evaluate(
+        (text) =>
+          [...document.querySelectorAll("[data-projects-row]")].some((row) =>
+            (row.innerText || "").includes(text),
+          ) && document.querySelector("[data-projects-new-modal]")?.getAttribute("data-projects-new-modal") === "closed",
+        value,
+      );
+      if (done) return ok === true;
+      await page.waitForTimeout(500);
+    }
+    return false;
+  };
+
+  const toggleContext = async () => {
+    await page.evaluate(() => {
+      const node = [...document.querySelectorAll("[data-projects-rail-toggle]")].find(
+        (item) => item.getAttribute("data-projects-rail-toggle") === "context",
+      );
+      if (node) node.click();
+    });
+  };
+  const railSummaryFor = (id) =>
+    page.evaluate(
+      (target) =>
+        [...document.querySelectorAll("[data-projects-rail-summary]")].some(
+          (node) => node.getAttribute("data-projects-rail-summary") === target,
+        ),
+      id,
+    );
+  const expandedAttr = () =>
+    page.evaluate(() => {
+      const node = [...document.querySelectorAll("[data-projects-rail-toggle]")].find(
+        (item) => item.getAttribute("data-projects-rail-toggle") === "context",
+      );
+      return node ? node.getAttribute("aria-expanded") : null;
+    });
+
+  const openDetailMenu = async () => {
+    const clicked = await page.evaluate(() => {
+      const button = document.querySelector("[data-projects-row-menu]");
+      if (!button) return false;
+      button.click();
+      return true;
+    });
+    await page.waitForTimeout(400);
+    return clicked;
+  };
 `;
