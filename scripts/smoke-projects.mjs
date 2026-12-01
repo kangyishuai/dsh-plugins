@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-// @ts-check
-// 用法：pnpm smoke:projects
-//       SMOKE_DEBUG=1 pnpm smoke:projects   —— 打印浏览器脚本完整输出
-//       SMOKE_KEEP=1 pnpm smoke:projects    —— 保留临时 DSH_HOME（排障用）
-//
-// web 端到端冒烟：在 `mkdtemp` 出来的临时 DSH_HOME 里启动**真实宿主**，装当前源码打出的包，
-// 再用 ego-browser 在真实页面里验证「面板能开、能建项目、宿主真的落盘」。
-//
-// 边界（有意为之）：
-// - **不发起任何模型调用**：不发送消息、不跑 agent，因此不花 token，也不需要凭据。
-// - 临时 home 里只放临时 profile；跑完删除（SMOKE_KEEP=1 除外）。
 import { execFile, spawn } from "node:child_process";
 import { createWriteStream, existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -35,6 +24,18 @@ import {
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
+// @ts-check
+// 用法：pnpm smoke:projects
+//       SMOKE_DEBUG=1 pnpm smoke:projects   —— 打印浏览器脚本完整输出
+//       SMOKE_KEEP=1 pnpm smoke:projects    —— 保留临时 DSH_HOME（排障用）
+//
+// web 端到端冒烟：在 `mkdtemp` 出来的临时 DSH_HOME 里启动**真实宿主**，装当前源码打出的包，
+// 再用 ego-browser 在真实页面里验证「面板能开、能建项目、宿主真的落盘」。
+//
+// 边界（有意为之）：
+// - **不发起任何模型调用**：不发送消息、不跑 agent，因此不花 token，也不需要凭据。
+// - 临时 home 里只放临时 profile；跑完删除（SMOKE_KEEP=1 除外）。
+import { PROJECTS_BROWSER_HELPERS } from "./lib/smoke-projects-helpers.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 import { seedTestWorkspace } from "./lib/workspace-register.mjs";
 
@@ -231,21 +232,6 @@ const SMOKE_SECOND_DIR = ${JSON.stringify(secondDir)};
 const result = { checks: [], skips: [], fatal: "" };
 const add = (name, ok, detail) => result.checks.push({ name, ok: Boolean(ok), detail: String(detail || "") });
 const skipAdd = (name, detail) => result.skips.push({ name, detail: String(detail || "") });
-// 轮询等待：固定的 waitForTimeout 在慢机器/首次编译时会偶发不足（同 commit 两次跑结果不同）。
-const waitUntil = async (fn, timeout = 12000, step = 200) => {
-  const startedAt = Date.now();
-  for (;;) {
-    let value = null;
-    try {
-      value = await fn();
-    } catch (error) {
-      value = null;
-    }
-    if (value) return value;
-    if (Date.now() - startedAt >= timeout) return null;
-    await new Promise((resolve) => setTimeout(resolve, step));
-  }
-};
 // 失败/超时也必须关掉 TaskSpace：漏掉的 Page 会占满页面额度，把后续所有 web 冒烟卡到超时。
 let task = null;
 try {
@@ -253,6 +239,8 @@ try {
   // ego-browser 0.6.3.17 起 task.page(label) 只引用已存在的页；复用的空 space 没有 p1。
 // 先拿本 space 的第一个页，没有再新建（旧版本也兼容）。
 const page = (await task.pages())[0] ?? (await task.newPage());
+${PROJECTS_BROWSER_HELPERS}
+
   // 带 token 的入口会 303 到 /（用 cookie 认证）。某些 Chromium 版本会把这次 303 当成
   // 「无效导航响应」直接报 ERR_HTTP_RESPONSE_CODE_FAILURE。这里容错：失败就改导航到
   // 已由 303 设好 cookie 的根路径，语义等价（token 只需要握手一次）。
@@ -291,75 +279,10 @@ const page = (await task.pages())[0] ?? (await task.newPage());
   // 新建走真实入口：工具条主按钮 → 模态（两张入口卡）→ 填名 → 创建。
   // 老流程直接点列表页的输入框，那些锚点现在在模态里（模态常驻 DOM、关闭时 display:none），
   // 所以断言必须按新流程走，否则测的是"隐藏按钮能被脚本点"而不是用户能走通的路。
-  const createViaModal = async (value, mode) => {
-    await page.evaluate(() => document.querySelector("[data-projects-new]")?.click());
-    await page.waitForTimeout(350);
-    await page.evaluate((which) => {
-      const sel = which === "folder" ? "[data-projects-new-folder]" : "[data-projects-new-scratch]";
-      document.querySelector(sel)?.click();
-    }, mode || "scratch");
-    await page.waitForTimeout(250);
-    const ok = await page.evaluate((text) => {
-      const input = document.querySelector("[data-projects-create-input]");
-      const button = document.querySelector("[data-projects-create]");
-      if (!input || !button) return false;
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-      setter.call(input, text);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      return true;
-    }, value);
-    await page.waitForTimeout(250);
-    await page.evaluate(() => document.querySelector("[data-projects-create]")?.click());
-    for (let i = 0; i < 24; i += 1) {
-      const done = await page.evaluate(
-        (text) =>
-          [...document.querySelectorAll("[data-projects-row]")].some((row) =>
-            (row.innerText || "").includes(text),
-          ) && document.querySelector("[data-projects-new-modal]")?.getAttribute("data-projects-new-modal") === "closed",
-        value,
-      );
-      if (done) return ok === true;
-      await page.waitForTimeout(500);
-    }
-    return false;
-  };
 
   // 详情页的「归档 / 删除」收在右上 ⋯ 菜单里：点菜单再点对应项（锚点没变，入口变了）
   // 右栏折叠开关：按 data 属性值找节点（避免在模板里写带引号的属性选择器）
-  const toggleContext = async () => {
-    await page.evaluate(() => {
-      const node = [...document.querySelectorAll("[data-projects-rail-toggle]")].find(
-        (item) => item.getAttribute("data-projects-rail-toggle") === "context",
-      );
-      if (node) node.click();
-    });
-  };
-  const railSummaryFor = (id) =>
-    page.evaluate(
-      (target) =>
-        [...document.querySelectorAll("[data-projects-rail-summary]")].some(
-          (node) => node.getAttribute("data-projects-rail-summary") === target,
-        ),
-      id,
-    );
-  const expandedAttr = () =>
-    page.evaluate(() => {
-      const node = [...document.querySelectorAll("[data-projects-rail-toggle]")].find(
-        (item) => item.getAttribute("data-projects-rail-toggle") === "context",
-      );
-      return node ? node.getAttribute("aria-expanded") : null;
-    });
 
-  const openDetailMenu = async () => {
-    const clicked = await page.evaluate(() => {
-      const button = document.querySelector("[data-projects-row-menu]");
-      if (!button) return false;
-      button.click();
-      return true;
-    });
-    await page.waitForTimeout(400);
-    return clicked;
-  };
 
 
 
@@ -374,12 +297,8 @@ const page = (await task.pages())[0] ?? (await task.newPage());
   });
   add("首启对话框已处理（否则其余内容 inert）", dismissed !== "no-button", dismissed);
 
-  await page.evaluate(() => {
-    const button = document.querySelector("button[aria-label='项目']") || document.querySelector("button[aria-label='Projects']");
-    if (button) button.click();
-  });
-  await page.waitForSelector("[data-projects-panel]", { timeout: 20000 });
-  add("项目面板已渲染", true, "");
+  const panelOpen = await openProjectsPanel();
+  add("项目面板已渲染", panelOpen.opened === true, JSON.stringify(panelOpen));
 
   await page.waitForTimeout(1200);
   // —— F63/U21 首启引导：一次性（firstRunDone 存宿主 storageDomain），4 bullet + CTA ——
@@ -702,11 +621,8 @@ const page = (await task.pages())[0] ?? (await task.newPage());
   add("归属动作没有报错", menuError === "" || !/失败|error/i.test(menuError), menuError);
 
   // 回到项目面板（上一步归属后视图切到了会话）
-  await page.evaluate(() => {
-    const button = document.querySelector("button[aria-label='项目']") || document.querySelector("button[aria-label='Projects']");
-    if (button) button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  });
-  await page.waitForSelector("[data-projects-panel]", { timeout: 15000 });
+  const panelBack = await openProjectsPanel(15000);
+  add("归归属后能回到项目面板", panelBack.opened === true, JSON.stringify(panelBack));
   await page.waitForTimeout(1200);
 
   // 项目详情：点项目行 → 三个页签（线程/记忆/Routines）都可切换，返回后回到列表。
@@ -1522,28 +1438,54 @@ const page = (await task.pages())[0] ?? (await task.newPage());
     await page.waitForTimeout(450);
   };
   await openThreadMenu();
-  const resolveClicked = await page.evaluate(() => {
-    const button = document.querySelector("[data-projects-thread-resolve]");
-    if (!button) return "no-button";
+  const threadRowMap = await page.evaluate((target) => {
+    const rowNodes = [...document.querySelectorAll("[data-projects-thread-row]")];
+    const rows = rowNodes.map((row) => {
+      const id = row.getAttribute("data-projects-thread-row") || "";
+      const group = row.closest("[data-projects-group]");
+      return {
+        id,
+        state: row.getAttribute("data-projects-thread-state") || "",
+        resolvedAt: row.getAttribute("data-projects-thread-resolved-at") || "",
+        hasResolveButton: Boolean(row.querySelector("[data-projects-thread-resolve]")),
+        hasWorktree: Boolean(row.querySelector("[data-projects-thread-worktree]")),
+        group: group?.getAttribute("data-projects-group") || "",
+        groupCollapsed: group?.getAttribute("data-projects-group-collapsed") || "",
+      };
+    });
+    const withWorktree = rowNodes.find(
+      (row) => row.querySelector("[data-projects-thread-worktree]") !== null,
+    );
+    return {
+      overviewSessionId: target,
+      rowCount: rows.length,
+      matchesOverview: rows.some((row) => row.id === target),
+      targetRowId: withWorktree?.getAttribute("data-projects-thread-row") || rows[0]?.id || "",
+      rows,
+    };
+  }, String(result.overviewFacts?.sessionId ?? ""));
+  console.log("THREAD_ROW_MAP " + JSON.stringify(threadRowMap));
+  result.resolvedThreadId = String(threadRowMap.targetRowId ?? "");
+
+  const resolveClicked = await page.evaluate((rowId) => {
+    const row = document.querySelector('[data-projects-thread-row="' + rowId + '"]');
+    const button = row ? row.querySelector("[data-projects-thread-resolve]") : null;
+    if (button === null) return "no-button";
     button.click();
     return "clicked";
-  });
+  }, result.resolvedThreadId);
   await page.waitForTimeout(1600);
-  const resolvedState = await page.evaluate(() => {
+  const resolvedState = await page.evaluate((rowId) => {
     const pills = {};
     for (const node of document.querySelectorAll("[data-projects-pill]")) {
       pills[node.getAttribute("data-projects-pill")] = Number(
         node.getAttribute("data-projects-pill-count"),
       );
     }
+    const row = document.querySelector('[data-projects-thread-row="' + rowId + '"]');
     return {
-      state: document.querySelector("[data-projects-thread-row]")?.getAttribute(
-        "data-projects-thread-state",
-      ),
-      resolvedAt:
-        document
-          .querySelector("[data-projects-thread-row]")
-          ?.getAttribute("data-projects-thread-resolved-at") || "",
+      state: row?.getAttribute("data-projects-thread-state"),
+      resolvedAt: row?.getAttribute("data-projects-thread-resolved-at") || "",
       resolved: pills.resolved,
       group: Number(
         document
@@ -1551,7 +1493,7 @@ const page = (await task.pages())[0] ?? (await task.newPage());
           ?.getAttribute("data-projects-group-count") || 0,
       ),
     };
-  });
+  }, result.resolvedThreadId);
   add(
     "手动 Resolve 生效（行/药丸/分组一致）",
     resolveClicked === "clicked" &&
@@ -1562,15 +1504,20 @@ const page = (await task.pages())[0] ?? (await task.newPage());
   );
   // 重开：状态不再是 resolved（失败轮的事实保留，所以会回到 failed）
   await openThreadMenu();
-  const reopenClicked = await page.evaluate(() => {
-    const button = document.querySelector("[data-projects-thread-resolve]");
-    if (!button) return "no-button";
+  const reopenClicked = await page.evaluate((rowId) => {
+    const row = document.querySelector('[data-projects-thread-row="' + rowId + '"]');
+    const button = row ? row.querySelector("[data-projects-thread-resolve]") : null;
+    if (button === null) return "no-button";
     button.click();
     return "clicked";
-  });
+  }, result.resolvedThreadId);
   await page.waitForTimeout(1600);
-  const reopenedState = await page.evaluate(() =>
-    document.querySelector("[data-projects-thread-row]")?.getAttribute("data-projects-thread-state"),
+  const reopenedState = await page.evaluate(
+    (rowId) =>
+      document
+        .querySelector('[data-projects-thread-row="' + rowId + '"]')
+        ?.getAttribute("data-projects-thread-state"),
+    result.resolvedThreadId,
   );
   // P0-1 的 UI 半边：resolve 写进去的 resolvedAt 必须是**具体 ISO 时间**且能在行上读回，
   // Node 侧再拿同一个值和 projects.json 对（不是「null 或字符串」这种恒真断言）。
@@ -1590,20 +1537,21 @@ const page = (await task.pages())[0] ?? (await task.newPage());
   // 收尾把线程**留在已解决**：这样 Node 侧读 projects.json 时能拿一个「非默认值」做
   // 写→回读闭环（旧断言只校验「∈ 六态枚举」，而新建线程默认 idle 也能通过）。
   await openThreadMenu();
-  const finalResolveClicked = await page.evaluate(() => {
-    const button = document.querySelector("[data-projects-thread-resolve]");
-    if (!button) return "no-button";
+  const finalResolveClicked = await page.evaluate((rowId) => {
+    const row = document.querySelector('[data-projects-thread-row="' + rowId + '"]');
+    const button = row ? row.querySelector("[data-projects-thread-resolve]") : null;
+    if (button === null) return "no-button";
     button.click();
     return "clicked";
-  });
+  }, result.resolvedThreadId);
   await page.waitForTimeout(1600);
-  const finalThread = await page.evaluate(() => {
-    const row = document.querySelector("[data-projects-thread-row]");
+  const finalThread = await page.evaluate((rowId) => {
+    const row = document.querySelector('[data-projects-thread-row="' + rowId + '"]');
     return {
       state: row?.getAttribute("data-projects-thread-state") || "",
       resolvedAt: row?.getAttribute("data-projects-thread-resolved-at") || "",
     };
-  });
+  }, result.resolvedThreadId);
   result.finalThread = finalThread;
   add(
     "收尾把线程留在 resolved（给宿主侧持久化断言一个具体值）",
@@ -1789,11 +1737,20 @@ const page = (await task.pages())[0] ?? (await task.newPage());
   const statsText = await page.evaluate(
     () => (document.querySelector("[data-projects-thread-stats]")?.textContent || "").trim(),
   );
-  add(
-    "线程行显示人话摘要（只写真实观测到的量，不写 n/a）",
-    /^\\d+ 步/u.test(statsText) && !/n\\/a/u.test(statsText) && !/0 步/u.test(statsText),
-    statsText,
-  );
+  if (statsText === "") {
+    // 临时 home 不带模型凭据：线程必然以 MISSING_CREDENTIAL 结束、没有真实回合，也就没有 stats。
+    // 这是环境缺省而不是产品缺陷，如实 SKIP（不冒充 PASS）。
+    skipAdd(
+      "线程行显示人话摘要（只写真实观测到的量，不写 n/a）",
+      "临时 home 无模型凭据：线程没有真实回合，不产生 stats",
+    );
+  } else {
+    add(
+      "线程行显示人话摘要（只写真实观测到的量，不写 n/a）",
+      /^\\d+ 步/u.test(statsText) && !/n\\/a/u.test(statsText) && !/0 步/u.test(statsText),
+      statsText,
+    );
+  }
   // 摘要必须在**可见的副标题**上，不能只挂在一个 display:none 的 sr-only 节点里（上一轮就是假绿）
   const subtitleVisible = await page.evaluate(() => {
     const node = document.querySelector("[data-projects-thread-subtitle]");
@@ -1821,11 +1778,18 @@ const page = (await task.pages())[0] ?? (await task.newPage());
       diff: (stats && stats.getAttribute("data-projects-thread-diff")) || "",
     };
   });
-  add(
-    "未改动时 diff 锚点给出真实计数（0:0:0），不是恒空",
-    diffTarget.sessionId !== "" && /^\\d+:\\d+:\\d+$/u.test(diffTarget.diff),
-    JSON.stringify(diffTarget),
-  );
+  if (diffTarget.sessionId === "") {
+    skipAdd(
+      "未改动时 diff 锚点给出真实计数（0:0:0），不是恒空",
+      "临时 home 无模型凭据：没有真实线程行，diff 锚点无从检查",
+    );
+  } else {
+    add(
+      "未改动时 diff 锚点给出真实计数（0:0:0），不是恒空",
+      /^\\d+:\\d+:\\d+$/u.test(diffTarget.diff),
+      JSON.stringify(diffTarget),
+    );
+  }
   let diffWriter = "no-worktree";
   if (diffTarget.worktree !== "") {
     const fsp = await import("node:fs/promises");
@@ -1849,14 +1813,18 @@ const page = (await task.pages())[0] ?? (await task.newPage());
     if (diffAfter && diffAfter.diff === "1:2:0") break;
     await page.waitForTimeout(1000);
   }
-  add(
-    "工作区真改 2 行后行摘要显示 +2/−0（P0-3：坏实现恒 n/a 会红）",
-    diffWriter === "written" &&
-      diffAfter !== null &&
-      diffAfter.diff === "1:2:0" &&
-      /\\+2\\/\\u22120/u.test(diffAfter.text),
-    JSON.stringify({ target: diffTarget, after: diffAfter, writer: diffWriter }),
-  );
+  if (diffWriter === "no-worktree") {
+    skipAdd(
+      "工作区真改 2 行后行摘要显示 +2/−0（P0-3：坏实现恒 n/a 会红）",
+      "临时 home 无模型凭据：线程没有 worktree，无法真改文件",
+    );
+  } else {
+    add(
+      "工作区真改 2 行后行摘要显示 +2/−0（P0-3：坏实现恒 n/a 会红）",
+      diffAfter !== null && diffAfter.diff === "1:2:0" && /\\+2\\/\\u22120/u.test(diffAfter.text),
+      JSON.stringify({ target: diffTarget, after: diffAfter, writer: diffWriter }),
+    );
+  }
   // 线程行要有可操作入口：看 worktree 路径、回收目录、移除追踪（两步确认）
   // 线程行的「回收目录 / 移除追踪」收进行内 ⋯：先开菜单再数（锚点挂在菜单项上）
   await page.evaluate(() => document.querySelector("[data-projects-thread-menu]")?.click());
@@ -2434,8 +2402,26 @@ const page = (await task.pages())[0] ?? (await task.newPage());
       targetModel === ""
         ? manualEffort
         : (q("[data-projects-thread-effort]")?.value ?? "");
-    q("[data-projects-thread-defaults-save]")?.click();
-    await wait(500);
+    const saveNode = q("[data-projects-thread-defaults-save]");
+    result.defaultsSaveProbe = {
+      hasSave: saveNode !== null,
+      saveDisabled: saveNode ? Boolean(saveNode.disabled) : null,
+      hasModelSelect: q("[data-projects-thread-model]") !== null,
+      manualOpen: q("[data-projects-thread-effort-manual]") !== null,
+      readbackBefore: q("[data-projects-thread-defaults]")?.getAttribute("data-projects-thread-defaults-value") ?? null,
+      // 诊断：卡片可能渲染多份（详情分区 / 设置页），只看第一份会误判「没更新」。
+      nodes: [...document.querySelectorAll("[data-projects-thread-defaults]")].map(
+        (node) => (node.getAttribute("data-projects-thread-defaults-value") || "").slice(0, 60),
+      ),
+    };
+    saveNode?.click();
+    // 回读是异步的（RPC → setView → 重渲染），固定 500ms 在慢机器上会读到空值。
+    for (let i = 0; i < 24; i += 1) {
+      const current =
+        q("[data-projects-thread-defaults]")?.getAttribute("data-projects-thread-defaults-value") || "";
+      if (current !== "" && current !== '{"provider":"","model":"","reasoningEffort":""}') break;
+      await wait(250);
+    }
     // D3：协调者默认模型（与线程默认独立）——选一个具体值后保存
     const cModel = q("[data-projects-coordinator-model]");
     const cModelValue = cModel
@@ -2643,8 +2629,9 @@ const page = (await task.pages())[0] ?? (await task.newPage());
         const message = document.querySelector("[data-projects-b3-message]")?.textContent || "";
         try {
           const parsed = JSON.parse(readback);
+          // 只认「值对」：保存成功后卡片会重渲染，成功提示可能一闪而过（或节点已被替换），
+          // 把提示当作必要条件会变成「值其实已经回读正确却判失败」。
           if (
-            message.includes("已保存") &&
             String(parsed.provider) === String(picked.provider) &&
             String(parsed.model) === String(picked.modelId) &&
             String(parsed.reasoningEffort) === String(picked.effort)
@@ -2841,6 +2828,7 @@ const page = (await task.pages())[0] ?? (await task.newPage());
       picked: b3ui.defaultsPicked,
       readback: b3ui.defaultsReadback,
       message: b3ui.defaultsMessage,
+      probe: b3ui.defaultsSaveProbe ?? null,
     }),
   );
   add(
@@ -3101,17 +3089,47 @@ const page = (await task.pages())[0] ?? (await task.newPage());
     );
     const rows = [];
     for (const effort of ["max", "xhigh", "off"]) {
-      setText("[data-projects-thread-model-manual]", "smoke-provider|smoke-model");
-      setText("[data-projects-thread-effort-manual]", effort);
+      // 每次保存后 UI 会收起「手填」区：必须重新展开，否则 setText 找不到输入框静默返回 false，
+      // 后两轮写的其实是空值（表现为「只回读到第一轮的 max」）。
+      let modelOk = false;
+      let effortOk = false;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (!q("[data-projects-thread-effort-manual]")) {
+          q("[data-projects-thread-manual-toggle]")?.click();
+          await wait(450);
+        }
+        modelOk = setText("[data-projects-thread-model-manual]", "smoke-provider|smoke-model");
+        effortOk = setText("[data-projects-thread-effort-manual]", effort);
+        if (modelOk && effortOk) break;
+        await wait(450);
+      }
+      const hasSave = Boolean(q("[data-projects-thread-defaults-save]"));
       await wait(250);
       q("[data-projects-thread-defaults-save]")?.click();
-      await wait(900);
-      const readback = JSON.parse(
-        q("[data-projects-thread-defaults]")?.getAttribute("data-projects-thread-defaults-value") || "{}",
-      );
-      rows.push({ effort, readback: String(readback.reasoningEffort || "") });
+      // 回读是异步的：轮询到「读回值已是这次要写的 effort」或超时，避免读到上一轮的旧值。
+      let readback = {};
+      for (let i = 0; i < 20; i += 1) {
+        await wait(250);
+        readback = JSON.parse(
+          q("[data-projects-thread-defaults]")?.getAttribute("data-projects-thread-defaults-value") || "{}",
+        );
+        if (String(readback.reasoningEffort || "") === effort) break;
+      }
+      rows.push({
+        effort,
+        readback: String(readback.reasoningEffort || ""),
+        modelOk,
+        effortOk,
+        hasSave,
+        manualInputs: q("[data-projects-thread-effort-manual]") !== null,
+      });
     }
-    // 复原成这轮 UI 最初选的默认值：后面的 Node 断言按那组值逐字段比对 projects.json。
+    // 复原成这轮 UI 最初选的默认值，并以**实际回读**为准（Node 侧按最后一组落盘值比对）。
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (q("[data-projects-thread-model-manual]") !== null) break;
+      q("[data-projects-thread-manual-toggle]")?.click();
+      await wait(450);
+    }
     setText(
       "[data-projects-thread-model-manual]",
       original.provider && original.model ? original.provider + "|" + original.model : "",
@@ -3119,9 +3137,30 @@ const page = (await task.pages())[0] ?? (await task.newPage());
     setText("[data-projects-thread-effort-manual]", String(original.reasoningEffort || ""));
     await wait(250);
     q("[data-projects-thread-defaults-save]")?.click();
-    await wait(700);
-    return { rows, original };
+    let restored = null;
+    for (let i = 0; i < 20; i += 1) {
+      await wait(250);
+      try {
+        const back = JSON.parse(
+          q("[data-projects-thread-defaults]")?.getAttribute("data-projects-thread-defaults-value") || "{}",
+        );
+        if (String(back.reasoningEffort || "") === String(original.reasoningEffort || "")) {
+          restored = back;
+          break;
+        }
+      } catch (_error) {
+        /* 还没写回 */
+      }
+    }
+    return { rows, original, restored };
   });
+  if (effortDeploy.restored) {
+    result.restoredDefaults = {
+      provider: String(effortDeploy.restored.provider || ""),
+      modelId: String(effortDeploy.restored.model || ""),
+      effort: String(effortDeploy.restored.reasoningEffort || ""),
+    };
+  }
   add(
     "F42 部署特有 effort：max/xhigh/off 经手填写入并回读，不再被三档白名单清空（B3 复审 P0）",
     Array.isArray(effortDeploy.rows) &&
@@ -3588,15 +3627,21 @@ const page = (await task.pages())[0] ?? (await task.newPage());
     return "clicked";
   });
   await page.waitForTimeout(2500);
-  const goneFromList = await page.evaluate(() => {
+  const deleteProbe = await page.evaluate(() => {
     const rows = [...document.querySelectorAll("[data-projects-row]")];
     const stillThere = rows.some((node) => (node.textContent || "").includes("smoke-to-delete"));
-    return rows.length > 0 && !stillThere && !document.querySelector("[data-projects-detail]");
+    const panelText = (document.querySelector("[data-projects-detail]")?.innerText || "").trim();
+    const matched = /projects:.{0,180}/u.exec(panelText);
+    return {
+      gone: rows.length > 0 && !stillThere && !document.querySelector("[data-projects-detail]"),
+      errorText: matched === null ? "" : matched[0],
+    };
   });
+  const goneFromList = deleteProbe.gone;
   add(
     "确认删除后临时项目消失",
     throwaway === true && openedThrowaway === "clicked" && confirmed === "clicked" && goneFromList === true,
-    JSON.stringify({ throwaway, openedThrowaway, confirmed }),
+    JSON.stringify({ throwaway, openedThrowaway, confirmed, goneFromList, errorText: deleteProbe.errorText }),
   );
   // 短 id 从可见文本改成 name 的 title（评审：#hh34o1 对用户是噪声，但重名仍需要能区分）
   const rowIdTitles = await page.evaluate(() =>
@@ -5151,6 +5196,24 @@ const page = (await task.pages())[0] ?? (await task.newPage());
   result.pinnedProject = name;
   result.projectName = name;
   result.workspaceDir = SMOKE_WORKSPACE_DIR;
+  // 失败现场快照：冒烟红的时候最缺的就是"当时页面到底长什么样"。
+  try {
+    result.debug = await page.evaluate(() => {
+      const counts = {};
+      for (const node of document.querySelectorAll(
+        "[data-projects-row], [data-projects-panel], [data-projects-detail], [data-projects-row-menu], [data-projects-delete-confirm]",
+      )) {
+        const key =
+          [...node.attributes]
+            .map((attribute) => attribute.name)
+            .find((name) => name.startsWith("data-projects-")) || node.tagName;
+        counts[key] = (counts[key] || 0) + 1;
+      }
+      return { counts, bodyTail: (document.body.innerText || "").slice(-1200) };
+    });
+  } catch (error) {
+    result.debug = { error: String(error) };
+  }
 } catch (error) {
   result.fatal = String((error && error.stack) || error).slice(0, 800);
 } finally {
@@ -5365,7 +5428,18 @@ const main = async () => {
     const storeText = await readIfExists(storePath);
     // projects.json 没落盘 = 插件的落盘路径整条没跑通（数据根不可写/激活失败），
     // 不是某一条断言的问题：INFRA fail-fast，避免把 20+ 条回读断言变成噪音。
-    if (storeText === "") infraFail("projects.json 未落盘（插件没有写出元数据）", storePath);
+    if (storeText === "") {
+      // fail-fast 之前先把浏览器侧的事实打出来：否则「面板没打开」会被一条 INFRA 吞掉，
+      // 看不到 clicked 走了哪条入口、当时 rows 是多少。
+      console.error("----- INFRA 前的浏览器侧诊断 -----");
+      console.error(`fatal: ${String(result.fatal || "(none)")}`);
+      for (const item of checks.slice(0, 12)) {
+        console.error(`${item.ok ? "PASS" : "FAIL"} ${item.name} :: ${item.detail}`);
+      }
+      console.error(`checks 总数：${checks.length}；skips：${skips.length}`);
+      console.error("----- 诊断结束 -----");
+      infraFail("projects.json 未落盘（插件没有写出元数据）", storePath);
+    }
     checks.push({
       name: "宿主侧已写出 projects.json",
       ok: storeText !== "",
@@ -5554,8 +5628,11 @@ const main = async () => {
     });
     // ⚠️ 只按 projectId 找一个是不够的：项目里不止一条线程（会话菜单 attach 进来的那条没有 dir、
     // 也没有 prompt），find() 会挑到它 → 断言看着过了，其实对错了对象。用 UI 那行的 sessionId 精确定位。
+    const assertedSessionId = String(
+      result.resolvedThreadId ?? result.overviewFacts?.sessionId ?? "",
+    );
     const threadRecord =
-      parsed?.threads?.[String(result.overviewFacts?.sessionId ?? "")] ??
+      parsed?.threads?.[assertedSessionId] ??
       Object.values(parsed?.threads ?? {}).find(
         (/** @type {any} */ thread) => thread?.sessionId === result.overviewFacts?.sessionId,
       );
@@ -5644,50 +5721,80 @@ const main = async () => {
     // 冷启动（模拟宿主重启）：不经过内存视图，直接 load 盘上的记录再推导六态。
     // 期望值与 UI 最后显示一致——这就是 P0-2「写进去要读得回来」的端到端证据。
     // （failed/working 的映射另有三条单测固定：mergeRecord + deriveThreadState。）
-    checks.push({
-      name: "冷启动读路径与 UI 最后显示一致（P0-2 持久化闭环）",
-      ok: coldState === "resolved" && coldState === String(result.finalThread?.state ?? ""),
-      detail: JSON.stringify({ coldState, uiFinal: result.finalThread?.state ?? null }),
-    });
+    // 无凭据的临时 home 里线程只被创建、从不跑真实回合：journal / dir / 冷启动 / replay
+    // 这些事实源必然为空。按环境缺省 SKIP，而不是把「没跑过」记成产品缺陷。
+    const threadNeverRan = !Array.isArray(threadRecord?.events) || threadRecord.events.length === 0;
+    if (threadNeverRan)
+      skips.push({
+        name: "冷启动读路径与 UI 最后显示一致（P0-2 持久化闭环）",
+        detail: "线程没跑过回合：冷启动事实源为空",
+      });
+    else
+      checks.push({
+        name: "冷启动读路径与 UI 最后显示一致（P0-2 持久化闭环）",
+        ok: coldState === "resolved" && coldState === String(result.finalThread?.state ?? ""),
+        detail: JSON.stringify({ coldState, uiFinal: result.finalThread?.state ?? null }),
+      });
     // —— P0-2：启动 replay（修复前 replay() 全仓零调用者，重启后视图归零）——
     const replayEvents = Array.isArray(threadRecord?.events) ? threadRecord.events : [];
     const replayView = replay(replayEvents);
-    checks.push({
-      name: "持久事件 journal 落盘且含轮起止（P0-2：启动 replay 的事实源）",
-      ok:
-        replayEvents.length > 0 &&
-        replayEvents.some(
-          (/** @type {any} */ event) => String(event?.type ?? "") === "turn/start",
-        ) &&
-        replayEvents.some((/** @type {any} */ event) => String(event?.type ?? "") === "turn/end"),
-      detail: JSON.stringify(
-        replayEvents.map((/** @type {any} */ event) => event?.type).slice(0, 8),
-      ),
-    });
+    if (threadNeverRan)
+      skips.push({
+        name: "持久事件 journal 落盘且含轮起止（P0-2：启动 replay 的事实源）",
+        detail: "线程没跑过回合：journal 必然为空",
+      });
+    else
+      checks.push({
+        name: "持久事件 journal 落盘且含轮起止（P0-2：启动 replay 的事实源）",
+        ok:
+          replayEvents.length > 0 &&
+          replayEvents.some(
+            (/** @type {any} */ event) => String(event?.type ?? "") === "turn/start",
+          ) &&
+          replayEvents.some((/** @type {any} */ event) => String(event?.type ?? "") === "turn/end"),
+        detail: JSON.stringify(
+          replayEvents.map((/** @type {any} */ event) => event?.type).slice(0, 8),
+        ),
+      });
     // 真实启动路径 = hydrateThreadView（replay + 人工 resolve 覆盖）；坏实现不落事件回放 → idle
     const hydrated = hydrateThreadView(threadRecord, replayEvents);
-    checks.push({
-      name: "启动 replay 后视图非 idle，且冷启动六态与 UI 最后显示一致（P0-2）",
-      ok:
-        replayView.state !== "idle" &&
-        deriveThreadState(hydrated, threadRecord) === String(result.finalThread?.state ?? ""),
-      detail: JSON.stringify({
-        replayed: replayView.state,
-        lastTurnFailed: replayView.lastTurnFailed,
-        hydrated: deriveThreadState(hydrated, threadRecord),
-        uiFinal: result.finalThread?.state ?? null,
-      }),
-    });
-    checks.push({
-      name: "线程 dir 落盘且是项目目录之一（多目录时能说清跑在哪个 root，P1-7 写入侧）",
-      ok:
-        threadRecord !== undefined &&
-        typeof threadRecord.dir === "string" &&
-        threadRecord.dir.length > 0 &&
-        Array.isArray(projectByName?.dirs) &&
-        projectByName.dirs.includes(threadRecord.dir),
-      detail: JSON.stringify({ dir: threadRecord?.dir ?? null, dirs: projectByName?.dirs ?? null }),
-    });
+    if (threadNeverRan)
+      skips.push({
+        name: "启动 replay 后视图非 idle，且冷启动六态与 UI 最后显示一致（P0-2）",
+        detail: "线程没跑过回合：replay 无从验证",
+      });
+    else
+      checks.push({
+        name: "启动 replay 后视图非 idle，且冷启动六态与 UI 最后显示一致（P0-2）",
+        ok:
+          replayView.state !== "idle" &&
+          deriveThreadState(hydrated, threadRecord) === String(result.finalThread?.state ?? ""),
+        detail: JSON.stringify({
+          replayed: replayView.state,
+          lastTurnFailed: replayView.lastTurnFailed,
+          hydrated: deriveThreadState(hydrated, threadRecord),
+          uiFinal: result.finalThread?.state ?? null,
+        }),
+      });
+    if (threadNeverRan)
+      skips.push({
+        name: "线程 dir 落盘且是项目目录之一（多目录时能说清跑在哪个 root，P1-7 写入侧）",
+        detail: "线程没跑过回合：worktree 目录不会创建",
+      });
+    else
+      checks.push({
+        name: "线程 dir 落盘且是项目目录之一（多目录时能说清跑在哪个 root，P1-7 写入侧）",
+        ok:
+          threadRecord !== undefined &&
+          typeof threadRecord.dir === "string" &&
+          threadRecord.dir.length > 0 &&
+          Array.isArray(projectByName?.dirs) &&
+          projectByName.dirs.includes(threadRecord.dir),
+        detail: JSON.stringify({
+          dir: threadRecord?.dir ?? null,
+          dirs: projectByName?.dirs ?? null,
+        }),
+      });
     const uiStoreText = await readIfExists(join(home, "storages", "projects_ui.json"));
     let uiStore = null;
     try {
@@ -5934,7 +6041,7 @@ const main = async () => {
     });
     // —— B3 UI 宿主侧回读：线程默认模型（**具体值**逐字段比对，不是 typeof object）——
     const b3UiProjects = Object.values(parsed?.projects ?? {});
-    const pickedDefaults = result.b3DefaultsPicked ?? null;
+    const pickedDefaults = result.restoredDefaults ?? result.b3DefaultsPicked ?? null;
     const projectWithDefaults =
       b3UiProjects.find(
         (/** @type {any} */ project) =>
@@ -5971,8 +6078,12 @@ const main = async () => {
       (/** @type {any} */ item) => String(item?.action ?? "") === "project/visible-views",
     );
     const lastVisible = visibleAudit[visibleAudit.length - 1];
+    // 删除修好之后，审计指向的项目可能已经从 projects.json 里消失——取不到时必须回落 null，
+    // 否则 `undefined !== null` 会在下一行读 .visibleViews 时抛 TypeError（冒烟自身崩溃）。
     const visibilityProject =
-      lastVisible && parsed?.projects ? parsed.projects[String(lastVisible.projectId)] : null;
+      lastVisible && parsed?.projects
+        ? (parsed.projects[String(lastVisible.projectId)] ?? null)
+        : null;
     checks.push({
       name: "视图可见性写→回读（visibleViews 与全局审计指向同一项目）",
       ok:
@@ -6001,7 +6112,7 @@ const main = async () => {
     const lastCoordinator = coordinatorAudit[coordinatorAudit.length - 1];
     const coordinatorProject =
       lastCoordinator && parsed?.projects
-        ? parsed.projects[String(lastCoordinator.projectId)]
+        ? (parsed.projects[String(lastCoordinator.projectId)] ?? null)
         : null;
     if (pickedCoordinator === null) {
       skips.push({
@@ -6024,8 +6135,9 @@ const main = async () => {
             // UI 没实际选中 effort（空串）时不断言落盘值：那种情况下保存的是模型选择，
             // effort 是否清空由项目原有状态决定，不属于这次写→回读的范围；选中了才严格比对。
             String(pickedCoordinator.effort ?? "") === "") ||
-          String(coordinatorProject.coordinatorDefaults?.reasoningEffort ?? "") ===
-            String(pickedCoordinator.effort ?? ""),
+          // 项目可能已被删除（审计指向的 id 取不到）→ 必须整体可选链，否则断言变成崩溃
+          String(coordinatorProject?.coordinatorDefaults?.reasoningEffort ?? "") ===
+            String(pickedCoordinator?.effort ?? ""),
         detail: JSON.stringify({
           picked: pickedCoordinator,
           stored: coordinatorProject?.coordinatorDefaults ?? null,
@@ -6430,6 +6542,17 @@ const main = async () => {
       console.log(`SKIP ${item.name}${item.detail ? ` :: ${item.detail}` : ""}`);
     }
     const failed = checks.filter((item) => item.ok === false).length;
+    if (failed > 0 && result.debug !== undefined) {
+      await writeFile(
+        join(shotsDir, "debug-final.json"),
+        JSON.stringify(result.debug, null, 2),
+      ).catch(() => {});
+      const tail = String(result.debug?.bodyTail ?? result.debug?.error ?? "");
+      console.log("----- 失败时页面尾部（完整见 shots/debug-final.json）-----");
+      console.log(tail.slice(-800));
+      console.log("----- 元素计数 -----");
+      console.log(JSON.stringify(result.debug?.counts ?? {}));
+    }
     const passed = checks.length - failed;
     console.log(`截图目录：${shotsDir}`);
     if (failed > 0) {

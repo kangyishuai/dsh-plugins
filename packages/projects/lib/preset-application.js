@@ -35,7 +35,7 @@ function hostOverride(service, method, session) {
  * @param {{
  *   getStore: () => any,
  *   hostService: (name: string) => any,
- *   sessionController: any,
+ *   sessionController: () => any,
  *   sessionHandles: Map<string, any>,
  *   presetApplied: Map<string, any>,
  *   permissionPresets: () => any,
@@ -76,7 +76,7 @@ export function createPresetApplication(input) {
         }
       }
     }
-    const sc = sessionController;
+    const sc = sessionController();
     const resolveAgent = /** @type {any} */ (sc)?.resolveAgent;
     if (typeof resolveAgent === "function") {
       try {

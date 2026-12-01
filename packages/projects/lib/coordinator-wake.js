@@ -16,7 +16,7 @@ import { buildEnvelope, decideWake, pendingWakes, shouldRecordWakeSkip } from ".
  * @param {{
  *   getStore: () => any,
  *   lastMessages: Map<string, string>,
- *   sessionController: any,
+ *   sessionController: () => any,
  *   stats: Map<string, any>,
  *   wakeGuard: { shouldInject: (wakeId: string) => boolean, size: () => number, reset: () => void },
  *   wakeSkipAudit: Record<string, any>,
@@ -157,7 +157,7 @@ export function createCoordinatorWake(input) {
       }
       if (wakeGuard.size() > 1000) wakeGuard.reset(); // 长跑不无限增长
 
-      const sc = sessionController;
+      const sc = sessionController();
       if (!sc) return;
       await sc.prompt(
         {

@@ -213,8 +213,14 @@ export class ProjectsService extends TypertRemoteService {
     this.logger = ctx?.logger ?? console;
     /** @type {ProjectStore|undefined} */
     this.store = undefined;
-    /** @type {string} */
-    this.dataRoot = "";
+    /**
+     * 数据根必须**在构造时就定**：下面这些协作对象（projectTrash / content / routines /
+     * provisioning / projectDeletion）都在构造期按值接收它；若留到 init 阶段才赋值，
+     * 它们捕获的永远是空串——表现就是「删除后回收站是空的」「删除抛 trashDirFor requires dataRoot」
+     * 这类只在真机上才看得见的 bug。
+     * @type {string}
+     */
+    this.dataRoot = projectsRoot(config);
     /** @type {Map<string, () => void>} */
     this.attached = new Map();
     /** 每个线程会话的状态视图（从持久事件归约，重启后可由 replay 重建）。 @type {Map<string, any>} */
@@ -249,7 +255,8 @@ export class ProjectsService extends TypertRemoteService {
     this.coordinatorWake = createCoordinatorWake({
       getStore: () => this.store,
       lastMessages: this.lastMessages,
-      sessionController: this.sessionController,
+      // 惰性：构造时 sessionController 还没注入（init 才赋值），按值传会永远是 undefined
+      sessionController: () => this.sessionController,
       stats: this.stats,
       wakeGuard: this.wakeGuard,
       wakeSkipAudit: this.wakeSkipAudit,
@@ -288,7 +295,8 @@ export class ProjectsService extends TypertRemoteService {
     // 删除项目（预览影响面 + 事务化进回收站，见 lib/project-deletion.js）。
     this.projectDeletion = createProjectDeletion({
       getStore: () => this.requireStore(),
-      dataRoot: this.dataRoot,
+      // 传 getter：构造时 this.dataRoot 仍是空串，按值传会让删除永远失败
+      dataRoot: () => this.dataRoot,
       liveSessionFacts: (force, sessionIds) => this.liveSessionFacts(force, sessionIds),
       isThreadBusy: (thread, states, sessionId) => this.threadBusy(thread, states, sessionId),
       reconcileSchedules: (/** @type {string} */ projectId, /** @type {string} */ action) =>
@@ -388,7 +396,8 @@ export class ProjectsService extends TypertRemoteService {
       getStore: () => this.requireStore(),
       dataRoot: this.dataRoot,
       waitServices: () => this.waitServices(),
-      sessionController: this.sessionController,
+      // 惰性：构造时 sessionController 还没注入（init 才赋值），按值传会永远是 undefined
+      sessionController: () => this.sessionController,
       workspaceRegistry: () => this.workspaceRegistry,
       applyPresetToSession: (projectId, sessionId, preset) =>
         this.applyPresetToSession(projectId, sessionId, preset),
@@ -399,7 +408,8 @@ export class ProjectsService extends TypertRemoteService {
     this.presets = createPresetApplication({
       getStore: () => this.requireStore(),
       hostService: (name) => this.hostService(name),
-      sessionController: this.sessionController,
+      // 惰性：构造时 sessionController 还没注入（init 才赋值），按值传会永远是 undefined
+      sessionController: () => this.sessionController,
       sessionHandles: this.sessionHandles,
       presetApplied: this.presetApplied,
       permissionPresets: () => this.permissionPresets(),

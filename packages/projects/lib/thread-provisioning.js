@@ -31,7 +31,7 @@ async function runGit(/** @type {string[]} */ args, /** @type {string} */ cwd) {
  *   getStore: () => any,
  *   dataRoot: string,
  *   waitServices: () => Promise<void>,
- *   sessionController: any,
+ *   sessionController: () => any,
  *   workspaceRegistry: () => any,
  *   applyPresetToSession: (projectId: string, sessionId: string, preset: any) => Promise<any>,
  *   warmUpCoordinator: (projectId: string, sessionId: string) => Promise<any>,
@@ -112,7 +112,7 @@ export function createThreadProvisioning(input) {
         `projects: ${verdict.reason} (today=${verdict.used.today}, running=${verdict.used.running})`,
       );
     }
-    const sc = sessionController;
+    const sc = sessionController();
     if (!sc) throw new Error("projects: session controller unavailable");
     const thread = await createIsolatedThread({
       store,
@@ -217,7 +217,7 @@ export function createThreadProvisioning(input) {
     if (typeof project.coordinatorSessionId === "string" && project.coordinatorSessionId !== "") {
       return { sessionId: project.coordinatorSessionId, created: false };
     }
-    const sc = sessionController;
+    const sc = sessionController();
     if (!sc) throw new Error("projects: session controller unavailable");
     // AUD-PROJ-01：无目录项目以前把 **插件数据根** 当协调者 cwd（projects.json / trash/ /
     // 其它项目的记忆与规则都在那儿，默认档案又是 danger-full-access）。统一走 projectCwd：
