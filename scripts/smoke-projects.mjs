@@ -1546,10 +1546,6 @@ const openProjectsPanel = async (timeout = 20000) => {
     await page.waitForTimeout(450);
   };
   await openThreadMenu();
-  // 诊断 + 定位：一个项目里不止一条线程。以前用 document.querySelector 取第一行，
-  // 而断言比对 overviewFacts.sessionId —— 两者可能是不同线程（甚至不同项目），
-  // 于是盘上看不到这次点击的落盘。这里把对应关系打出来，并优先选「有 worktree 的行」
-  // （attach 线程没有 dir/事件）作为操作与断言对象。
   const threadRowMap = await page.evaluate((target) => {
     const rowNodes = [...document.querySelectorAll("[data-projects-thread-row]")];
     const rows = rowNodes.map((row) => {
@@ -2514,7 +2510,6 @@ const openProjectsPanel = async (timeout = 20000) => {
       targetModel === ""
         ? manualEffort
         : (q("[data-projects-thread-effort]")?.value ?? "");
-    // 诊断：保存按钮/下拉是否存在、是否被禁用（读回为空时先排除"根本没点到"）
     const saveNode = q("[data-projects-thread-defaults-save]");
     result.defaultsSaveProbe = {
       hasSave: saveNode !== null,
@@ -3216,7 +3211,6 @@ const openProjectsPanel = async (timeout = 20000) => {
       });
     }
     // 复原成这轮 UI 最初选的默认值：后面的 Node 断言按那组值逐字段比对 projects.json。
-    // 复原也必须先展开手填区（每轮保存后 UI 会收起），否则 setText 静默失败、库里留下 smoke-provider。
     if (!q("[data-projects-thread-effort-manual]")) {
       q("[data-projects-thread-manual-toggle]")?.click();
       await wait(400);
