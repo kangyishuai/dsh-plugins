@@ -26,8 +26,8 @@
     ],
     "scripts/smoke-projects.mjs": [
       {
-        "delta": 40,
-        "reason": "冒烟失败即落 DOM 快照 + 删除拒绝文案进断言 detail（定位 P0 用），并补三处空值加固",
+        "delta": 60,
+        "reason": "失败即落 DOM 快照 + 删除拒绝文案进断言 + 3 项依赖模型/工作树的断言改 SKIP",
         "adr": "ADR-0002",
         "at": "2026-12-01"
       }

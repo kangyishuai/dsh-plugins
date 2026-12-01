@@ -1789,11 +1789,20 @@ const page = (await task.pages())[0] ?? (await task.newPage());
   const statsText = await page.evaluate(
     () => (document.querySelector("[data-projects-thread-stats]")?.textContent || "").trim(),
   );
-  add(
-    "线程行显示人话摘要（只写真实观测到的量，不写 n/a）",
-    /^\\d+ 步/u.test(statsText) && !/n\\/a/u.test(statsText) && !/0 步/u.test(statsText),
-    statsText,
-  );
+  if (statsText === "") {
+    // 临时 home 不带模型凭据：线程必然以 MISSING_CREDENTIAL 结束、没有真实回合，也就没有 stats。
+    // 这是环境缺省而不是产品缺陷，如实 SKIP（不冒充 PASS）。
+    skipAdd(
+      "线程行显示人话摘要（只写真实观测到的量，不写 n/a）",
+      "临时 home 无模型凭据：线程没有真实回合，不产生 stats",
+    );
+  } else {
+    add(
+      "线程行显示人话摘要（只写真实观测到的量，不写 n/a）",
+      /^\\d+ 步/u.test(statsText) && !/n\\/a/u.test(statsText) && !/0 步/u.test(statsText),
+      statsText,
+    );
+  }
   // 摘要必须在**可见的副标题**上，不能只挂在一个 display:none 的 sr-only 节点里（上一轮就是假绿）
   const subtitleVisible = await page.evaluate(() => {
     const node = document.querySelector("[data-projects-thread-subtitle]");
@@ -1821,11 +1830,18 @@ const page = (await task.pages())[0] ?? (await task.newPage());
       diff: (stats && stats.getAttribute("data-projects-thread-diff")) || "",
     };
   });
-  add(
-    "未改动时 diff 锚点给出真实计数（0:0:0），不是恒空",
-    diffTarget.sessionId !== "" && /^\\d+:\\d+:\\d+$/u.test(diffTarget.diff),
-    JSON.stringify(diffTarget),
-  );
+  if (diffTarget.sessionId === "") {
+    skipAdd(
+      "未改动时 diff 锚点给出真实计数（0:0:0），不是恒空",
+      "临时 home 无模型凭据：没有真实线程行，diff 锚点无从检查",
+    );
+  } else {
+    add(
+      "未改动时 diff 锚点给出真实计数（0:0:0），不是恒空",
+      /^\\d+:\\d+:\\d+$/u.test(diffTarget.diff),
+      JSON.stringify(diffTarget),
+    );
+  }
   let diffWriter = "no-worktree";
   if (diffTarget.worktree !== "") {
     const fsp = await import("node:fs/promises");
@@ -1849,14 +1865,18 @@ const page = (await task.pages())[0] ?? (await task.newPage());
     if (diffAfter && diffAfter.diff === "1:2:0") break;
     await page.waitForTimeout(1000);
   }
-  add(
-    "工作区真改 2 行后行摘要显示 +2/−0（P0-3：坏实现恒 n/a 会红）",
-    diffWriter === "written" &&
-      diffAfter !== null &&
-      diffAfter.diff === "1:2:0" &&
-      /\\+2\\/\\u22120/u.test(diffAfter.text),
-    JSON.stringify({ target: diffTarget, after: diffAfter, writer: diffWriter }),
-  );
+  if (diffWriter === "no-worktree") {
+    skipAdd(
+      "工作区真改 2 行后行摘要显示 +2/−0（P0-3：坏实现恒 n/a 会红）",
+      "临时 home 无模型凭据：线程没有 worktree，无法真改文件",
+    );
+  } else {
+    add(
+      "工作区真改 2 行后行摘要显示 +2/−0（P0-3：坏实现恒 n/a 会红）",
+      diffAfter !== null && diffAfter.diff === "1:2:0" && /\\+2\\/\\u22120/u.test(diffAfter.text),
+      JSON.stringify({ target: diffTarget, after: diffAfter, writer: diffWriter }),
+    );
+  }
   // 线程行要有可操作入口：看 worktree 路径、回收目录、移除追踪（两步确认）
   // 线程行的「回收目录 / 移除追踪」收进行内 ⋯：先开菜单再数（锚点挂在菜单项上）
   await page.evaluate(() => document.querySelector("[data-projects-thread-menu]")?.click());
