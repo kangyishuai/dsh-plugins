@@ -26,8 +26,8 @@
     ],
     "scripts/smoke-projects.mjs": [
       {
-        "delta": 187,
-        "reason": "失败即落 DOM 快照 + 删除拒绝文案 + 3 项改 SKIP + 面板入口稳定锚点 + INFRA 诊断",
+        "delta": 144,
+        "reason": "抽公共 harness 后保留的诊断/修复（累计口径见 tasks.md §4-T2）",
         "adr": "ADR-0002",
         "at": "2026-12-01"
       }

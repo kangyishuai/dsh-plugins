@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-// @ts-check
-// 用法：pnpm smoke:projects
-//       SMOKE_DEBUG=1 pnpm smoke:projects   —— 打印浏览器脚本完整输出
-//       SMOKE_KEEP=1 pnpm smoke:projects    —— 保留临时 DSH_HOME（排障用）
-//
-// web 端到端冒烟：在 `mkdtemp` 出来的临时 DSH_HOME 里启动**真实宿主**，装当前源码打出的包，
-// 再用 ego-browser 在真实页面里验证「面板能开、能建项目、宿主真的落盘」。
-//
-// 边界（有意为之）：
-// - **不发起任何模型调用**：不发送消息、不跑 agent，因此不花 token，也不需要凭据。
-// - 临时 home 里只放临时 profile；跑完删除（SMOKE_KEEP=1 除外）。
 import { execFile, spawn } from "node:child_process";
 import { createWriteStream, existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -35,6 +24,18 @@ import {
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
+// @ts-check
+// 用法：pnpm smoke:projects
+//       SMOKE_DEBUG=1 pnpm smoke:projects   —— 打印浏览器脚本完整输出
+//       SMOKE_KEEP=1 pnpm smoke:projects    —— 保留临时 DSH_HOME（排障用）
+//
+// web 端到端冒烟：在 `mkdtemp` 出来的临时 DSH_HOME 里启动**真实宿主**，装当前源码打出的包，
+// 再用 ego-browser 在真实页面里验证「面板能开、能建项目、宿主真的落盘」。
+//
+// 边界（有意为之）：
+// - **不发起任何模型调用**：不发送消息、不跑 agent，因此不花 token，也不需要凭据。
+// - 临时 home 里只放临时 profile；跑完删除（SMOKE_KEEP=1 除外）。
+import { PROJECTS_BROWSER_HELPERS } from "./lib/smoke-projects-helpers.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 import { seedTestWorkspace } from "./lib/workspace-register.mjs";
 
@@ -231,21 +232,6 @@ const SMOKE_SECOND_DIR = ${JSON.stringify(secondDir)};
 const result = { checks: [], skips: [], fatal: "" };
 const add = (name, ok, detail) => result.checks.push({ name, ok: Boolean(ok), detail: String(detail || "") });
 const skipAdd = (name, detail) => result.skips.push({ name, detail: String(detail || "") });
-// 轮询等待：固定的 waitForTimeout 在慢机器/首次编译时会偶发不足（同 commit 两次跑结果不同）。
-const waitUntil = async (fn, timeout = 12000, step = 200) => {
-  const startedAt = Date.now();
-  for (;;) {
-    let value = null;
-    try {
-      value = await fn();
-    } catch (error) {
-      value = null;
-    }
-    if (value) return value;
-    if (Date.now() - startedAt >= timeout) return null;
-    await new Promise((resolve) => setTimeout(resolve, step));
-  }
-};
 // 失败/超时也必须关掉 TaskSpace：漏掉的 Page 会占满页面额度，把后续所有 web 冒烟卡到超时。
 let task = null;
 try {
@@ -253,36 +239,7 @@ try {
   // ego-browser 0.6.3.17 起 task.page(label) 只引用已存在的页；复用的空 space 没有 p1。
 // 先拿本 space 的第一个页，没有再新建（旧版本也兼容）。
 const page = (await task.pages())[0] ?? (await task.newPage());
-// 项目面板入口：用客户端自己给的稳定锚点 data-projects-nav-icon，而不是本地化 aria-label
-// （'项目' / 'Projects' 会随语言与文案漂移，点空或点错都会让 [data-projects-panel] 等不到，
-// 表现为「面板打不开、行数为 0」这类难查的偶发红）。
-const openProjectsPanel = async (timeout = 20000) => {
-  const clicked = await page.evaluate(() => {
-    const byLabel =
-      document.querySelector("button[aria-label='项目']") ||
-      document.querySelector("button[aria-label='Projects']");
-    if (byLabel !== null) {
-      byLabel.click();
-      return "label";
-    }
-    const icon = document.querySelector("[data-projects-nav-icon]");
-    if (icon !== null) {
-      (icon.closest("button, [role=button], a") || icon).click();
-      return "icon";
-    }
-    return "no-entry";
-  });
-  const opened = await waitUntil(
-    async () =>
-      (await page.evaluate(
-        () => Boolean(document.querySelector("[data-projects-panel]")),
-      )) === true,
-    timeout,
-    300,
-  );
-  const rows = await page.evaluate(() => document.querySelectorAll("[data-projects-row]").length);
-  return { clicked, opened: opened === true, rows };
-};
+${PROJECTS_BROWSER_HELPERS}
 
   // 带 token 的入口会 303 到 /（用 cookie 认证）。某些 Chromium 版本会把这次 303 当成
   // 「无效导航响应」直接报 ERR_HTTP_RESPONSE_CODE_FAILURE。这里容错：失败就改导航到
