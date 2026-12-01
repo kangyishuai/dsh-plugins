@@ -18,8 +18,8 @@
   "oversizeAdjustments": {
     "packages/projects/lib/service.js": [
       {
-        "delta": 1,
-        "reason": "createProjectDeletion 改传 dataRoot getter（修复删除永远失败 P0）",
+        "delta": 10,
+        "reason": "dataRoot 构造期赋值 + sessionController 惰性 getter（修复删除/回收站/协调者全坏）",
         "adr": "ADR-0002",
         "at": "2026-12-01"
       }
