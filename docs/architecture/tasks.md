@@ -134,7 +134,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | R-7  | `packages/next-step/lib/client.js`            | 1,234                 | 已完成（ns-views 一片；2,692 → 1,234）                                                                    | 已完成 |
 | R-8  | `packages/btw/lib/client.js`                  | 1,842                 | 已完成（btw-body 一片；2,623 → 1,842）                                                                    | 已完成 |
 | R-9  | `packages/casefile/lib/client.js`             | 1,233                 | 已完成（cf-panel 一片；2,191 → 1,233）                                                                    | 已完成 |
-| R-10 | `scripts/smoke-projects.mjs`                  | 6,610                 | 抽公共冒烟 harness（§4-T2）；受 ARCH006 约束，每次必须先删后加                                            | 待开始 |
+| R-10 | `scripts/smoke-projects.mjs`                  | 6,650                 | 抽公共冒烟 harness（§4-T2）；受 ARCH006 约束，每次必须先删后加                                            | 待开始 |
 | R-11 | `scripts/smoke-next-step.mjs`                 | 1,934                 | 同 R-10                                                                                                   | 待开始 |
 | R-12 | `packages/session-rewind/test/client.test.js` | 3,083                 | 测试桩已支持 chunk 加载（+32 行，已登记增量）；按行为分组拆测试文件（测试不受棘轮约束）                   | 待开始 |
 

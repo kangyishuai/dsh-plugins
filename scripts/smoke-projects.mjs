@@ -2476,7 +2476,13 @@ ${PROJECTS_BROWSER_HELPERS}
       readbackBefore: q("[data-projects-thread-defaults]")?.getAttribute("data-projects-thread-defaults-value") ?? null,
     };
     saveNode?.click();
-    await wait(500);
+    // 回读是异步的（RPC → setView → 重渲染），固定 500ms 在慢机器上会读到空值。
+    for (let i = 0; i < 24; i += 1) {
+      const current =
+        q("[data-projects-thread-defaults]")?.getAttribute("data-projects-thread-defaults-value") || "";
+      if (current !== "" && current !== '{"provider":"","model":"","reasoningEffort":""}') break;
+      await wait(250);
+    }
     // D3：协调者默认模型（与线程默认独立）——选一个具体值后保存
     const cModel = q("[data-projects-coordinator-model]");
     const cModelValue = cModel
@@ -2684,8 +2690,9 @@ ${PROJECTS_BROWSER_HELPERS}
         const message = document.querySelector("[data-projects-b3-message]")?.textContent || "";
         try {
           const parsed = JSON.parse(readback);
+          // 只认「值对」：保存成功后卡片会重渲染，成功提示可能一闪而过（或节点已被替换），
+          // 把提示当作必要条件会变成「值其实已经回读正确却判失败」。
           if (
-            message.includes("已保存") &&
             String(parsed.provider) === String(picked.provider) &&
             String(parsed.model) === String(picked.modelId) &&
             String(parsed.reasoningEffort) === String(picked.effort)
@@ -3145,19 +3152,30 @@ ${PROJECTS_BROWSER_HELPERS}
     for (const effort of ["max", "xhigh", "off"]) {
       // 每次保存后 UI 会收起「手填」区：必须重新展开，否则 setText 找不到输入框静默返回 false，
       // 后两轮写的其实是空值（表现为「只回读到第一轮的 max」）。
-      if (!q("[data-projects-thread-effort-manual]")) {
-        q("[data-projects-thread-manual-toggle]")?.click();
-        await wait(400);
+      let modelOk = false;
+      let effortOk = false;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (!q("[data-projects-thread-effort-manual]")) {
+          q("[data-projects-thread-manual-toggle]")?.click();
+          await wait(450);
+        }
+        modelOk = setText("[data-projects-thread-model-manual]", "smoke-provider|smoke-model");
+        effortOk = setText("[data-projects-thread-effort-manual]", effort);
+        if (modelOk && effortOk) break;
+        await wait(450);
       }
-      const modelOk = setText("[data-projects-thread-model-manual]", "smoke-provider|smoke-model");
-      const effortOk = setText("[data-projects-thread-effort-manual]", effort);
       const hasSave = Boolean(q("[data-projects-thread-defaults-save]"));
       await wait(250);
       q("[data-projects-thread-defaults-save]")?.click();
-      await wait(900);
-      const readback = JSON.parse(
-        q("[data-projects-thread-defaults]")?.getAttribute("data-projects-thread-defaults-value") || "{}",
-      );
+      // 回读是异步的：轮询到「读回值已是这次要写的 effort」或超时，避免读到上一轮的旧值。
+      let readback = {};
+      for (let i = 0; i < 20; i += 1) {
+        await wait(250);
+        readback = JSON.parse(
+          q("[data-projects-thread-defaults]")?.getAttribute("data-projects-thread-defaults-value") || "{}",
+        );
+        if (String(readback.reasoningEffort || "") === effort) break;
+      }
       rows.push({
         effort,
         readback: String(readback.reasoningEffort || ""),
@@ -3167,10 +3185,11 @@ ${PROJECTS_BROWSER_HELPERS}
         manualInputs: q("[data-projects-thread-effort-manual]") !== null,
       });
     }
-    // 复原成这轮 UI 最初选的默认值：后面的 Node 断言按那组值逐字段比对 projects.json。
-    if (!q("[data-projects-thread-effort-manual]")) {
+    // 复原成这轮 UI 最初选的默认值，并以**实际回读**为准（Node 侧按最后一组落盘值比对）。
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (q("[data-projects-thread-model-manual]") !== null) break;
       q("[data-projects-thread-manual-toggle]")?.click();
-      await wait(400);
+      await wait(450);
     }
     setText(
       "[data-projects-thread-model-manual]",
@@ -3179,9 +3198,30 @@ ${PROJECTS_BROWSER_HELPERS}
     setText("[data-projects-thread-effort-manual]", String(original.reasoningEffort || ""));
     await wait(250);
     q("[data-projects-thread-defaults-save]")?.click();
-    await wait(700);
-    return { rows, original };
+    let restored = null;
+    for (let i = 0; i < 20; i += 1) {
+      await wait(250);
+      try {
+        const back = JSON.parse(
+          q("[data-projects-thread-defaults]")?.getAttribute("data-projects-thread-defaults-value") || "{}",
+        );
+        if (String(back.reasoningEffort || "") === String(original.reasoningEffort || "")) {
+          restored = back;
+          break;
+        }
+      } catch (_error) {
+        /* 还没写回 */
+      }
+    }
+    return { rows, original, restored };
   });
+  if (effortDeploy.restored) {
+    result.restoredDefaults = {
+      provider: String(effortDeploy.restored.provider || ""),
+      modelId: String(effortDeploy.restored.model || ""),
+      effort: String(effortDeploy.restored.reasoningEffort || ""),
+    };
+  }
   add(
     "F42 部署特有 effort：max/xhigh/off 经手填写入并回读，不再被三档白名单清空（B3 复审 P0）",
     Array.isArray(effortDeploy.rows) &&
@@ -6062,7 +6102,7 @@ const main = async () => {
     });
     // —— B3 UI 宿主侧回读：线程默认模型（**具体值**逐字段比对，不是 typeof object）——
     const b3UiProjects = Object.values(parsed?.projects ?? {});
-    const pickedDefaults = result.b3DefaultsPicked ?? null;
+    const pickedDefaults = result.restoredDefaults ?? result.b3DefaultsPicked ?? null;
     const projectWithDefaults =
       b3UiProjects.find(
         (/** @type {any} */ project) =>
