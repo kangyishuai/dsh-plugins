@@ -1546,28 +1546,63 @@ const openProjectsPanel = async (timeout = 20000) => {
     await page.waitForTimeout(450);
   };
   await openThreadMenu();
-  const resolveClicked = await page.evaluate(() => {
+  // 诊断 + 定位：一个项目里不止一条线程。以前用 document.querySelector 取第一行，
+  // 而断言比对 overviewFacts.sessionId —— 两者可能是不同线程（甚至不同项目），
+  // 于是盘上看不到这次点击的落盘。这里把对应关系打出来，并优先选「有 worktree 的行」
+  // （attach 线程没有 dir/事件）作为操作与断言对象。
+  const threadRowMap = await page.evaluate((target) => {
+    const rowNodes = [...document.querySelectorAll("[data-projects-thread-row]")];
+    const rows = rowNodes.map((row) => {
+      const id = row.getAttribute("data-projects-thread-row") || "";
+      const group = row.closest("[data-projects-group]");
+      return {
+        id,
+        state: row.getAttribute("data-projects-thread-state") || "",
+        resolvedAt: row.getAttribute("data-projects-thread-resolved-at") || "",
+        hasResolveButton: Boolean(row.querySelector("[data-projects-thread-resolve]")),
+        hasWorktree: Boolean(row.querySelector("[data-projects-thread-worktree]")),
+        group: group?.getAttribute("data-projects-group") || "",
+        groupCollapsed: group?.getAttribute("data-projects-group-collapsed") || "",
+      };
+    });
+    const withWorktree = rowNodes.find(
+      (row) => row.querySelector("[data-projects-thread-worktree]") !== null,
+    );
+    return {
+      overviewSessionId: target,
+      rowCount: rows.length,
+      matchesOverview: rows.some((row) => row.id === target),
+      targetRowId: withWorktree?.getAttribute("data-projects-thread-row") || rows[0]?.id || "",
+      rows,
+    };
+  }, String(result.overviewFacts?.sessionId ?? ""));
+  console.log("THREAD_ROW_MAP " + JSON.stringify(threadRowMap));
+  result.resolvedThreadId = String(threadRowMap.targetRowId ?? "");
+
+  const resolveClicked = await page.evaluate((rowId) => {
+    const row = document.querySelector('[data-projects-thread-row="' + rowId + '"]');
+    const button = row ? row.querySelector("[data-projects-thread-resolve]") : null;
+    if (button === null) return "no-button";
+    button.click();
+    return "clicked";
+  }, result.resolvedThreadId);
     const button = document.querySelector("[data-projects-thread-resolve]");
     if (!button) return "no-button";
     button.click();
     return "clicked";
   });
   await page.waitForTimeout(1600);
-  const resolvedState = await page.evaluate(() => {
+  const resolvedState = await page.evaluate((rowId) => {
     const pills = {};
     for (const node of document.querySelectorAll("[data-projects-pill]")) {
       pills[node.getAttribute("data-projects-pill")] = Number(
         node.getAttribute("data-projects-pill-count"),
       );
     }
+    const row = document.querySelector('[data-projects-thread-row="' + rowId + '"]');
     return {
-      state: document.querySelector("[data-projects-thread-row]")?.getAttribute(
-        "data-projects-thread-state",
-      ),
-      resolvedAt:
-        document
-          .querySelector("[data-projects-thread-row]")
-          ?.getAttribute("data-projects-thread-resolved-at") || "",
+      state: row?.getAttribute("data-projects-thread-state"),
+      resolvedAt: row?.getAttribute("data-projects-thread-resolved-at") || "",
       resolved: pills.resolved,
       group: Number(
         document
@@ -1575,7 +1610,7 @@ const openProjectsPanel = async (timeout = 20000) => {
           ?.getAttribute("data-projects-group-count") || 0,
       ),
     };
-  });
+  }, result.resolvedThreadId);
   add(
     "手动 Resolve 生效（行/药丸/分组一致）",
     resolveClicked === "clicked" &&
@@ -1586,15 +1621,20 @@ const openProjectsPanel = async (timeout = 20000) => {
   );
   // 重开：状态不再是 resolved（失败轮的事实保留，所以会回到 failed）
   await openThreadMenu();
-  const reopenClicked = await page.evaluate(() => {
-    const button = document.querySelector("[data-projects-thread-resolve]");
-    if (!button) return "no-button";
+  const reopenClicked = await page.evaluate((rowId) => {
+    const row = document.querySelector('[data-projects-thread-row="' + rowId + '"]');
+    const button = row ? row.querySelector("[data-projects-thread-resolve]") : null;
+    if (button === null) return "no-button";
     button.click();
     return "clicked";
-  });
+  }, result.resolvedThreadId);
   await page.waitForTimeout(1600);
-  const reopenedState = await page.evaluate(() =>
-    document.querySelector("[data-projects-thread-row]")?.getAttribute("data-projects-thread-state"),
+  const reopenedState = await page.evaluate(
+    (rowId) =>
+      document
+        .querySelector('[data-projects-thread-row="' + rowId + '"]')
+        ?.getAttribute("data-projects-thread-state"),
+    result.resolvedThreadId,
   );
   // P0-1 的 UI 半边：resolve 写进去的 resolvedAt 必须是**具体 ISO 时间**且能在行上读回，
   // Node 侧再拿同一个值和 projects.json 对（不是「null 或字符串」这种恒真断言）。
@@ -1614,20 +1654,21 @@ const openProjectsPanel = async (timeout = 20000) => {
   // 收尾把线程**留在已解决**：这样 Node 侧读 projects.json 时能拿一个「非默认值」做
   // 写→回读闭环（旧断言只校验「∈ 六态枚举」，而新建线程默认 idle 也能通过）。
   await openThreadMenu();
-  const finalResolveClicked = await page.evaluate(() => {
-    const button = document.querySelector("[data-projects-thread-resolve]");
-    if (!button) return "no-button";
+  const finalResolveClicked = await page.evaluate((rowId) => {
+    const row = document.querySelector('[data-projects-thread-row="' + rowId + '"]');
+    const button = row ? row.querySelector("[data-projects-thread-resolve]") : null;
+    if (button === null) return "no-button";
     button.click();
     return "clicked";
-  });
+  }, result.resolvedThreadId);
   await page.waitForTimeout(1600);
-  const finalThread = await page.evaluate(() => {
-    const row = document.querySelector("[data-projects-thread-row]");
+  const finalThread = await page.evaluate((rowId) => {
+    const row = document.querySelector('[data-projects-thread-row="' + rowId + '"]');
     return {
       state: row?.getAttribute("data-projects-thread-state") || "",
       resolvedAt: row?.getAttribute("data-projects-thread-resolved-at") || "",
     };
-  });
+  }, result.resolvedThreadId);
   result.finalThread = finalThread;
   add(
     "收尾把线程留在 resolved（给宿主侧持久化断言一个具体值）",
@@ -5633,8 +5674,11 @@ const main = async () => {
     });
     // ⚠️ 只按 projectId 找一个是不够的：项目里不止一条线程（会话菜单 attach 进来的那条没有 dir、
     // 也没有 prompt），find() 会挑到它 → 断言看着过了，其实对错了对象。用 UI 那行的 sessionId 精确定位。
+    const assertedSessionId = String(
+      result.resolvedThreadId ?? result.overviewFacts?.sessionId ?? "",
+    );
     const threadRecord =
-      parsed?.threads?.[String(result.overviewFacts?.sessionId ?? "")] ??
+      parsed?.threads?.[assertedSessionId] ??
       Object.values(parsed?.threads ?? {}).find(
         (/** @type {any} */ thread) => thread?.sessionId === result.overviewFacts?.sessionId,
       );
