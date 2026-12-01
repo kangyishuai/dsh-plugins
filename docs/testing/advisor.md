@@ -323,7 +323,6 @@ pnpm smoke:advisor-desktop --require
 
 改完实测：冷启动后 **19 PASS + 1 SKIP**（原 18 PASS + 1 SKIP，新增的正是这条回归断言）。
 
-
 ## 1. 单测（每次提交）
 
 ```bash

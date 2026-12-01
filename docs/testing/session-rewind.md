@@ -132,7 +132,6 @@ atlas 的对话），装当前源码打的包，启动真实宿主后用 ego-bro
 pnpm smoke:session-rewind
 ```
 
-
 > ego 的 TaskSpace 只有 8 个页面额度：冒烟每次新建页面，失败运行会留下没关的页面，
 > 攒满后所有断言会以 `Page budget reached` 失败。脚本开跑前会先关掉遗留页面，
 > 并在结束时关掉自己开的页面。
@@ -338,6 +337,7 @@ pnpm smoke:session-rewind-desktop -- --require --recall --deep \
 （按真实路径），脚本**自己**在该工作区点「新建会话」并断言四个终态（会话 id 变了 / 会话为空 /
 输入框可编辑 / 工作区选择器显示该工作区）——不管桌面上现在有几个会话、停在哪个会话都成立。
 之后：让 agent 用 `write` 创建 `rewind-desktop-smoke.txt`（prompt 给**绝对路径**，断言轮询文件系统
+
 - 工具卡 `data-tool="write"`）→ 点该消息 ↶ → 确认「对话+文件」→ 断言文件进回收站、toast 与输入框
   回填 → 面板「救援点」恢复 → 断言文件内容回到工作区 → 修改还原 → 删除文件（宿主无 `apply_patch`
   时 3 条 SKIP，见 §2.6）→ 冲突拒绝 → 时间线出现 `rescue-restore` 节点。
@@ -358,7 +358,6 @@ pnpm smoke:session-rewind-desktop -- --require --recall --deep \
    模型反复执行旧任务（实测把 `write` 的内容写成上一轮的旧内容）。现在用真实 ⌘A/⌫ 清空并轮询确认。
    另外「回溯抽屉」也是 `role="dialog"[aria-modal]` 且铺满窗口，开着会吃掉输入框的点击——脚本
    在救援点恢复后**先关抽屉**再发下一轮，并把确认框选择器收紧到 `.dsh-srw-dialog`。
-
 
 35 项只读断言（2026-11-28 真机实测输出，**顺序即脚本执行顺序**）：
 
@@ -404,7 +403,6 @@ pnpm smoke:session-rewind-desktop -- --require --recall --deep \
 2026-11-28 已分别实测只读段 35/35 与只读+深链段（59 PASS / 3 SKIP / 0 FAIL）；`--recall` 段最近一次
 真机全绿是 2026-11-20，本批未改动它。召回段会切会话、`--deep` 段自己新建会话，互不干扰；两段都会
 清空各自的草稿。
-
 
 **是否值得纳入门禁**：值得，但要按「默认段必备、深链段可选」分级——默认段 35 项全绿且只读、成本
 秒级，适合 `pnpm gate` / `pnpm gate:all` 每次跑；`--deep` 要模型额度 + 已注册专用工作区，建议发版前或
@@ -546,7 +544,6 @@ nightly 的手动步骤（已接入 `pnpm gate:all`，**不新增 GitHub Actions
 | `pnpm smoke:session-rewind-desktop --require` | **25/25 PASS**（live rc.5 桌面版，只读；收尾新增打印 `25 PASS / 0 SKIP / 0 FAIL`） |
 
 结论：**rc.5 上 session-rewind 无回归**。
-
 
 ## 0.7.0 在 0.2.2-rc.3 上的复核记录（2026-11-14，DSH 0.2.2-rc.3）
 

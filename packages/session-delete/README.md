@@ -10,7 +10,6 @@ Unofficial plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/de
 
 > **Status: early.** Verified on the current target DSH version with `pnpm smoke:session-delete` (33 end-to-end assertions on a throwaway DSH home) and `pnpm probe:runtime`; the desktop read-only pass was re-run on 0.2.2-rc.5 (`pnpm gate:all`: 20 PASS / 2 SKIP / 0 FAIL). The [Compatibility](#compatibility--degradation) table records exactly what was run. `pnpm gate session-delete` runs the whole release gate in one command. Treat it as young software and keep backups of anything you cannot lose.
 
-
 ![Delete confirmation: one line of impact, an opt-in cascade checkbox, and a Details disclosure](https://raw.githubusercontent.com/kangyishuai/dsh-plugins/main/packages/session-delete/docs/images/overview.png)
 
 ## What it does
@@ -64,7 +63,6 @@ Restart the DSH desktop app afterwards. A fresh install adds a host half, so rel
 **Refresh**: the trash panel has no refresh button. It loads on open and re-syncs every 5 seconds, when the window becomes visible again, and after every restore or permanent delete.
 
 **The view follows the session.** Deleting the session you are currently reading switches you to the next available session (or to a new-session page in the same workspace) and leaves a toast that says it went to the trash and can be restored from there — instead of leaving you on a deleted session with a disabled composer. Restoring a session (single entry or the undo toast) closes the panel, re-binds the main view to that session and opens it, even if you were reading a different one; a batch restore only refreshes the list and does not jump between sessions. If a DSH build does not expose the client navigation service, the plugin degrades to a list/projection refresh — you may still need to switch sessions by hand.
-
 
 Everything starts from a session row in the sidebar:
 

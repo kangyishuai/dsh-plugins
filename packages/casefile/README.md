@@ -30,6 +30,7 @@ All three exports (spec pack, bundle, report) go through the same `redactPack` p
 - **Deliberately kept:** URLs and API routes **without a file extension** (`https://example.test/api/todos`, `POST /api/todos`, `/auth/token`) stay readable, because a spec pack that turns every route into `<path>` is useless to the builder. An absolute path ending in a file extension is redacted even when it looks like a route (`/static/app.js`, `/api/v1/openapi.json`).
 
 Known limit: a path that contains spaces is redacted only up to the first space (the remainder stays). Redaction is a safety net, not a guarantee: review a pack before sharing it.
+
 - **Capability detection.** `case_project` and `diagnose()` report whether `mcp__rea__*` tools are visible and which casefile-required tools are missing, instead of silently degrading.
 
 ## Install

@@ -100,8 +100,6 @@
 | C7 | `subagent-session` 规范副本（第 168 轮）：`isSubagentSession` 在 next-step / session-rewind 各一份，判据是同一组宿主事实（header.origin / delegationDepth）；ARCH008 发现式检查自动接管，负向验证过 | 已完成 |
 | C8 | 主目录解析单源（第 185 轮）：`casefile/lib/paths.js` 新增 `homeDir()`（`$HOME` → `$USERPROFILE` → 注入值，空串不命中），`spec-actions.js` 两处直读 env 改用它；守卫禁止别处再直读 | 已完成 |
 
-
-
 一份规格 = [cross-cutting.md](cross-cutting.md) 里的一个 `canonical:` 块 + 所有副本逐字节一致。
 
 | #    | 概念                                                                                                                                                                                                                                                                                                                                                                                                                  | 现状                                                                                                                                                              | 下一步                                                                         | 状态   |
@@ -152,10 +150,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | P11 | 项目内容四方法外移（第 166 轮）：`getProjectContent`/`setProjectInstructions`/`appendMemory`/`listAudit` → `project-content.js`（126 行），service 4,616 → 4,564 行 | 已完成 |
 | P12 | 包内同体函数合并（第 169 轮）：`overview.assistantText` 与 `service.extractText` → `message-text.js` 的 `messageText()`；守卫禁止两份副本回流 | 已完成 |
 
-
-
 | P10 | `store.js` 拆元数据模型层（第 163 轮）：纯函数 → `projects-model.js`，store 1,762 → 1,198 行；对外导出面不变 | 已完成 |
-
 
 | #   | 事项                                                                                                                                                                                                                                                                                                                                                                                                           | 状态                                                                                    |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
@@ -172,11 +167,9 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 `service.js:5-16` 直接 import `node:fs` 自写文件操作（与 store 的注入式 I/O 形成两套风格）；
 唯一的 `@deepseek-ai` 依赖在 service，导致 7467 行无法被 `node --test` import。
 
-
 ### W · session-rewind
 
 | W9 | `/rewind` 命令分支回到 `command.js`（第 165 轮）：`createRewindCommandHandler` 注入 preview/executeRewind；service 1,070 → 1,021 行 | 已完成 |
-
 
 | #   | 事项                                                                                                                                                                                                                                                                                                                                                                    | 状态                                                                                                                                                                      |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -190,7 +183,6 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 ### A · advisor
 
 | A9 | `service.js` 拆命令处理（第 164 轮）：`/advisor` 子命令分支 → `command-handler.js`（146 行），service 1,359 → 1,267 行 | 已完成 |
-
 
 | #   | 事项                                                                                                                                                                                                                                 | 状态                    |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- |
@@ -237,7 +229,6 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | D6  | **session-delete / artifacts 的 service 样板表驱动**：session-delete 303-486 行是 18 个「try/catch + rethrow」复制；artifacts 4 个破坏性方法各写一遍 try/finally 审计（只有 `declareRemote` 表驱动）                                                                                                                              | 已完成（第 141 轮复核：两半都已抽成包装器 —— session-delete 的 `asRemote(...)`、artifacts 的 `audited(...)`；表驱动 `declareRemote` 亦在位） |
 | D7  | 纯删除：`refs.describeTrashRoot`（从未调用）、`btw markdown.parseInline`、`btw notice.NOTICE_STATES`；ADR 0004 的文件图已过时（写着 `lib/reconcile.js`、8 个 host 文件，实际是 `receipts.js`、18 个）                                                                                                                             | 已完成（第 132 轮复核）                                                                                                                      |
 
-
 ## 4. 工具链与防回归
 
 `scripts/` 31k 行 = 仓库的 20%。审计结论：**16 个冒烟脚本里约 3.5k 行（16%）是同构基础设施**，
@@ -270,11 +261,6 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | T47 | 基线松动守卫（第 193 轮）：`scripts/test/baseline-tightness.test.js` —— 每个超限文件的行数余量 > 25 行即红（负向验证过）。当场发现 `projects/service.js` 松 72 行、`smoke-projects.mjs` 松 10 行，已收紧                                                                                                                           | 已完成                                                                                                                                                        |
 | T48 | 审计文档被链守卫（第 194 轮）：`scripts/test/audit-doc-linked.test.js` —— 每篇 `audit-*.md` 必须被 README 链接且含「七条属性→证据」「仍未收口」两节（负向验证过），防止结论页变成孤立文档                                                                                                                                          | 已完成                                                                                                                                                        |
 
-
-
-
-
-
 | T43 | 版本承诺 ↔ 勘察记录双向守卫（第 128 轮）：`scripts/test/runtime-versions-evidenced.test.js` —— README 提到的每个 DSH 版本都要有 `docs/runtime/<版本>.md`，且每份勘察记录都要被别处链接（双向负向验证过）。当前 5 份记录、8 个包 README 全部一致 | 已完成 |
 | T44 | 守卫清单（第 129 轮）：`README §3.1` 列出 `scripts/test/` 全部 47 个守卫「防什么」，并由 `scripts/test/guards-inventory.test.js` 双向同步清单与目录（负向验证过）。此前这些守卫只存在于各轮进度记录里，没有可查清单 | 已完成 |
 | T45 | 冒烟临时 profile 准备单一实现（第 131 轮，T3 剩余块）：`scripts/lib/smoke-profile.mjs` 的 `prepareSmokeProfile()` 承接 5 个 web 冒烟脚本各抄一遍的 8 步（含两个静默失败点：pnpm store 不匹配、第三方 bundle 继承）；`smoke-browser-scripts.test.js` 守「不许再抄回去」（负向验证过）。5 脚本 −40 行 / 共享模块 +45 行 | 已完成 |
@@ -302,7 +288,6 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | T12 | 测试里的固定 sleep：**已收口** —— 6 份 settings-save-status 统一用 `waitUntil` 轮询、btw 面板降级定时器、projects b4-store 两处改轮询。口径：只有「等异步效果发生」的才改，真实超时语义（`deadline.test.js`）与微任务让出（`sleep(5)`）保留 | 已完成 |
 | T16 | 源码文本断言整理：**换了个更好的做法** —— 接线契约没有运行期出口时，把字面量收成「词表 + 快照」（projects 审计动作 118 条 / 21 领域已经建好，`test/audit-actions.test.js`），守卫从逐处正则变成一处清单；`pin.test.js` 里与 Remote 快照重复的断言已删。剩余：`service-wiring-guards`（41 处）/ `autoresolve` / `coordinator-wiring` 的逐处正则 | 进行中（第 187 轮：`service-wiring-guards` 引入 `expectRegion` 表驱动 helper 并留一组示范，正则/文案未改；剩余逐处正则**随改随换**，不做一次性大改） |
 | T13 | 死 Remote 端点清理：**30 → 3**。casefile 删 13 个（actions 都能经 12 个工具触达）、projects 删 3 个真死方法 + 11 条无人调的声明（方法保留，内部仍在用）。剩 3 个是 casefile 的 L3 入口（setAutonomy / autonomyStatus / loopStatus），等 L3 接线后基线条目自动清空 | 已完成（L3 三个待接线） |
-
 
 ## 5. 已确认不做的
 

@@ -128,7 +128,7 @@ artifacts        12 文件        107 用例
 - [ ] `curl -s https://cdn.jsdelivr.net/npm/@kangyishuai/dsh-plugin-index/index.json | head -c 200` 返回 JSON（不是 404）；
 - [ ] 真实桌面版：**插件 → 发现**，切换索引后卡片上的版本等于刚发的版本；
 - [ ] 真实桌面版：**插件 → 发现**，8 张卡片各有自己的图标（互不相同、不是通用图形）——图标只来自索引，
-  本地 `build/index.json` 不会改变用户已配置的线上索引源；CDN 滞后时先用固定版本 URL 核对；
+      本地 `build/index.json` 不会改变用户已配置的线上索引源；CDN 滞后时先用固定版本 URL 核对；
 - [ ] 点一张卡进详情页，**安装**按钮可用（不要真装，除非是在临时 profile 里）。
 
 **CDN 滞后（2026-11-21 实测）**：`index.json` 的 `cache-control` 是 `max-age=604800, s-maxage=43200`，
@@ -154,7 +154,6 @@ gh run watch "$(gh run list --workflow=index.yml --limit 1 --json databaseId --j
 ```
 
 它自己会比对内容、发布、purge。不要手工 `npm publish` 索引包——provenance 与版本号规则都在 workflow 里。**合并 PR 后第一件事就是跑它**：在这之前索引包还不存在，那个 URL 是 404。
-
 
 ### 3.1 registry 传播慢导致 workflow 失败（2026-11-22 实测）
 
