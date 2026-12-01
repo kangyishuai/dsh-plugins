@@ -253,6 +253,37 @@ try {
   // ego-browser 0.6.3.17 起 task.page(label) 只引用已存在的页；复用的空 space 没有 p1。
 // 先拿本 space 的第一个页，没有再新建（旧版本也兼容）。
 const page = (await task.pages())[0] ?? (await task.newPage());
+// 项目面板入口：用客户端自己给的稳定锚点 data-projects-nav-icon，而不是本地化 aria-label
+// （'项目' / 'Projects' 会随语言与文案漂移，点空或点错都会让 [data-projects-panel] 等不到，
+// 表现为「面板打不开、行数为 0」这类难查的偶发红）。
+const openProjectsPanel = async (timeout = 20000) => {
+  const clicked = await page.evaluate(() => {
+    const byLabel =
+      document.querySelector("button[aria-label='项目']") ||
+      document.querySelector("button[aria-label='Projects']");
+    if (byLabel !== null) {
+      byLabel.click();
+      return "label";
+    }
+    const icon = document.querySelector("[data-projects-nav-icon]");
+    if (icon !== null) {
+      (icon.closest("button, [role=button], a") || icon).click();
+      return "icon";
+    }
+    return "no-entry";
+  });
+  const opened = await waitUntil(
+    async () =>
+      (await page.evaluate(
+        () => Boolean(document.querySelector("[data-projects-panel]")),
+      )) === true,
+    timeout,
+    300,
+  );
+  const rows = await page.evaluate(() => document.querySelectorAll("[data-projects-row]").length);
+  return { clicked, opened: opened === true, rows };
+};
+
   // 带 token 的入口会 303 到 /（用 cookie 认证）。某些 Chromium 版本会把这次 303 当成
   // 「无效导航响应」直接报 ERR_HTTP_RESPONSE_CODE_FAILURE。这里容错：失败就改导航到
   // 已由 303 设好 cookie 的根路径，语义等价（token 只需要握手一次）。
@@ -374,12 +405,8 @@ const page = (await task.pages())[0] ?? (await task.newPage());
   });
   add("首启对话框已处理（否则其余内容 inert）", dismissed !== "no-button", dismissed);
 
-  await page.evaluate(() => {
-    const button = document.querySelector("button[aria-label='项目']") || document.querySelector("button[aria-label='Projects']");
-    if (button) button.click();
-  });
-  await page.waitForSelector("[data-projects-panel]", { timeout: 20000 });
-  add("项目面板已渲染", true, "");
+  const panelOpen = await openProjectsPanel();
+  add("项目面板已渲染", panelOpen.opened === true, JSON.stringify(panelOpen));
 
   await page.waitForTimeout(1200);
   // —— F63/U21 首启引导：一次性（firstRunDone 存宿主 storageDomain），4 bullet + CTA ——
@@ -702,11 +729,8 @@ const page = (await task.pages())[0] ?? (await task.newPage());
   add("归属动作没有报错", menuError === "" || !/失败|error/i.test(menuError), menuError);
 
   // 回到项目面板（上一步归属后视图切到了会话）
-  await page.evaluate(() => {
-    const button = document.querySelector("button[aria-label='项目']") || document.querySelector("button[aria-label='Projects']");
-    if (button) button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  });
-  await page.waitForSelector("[data-projects-panel]", { timeout: 15000 });
+  const panelBack = await openProjectsPanel(15000);
+  add("归归属后能回到项目面板", panelBack.opened === true, JSON.stringify(panelBack));
   await page.waitForTimeout(1200);
 
   // 项目详情：点项目行 → 三个页签（线程/记忆/Routines）都可切换，返回后回到列表。
@@ -5409,7 +5433,18 @@ const main = async () => {
     const storeText = await readIfExists(storePath);
     // projects.json 没落盘 = 插件的落盘路径整条没跑通（数据根不可写/激活失败），
     // 不是某一条断言的问题：INFRA fail-fast，避免把 20+ 条回读断言变成噪音。
-    if (storeText === "") infraFail("projects.json 未落盘（插件没有写出元数据）", storePath);
+    if (storeText === "") {
+      // fail-fast 之前先把浏览器侧的事实打出来：否则「面板没打开」会被一条 INFRA 吞掉，
+      // 看不到 clicked 走了哪条入口、当时 rows 是多少。
+      console.error("----- INFRA 前的浏览器侧诊断 -----");
+      console.error(`fatal: ${String(result.fatal || "(none)")}`);
+      for (const item of checks.slice(0, 12)) {
+        console.error(`${item.ok ? "PASS" : "FAIL"} ${item.name} :: ${item.detail}`);
+      }
+      console.error(`checks 总数：${checks.length}；skips：${skips.length}`);
+      console.error("----- 诊断结束 -----");
+      infraFail("projects.json 未落盘（插件没有写出元数据）", storePath);
+    }
     checks.push({
       name: "宿主侧已写出 projects.json",
       ok: storeText !== "",
