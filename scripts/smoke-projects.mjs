@@ -3588,15 +3588,21 @@ const page = (await task.pages())[0] ?? (await task.newPage());
     return "clicked";
   });
   await page.waitForTimeout(2500);
-  const goneFromList = await page.evaluate(() => {
+  const deleteProbe = await page.evaluate(() => {
     const rows = [...document.querySelectorAll("[data-projects-row]")];
     const stillThere = rows.some((node) => (node.textContent || "").includes("smoke-to-delete"));
-    return rows.length > 0 && !stillThere && !document.querySelector("[data-projects-detail]");
+    const panelText = (document.querySelector("[data-projects-detail]")?.innerText || "").trim();
+    const matched = /projects:.{0,180}/u.exec(panelText);
+    return {
+      gone: rows.length > 0 && !stillThere && !document.querySelector("[data-projects-detail]"),
+      errorText: matched === null ? "" : matched[0],
+    };
   });
+  const goneFromList = deleteProbe.gone;
   add(
     "确认删除后临时项目消失",
     throwaway === true && openedThrowaway === "clicked" && confirmed === "clicked" && goneFromList === true,
-    JSON.stringify({ throwaway, openedThrowaway, confirmed }),
+    JSON.stringify({ throwaway, openedThrowaway, confirmed, goneFromList, errorText: deleteProbe.errorText }),
   );
   // 短 id 从可见文本改成 name 的 title（评审：#hh34o1 对用户是噪声，但重名仍需要能区分）
   const rowIdTitles = await page.evaluate(() =>
@@ -5151,6 +5157,24 @@ const page = (await task.pages())[0] ?? (await task.newPage());
   result.pinnedProject = name;
   result.projectName = name;
   result.workspaceDir = SMOKE_WORKSPACE_DIR;
+  // 失败现场快照：冒烟红的时候最缺的就是"当时页面到底长什么样"。
+  try {
+    result.debug = await page.evaluate(() => {
+      const counts = {};
+      for (const node of document.querySelectorAll(
+        "[data-projects-row], [data-projects-panel], [data-projects-detail], [data-projects-row-menu], [data-projects-delete-confirm]",
+      )) {
+        const key =
+          [...node.attributes]
+            .map((attribute) => attribute.name)
+            .find((name) => name.startsWith("data-projects-")) || node.tagName;
+        counts[key] = (counts[key] || 0) + 1;
+      }
+      return { counts, bodyTail: (document.body.innerText || "").slice(-1200) };
+    });
+  } catch (error) {
+    result.debug = { error: String(error) };
+  }
 } catch (error) {
   result.fatal = String((error && error.stack) || error).slice(0, 800);
 } finally {
@@ -5971,8 +5995,12 @@ const main = async () => {
       (/** @type {any} */ item) => String(item?.action ?? "") === "project/visible-views",
     );
     const lastVisible = visibleAudit[visibleAudit.length - 1];
+    // 删除修好之后，审计指向的项目可能已经从 projects.json 里消失——取不到时必须回落 null，
+    // 否则 `undefined !== null` 会在下一行读 .visibleViews 时抛 TypeError（冒烟自身崩溃）。
     const visibilityProject =
-      lastVisible && parsed?.projects ? parsed.projects[String(lastVisible.projectId)] : null;
+      lastVisible && parsed?.projects
+        ? (parsed.projects[String(lastVisible.projectId)] ?? null)
+        : null;
     checks.push({
       name: "视图可见性写→回读（visibleViews 与全局审计指向同一项目）",
       ok:
@@ -6001,7 +6029,7 @@ const main = async () => {
     const lastCoordinator = coordinatorAudit[coordinatorAudit.length - 1];
     const coordinatorProject =
       lastCoordinator && parsed?.projects
-        ? parsed.projects[String(lastCoordinator.projectId)]
+        ? (parsed.projects[String(lastCoordinator.projectId)] ?? null)
         : null;
     if (pickedCoordinator === null) {
       skips.push({
@@ -6024,8 +6052,9 @@ const main = async () => {
             // UI 没实际选中 effort（空串）时不断言落盘值：那种情况下保存的是模型选择，
             // effort 是否清空由项目原有状态决定，不属于这次写→回读的范围；选中了才严格比对。
             String(pickedCoordinator.effort ?? "") === "") ||
-          String(coordinatorProject.coordinatorDefaults?.reasoningEffort ?? "") ===
-            String(pickedCoordinator.effort ?? ""),
+          // 项目可能已被删除（审计指向的 id 取不到）→ 必须整体可选链，否则断言变成崩溃
+          String(coordinatorProject?.coordinatorDefaults?.reasoningEffort ?? "") ===
+            String(pickedCoordinator?.effort ?? ""),
         detail: JSON.stringify({
           picked: pickedCoordinator,
           stored: coordinatorProject?.coordinatorDefaults ?? null,
@@ -6430,6 +6459,17 @@ const main = async () => {
       console.log(`SKIP ${item.name}${item.detail ? ` :: ${item.detail}` : ""}`);
     }
     const failed = checks.filter((item) => item.ok === false).length;
+    if (failed > 0 && result.debug !== undefined) {
+      await writeFile(
+        join(shotsDir, "debug-final.json"),
+        JSON.stringify(result.debug, null, 2),
+      ).catch(() => {});
+      const tail = String(result.debug?.bodyTail ?? result.debug?.error ?? "");
+      console.log("----- 失败时页面尾部（完整见 shots/debug-final.json）-----");
+      console.log(tail.slice(-800));
+      console.log("----- 元素计数 -----");
+      console.log(JSON.stringify(result.debug?.counts ?? {}));
+    }
     const passed = checks.length - failed;
     console.log(`截图目录：${shotsDir}`);
     if (failed > 0) {

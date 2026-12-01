@@ -15,5 +15,22 @@
       "casefile": ["setAutonomy", "autonomyStatus", "loopStatus"]
     }
   },
-  "oversizeAdjustments": {}
+  "oversizeAdjustments": {
+    "packages/projects/lib/service.js": [
+      {
+        "delta": 1,
+        "reason": "createProjectDeletion 改传 dataRoot getter（修复删除永远失败 P0）",
+        "adr": "ADR-0002",
+        "at": "2026-12-01"
+      }
+    ],
+    "scripts/smoke-projects.mjs": [
+      {
+        "delta": 40,
+        "reason": "冒烟失败即落 DOM 快照 + 删除拒绝文案进断言 detail（定位 P0 用），并补三处空值加固",
+        "adr": "ADR-0002",
+        "at": "2026-12-01"
+      }
+    ]
+  }
 }

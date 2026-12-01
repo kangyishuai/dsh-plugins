@@ -44,7 +44,7 @@ function dirSize(dir) {
 /**
  * @param {{
  *   getStore: () => any,
- *   dataRoot: string,
+ *   dataRoot: string | (() => string),
  *   liveSessionFacts: (force: boolean, sessionIds: string[]) => Promise<any>,
  *   isThreadBusy: (thread: any, states: Map<string, any>, sessionId: string) => boolean,
  *   reconcileSchedules: (projectId: string, action: any) => Promise<any>,
@@ -52,8 +52,13 @@ function dirSize(dir) {
  * }} input
  */
 export function createProjectDeletion(input) {
-  const { getStore, dataRoot, liveSessionFacts, isThreadBusy, reconcileSchedules, detachSession } =
-    input;
+  const { getStore, liveSessionFacts, isThreadBusy, reconcileSchedules, detachSession } = input;
+  // dataRoot 必须**惰性**读：service 构造 createProjectDeletion 时 this.dataRoot 还是 ""，
+  // 到 init() 才赋真值；按值捕获会让每一次删除都抛 `trashDirFor requires dataRoot`。
+  const rootOf = () => {
+    const value = typeof input.dataRoot === "function" ? input.dataRoot() : input.dataRoot;
+    return String(value ?? "");
+  };
 
   /**
    * dry-run：删除这个项目会影响什么（数量/体积/是否在跑/能否恢复）。
@@ -64,7 +69,7 @@ export function createProjectDeletion(input) {
     const project = store.getProject(id);
     if (!project) throw new Error(`projects: unknown project ${id}`);
     const threads = store.listThreads(id);
-    const contentDir = `${dataRoot}/${id}`;
+    const contentDir = `${rootOf()}/${id}`;
     let contentBytes = 0;
     let hasContentDir = false;
     try {
@@ -77,7 +82,7 @@ export function createProjectDeletion(input) {
     }
     // 无目录项目的会话 cwd 在 dataRoot/workspaces/<id>：也是插件资产，随删除一起进回收站
     // AUD-PROJ-01：路径只有一个出口（`projectWorkspaceDir`），删/恢复/新建不会各写一份。
-    const workspaceDir = projectWorkspaceDir(dataRoot, id);
+    const workspaceDir = projectWorkspaceDir(rootOf(), id);
     let hasWorkspaceDir = false;
     try {
       hasWorkspaceDir = existsSync(workspaceDir);
@@ -182,7 +187,7 @@ export function createProjectDeletion(input) {
       });
       store.save();
     }
-    const trashDir = trashDirFor({ dataRoot: dataRoot, projectId: id });
+    const trashDir = trashDirFor({ dataRoot: rootOf(), projectId: id });
     const projectRecord = store.getProject(id);
     const threadRecords = store.listThreads(id);
     mkdirSync(trashDir, { recursive: true, mode: 0o700 });

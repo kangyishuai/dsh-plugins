@@ -288,7 +288,8 @@ export class ProjectsService extends TypertRemoteService {
     // 删除项目（预览影响面 + 事务化进回收站，见 lib/project-deletion.js）。
     this.projectDeletion = createProjectDeletion({
       getStore: () => this.requireStore(),
-      dataRoot: this.dataRoot,
+      // 传 getter：构造时 this.dataRoot 仍是空串，按值传会让删除永远失败
+      dataRoot: () => this.dataRoot,
       liveSessionFacts: (force, sessionIds) => this.liveSessionFacts(force, sessionIds),
       isThreadBusy: (thread, states, sessionId) => this.threadBusy(thread, states, sessionId),
       reconcileSchedules: (/** @type {string} */ projectId, /** @type {string} */ action) =>
