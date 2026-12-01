@@ -59,7 +59,7 @@ jobs:
       # 而这是分支保护的必需检查，于是它恒绿（AUD-XCT-02）。现在按 AGENTS.md 的目标运行时
       # 版本从 npm 装一份宿主面：npm 上的 @deepseek-ai/dsh 与桌面版是同一套包，
       # 探针用 --surface 显式指向它；装不出 / 版本不对都非零退出。
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/dsh-surface
           key: dsh-surface-${{ runner.os }}-${{ hashFiles('AGENTS.md') }}
