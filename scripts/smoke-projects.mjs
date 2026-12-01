@@ -2384,7 +2384,12 @@ ${PROJECTS_BROWSER_HELPERS}
       modelId: manualModel,
       effort: manualEffort,
     };
-    if (targetModel === "") {
+    // 受控 select 可能把值 revert 回空串：设置后回读，没留住就走手填路径
+    // （否则保存提交的是空值，回读自然是空 → 之前一直误判成"UI 回读丢值"）。
+    const selectStuck =
+      targetModel !== "" && (q("[data-projects-thread-model]")?.value ?? "") === targetModel;
+    if (targetModel === "" || !selectStuck) {
+      if (targetModel !== "") result.defaultsSelectReverted = true;
       q("[data-projects-thread-manual-toggle]")?.click();
       await wait(300);
       const fillText = (selector, value) => {
@@ -2402,7 +2407,7 @@ ${PROJECTS_BROWSER_HELPERS}
     // effort 下拉只有「继承」（空串）——此时不能假设写了 high（旧逻辑会记 high 却从未写入，
     // 制造假失败）。
     result.defaultsPicked.effort =
-      targetModel === ""
+      targetModel === "" || result.defaultsSelectReverted
         ? manualEffort
         : (q("[data-projects-thread-effort]")?.value ?? "");
     const saveNode = q("[data-projects-thread-defaults-save]");
