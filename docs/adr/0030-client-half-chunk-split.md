@@ -508,6 +508,7 @@ own initializer`。修法：**先把 `api/t/project` 从 props 取出来**，hoo
 | `client.detail-coordinator.js` | 668   | `createDetailCoordinator(deps)` → **自定义 hook**    |
 | `client.detail-overview.js`    | 646   | `createDetailOverview(deps)` → **自定义 hook**       |
 | `client.settings-card.js`      | 950   | `createB3ContextCard(deps)` → 组件                   |
+| `client.library.js`            | 643   | `createLibraryView(deps)` → `ArtifactLibrary` 组件   |
 | `client.panel.js`              | 1,212 | `createProjectsPanel(deps)` → 组件                   |
 | `client.views.js`              | 1,223 | `createViews(deps)` → 两个组件                       |
 | `client.misc.js`               | 987   | `createMisc(deps)` → 五个组件                        |

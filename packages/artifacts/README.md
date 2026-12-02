@@ -82,6 +82,12 @@ Do not treat an artifact URL as an access-control boundary: the route authentica
 
 The panel ships **Chinese and English** strings (registered through the host `locale` service). The active language follows the DSH locale setting; if the locale service is unavailable the panel falls back to Chinese so nothing regresses on older hosts.
 
+## What's new in 0.5
+
+- **Trash batch actions**: select rows in the trash (select-all / restore selected / delete selected). Deleting selected keeps the two-step confirm and shows the impact via a dry run first (ADR 0002).
+- **Password strength hint** when exporting an encrypted share file (weak / medium / strong, judged locally).
+- The library view moved into the `lib/client.library.js` chunk (ADR 0030) — same behaviour, room for future UI.
+
 ## Compatibility
 
 | Plugin | Verified on DSH | Notes                     |

@@ -95,6 +95,8 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 259 | `version-diff.js` | **版本差异（v0.3）**：行级有界 diff —— 公共前后缀裁剪 + 中间段 LCS + 上下文 hunks；纯函数，超限显式 `truncated` |
 `store.js` · `library.js` · `version-diff.js` · `annotations.js` · `encrypted-share.js` · `tool.js` · `service.js` · `cover.js` · `route.js` · `audit.js`
 
+**client 半的 chunk（ADR 0030）**：`client.library.js`（643 行，工件库视图：列表/搜索/类型筛选/回收站浮层；`createLibraryView(deps)` → `ArtifactLibrary`，只在用户打开页签时渲染，chunk 未就绪返回 null）
+
 ### btw（18 个领域模块 / 3295 行）
 
 `markdown.js` · `handle.js` · `service.js` · `threads.js` · `subagent.js` · `bounded.js` · `settings.js` · `live.js` · `messages.js` · `notice.js` · `history.js` · `cost-hint.js` · `prompts.js` · `followup-queue.js` · `format.js` · `limits.js` · `badge.js` · `config.js`

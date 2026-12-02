@@ -123,7 +123,9 @@ async function main() {
     );
     const store = createArtifactStore({ root: home });
     const seeded = await store.create({ title: "Smoke report", html: "<h1>smoke v1</h1>" });
-    await store.create({ title: "Weekly review", html: "<h1>weekly</h1>" });
+    const trashed = await store.create({ title: "Weekly review", html: "<h1>weekly</h1>" });
+    // 回收站批量 ui 的种子：移进回收站（下面断言勾选/批量按钮）。
+    await store.remove(trashed.id);
     // 需求 10 的种子：一个带 projectId 的产物 + 一个 markdown + 一张图片。
     const projectArtifact = await store.create({
       title: "Project page",
@@ -435,16 +437,38 @@ const trashDialog = await page.evaluate(async () => {
   await new Promise((resolve) => setTimeout(resolve, 1500));
   document.querySelector("[data-dsh-artifact-trash-open]")?.click();
   await new Promise((resolve) => setTimeout(resolve, 1200));
+  const selectAll = document.querySelector("[data-dsh-artifact-trash-select-all]");
+  selectAll?.click();
+  await new Promise((resolve) => setTimeout(resolve, 300));
   return {
     open: Boolean(document.querySelector('[data-dsh-artifact-dialog="trash"]')),
     empty: Boolean(document.querySelector("[data-dsh-artifact-trash-empty]")),
     purge: Boolean(document.querySelector("[data-dsh-artifact-trash-purge]")),
+    rows: document.querySelectorAll("[data-dsh-artifact-trash-row]").length,
+    checkboxes: document.querySelectorAll("[data-dsh-artifact-trash-select]").length,
+    selectAll: Boolean(selectAll),
+    restoreSelected: Boolean(
+      document.querySelector("[data-dsh-artifact-trash-restore-selected]"),
+    ),
+    purgeSelected: Boolean(document.querySelector("[data-dsh-artifact-trash-purge-selected]")),
+    countText: document.querySelector("[data-dsh-artifact-trash-selected-count]")?.textContent ?? "",
   };
 });
 check(
-  "v0.3 回收站：面板入口可打开，且有清空入口（空态文案）",
-  trashDialog.open && trashDialog.purge === true && trashDialog.empty === true,
+  "v0.3 回收站：入口可打开 + 批量选择（全选后计数与批量按钮就绪）",
+  trashDialog.open &&
+    trashDialog.rows >= 1 &&
+    trashDialog.checkboxes === trashDialog.rows &&
+    trashDialog.selectAll === true &&
+    trashDialog.restoreSelected === true &&
+    trashDialog.purgeSelected === true &&
+    /已选\\s*\\d+\\s*项/u.test(trashDialog.countText),
   JSON.stringify(trashDialog),
+);
+check(
+  "v0.3 回收站：仍有清空全部入口",
+  trashDialog.purge === true,
+  JSON.stringify({ purge: trashDialog.purge }),
 );
 await page.evaluate(() => document.querySelector("[data-dsh-artifact-trash-close]")?.click());
 
@@ -523,6 +547,31 @@ const shareDialog = await page.evaluate(async () => {
     honesty: /不是访问控制/u.test(root?.textContent || ""),
   };
 });
+// 口令强度提示：切到口令模式后输入弱口令，应立即出现 data-dsh-artifact-share-strength=weak
+const shareStrength = await page.evaluate(async () => {
+  const mode = [...document.querySelectorAll("[data-dsh-artifact-share-mode]")].find(
+    (node) => node.getAttribute("data-dsh-artifact-share-mode") === "password",
+  );
+  if (mode) mode.click();
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  const input = document.querySelector("[data-dsh-artifact-share-password]");
+  if (!input) return { weak: null, hasInput: false };
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+  setter.call(input, "abc");
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  const hint = document.querySelector("[data-dsh-artifact-share-strength]");
+  return {
+    hasInput: true,
+    weak: hint ? hint.getAttribute("data-dsh-artifact-share-strength") : null,
+    text: hint ? (hint.textContent || "").trim() : "",
+  };
+});
+check(
+  "v0.3 加密分享：口令强度提示（弱口令）",
+  shareStrength.hasInput === true && shareStrength.weak === "weak" && shareStrength.text !== "",
+  JSON.stringify(shareStrength),
+);
 check(
   "v0.3 加密分享：两种模式 + 下载入口 + 诚实说明",
   shareDialog.open &&
