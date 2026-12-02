@@ -11,6 +11,8 @@ import {
   CONTRACT,
   createArtifactLibrary,
   LIBRARY_METHODS,
+  LIST_DEFAULT_LIMIT,
+  LIST_MAX_LIMIT,
   publicArtifact,
 } from "../lib/library.js";
 import {
@@ -958,6 +960,36 @@ test("AUD-ARTIFACTS-08：破坏性操作的影响面按所有版本体积算（�
     assert.equal(purgeDry.bytes, 2000);
     const purged = await lib.library.purge({ ids: [meta.id] });
     assert.equal(purged.bytes, 2000);
+  } finally {
+    await lib.cleanup();
+  }
+});
+
+test("list：契约 artifacts/3 起默认 limit=200、显式 limit 生效、hasMore 如实反映", async () => {
+  const lib = await makeLibrary();
+  try {
+    for (const title of ["A1", "A2", "A3"]) {
+      await lib.store.create({ title, html: `<h1>${title}</h1>` });
+    }
+    const all = await lib.library.list({});
+    assert.equal(all.ok, true);
+    assert.equal(all.limit, LIST_DEFAULT_LIMIT);
+    assert.equal(all.hasMore, false);
+    assert.equal(all.artifacts.length, 3);
+
+    const one = await lib.library.list({ limit: 1 });
+    assert.equal(one.ok, true);
+    assert.equal(one.limit, 1);
+    assert.equal(one.artifacts.length, 1);
+    assert.equal(one.hasMore, true);
+
+    const invalid = await lib.library.list({ limit: 0 });
+    assert.equal(invalid.ok, false);
+    assert.equal(invalid.code, "artifacts/invalid");
+
+    const tooLarge = await lib.library.list({ limit: LIST_MAX_LIMIT + 1 });
+    assert.equal(tooLarge.ok, false);
+    assert.equal(tooLarge.code, "artifacts/too-large");
   } finally {
     await lib.cleanup();
   }

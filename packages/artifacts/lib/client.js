@@ -299,6 +299,7 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = React.useState("");
       const [kind, setKind] = React.useState("");
       const [error, setError] = React.useState("");
+      const [lastHasMore, setLastHasMore] = React.useState(false);
       // v0.3：回收站入口（ADR 0002 要求破坏性操作有"查看/清空"的界面入口）
       const [trashOpen, setTrashOpen] = React.useState(false);
       /** @type {any[]} */
@@ -326,6 +327,7 @@ window.__ModuleLoader__.load({
             count: Number(result.summary?.count ?? listed.length) || 0,
             bytes: Number(result.summary?.bytes ?? 0) || 0,
           });
+          setLastHasMore(result.hasMore === true);
           setError("");
         },
         [projectId, query, kind, rpc],
@@ -629,6 +631,17 @@ window.__ModuleLoader__.load({
               },
               error,
             ),
+        // 契约 artifacts/3：默认只回前 200 条；还有更多时明确告诉用户（不静默截断）。
+        lastHasMore === true
+          ? h(
+              "div",
+              {
+                "data-dsh-artifact-has-more": "1",
+                style: { padding: "6px 12px", fontSize: "11.5px", opacity: 0.65 },
+              },
+              `只显示前 ${summary.count} 条，还有更多（用搜索/类型筛选缩小范围）`,
+            )
+          : null,
         rows.length === 0
           ? h(
               "div",

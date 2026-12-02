@@ -33,6 +33,15 @@ const PACKAGE = JSON.parse(readFileSync(new URL("../package.json", import.meta.u
 /** 契约版本（`artifacts/2`）。破坏性改动才 +1，跟插件版本独立。 */
 export const CONTRACT = ARTIFACT_CONTRACT;
 
+/**
+ * `list` 的默认条数上限（契约 `artifacts/3` 起）：工件上千后全量扫目录/整份回传都不合理。
+ * 调用方可以显式传 `limit` 覆盖；`hasMore` 表示"还有没返回的条目"。
+ */
+export const LIST_DEFAULT_LIMIT = 200;
+
+/** 单次 `list` 的硬上限（防止一次拉几万条把宿主撑爆）。 */
+export const LIST_MAX_LIMIT = 1000;
+
 /** 契约方法集：远程方法、文档、`version()` 的 `methods` 三处必须一致。 */
 export const LIBRARY_METHODS = Object.freeze([
   "list",
@@ -184,6 +193,8 @@ function validateListRequest(request) {
     (typeof r.limit !== "number" || !Number.isInteger(r.limit) || r.limit <= 0)
   )
     return failure("artifacts/invalid", "limit must be a positive integer");
+  if (r.limit !== undefined && r.limit > LIST_MAX_LIMIT)
+    return failure("artifacts/too-large", `limit must not exceed ${LIST_MAX_LIMIT}`);
   return null;
 }
 
@@ -308,13 +319,19 @@ export function createArtifactLibrary({ store, routePrefix = "/artifacts" }) {
         if (request?.includeArchived !== undefined)
           options.includeArchived = request.includeArchived;
         if (request?.onlyArchived !== undefined) options.onlyArchived = request.onlyArchived;
-        if (request?.limit !== undefined) options.limit = request.limit;
+        const limit = Number.isInteger(request?.limit) ? request.limit : LIST_DEFAULT_LIMIT;
+        options.limit = limit;
         const rows = await store.list(options);
+        // 多取一条判断"是否还有"：不额外扫目录，也不把整份列表回传。
+        options.limit = limit + 1;
+        const probe = await store.list(options);
         return {
           ok: true,
           contract: CONTRACT,
           artifacts: rows.map((meta) => publicArtifact(meta, routePrefix)),
           summary: summarizeArtifacts(rows),
+          limit,
+          hasMore: probe.length > limit,
         };
       } catch (error) {
         return failureOf(error);
