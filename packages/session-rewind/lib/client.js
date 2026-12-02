@@ -1,12 +1,7 @@
 // @ts-check
 // client 半：classic script，以 window.__ModuleLoader__.load 注册 factory，不能使用 import。
 // 功能：
-// ① 聊天快照可见性层（把每次回溯的 [target,marker] 区间节点标记 hidden）；
-// ② 每条用户消息旁的 ↶ 按钮；③ 连按两次 Esc 打开回溯对话框；
-// ④ shell.overlay 里的候选列表（分页 + 搜索）、确认浮层（预览影响面 + 模式二选一）与 toast；
-// ⑤ 回溯成功后把目标消息与图片回填输入框，并刷新对话；
-// ⑥ 回溯抽屉（已撤回 / 回溯记录 / 救援点 / 设置+诊断），入口是会话头部图标和 toast「查看」；
-// ⑦ /rewind 命令装饰（候选弹层）与本地偏好（localStorage）。
+// 功能：①可见性层 ②↶按钮 ③Esc-Esc 对话框 ④overlay 候选/确认/toast ⑤回填刷新 ⑥回溯抽屉+头部入口 ⑦/rewind 装饰与偏好。
 // 宿主调用走 ctx.connection.rpc.call("/api", ...) —— 无构建插件没有 typert 客户端产物，
 // 不能用 ctx.reflect.get("remote.xxx")（见 docs/runtime/0.2.2-rc.1.md §7）。
 window.__ModuleLoader__.load({
@@ -17,8 +12,7 @@ window.__ModuleLoader__.load({
 
     /** @type {any} */
     let React = require("react");
-    // chunk 就绪版本：惰性包装在 chunk 到达后必须**主动触发一次重渲染**，否则会永远停在 null
-    // （真机冒烟实测：设置分节在 chunk 就绪后仍不出现）。
+    // chunk 就绪版本：惰性包装必须主动重渲染（真机实测：否则设置分节永远停在 null）。
     let chunkReadyVersion = 0;
     /** @type {Set<() => void>} */
     const chunkReadyListeners = new Set();
@@ -28,7 +22,7 @@ window.__ModuleLoader__.load({
       for (const listener of chunkReadyListeners) listener();
     }
 
-    /** 订阅「chunk 已就绪」；包装组件里调用，chunk 到达后触发重渲染。 */
+    /** 包装组件订阅「chunk 已就绪」，到达后重渲染一次。 */
     function useChunkReady() {
       React.useSyncExternalStore(
         (/** @type {() => void} */ onChange) => {
@@ -556,7 +550,6 @@ window.__ModuleLoader__.load({
       return rewindModel === null ? undefined : rewindModel.createDoubleEscape(...args);
     }
 
-    /** 建一个小 store（#453/#466：chunk 未就绪时返回 undefined 会让 `store.set` 抛错）。 */
     function createStore(/** @type {any} */ initial) {
       if (rewindModel !== null) return rewindModel.createStore(initial);
       let value = /** @type {any} */ (initial);
@@ -573,7 +566,6 @@ window.__ModuleLoader__.load({
         },
       };
     }
-    /** 召回缓存（同族问题）：惰性代理，chunk 就绪后首次调用才建真实现。 */
     function createRecallCache(/** @type {...any} */ ...args) {
       let impl = /** @type {any} */ (null);
       const resolve = () => (impl ??= rewindModel?.createRecallCache(...args) ?? null);
@@ -850,11 +842,19 @@ window.__ModuleLoader__.load({
       return rewindModel === null ? undefined : rewindModel.rewindSummaryOf(...args);
     }
 
-    /** @param {...any} args @returns {any} */
-    function sanitizePrefs(...args) {
-      return rewindModel === null ? undefined : rewindModel.sanitizePrefs(...args);
+    function sanitizePrefs(/** @type {any} */ raw) {
+      if (rewindModel !== null) return rewindModel.sanitizePrefs(raw);
+      const out = /** @type {any} */ (Object.assign({}, PREF_DEFAULTS));
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+        if (raw.defaultMode === "chat" || raw.defaultMode === "both")
+          out.defaultMode = raw.defaultMode;
+        if (Number.isFinite(raw.pageSize))
+          out.pageSize = Math.min(PAGE_SIZE_MAX, Math.max(PAGE_SIZE_MIN, Math.round(raw.pageSize)));
+        for (const key of ["confirmOnList", "recallEnabled"])
+          if (typeof raw[key] === "boolean") out[key] = raw[key];
+      }
+      return out;
     }
-
     /** @param {...any} args @returns {any} */
     function signatureOfCuts(...args) {
       return rewindModel === null ? undefined : rewindModel.signatureOfCuts(...args);
