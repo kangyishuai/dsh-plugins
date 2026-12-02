@@ -16,6 +16,7 @@ import {
 } from "../packages/projects/lib/overview.js";
 import { ProjectStore } from "../packages/projects/lib/store.js";
 import { sleep } from "./lib/async-utils.mjs";
+import { AUTH_BOOTSTRAP_SOURCE } from "./lib/browser-helpers.mjs";
 import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   isFailedRun,
@@ -241,35 +242,10 @@ try {
 const page = (await task.pages())[0] ?? (await task.newPage());
 ${PROJECTS_BROWSER_HELPERS}
 
-  // 带 token 的入口会 303 到 /（用 cookie 认证）。某些 Chromium 版本会把这次 303 当成
-  // 「无效导航响应」直接报 ERR_HTTP_RESPONSE_CODE_FAILURE。这里容错：失败就改导航到
-  // 已由 303 设好 cookie 的根路径，语义等价（token 只需要握手一次）。
-  // 清掉 127.0.0.1 上**遗留的** dsh-auth-* cookie：cookie 按主机作用域、忽略端口，
-  // 反复冒烟会堆出一批指向已死宿主的 token，服务端认错就 401（表现为导航失败）。
-  // 只删 127.0.0.1 的 dsh-auth-*，不动其它站点的登录态。
-  try {
-    const { cookies } = await page.cdp("Storage.getCookies");
-    for (const cookie of cookies ?? []) {
-      if (!String(cookie.domain ?? "").includes("127.0.0.1")) continue;
-      if (!String(cookie.name ?? "").startsWith("dsh-auth-")) continue;
-      await page.cdp("Network.deleteCookies", {
-        name: cookie.name,
-        domain: cookie.domain,
-        path: cookie.path ?? "/",
-      });
-    }
-  } catch (cleanupError) {
-    /* 清不掉也继续：下面还有容错导航 */
-  }
-
-  try {
-    await page.goto(${JSON.stringify(url)});
-  } catch (gotoError) {
-    const rawUrl = String(${JSON.stringify(url)});
-    const cut = rawUrl.indexOf("?");
-    const base = cut > 0 ? rawUrl.slice(0, cut) : rawUrl;
-    await page.goto(base);
-  }
+${AUTH_BOOTSTRAP_SOURCE}
+  // 带 token 的入口会 303 到根路径（cookie 认证）。ego 新版本禁止 CDP 读取 cookie，
+  // 旧的「列 cookie 再删除」已失效；AUTH_BOOTSTRAP_SOURCE 改成按 origin 清理 + 种 cookie。
+  const bootNav = await gotoWithAuthCookie(${JSON.stringify(url)});
   await page.waitForSelector("button[aria-label='项目'], button[aria-label='Projects']", { timeout: 40000 });
   add("页面已加载（导航入口出现）", true, "");
   // 通知器挂在 shell.overlay 上（全局轮询，不依赖浏览器 Notification 授权）

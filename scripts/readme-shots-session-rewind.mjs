@@ -19,7 +19,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { zstdCompressSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
-import { NOTICE_DISMISS_SOURCE, PURGE_LOOPBACK_COOKIES_SOURCE } from "./lib/browser-helpers.mjs";
+import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
 import { bootUrlOf, parseBootUrl } from "./lib/host-boot.mjs";
 
 const exec = promisify(execFile);
@@ -245,9 +245,9 @@ const task = await taskSpace("dsh readme shots");
 // 先拿本 space 的第一个页，没有再新建（旧版本也兼容）。
 const page = (await task.pages())[0] ?? (await task.newPage());
 const OUT = ${JSON.stringify(join(work, "shots"))};
-// 只清掉本脚本自己那个临时宿主留下的 loopback cookie；清空整个浏览器会毁掉用户真实登录态。
-${PURGE_LOOPBACK_COOKIES_SOURCE}await purgeLoopbackCookies();
-await page.goto(${JSON.stringify(url)});
+// 鉴权：按 origin 清理本脚本临时宿主的 cookie 再导航（ego 新版本禁止 CDP 读 cookie）。
+${AUTH_BOOTSTRAP_SOURCE}
+await gotoWithAuthCookie(${JSON.stringify(url)});
 await page.waitForTimeout(5000);
 ${NOTICE_DISMISS_SOURCE}await dismissNoticesOn(page);
 for (let i = 0; i < 3; i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(150); }

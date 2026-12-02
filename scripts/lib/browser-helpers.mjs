@@ -45,49 +45,19 @@ const dismissNotice = () => dismissNoticesOn(page);
 `;
 
 /**
- * 清掉本脚本自己攒下的 loopback cookie。
- *
- * 为什么要共享：ego-browser 的 profile 会跨任务累积每个临时宿主的 dsh-auth cookie，请求头超限后
- * HTTP 431 会被 Chromium 统一报成 `net::ERR_HTTP_RESPONSE_CODE_FAILURE`（看起来像「页面挂了」）。
- * **绝不能清空整个浏览器**——那是用户真实 profile；只删 host 是 loopback 的 cookie。
- *
- * 注入到浏览器脚本里执行（依赖脚本作用域里的 `page`）。
- */
-
-export const PURGE_LOOPBACK_COOKIES_SOURCE = `
-const purgeLoopbackCookies = async () => {
-  try {
-    await page.cdp("Network.enable");
-    const all = await page.cdp("Network.getAllCookies");
-    const cookies = Array.isArray(all) ? all : all?.cookies ?? [];
-    const loopback = cookies.filter((c) => {
-      const domain = String(c.domain || "").replace(/^./u, "");
-      return domain === "127.0.0.1" || domain === "localhost" || domain === "[::1]";
-    });
-    for (const cookie of loopback) {
-      await page.cdp("Network.deleteCookies", {
-        name: cookie.name,
-        domain: cookie.domain,
-        path: cookie.path || "/",
-      }).catch(() => {});
-    }
-    return { removed: loopback.length, total: cookies.length };
-  } catch (_error) {
-    return { removed: 0, total: 0 };
-  }
-};
-`;
-
-/**
  * 带 token 的导航（注入到浏览器脚本里执行，依赖脚本作用域里的 `page`）。
  *
  * 为什么需要：`/?token=…` 会 303 到 `/` 并下发 `dsh-auth-*` cookie。某些 Chromium/ego 版本把
  * 这次 303 直接判成 `net::ERR_HTTP_RESPONSE_CODE_FAILURE`，而且**cookie 不一定已经生效**——
  * 只做 `goto(base)` 会落到 `dsh web authentication required` 页面（整份冒烟因此全红）。
  * 这里先用 Node 侧 `fetch(..., {redirect:"manual"})` 拿到 `set-cookie`，用 CDP 直接种进页面，再导航。
+ *
+ * 历史：以前用的是 `PURGE_LOOPBACK_COOKIES_SOURCE`（先 `Storage.getCookies` 列出来再逐个删）。
+ * ego 新版本**禁止 CDP 读取 cookie**（直接报 `Reading cookies is not allowed`），那条路径已删。
  */
 export const AUTH_BOOTSTRAP_SOURCE = `
-const gotoWithAuthCookie = async (url, timeout = 120000) => {
+const gotoWithAuthCookie = async (url, options = {}) => {
+  const timeout = Number(options.timeout ?? 120000);
   const cut = url.indexOf("?");
   const base = cut > 0 ? url.slice(0, cut) : url;
   // 1) 先按 origin 清掉这个临时宿主遗留的 dsh-auth-* cookie。
@@ -105,7 +75,7 @@ const gotoWithAuthCookie = async (url, timeout = 120000) => {
   }
   // 2) 正常路径：token URL 303 到根路径，cookie 由响应种下。
   try {
-    await page.goto(url, { timeout });
+    await page.goto(url, { ...options, timeout });
     return { via: "token" };
   } catch (error) {
     // 303 被 Chromium 判成失败：手工取 set-cookie 再种进去。
@@ -127,7 +97,7 @@ const gotoWithAuthCookie = async (url, timeout = 120000) => {
   } catch (error) {
     // 拿不到 cookie 也继续：下面的 goto 会给出真实错误
   }
-  await page.goto(base, { timeout });
+  await page.goto(base, { ...options, timeout });
   return { via: "cookie" };
 };
 `;

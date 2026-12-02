@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
-import { NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
+import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
 import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   isFailedRun,
@@ -303,7 +303,8 @@ const clickDialogButton = (text) => page.evaluate(async (label) => {
 const dialogOpen = (needle) => page.evaluate((text) =>
   [...document.querySelectorAll('[role="dialog"]')].some((d) => (d.textContent || "").includes(text)), needle);
 
-await page.goto(${JSON.stringify(url)});
+${AUTH_BOOTSTRAP_SOURCE}
+const bootNav = await gotoWithAuthCookie(${JSON.stringify(url)});
 await page.waitForTimeout(4500);
 await dismiss();
 await installHelpers();

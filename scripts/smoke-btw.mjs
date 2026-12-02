@@ -31,7 +31,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
-import { NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
+import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
 import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   reclaimTimedOutTaskSpace,
@@ -95,22 +95,12 @@ function browserScript(url, deep) {
     "// cookie 卫生（约定 §6.3）：ego 浏览器与用户共用，宿主每轮用新 token 生成 dsh-auth-<hash>，",
     "// 累积后请求头超过上限会让页面直接 431（ERR_HTTP_RESPONSE_CODE_FAILURE）。",
     "// 只删回环地址上的 dsh-auth-*，绝不动用户的其它 cookie。",
-    "const clearAuthCookies = async () => {",
-    "  const LOOPBACK = ['127.0.0.1', 'localhost', '::1'];",
-    "  try {",
-    "    const found = await page.cdp('Storage.getCookies', {});",
-    "    const mine = (found.cookies || []).filter((c) => LOOPBACK.includes(c.domain) && String(c.name).startsWith('dsh-auth-'));",
-    "    for (const c of mine) await page.cdp('Network.deleteCookies', { name: c.name, domain: c.domain, path: c.path });",
-    "    return mine.length;",
-    "  } catch { return -1; }",
-    "};",
     "// 失败/超时也必须关掉 TaskSpace：漏掉的 Page 会占满页面额度，把后续所有 web 冒烟卡到超时。",
     "try {",
     '  task = await taskSpace("dsh btw smoke");',
     "  page = (await task.pages())[0] ?? (await task.newPage());",
-    "  const clearedBefore = await clearAuthCookies();",
-    '  console.log("cleared auth cookies before: " + clearedBefore);',
-    `  await page.goto(${JSON.stringify(url)}, { waitUntil: "domcontentloaded" });`,
+    `${AUTH_BOOTSTRAP_SOURCE}`,
+    `  const bootNav = await gotoWithAuthCookie(${JSON.stringify(url)}, { waitUntil: "domcontentloaded" });`,
     "await page.waitForTimeout(2500);",
     'const record = (name, ok, detail) => results.push({ name, ok, detail: String(detail ?? "").slice(0, 400) });',
     "const bodyLen = () => page.evaluate(() => (document.body ? document.body.innerText.length : 0));",
@@ -565,7 +555,6 @@ function browserScript(url, deep) {
     "} catch (error) {",
     '  results.push({ name: "浏览器脚本异常（未预期）", ok: false, detail: String((error && error.stack) || error).slice(0, 1200) });',
     "} finally {",
-    "  await clearAuthCookies().catch(() => {});",
     "  await task?.finish({ keep: [] }).catch(() => {});",
     "}",
     'console.log("SMOKE_RESULTS:" + JSON.stringify(results));',

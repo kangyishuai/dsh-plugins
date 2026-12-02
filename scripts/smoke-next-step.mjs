@@ -39,7 +39,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, zstdDecompressSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
-import { NOTICE_DISMISS_SOURCE, PURGE_LOOPBACK_COOKIES_SOURCE } from "./lib/browser-helpers.mjs";
+import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
 import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   reclaimTimedOutTaskSpace,
@@ -302,10 +302,9 @@ const describeCards = (cards) => JSON.stringify((cards || []).map((c) => ({ turn
 
 // ego-browser 的 profile 会跨任务累积每个临时宿主的 dsh-auth cookie；请求头超限会返回 HTTP 431，
 // 而 Chromium 统一报成 net::ERR_HTTP_RESPONSE_CODE_FAILURE（看起来像「页面挂了」）。
-// 绝不能清空整个浏览器（那是用户真实 profile），只删 host 是 loopback 的 cookie。
-${PURGE_LOOPBACK_COOKIES_SOURCE}const cookieScope = await purgeLoopbackCookies();
-console.log("SMOKE_COOKIES " + JSON.stringify(cookieScope));
-await page.goto(${JSON.stringify(url)});
+// 绝不能清空整个浏览器（那是用户真实 profile）；按 origin 清理见 AUTH_BOOTSTRAP_SOURCE。
+${AUTH_BOOTSTRAP_SOURCE}
+const bootNav = await gotoWithAuthCookie(${JSON.stringify(url)});
 await page.waitForTimeout(5000);
 await dismissOnboarding();
 await expandWorkspaces();

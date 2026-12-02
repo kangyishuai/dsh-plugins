@@ -33,6 +33,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
+import { AUTH_BOOTSTRAP_SOURCE } from "./lib/browser-helpers.mjs";
 import { parseBootUrl } from "./lib/host-boot.mjs";
 import { buildIndex, collectPackages, fetchPackument } from "./lib/index-build.mjs";
 import { REPO_ROOT } from "./lib/repo.mjs";
@@ -213,7 +214,8 @@ const fillSearch = (value) => page.evaluate((v) => {
   return true;
 }, value);
 
-await page.goto(${JSON.stringify(url)}, { waitUntil: "domcontentloaded" });
+${AUTH_BOOTSTRAP_SOURCE}
+await gotoWithAuthCookie(${JSON.stringify(url)}, { waitUntil: "domcontentloaded" });
 await sleep(1200);
 for (const label of ["继续", "开始使用", "跳过", "关闭", "知道了", "稍后", "稍后配置"]) {
   await click(label).catch(() => {});

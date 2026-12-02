@@ -20,7 +20,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { zstdDecompressSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
-import { NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
+import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
 import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   isFailedRun,
@@ -115,7 +115,8 @@ const check = (name, ok, detail) => checks.push({ name, ok: !!ok, detail: detail
 const skip = (name, reason) => checks.push({ name, ok: true, skip: true, detail: reason });
 const shot = (name) => page.screenshot({ path: SHOTS + "/" + name + ".png" }).catch(() => {});
 
-await page.goto(${JSON.stringify(url)}, { waitUntil: "domcontentloaded" });
+${AUTH_BOOTSTRAP_SOURCE}
+await gotoWithAuthCookie(${JSON.stringify(url)}, { waitUntil: "domcontentloaded" });
 await page.waitForTimeout(1500);
 // 首启引导：能点掉的按钮都点掉（不点会挡住输入框）
 for (const label of ["继续", "开始使用", "跳过", "关闭", "知道了"]) {
