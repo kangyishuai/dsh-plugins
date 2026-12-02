@@ -77,7 +77,7 @@ export {
 const VERSION_CLAIM_ATTEMPTS = 5;
 
 /** 跨插件契约版本：方法名/参数/返回形状的版本号，**不跟随插件版本**（见 docs/plugin-conventions.md §8）。 */
-export const ARTIFACT_CONTRACT = "artifacts/2";
+export const ARTIFACT_CONTRACT = "artifacts/3";
 
 /**
  * 版本字节与 meta 声明不一致（长度/sha256/文件缺失）。**绝不**回退成"没有这个版本"：

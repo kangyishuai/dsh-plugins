@@ -464,7 +464,7 @@ client 半是 classic script，**不能 import host 模块**——于是有些�
 
 > 本节只写**跨插件可见的稳定契约**：别的插件能调什么、怎么调、出错怎么判、装不上怎么降级。
 > 存储布局、客户端组件这些实现细节**不是**契约，随时会变。
-> 契约实例：`@kangyishuai/dsh-artifacts`（0.2，契约版本 `artifacts/2`）；新增跨插件契约按本节格式补一节。
+> 契约实例：`@kangyishuai/dsh-artifacts`（0.3，契约版本 `artifacts/3`）；新增跨插件契约按本节格式补一节。
 
 ### 8.1 三条原则
 
@@ -505,7 +505,7 @@ const page = await artifacts.list({ projectId });
 - service 实例被宿主包成 **Proxy**：只调方法，不要访问 `#private` 字段或私有属性（[runtime 0.2.2-rc.3 §11.1](runtime/0.2.2-rc.3.md#111-service-实例被-cordis-包成-proxy--不能用--私有成员)）。
 - 跨插件**不要**用 host 半去 `fetch("/api/...")` 兜底：那要多一次鉴权上下文，且拿不到同一份内存状态。
 
-### 8.3 `artifacts` · 契约版本 `artifacts/2`
+### 8.3 `artifacts` · 契约版本 `artifacts/3`
 
 方法集（`version().methods` 与本节必须一致，`test/remote-declarations.test.js` 会静态对账）：
 
@@ -580,7 +580,7 @@ const page = await artifacts.list({ projectId });
 **降级的正确姿势**（以 projects 的 Library 为例）：
 
 1. host 侧：`ctx.get("artifacts")` 为 `undefined`，或 `typeof service.list !== "function"` → 判定未安装；
-2. `await service.version()` 抛错或 `version().contract !== "artifacts/2"` → 判定版本不兼容（0.1.0 没有 `version()`）；
+2. `await service.version()` 抛错或 `version().contract !== "artifacts/3"` → 判定版本不兼容（0.1.0 没有 `version()`）；
 3. 未安装/不兼容 → 退回宿主 `workspaceFiles` 的文件列表，并在面板写明"产物库需要 artifacts 0.2"，**不要**显示"这个项目没有产物"；
 4. client 侧同一套判断：RPC 抛错或 `value?.ok !== true` → 同上降级。
 
@@ -617,6 +617,6 @@ ctx.sidebarRight?.openTab?.("artifact", { params: { projectId } });
 
 ### 8.6 改契约的流程
 
-- **加方法 / 加可选字段**：契约版本不变（`artifacts/2` 仍是 `artifacts/2`），但要同步：本节表格、`version()` 的 `methods`、`test/remote-declarations.test.js`。失败信封的 `reason` 就是按这条加的（例如 `artifacts/failed` + `reason: "corrupt-version"`）：调用方必须容忍未知值，按通用失败降级。
+- **加方法 / 加可选字段**：契约版本不变（`artifacts/3` 仍是 `artifacts/3`），但要同步：本节表格、`version()` 的 `methods`、`test/remote-declarations.test.js`。失败信封的 `reason` 就是按这条加的（例如 `artifacts/failed` + `reason: "corrupt-version"`）：调用方必须容忍未知值，按通用失败降级。
 - **改字段含义 / 删字段 / 改默认值**：契约版本 +1（`artifacts/3`），在 CHANGELOG 写清迁移方式，并保留至少一个 minor 的旧行为或明确弃用窗口。
 - **表里没写的字段不要依赖**：那是实现细节，不承诺稳定。

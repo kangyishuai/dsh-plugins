@@ -102,7 +102,7 @@ console.log("trash:", JSON.stringify((await lib.trash()).artifacts.length), meta
 '
 ```
 
-预期：`version.contract === "artifacts/2"`；`list` 只返回 `p1` 且 `summary.byProject[0].projectId === "p1"`；
+预期：`version.contract === "artifacts/3"`；`list` 只返回 `p1` 且 `summary.byProject[0].projectId === "p1"`；
 `dry-run` 的 `count === 1` 且磁盘没动：`live` 仍是 1、`trash` 是 0。
 
 ## 2. 界面手测（发版 / 升级后）
@@ -143,7 +143,7 @@ pnpm verify
 | i18n                 | 插件 UI 文案（含 0.1.0 旧文案）目前是硬编码中文，`locale/` 只放插件标题；**本批明确不做 i18n**，需要整批搬进 `ctx.locale.register` 词典 |
 | `latest` 全量读      | ✅ 已优化（v0.3）：`since === 最新版` 时只读 meta，不再读整版正文                                                                       |
 | 封面 ETag            | ✅ 已做（v0.3）：封面响应带 `ETag`，`If-None-Match` 命中回 304（且不重算 SVG）                                                          |
-| 列表分页默认 limit   | 现在默认全量扫目录；加默认 limit 属契约语义变更，需契约版本 +1                                                                          |
+| 列表分页默认 limit   | ✅ 已做（v0.3，契约 `artifacts/3`）：默认 200 条、上限 1000、响应带 `limit`/`hasMore`，库视图提示"还有更多"                             |
 | 回收站 UI            | ✅ 已做（v0.3）：库视图「回收站」入口 → 列表 + 单项恢复 + 两步确认清空（先 dryRun 报影响面）                                            |
 | 契约对账**反向**校验 | 现在只校验"§8.3 写了 → 源码里存在"；反过来"源码返回了没写进 §8 的字段"没有约束（多返回字段会静默漂移）                                  |
 

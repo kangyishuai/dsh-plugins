@@ -152,7 +152,7 @@ test("关键返回字段真实存在：trashRoot / versionSource / totalBytes / 
   }
 });
 
-test("version() 与 package.json 一致，contract 是 artifacts/2", async () => {
+test("version() 与 package.json 一致，contract 是 artifacts/3", async () => {
   const root = await mkdtemp(join(tmpdir(), "dsh-artifacts-contract-"));
   try {
     const store = createArtifactStore({ root });
@@ -161,8 +161,8 @@ test("version() 与 package.json 一致，contract 是 artifacts/2", async () =>
     const pkg = JSON.parse(await readFile(packageUrl, "utf8"));
     assert.equal(info.plugin, pkg.name);
     assert.equal(info.packageVersion, pkg.version);
-    assert.equal(info.contract, "artifacts/2");
-    assert.equal(CONTRACT, "artifacts/2");
+    assert.equal(info.contract, "artifacts/3");
+    assert.equal(CONTRACT, "artifacts/3");
     assert.ok(Array.isArray(info.methods) && info.methods.includes("list"));
   } finally {
     await rm(root, { recursive: true, force: true });
