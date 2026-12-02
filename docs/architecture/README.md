@@ -86,11 +86,14 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 565 | `client.advisor-fields.js`（chunk） | **设置字段原语**：`group`/`subgroup` 分组壳、`fieldShell` 字段壳、数字/开关/下拉/模型/强度控件渲染器；`createAdvisorFields(deps)` → `buildAdvisorFields(env)`（env 每帧注入，ADR 0030 Stage 5b） |
 | — **新增** | `client.advisor-model.js`（chunk） | **数据模型层**：RPC 返回值归一化与解释、设置草稿比较合并、金额/计数格式化、路由与回执解析（49 个纯函数）；`createAdvisorModel()` → `buildAdvisorModel(deps)`，client 侧用运行时解析的函数表（deferredChunkTable） |
 
-### artifacts（9 个领域模块 / 2840 行）
+### artifacts（12 个领域模块 / 3484 行）
 
 | 109 | `artifact-types.js` | **共享内核**：`ArtifactError` + 全部结构 typedef + 类型常量（零依赖，纯函数层与有状态层都只 import 它） |
 | 404 | `artifact-meta.js` | **纯函数层**：类型/扩展名/MIME 判定、meta 规整、字节统计、归属、筛选、写入载荷解码（不碰任何状态） |
-`store.js` · `library.js` · `tool.js` · `service.js` · `cover.js` · `route.js` · `audit.js`
+| 279 | `encrypted-share.js` | **加密分享（v0.3）**：AES-256-GCM + PBKDF2 封装、自包含 HTML 生成、解密失败统一文案（不区分口令错/被篡改） |
+| 106 | `annotations.js` | **批注（v0.3）**：单条 ≤500 字 / 单工件 ≤100 条的纯逻辑（归一、追加、删除、摘要）；存储由 store 读写 `notes.json`（损坏不覆盖） |
+| 259 | `version-diff.js` | **版本差异（v0.3）**：行级有界 diff —— 公共前后缀裁剪 + 中间段 LCS + 上下文 hunks；纯函数，超限显式 `truncated` |
+`store.js` · `library.js` · `version-diff.js` · `annotations.js` · `encrypted-share.js` · `tool.js` · `service.js` · `cover.js` · `route.js` · `audit.js`
 
 ### btw（18 个领域模块 / 3295 行）
 

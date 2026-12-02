@@ -152,6 +152,43 @@ export class ArtifactsService extends TypertRemoteService {
   }
 
   /**
+   * 版本差异（v0.3）：`{ id, from?, to? }` → 有界 hunks（详见 library.diff）。
+   * @param {any} [request]
+   * @returns {Promise<any>}
+   */
+  async diff(request) {
+    return this.library.diff(request ?? {});
+  }
+
+  /**
+   * 批注列表（v0.3）：`{ id }` → 完整批注数组 + 摘要。
+   * @param {any} [request]
+   * @returns {Promise<any>}
+   */
+  async notes(request) {
+    return this.library.notes(request ?? {});
+  }
+
+  /**
+   * 加密分享（v0.3）：`{ id, version?, mode, password?, expiresAt?, iterations? }` →
+   * `{ filename, html }`（自包含加密 HTML，见 library.share）。
+   * @param {any} [request]
+   * @returns {Promise<any>}
+   */
+  async share(request) {
+    return this.library.share(request ?? {});
+  }
+
+  /**
+   * 批注（v0.3）：`{ id, version?, text?, action?, index? }`（详见 library.annotate）。
+   * @param {any} [request]
+   * @returns {Promise<any>}
+   */
+  async annotate(request) {
+    return this.library.annotate(request ?? {});
+  }
+
+  /**
    * 契约探针（无参数）：返回 contract / packageVersion / kinds / maxBytes / methods。
    * @returns {Promise<any>}
    */

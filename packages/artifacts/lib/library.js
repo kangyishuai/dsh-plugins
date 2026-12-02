@@ -12,6 +12,8 @@
 // （EACCES/ENOSPC/磁盘消失）都变成 `{ ok:false, code, message, processed?, ... }`，
 // 好让调用方的降级分支只需要看 `ok`（§8.4）。
 import { readFileSync } from "node:fs";
+import { appendNote, normalizeNotes, removeNote, summarizeNotes } from "./annotations.js";
+import { createShareFile, encryptShare } from "./encrypted-share.js";
 import {
   ARTIFACT_CONTRACT,
   ARTIFACT_KINDS,
@@ -19,9 +21,11 @@ import {
   isTextKind,
   latestBytes,
   MAX_BYTES,
+  slugify,
   summarizeArtifacts,
   totalBytes,
 } from "./store.js";
+import { diffLines } from "./version-diff.js";
 
 /** 插件自身的包名/版本：`version()` 里回给调用方，便于排查"装的是哪一版"。 */
 const PACKAGE = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -39,6 +43,10 @@ export const LIBRARY_METHODS = Object.freeze([
   "restore",
   "trash",
   "purge",
+  "diff",
+  "annotate",
+  "share",
+  "notes",
 ]);
 
 /**
@@ -323,22 +331,35 @@ export function createArtifactLibrary({ store, routePrefix = "/artifacts" }) {
       const id = typeof request?.id === "string" ? request.id : "";
       if (id === "") return failure("artifacts/invalid", "latest needs an id");
       try {
-        const found = await store.read(id);
-        if (found === undefined) return failure("artifacts/not-found", `unknown artifact: ${id}`);
-        const rowMeta = publicArtifact(found.meta, routePrefix);
+        // 优化（backlog）：轮询命中的那一路（`since === 当前版本`）只需要 meta——
+        // 以前先 `store.read()` 把整份正文读出来再做判断，大工件 1s 轮询纯浪费 I/O。
+        const meta = await store.readMeta(id);
+        if (meta === undefined) return failure("artifacts/not-found", `unknown artifact: ${id}`);
         const since = Number(request?.since);
-        if (Number.isInteger(since) && since === found.version) {
+        if (Number.isInteger(since) && since === meta.latest && meta.latest > 0) {
+          const record = meta.versions.find((item) => item.version === meta.latest);
           return {
             ok: true,
             contract: CONTRACT,
             id,
-            title: found.meta.title,
-            kind: found.kind,
-            mime: found.mime,
-            version: found.version,
-            bytes: found.bytes,
+            title: meta.title,
+            kind: meta.kind,
+            mime: meta.mime,
+            version: meta.latest,
+            bytes: Number(record?.bytes ?? 0) || latestBytes(meta),
             changed: false,
           };
+        }
+        const found = await store.read(id);
+        if (found === undefined) return failure("artifacts/not-found", `unknown artifact: ${id}`);
+        const rowMeta = publicArtifact(found.meta, routePrefix);
+        // 批注摘要（v0.3）：只给条数与最近一条，不把正文塞进行里；读失败不影响预览。
+        /** @type {{ count: number, latest: any } | null} */
+        let notes = null;
+        try {
+          notes = summarizeNotes(await store.readNotes(id));
+        } catch {
+          notes = null;
         }
         /** @type {any} */
         const payload = {
@@ -349,6 +370,7 @@ export function createArtifactLibrary({ store, routePrefix = "/artifacts" }) {
           kind: found.kind,
           mime: found.mime,
           version: found.version,
+          notes,
           versions: found.meta.versions.map((item) => item.version),
           bytes: found.bytes,
           totalBytes: rowMeta.totalBytes,
@@ -392,6 +414,185 @@ export function createArtifactLibrary({ store, routePrefix = "/artifacts" }) {
         maxBytes: MAX_BYTES,
         methods: [...LIBRARY_METHODS],
       };
+    },
+
+    /**
+     * 版本差异（v0.3）：比较同一工件的两版文本，返回有界 hunks。
+     * 参数 `{ id, from?, to? }`；缺省 `from = to-1`、`to = latest`。
+     * 只支持文本类型；图片等二进制给 `artifacts/unsupported`。
+     * @param {any} [request]
+     * @returns {Promise<any>}
+     */
+    async diff(request = {}) {
+      const id = typeof request?.id === "string" ? request.id : "";
+      if (id === "") return failure("artifacts/invalid", "diff needs an id");
+      try {
+        const meta = await store.readMeta(id);
+        if (meta === undefined) return failure("artifacts/not-found", `unknown artifact: ${id}`);
+        if (!isTextKind(meta.kind)) {
+          return failure(
+            "artifacts/unsupported",
+            `diff supports text artifacts; this one is ${meta.kind}`,
+          );
+        }
+        const to = Number.isInteger(request?.to) ? request.to : meta.latest;
+        const from = Number.isInteger(request?.from) ? request.from : Math.max(1, to - 1);
+        if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < 1) {
+          return failure("artifacts/invalid", "diff needs positive from/to");
+        }
+        if (from === to) {
+          return {
+            ok: true,
+            contract: CONTRACT,
+            id,
+            title: meta.title,
+            kind: meta.kind,
+            from,
+            to,
+            added: 0,
+            removed: 0,
+            unchanged: 0,
+            hunks: [],
+            truncated: false,
+            identical: true,
+          };
+        }
+        const before = await store.read(id, from);
+        const after = await store.read(id, to);
+        if (before === undefined) return failure("artifacts/not-found", `unknown version: ${from}`);
+        if (after === undefined) return failure("artifacts/not-found", `unknown version: ${to}`);
+        const result = diffLines(before.text, after.text);
+        return {
+          ok: true,
+          contract: CONTRACT,
+          id,
+          title: meta.title,
+          kind: meta.kind,
+          from,
+          to,
+          ...result,
+        };
+      } catch (error) {
+        return failureOf(error);
+      }
+    },
+
+    /**
+     * 批注列表（v0.3）：面板需要完整列表（`latest` 只带摘要，避免契约行被长文本撑大）。
+     * @param {any} [request] `{ id }`
+     * @returns {Promise<any>}
+     */
+    async notes(request = {}) {
+      const id = typeof request?.id === "string" ? request.id : "";
+      if (id === "") return failure("artifacts/invalid", "notes needs an id");
+      try {
+        const meta = await store.readMeta(id);
+        if (meta === undefined) return failure("artifacts/not-found", `unknown artifact: ${id}`);
+        const notes = normalizeNotes(await store.readNotes(id));
+        return { ok: true, contract: CONTRACT, id, notes, summary: summarizeNotes(notes) };
+      } catch (error) {
+        return failureOf(error);
+      }
+    },
+
+    /**
+     * 加密分享（v0.3）：把某一版正文导出成自包含加密 HTML。
+     * 参数 `{ id, version?, mode: "password" | "link", password?, expiresAt?, iterations? }`。
+     * 只支持文本类型（图片没有"一段可加密的正文"以外的东西要保护，但分享文件本身是 HTML，
+     * 二进制无法内联渲染）；返回文件名 + HTML 正文（由 UI 存成文件）。
+     * @param {any} [request]
+     * @returns {Promise<any>}
+     */
+    async share(request = {}) {
+      const id = typeof request?.id === "string" ? request.id : "";
+      if (id === "") return failure("artifacts/invalid", "share needs an id");
+      const mode = request?.mode === "link" ? "link" : "password";
+      try {
+        const meta = await store.readMeta(id);
+        if (meta === undefined) return failure("artifacts/not-found", `unknown artifact: ${id}`);
+        if (!isTextKind(meta.kind)) {
+          return failure(
+            "artifacts/unsupported",
+            `share supports text artifacts; this one is ${meta.kind}`,
+          );
+        }
+        const version = Number.isInteger(request?.version) ? request.version : meta.latest;
+        const found = await store.read(id, version);
+        if (found === undefined)
+          return failure("artifacts/not-found", `unknown version: ${version}`);
+        const encrypted = await encryptShare({
+          plaintext: found.text,
+          mode,
+          password: request?.password,
+          title: meta.title,
+          expiresAt: request?.expiresAt,
+          iterations: request?.iterations,
+        });
+        const html = createShareFile({ payload: encrypted.payload });
+        return {
+          ok: true,
+          contract: CONTRACT,
+          id,
+          version,
+          title: meta.title,
+          mode,
+          filename: `${slugify(meta.title) || "artifact"}-v${version}.encrypted.html`,
+          bytes: Buffer.byteLength(html, "utf8"),
+          key: encrypted.key,
+          html,
+        };
+      } catch (error) {
+        return failureOf(error);
+      }
+    },
+
+    /**
+     * 批注（v0.3）：给某一版留一句话，或删除一条。
+     * 参数 `{ id, version?, text?, action?, index? }`：
+     * - 不传 `action`（或 `action: "add"`）= 追加，需要 `version` 与 `text`；
+     * - `action: "remove"` = 删除第 `index` 条（0 基）。
+     * @param {any} [request]
+     * @returns {Promise<any>}
+     */
+    async annotate(request = {}) {
+      const id = typeof request?.id === "string" ? request.id : "";
+      if (id === "") return failure("artifacts/invalid", "annotate needs an id");
+      try {
+        const meta = await store.readMeta(id);
+        if (meta === undefined) return failure("artifacts/not-found", `unknown artifact: ${id}`);
+        const notes = normalizeNotes(await store.readNotes(id));
+        const action = request?.action === "remove" ? "remove" : "add";
+        if (action === "remove") {
+          const removed = removeNote(notes, request?.index);
+          if (!removed.ok) return failure(removed.code, removed.message);
+          await store.writeNotes(id, removed.notes);
+          return {
+            ok: true,
+            contract: CONTRACT,
+            id,
+            action,
+            removed: removed.removed,
+            notes: summarizeNotes(removed.notes),
+          };
+        }
+        const appended = appendNote(notes, {
+          version: Number(request?.version ?? meta.latest),
+          text: request?.text,
+          author: request?.author,
+        });
+        if (!appended.ok) return failure(appended.code, appended.message);
+        await store.writeNotes(id, appended.notes);
+        return {
+          ok: true,
+          contract: CONTRACT,
+          id,
+          action,
+          note: appended.notes[appended.notes.length - 1],
+          notes: summarizeNotes(appended.notes),
+        };
+      } catch (error) {
+        return failureOf(error);
+      }
     },
 
     /**

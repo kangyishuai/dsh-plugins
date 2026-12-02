@@ -299,6 +299,12 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = React.useState("");
       const [kind, setKind] = React.useState("");
       const [error, setError] = React.useState("");
+      // v0.3：回收站入口（ADR 0002 要求破坏性操作有"查看/清空"的界面入口）
+      const [trashOpen, setTrashOpen] = React.useState(false);
+      /** @type {any[]} */
+      const [trashRows, setTrashRows] = React.useState([]);
+      const [trashMessage, setTrashMessage] = React.useState("");
+      const [purgeArmed, setPurgeArmed] = React.useState(false);
       const rpc = props.rpc;
 
       const load = React.useCallback(
@@ -325,18 +331,186 @@ window.__ModuleLoader__.load({
         [projectId, query, kind, rpc],
       );
 
+      const loadTrash = React.useCallback(async () => {
+        setTrashMessage("");
+        const result = await rpc("trash");
+        if (result?.ok !== true) {
+          setTrashMessage("读不到回收站");
+          return;
+        }
+        setTrashRows(Array.isArray(result.artifacts) ? result.artifacts : []);
+      }, [rpc]);
+
+      const openTrash = React.useCallback(async () => {
+        setPurgeArmed(false);
+        setTrashOpen(true);
+        await loadTrash();
+      }, [loadTrash]);
+
+      const restoreTrashEntry = React.useCallback(
+        async (/** @type {string} */ trashKey) => {
+          const result = await rpc("restore", { ids: [trashKey] });
+          setTrashMessage(
+            result?.ok === true ? `已恢复 ${Number(result.count ?? 0)} 项` : "恢复失败",
+          );
+          await loadTrash();
+          await load();
+        },
+        [load, loadTrash, rpc],
+      );
+
+      const purgeTrash = React.useCallback(async () => {
+        // 两步确认：先 dryRun 拿到影响面，再真正清空（ADR 0002）。
+        const preview = await rpc("purge", { dryRun: true });
+        if (preview?.ok !== true) {
+          setTrashMessage("无法统计影响面");
+          return;
+        }
+        if (purgeArmed !== true) {
+          setPurgeArmed(true);
+          setTrashMessage(
+            `将彻底删除 ${Number(preview.count ?? 0)} 项（${formatBytes(Number(preview.bytes ?? 0))}），不可恢复；再点一次确认`,
+          );
+          return;
+        }
+        const purged = await rpc("purge", {});
+        setPurgeArmed(false);
+        setTrashMessage(
+          purged?.ok === true ? `已清空 ${Number(purged.count ?? 0)} 项` : "清空失败",
+        );
+        await loadTrash();
+        await load();
+      }, [load, loadTrash, purgeArmed, rpc]);
+
       React.useEffect(() => {
         // 输入框用 200ms 去抖：搜索是宿主过滤，每敲一个字就 RPC 一次没必要。
         const timer = setTimeout(() => void load(), query.trim() === "" ? 0 : 200);
         return () => clearTimeout(timer);
       }, [load, query]);
 
+      /** @type {any} */
+      let trashOverlay = null;
+      if (trashOpen) {
+        /** @type {any[]} */
+        const content = [];
+        if (trashMessage !== "") {
+          content.push(
+            h(
+              "div",
+              { "data-dsh-artifact-trash-message": "", style: { opacity: 0.8 } },
+              trashMessage,
+            ),
+          );
+        }
+        if (trashRows.length === 0) {
+          content.push(h("div", { "data-dsh-artifact-trash-empty": "" }, "回收站是空的"));
+        }
+        for (const row of trashRows) {
+          content.push(
+            h(
+              "div",
+              {
+                key: String(row.trashKey ?? row.id ?? ""),
+                "data-dsh-artifact-trash-row": String(row.id ?? ""),
+                style: { display: "flex", gap: "8px", alignItems: "center", marginTop: "4px" },
+              },
+              h(
+                "span",
+                { style: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" } },
+                `${row.title ?? row.id} · v${row.latest ?? 0} · ${formatBytes(row.bytes ?? 0)}`,
+              ),
+              h(
+                "button",
+                {
+                  type: "button",
+                  "data-dsh-artifact-trash-restore": String(row.trashKey ?? ""),
+                  onClick: () => void restoreTrashEntry(String(row.trashKey ?? "")),
+                  style: BUTTON,
+                },
+                "恢复",
+              ),
+            ),
+          );
+        }
+        content.push(
+          h(
+            "div",
+            { style: { display: "flex", gap: "8px", marginTop: "10px" } },
+            h(
+              "button",
+              {
+                type: "button",
+                "data-dsh-artifact-trash-purge": "",
+                onClick: () => void purgeTrash(),
+                style: { ...BUTTON, color: "var(--dsw-alias-state-error-primary,#d9534f)" },
+              },
+              purgeArmed ? "确认彻底删除" : "清空回收站",
+            ),
+          ),
+        );
+        trashOverlay = h(
+          "div",
+          {
+            "data-dsh-artifact-dialog": "trash",
+            style: {
+              position: "absolute",
+              inset: "0",
+              background: "rgba(0,0,0,0.55)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 20,
+            },
+            onClick: (/** @type {any} */ event) => {
+              if (event.target === event.currentTarget) setTrashOpen(false);
+            },
+          },
+          h(
+            "div",
+            {
+              style: {
+                background: "var(--dsw-alias-bg-base,#171a21)",
+                border: "1px solid rgba(128,128,128,0.35)",
+                borderRadius: "10px",
+                padding: "14px",
+                width: "min(560px, 92%)",
+                maxHeight: "80%",
+                overflow: "auto",
+                fontSize: "12px",
+              },
+            },
+            h(
+              "div",
+              { style: { display: "flex", alignItems: "center", gap: "8px" } },
+              h("strong", null, "回收站"),
+              h("span", { style: { flex: 1 } }),
+              h(
+                "button",
+                {
+                  type: "button",
+                  "data-dsh-artifact-trash-close": "",
+                  onClick: () => setTrashOpen(false),
+                  style: BUTTON,
+                },
+                "关闭",
+              ),
+            ),
+            ...content,
+          ),
+        );
+      }
       return h(
         "div",
         {
           "data-dsh-artifact-library": "1",
           "data-dsh-artifact-library-scope": projectId === "" ? "all" : projectId,
-          style: { display: "flex", flexDirection: "column", minHeight: 0, height: "100%" },
+          style: {
+            display: "flex",
+            flexDirection: "column",
+            minHeight: 0,
+            height: "100%",
+            position: "relative",
+          },
         },
         h(
           "div",
@@ -362,6 +536,16 @@ window.__ModuleLoader__.load({
             `${summary.count} 条 · ${formatBytes(summary.bytes)}`,
           ),
           h("span", { style: { flex: 1 } }),
+          h(
+            "button",
+            {
+              type: "button",
+              "data-dsh-artifact-trash-open": "1",
+              onClick: () => void openTrash(),
+              style: BUTTON,
+            },
+            "回收站",
+          ),
           h(
             "button",
             {
@@ -568,7 +752,38 @@ window.__ModuleLoader__.load({
                 ),
               ),
             ),
+        trashOverlay,
       );
+    }
+
+    /** 面板头部的小按钮样式（比较/批注/分享共用）。 */
+    const headerButtonStyle = {
+      font: "inherit",
+      padding: "0 6px",
+      borderRadius: "6px",
+      border: "1px solid rgba(128,128,128,0.35)",
+      background: "transparent",
+      color: "inherit",
+      cursor: "pointer",
+      whiteSpace: "nowrap",
+    };
+
+    /**
+     * 把文本存成文件（分享导出用）。Blob + 临时 a[download]，不碰宿主。
+     * @param {string} filename
+     * @param {string} text
+     * @param {string} [mime]
+     */
+    function downloadText(filename, text, mime = "text/html") {
+      const blob = new Blob([text], { type: `${mime};charset=utf-8` });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     /**
@@ -627,6 +842,40 @@ window.__ModuleLoader__.load({
         ),
         h("span", { style: { opacity: 0.6 } }, formatBytes(state.bytes ?? 0)),
         h("span", { style: { flex: 1 } }),
+        // v0.3：版本比较 / 批注 / 加密分享（面板内浮层，不打断 iframe）
+        h(
+          "button",
+          {
+            "data-dsh-artifact-diff-open": "",
+            type: "button",
+            onClick: args.onDiff,
+            title: "与上一版比较",
+            style: headerButtonStyle,
+          },
+          "比较",
+        ),
+        h(
+          "button",
+          {
+            "data-dsh-artifact-notes-open": "",
+            type: "button",
+            onClick: args.onNotes,
+            title: "批注",
+            style: headerButtonStyle,
+          },
+          "批注",
+        ),
+        h(
+          "button",
+          {
+            "data-dsh-artifact-share-open": "",
+            type: "button",
+            onClick: args.onShare,
+            title: "导出加密分享文件",
+            style: headerButtonStyle,
+          },
+          "分享",
+        ),
         state.previewUrl
           ? h(
               "a",
@@ -760,6 +1009,102 @@ window.__ModuleLoader__.load({
         };
       }, [id, visible, props]);
 
+      // —— v0.3 面板内浮层：比较 / 批注 / 分享 ——
+      const [dialog, setDialog] = React.useState("");
+      /** @type {any} */
+      const [dialogData, setDialogData] = React.useState(null);
+      const [busy, setBusy] = React.useState(false);
+      const [message, setMessage] = React.useState("");
+      const [noteDraft, setNoteDraft] = React.useState("");
+      const [shareMode, setShareMode] = React.useState("link");
+      const [sharePassword, setSharePassword] = React.useState("");
+
+      const openDialog = React.useCallback(
+        async (/** @type {string} */ next) => {
+          setMessage("");
+          setDialogData(null);
+          setDialog(next);
+          if (next === "") return;
+          setBusy(true);
+          try {
+            const result =
+              next === "diff"
+                ? await props.rpc("diff", { id })
+                : next === "notes"
+                  ? await props.rpc("notes", { id })
+                  : null;
+            if (result && result.ok !== true) setMessage(String(result.message ?? "读取失败"));
+            else setDialogData(result);
+          } finally {
+            setBusy(false);
+          }
+        },
+        [id, props],
+      );
+
+      const addNote = React.useCallback(async () => {
+        const text = noteDraft.trim();
+        if (text === "") return;
+        setBusy(true);
+        try {
+          const result = await props.rpc("annotate", { id, text, version: state.version });
+          if (result?.ok !== true) {
+            setMessage(String(result?.message ?? "批注失败"));
+            return;
+          }
+          setNoteDraft("");
+          setMessage("已添加批注");
+          await openDialog("notes");
+        } finally {
+          setBusy(false);
+        }
+      }, [id, noteDraft, openDialog, props, state.version]);
+
+      const removeNote = React.useCallback(
+        async (/** @type {number} */ index) => {
+          setBusy(true);
+          try {
+            const result = await props.rpc("annotate", { id, action: "remove", index });
+            if (result?.ok !== true) setMessage(String(result?.message ?? "删除失败"));
+            await openDialog("notes");
+          } finally {
+            setBusy(false);
+          }
+        },
+        [id, openDialog, props],
+      );
+
+      const startShare = React.useCallback(async () => {
+        if (shareMode === "password" && sharePassword.length < 8) {
+          setMessage("口令至少 8 个字符");
+          return;
+        }
+        setBusy(true);
+        setMessage("");
+        try {
+          const result = await props.rpc("share", {
+            id,
+            mode: shareMode,
+            password: shareMode === "password" ? sharePassword : undefined,
+          });
+          if (result?.ok !== true) {
+            setMessage(String(result?.message ?? "导出失败"));
+            return;
+          }
+          downloadText(
+            String(result.filename ?? "artifact.encrypted.html"),
+            String(result.html ?? ""),
+          );
+          setMessage(
+            shareMode === "link" && typeof result.key === "string"
+              ? `已下载。解密链接：文件地址后加 #k=${result.key}`
+              : "已下载加密文件（用你设置的口令打开）",
+          );
+        } finally {
+          setBusy(false);
+        }
+      }, [id, props, shareMode, sharePassword]);
+
       if (id === "") {
         return h(ArtifactLibrary, {
           rpc: props.rpc,
@@ -815,6 +1160,250 @@ window.__ModuleLoader__.load({
           state.text,
         );
       }
+      /** @type {any} */
+      let overlay = null;
+      if (dialog !== "") {
+        /** @type {any[]} */
+        const rows = [];
+        if (busy) rows.push(h("div", { style: { opacity: 0.7 } }, "处理中…"));
+        if (dialog === "diff") {
+          const diff = dialogData;
+          if (diff && diff.ok === true) {
+            rows.push(
+              h(
+                "div",
+                { "data-dsh-artifact-diff-summary": "", style: { opacity: 0.8 } },
+                `v${diff.from} → v${diff.to} · +${diff.added} / −${diff.removed}` +
+                  (diff.truncated ? "（已截断）" : ""),
+              ),
+            );
+            if (diff.identical === true) {
+              rows.push(h("div", { "data-dsh-artifact-diff-empty": "" }, "两版内容相同"));
+            } else {
+              for (const [index, hunk] of (diff.hunks ?? []).entries()) {
+                rows.push(
+                  h(
+                    "div",
+                    {
+                      "data-dsh-artifact-diff-hunk": String(index),
+                      style: {
+                        marginTop: "6px",
+                        fontSize: "11.5px",
+                        fontFamily: "ui-monospace,SFMono-Regular,Menlo,monospace",
+                        whiteSpace: "pre-wrap",
+                      },
+                    },
+                    `@@ v${hunk.beforeStart}-${hunk.beforeEnd} / v${hunk.afterStart}-${hunk.afterEnd} @@`,
+                    ...hunk.lines.map((/** @type {any} */ line, /** @type {number} */ lineIndex) =>
+                      h(
+                        "div",
+                        {
+                          key: String(lineIndex),
+                          "data-dsh-artifact-diff-line": line.kind,
+                          style: {
+                            paddingLeft: "6px",
+                            color:
+                              line.kind === "+"
+                                ? "var(--dsw-alias-state-success-primary,#2f9e63)"
+                                : line.kind === "-"
+                                  ? "var(--dsw-alias-state-error-primary,#d9534f)"
+                                  : "inherit",
+                            opacity: line.kind === " " ? 0.65 : 1,
+                          },
+                        },
+                        `${line.kind} ${line.text}`,
+                      ),
+                    ),
+                  ),
+                );
+              }
+            }
+          }
+        } else if (dialog === "notes") {
+          const list = Array.isArray(dialogData?.notes) ? dialogData.notes : [];
+          if (list.length === 0) {
+            rows.push(h("div", { "data-dsh-artifact-notes-empty": "" }, "还没有批注"));
+          }
+          for (const [index, note] of list.entries()) {
+            rows.push(
+              h(
+                "div",
+                {
+                  key: String(index),
+                  "data-dsh-artifact-note": String(index),
+                  style: {
+                    display: "flex",
+                    gap: "8px",
+                    alignItems: "flex-start",
+                    marginTop: "4px",
+                    fontSize: "12px",
+                  },
+                },
+                h(
+                  "div",
+                  { style: { flex: 1, minWidth: 0, whiteSpace: "pre-wrap" } },
+                  h("code", { style: { opacity: 0.7 } }, `v${note.version} `),
+                  note.text,
+                ),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    "data-dsh-artifact-note-remove": String(index),
+                    onClick: () => void removeNote(index),
+                    style: headerButtonStyle,
+                  },
+                  "删除",
+                ),
+              ),
+            );
+          }
+          rows.push(
+            h("textarea", {
+              "data-dsh-artifact-note-input": "",
+              value: noteDraft,
+              rows: 2,
+              placeholder: "写一句批注（≤500 字）",
+              onChange: (/** @type {any} */ event) => setNoteDraft(String(event.target.value)),
+              style: { width: "100%", marginTop: "8px", font: "inherit", padding: "6px" },
+            }),
+          );
+          rows.push(
+            h(
+              "button",
+              {
+                type: "button",
+                "data-dsh-artifact-note-add": "",
+                onClick: () => void addNote(),
+                style: headerButtonStyle,
+              },
+              "添加批注",
+            ),
+          );
+        } else if (dialog === "share") {
+          rows.push(
+            h(
+              "div",
+              { style: { display: "flex", gap: "10px", alignItems: "center" } },
+              h(
+                "label",
+                null,
+                h("input", {
+                  type: "radio",
+                  name: "dsh-artifact-share-mode",
+                  "data-dsh-artifact-share-mode": "link",
+                  checked: shareMode === "link",
+                  onChange: () => setShareMode("link"),
+                }),
+                " 链接密钥（#k=…）",
+              ),
+              h(
+                "label",
+                null,
+                h("input", {
+                  type: "radio",
+                  name: "dsh-artifact-share-mode",
+                  "data-dsh-artifact-share-mode": "password",
+                  checked: shareMode === "password",
+                  onChange: () => setShareMode("password"),
+                }),
+                " 口令",
+              ),
+            ),
+          );
+          if (shareMode === "password") {
+            rows.push(
+              h("input", {
+                type: "password",
+                "data-dsh-artifact-share-password": "",
+                value: sharePassword,
+                placeholder: "至少 8 个字符",
+                onChange: (/** @type {any} */ event) =>
+                  setSharePassword(String(event.target.value)),
+                style: { width: "100%", marginTop: "6px", font: "inherit", padding: "6px" },
+              }),
+            );
+          }
+          rows.push(
+            h(
+              "div",
+              { style: { marginTop: "8px", opacity: 0.8, fontSize: "11.5px" } },
+              "这是传输层的信封，不是访问控制：文件和钥匙一起给，等于没加密。",
+            ),
+          );
+          rows.push(
+            h(
+              "button",
+              {
+                type: "button",
+                "data-dsh-artifact-share-download": "",
+                onClick: () => void startShare(),
+                style: headerButtonStyle,
+              },
+              "生成并下载加密文件",
+            ),
+          );
+        }
+        overlay = h(
+          "div",
+          {
+            "data-dsh-artifact-dialog": dialog,
+            style: {
+              position: "absolute",
+              inset: "0",
+              background: "rgba(0,0,0,0.55)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 20,
+            },
+            onClick: (/** @type {any} */ event) => {
+              if (event.target === event.currentTarget) setDialog("");
+            },
+          },
+          h(
+            "div",
+            {
+              style: {
+                background: "var(--dsw-alias-bg-base,#171a21)",
+                color: "inherit",
+                border: "1px solid rgba(128,128,128,0.35)",
+                borderRadius: "10px",
+                padding: "14px",
+                width: "min(560px, 92%)",
+                maxHeight: "80%",
+                overflow: "auto",
+                display: "flex",
+                flexDirection: "column",
+                gap: "6px",
+                fontSize: "12px",
+              },
+            },
+            h(
+              "div",
+              { style: { display: "flex", alignItems: "center", gap: "8px" } },
+              h(
+                "strong",
+                null,
+                dialog === "diff" ? "版本比较" : dialog === "notes" ? "批注" : "加密分享",
+              ),
+              h("span", { style: { flex: 1 } }),
+              h(
+                "button",
+                {
+                  type: "button",
+                  "data-dsh-artifact-dialog-close": "",
+                  onClick: () => setDialog(""),
+                  style: headerButtonStyle,
+                },
+                "关闭",
+              ),
+            ),
+            ...rows,
+            message === "" ? null : h("div", { "data-dsh-artifact-dialog-message": "" }, message),
+          ),
+        );
+      }
       return h(
         "div",
         {
@@ -825,10 +1414,20 @@ window.__ModuleLoader__.load({
             height: "100%",
             minHeight: 0,
             minWidth: 0,
+            position: "relative",
           },
         },
-        h(PanelHeader, { state, id, open: props.open, projectId }),
+        h(PanelHeader, {
+          state,
+          id,
+          open: props.open,
+          projectId,
+          onDiff: () => void openDialog("diff"),
+          onNotes: () => void openDialog("notes"),
+          onShare: () => void openDialog("share"),
+        }),
         body,
+        overlay,
       );
     }
 
@@ -1122,6 +1721,7 @@ window.__ModuleLoader__.load({
       htmlFrameProps,
       ArtifactRow,
       ArtifactLibrary,
+      PanelHeader,
     };
     return module.exports;
   },

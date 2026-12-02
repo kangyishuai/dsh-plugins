@@ -156,12 +156,17 @@ async function main() {
       throw new Error(`宿主没有打印访问地址：\n${boot.log.slice(-1500)}`);
     console.log(`# 宿主就绪 http://127.0.0.1:${boot.port}`);
 
+    // 追加两版（v2/v3）：既供路由断言检查"内容随版本变化"，也让 v0.3 的版本比较有真实增删。
+    await store.append(seeded.id, { html: "<h1>smoke v2</h1>" });
+    await store.append(seeded.id, { html: "<h1>smoke v3</h1>" });
+
     const space = `dsh artifacts smoke ${Date.now()}`;
     const script = makeBrowserScript({
       url: `http://127.0.0.1:${boot.port}/?token=${boot.token}`,
       space,
       project: SMOKE_PROJECT,
       projectArtifact: projectArtifact.id,
+      multiVersionArtifact: seeded.id,
       markdownArtifact: markdownArtifact.id,
       imageArtifact: imageArtifact.id,
     });
@@ -206,10 +211,6 @@ async function main() {
         detail: String(parsedBrowser.fatal).slice(0, 1200),
       });
     }
-    // 追加一版，供路由断言检查内容随版本变化
-    await store.append(seeded.id, { html: "<h1>smoke v2</h1>" });
-    await store.append(seeded.id, { html: "<h1>smoke v3</h1>" });
-
     // 路由断言（外层 Node fetch + cookie）
     try {
       const base = `http://127.0.0.1:${boot.port}`;
@@ -282,7 +283,7 @@ async function main() {
 
 /**
  * ego-browser 里跑的脚本：库 → 封面 → 面板 → 刷新恢复 →（需求 10）按项目过滤的库视图 + 多类型预览。
- * @param {{ url: string, space: string, project: string, projectArtifact: string, markdownArtifact: string, imageArtifact: string }} input
+ * @param {{ url: string, space: string, project: string, projectArtifact: string, markdownArtifact: string, imageArtifact: string, multiVersionArtifact: string }} input
  */
 function makeBrowserScript({
   url,
@@ -291,6 +292,7 @@ function makeBrowserScript({
   projectArtifact,
   markdownArtifact,
   imageArtifact,
+  multiVersionArtifact,
 }) {
   return `(async () => {
 // 失败/超时也必须关掉 TaskSpace：漏掉的 Page 会占满页面额度，把后续所有 web 冒烟卡到超时。
@@ -416,6 +418,111 @@ check(
     /base-uri 'none'/u.test(panel.srcdoc),
   JSON.stringify({ sandbox: panel.sandbox, srcdoc: panel.srcdoc.slice(0, 200) }),
 );
+// —— v0.3：面板头部三个入口（比较 / 批注 / 分享）——
+// v0.3：回收站入口（ADR 0002 要求"查看/清空"有界面入口）
+const trashDialog = await page.evaluate(async () => {
+  window.__dshArtifactsOpenTab({});
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  document.querySelector("[data-dsh-artifact-trash-open]")?.click();
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  return {
+    open: Boolean(document.querySelector('[data-dsh-artifact-dialog="trash"]')),
+    empty: Boolean(document.querySelector("[data-dsh-artifact-trash-empty]")),
+    purge: Boolean(document.querySelector("[data-dsh-artifact-trash-purge]")),
+  };
+});
+check(
+  "v0.3 回收站：面板入口可打开，且有清空入口（空态文案）",
+  trashDialog.open && trashDialog.purge === true && trashDialog.empty === true,
+  JSON.stringify(trashDialog),
+);
+await page.evaluate(() => document.querySelector("[data-dsh-artifact-trash-close]")?.click());
+
+const diffDialog = await page.evaluate(async () => {
+  // 用 3 版工件（v1→v3）验证真实增删；单版工件比较出来是 identical，测不到 hunks。
+  // 先回库视图再按 id 点卡片：直接带 id 打开已存在的页签不会改 params（会停在旧工件）。
+  window.__dshArtifactsOpenTab({});
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  document
+    .querySelector('[data-dsh-artifact-card="' + ${JSON.stringify(String(multiVersionArtifact ?? ""))} + '"]')
+    ?.click();
+  await new Promise((resolve) => setTimeout(resolve, 1800));
+  const buttons = document.querySelectorAll("[data-dsh-artifact-diff-open]").length;
+  document.querySelector("[data-dsh-artifact-diff-open]")?.click();
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  return {
+    buttons,
+    panel: Boolean(document.querySelector("[data-dsh-artifact-panel]")),
+    header: Boolean(document.querySelector("[data-dsh-artifact-header]")),
+    paneTabs: [...document.querySelectorAll("[data-dsh-artifact-kind]")].length,
+    open: Boolean(document.querySelector('[data-dsh-artifact-dialog="diff"]')),
+    summary: document.querySelector("[data-dsh-artifact-diff-summary]")?.textContent || "",
+    lines: document.querySelectorAll("[data-dsh-artifact-diff-line]").length,
+  };
+});
+check(
+  "v0.3 版本比较：浮层出现，且给出 v2→v3 的增删行",
+  diffDialog.open && /v2 → v3/u.test(diffDialog.summary) && diffDialog.lines > 0,
+  JSON.stringify(diffDialog),
+);
+
+const notesDialog = await page.evaluate(async () => {
+  document.querySelector("[data-dsh-artifact-dialog-close]")?.click();
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  document.querySelector("[data-dsh-artifact-notes-open]")?.click();
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  const input = document.querySelector("[data-dsh-artifact-note-input]");
+  const setter =
+    input === null
+      ? null
+      : Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
+  if (input !== null && setter !== null) {
+    setter.call(input, "smoke 批注");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  document.querySelector("[data-dsh-artifact-note-add]")?.click();
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  return {
+    open: Boolean(document.querySelector('[data-dsh-artifact-dialog="notes"]')),
+    notes: [...document.querySelectorAll("[data-dsh-artifact-note]")].map((node) =>
+      (node.textContent || "").slice(0, 40),
+    ),
+  };
+});
+check(
+  "v0.3 批注：浮层可加一条并回读到列表",
+  notesDialog.open &&
+    notesDialog.notes.length === 1 &&
+    /smoke 批注/u.test(notesDialog.notes[0] ?? ""),
+  JSON.stringify(notesDialog),
+);
+
+const shareDialog = await page.evaluate(async () => {
+  document.querySelector("[data-dsh-artifact-dialog-close]")?.click();
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  document.querySelector("[data-dsh-artifact-share-open]")?.click();
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  const root = document.querySelector('[data-dsh-artifact-dialog="share"]');
+  return {
+    open: Boolean(root),
+    modes: [...document.querySelectorAll("[data-dsh-artifact-share-mode]")].map((node) =>
+      node.getAttribute("data-dsh-artifact-share-mode"),
+    ),
+    download: Boolean(document.querySelector("[data-dsh-artifact-share-download]")),
+    honesty: /不是访问控制/u.test(root?.textContent || ""),
+  };
+});
+check(
+  "v0.3 加密分享：两种模式 + 下载入口 + 诚实说明",
+  shareDialog.open &&
+    shareDialog.modes.length === 2 &&
+    shareDialog.download === true &&
+    shareDialog.honesty === true,
+  JSON.stringify(shareDialog),
+);
+await page.evaluate(() => document.querySelector("[data-dsh-artifact-dialog-close]")?.click());
+
 await page.reload({ timeout: 120000 });
 await page.waitForTimeout(3500);
 const restored = await page.evaluate(() => ({

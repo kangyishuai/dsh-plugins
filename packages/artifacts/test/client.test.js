@@ -386,3 +386,43 @@ test("U1-20：工件库空态解释「工件是什么、怎么发布」", async 
   assert.match(textOf(scopedHint), /这个项目/u);
   assert.match(textOf(scopedHint), /artifact/u);
 });
+
+test("PanelHeader：v0.3 三个入口（比较/批注/分享）存在且各自触发回调", async () => {
+  const client = await loadClient();
+  /** @type {string[]} */
+  const fired = [];
+  const header = client.__test.PanelHeader({
+    state: { title: "T", kind: "html", version: 3, bytes: 12, previewUrl: "/artifacts/x" },
+    id: "artifact-x",
+    open: () => fired.push("open"),
+    projectId: "",
+    onDiff: () => fired.push("diff"),
+    onNotes: () => fired.push("notes"),
+    onShare: () => fired.push("share"),
+  });
+  const buttons = flatten(header).filter((node) => node?.type === "button");
+  const anchors = buttons.map((node) =>
+    Object.keys(node.props ?? {}).find((key) => key.startsWith("data-dsh-artifact-")),
+  );
+  assert.deepEqual(anchors, [
+    "data-dsh-artifact-back",
+    "data-dsh-artifact-diff-open",
+    "data-dsh-artifact-notes-open",
+    "data-dsh-artifact-share-open",
+  ]);
+  // 只点 v0.3 的三个：返回按钮会调 open("")，不在本用例关注范围。
+  for (const node of buttons.slice(1)) node.props.onClick();
+  assert.deepEqual(fired, ["diff", "notes", "share"]);
+});
+
+/**
+ * 把 createElement 树摊平成节点数组。
+ * @param {any} node
+ * @returns {any[]}
+ */
+function flatten(node) {
+  if (node === null || node === undefined) return [];
+  if (Array.isArray(node)) return node.flatMap((item) => flatten(item));
+  if (typeof node !== "object") return [];
+  return [node, ...flatten(node.props?.children)];
+}
