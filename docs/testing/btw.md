@@ -338,7 +338,6 @@ profile 里给 btw 固定 `language: zh`（不依赖跑测机器的 `LANG`），
 **发布记录**：`@kangyishuai/dsh-btw@0.6.1` 已发布（npm latest / git tag / GitHub Release 已建；
 线上索引 8 个插件，btw `versions` 第一项为 0.6.1）。发布版用 `--npm` 复验通过（见上表）。
 
-
 ## 0.6.2 成本提示（Phase 1，2026-11-20）
 
 **要解决的问题**：大会话里一次 `/btw` 会 fork 整个父会话；缓存过期时实测单次可达 762K input tokens，
@@ -414,8 +413,6 @@ CDP `Debugger.getScriptSource` 抓到**已执行**的 btw bundle 里含 `data-bt
 | 临时宿主真实大会话 bounded e2e | 父会话 `contextPressure ≈ 668K`、`boundedContext: true`、`/btw reply with exactly OK`：record `mode="bounded"`、`cost.totalTokens=21,503`（同会话 fork 实测为 762,526）、命令结果含 `· bounded`；**1 次模型调用** |
 | 桌面端                         | 需重启桌面版才载入 0.6.3 字节（runtime rc.5 §8.2）；默认关，重启前行为不变                                                                                                                                        |
 
-
-
 > 2026-11-28 复审修正：0.6.3 的「尾部事件窗口 80」在真实事件配比下凑不满 12 条消息，已回退为「命中阈值时全量 `snapshotEvents()`」，详见文末批次记录。
 
 **0.6.3 发布后复验（2026-11-20）**：npm latest / git tag / GitHub Release 已建；线上索引
@@ -428,7 +425,6 @@ CDP `Debugger.getScriptSource` 抓到**已执行**的 btw bundle 里含 `data-bt
 | 临时宿主真实大会话 bounded e2e（发布版 0.6.3，父 668K，1 次模型调用） | record `mode="bounded"`、`cost.totalTokens=21,503`；命令结果 `… · bounded`，**不再带 fork 成本警告**                                                                                                                                                                          |
 | `SMOKE_INDEX_URL=… pnpm smoke:index`                                  | **13 PASS / 0 SKIP / 0 FAIL**                                                                                                                                                                                                                                                 |
 | live 桌面版（重启后，0.6.3）                                          | 设置分节「更多设置」出现 `data-btw-setting-bounded`：勾选→保存后 `settings.json` 为 true；在 668K 大会话里 `/btw` 产出 record `mode="bounded"`、`cost.totalTokens=118,730`（同会话 full fork 762,526，≈1/6.4）、命令结果 `… · bounded` 且无 fork 警告；测完已把设置恢复 false |
-
 
 > bounded 的成本 = digest + spawn 子代理的**固定开销**（随宿主装的道具/技能组成变化：精简的临时宿主
 > 实测 ~21.5K，本机这个重载 desktop profile 实测 ~118.7K），仍远低于 full fork 的 762K；「约 20K」只适用于
@@ -1067,7 +1063,6 @@ document body because the docked composer contains them**"，而浮层原本就�
   发送前需要用户自己滚动/收起输入框。
 - **host 命令结果文案未本地化（既有问题）**：host 加载 locale 时没有把 `answer`/`error` 嵌套展平，
   `/btw` 的命令结果一直走英文 FALLBACK；面板 client 文案不受影响。
-
 
 ## 2026-11-28 审计修复批次（historyLimit / guard 作用域 / 并发写 / bounded）
 

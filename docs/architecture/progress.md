@@ -1051,6 +1051,7 @@ session-rewind 1……）。
 | **params-only 孤儿**                    | 只有 `@param` 没有叙事，且下一个方法已有完整 doc                                                                    | 删除                    |
 
 顺带把两条**真约束**并入正确的 doc：
+
 - 「不能用 `#` 私有方法」→ 类注释（Cordis 把 service 包成 Proxy，私有方法经代理调用会抛）；
 - 「`gh` 必须能传 cwd」+「argv 里不含 gh 本身」→ `runGh` 的一段文档。
 
@@ -1092,6 +1093,7 @@ session-rewind 1……）。
 ### 教训（本轮踩得比较深）
 
 我一开始想用脚本**批量合并**所有「单行注释 + 后续块」，结果：
+
 - 把两个属于**不同声明**的文档合成一段，产生 5 处语法/类型错误（`@param` 挂到错误函数上）；
 - 把注释改成 `/** … /**` 的嵌套块（8 处）；
 - 让 4 个超限文件各涨了几行，触发 ARCH006 棘轮。
@@ -1320,6 +1322,7 @@ pnpm verify                                     # 全绿
 ### 判断口径（写进任务池，供后续复用）
 
 **只有「等一个异步效果发生」的 sleep 需要改成轮询**；以下两类保留：
+
 - 真实超时语义（`deadline.test.js` 在测超时边界本身）；
 - 微任务让出（`setTimeout(resolve, 5)` 让微任务/IO 跑一轮）。
 
@@ -1570,11 +1573,13 @@ pnpm verify                                     # 全绿
 ### 扫描两件事
 
 对 8 个 `client.js` 做了两项扫描：
+
 1. **重名函数定义**（同一个 client 里 `function name()` 出现两次）→ **0 处**（干净）。
 2. **重复 4 行代码块**（k-shingle，出现 ≥3 次）→ 大量命中，但绝大多数是 JSX 骨架（`h(`、`)`、`border: "none"`、样式对象）——
    这类**不是**可消除的重复，是声明式结构的形状。
 
 唯一有语义的重复：**「槽位 props 的可选注入项兜底」**。
+
 - advisor client：`let t = typeof props.t === "function" ? props.t : function(…){return key}` 出现 **4 次**
   （两种写法：`passthroughKey` ×3 + `fallbackTranslate` ×1，其实是同一策略）；
 - next-step client：`t`/`useProjection`/`useChat`/`useInput`/`useSession` 的兜底分别在 3 个组件里各写一遍。
@@ -1821,6 +1826,7 @@ pnpm verify                                     # 全绿
 本轮 `pnpm verify` 抓到 **advisor 的 deadline 测试偶发失败**（`超时先到：返回 timeout`）：
 `timeoutMs: 10` + 「睡 30ms 后断言已触发」+「200ms 工作、断言 <150ms 提前返回」——
 满载时定时器晚到几毫秒就假红。按 T12 的口径改：
+
 - 三处「等定时器触发」改成 `waitFor(predicate)` 轮询（上限 2s）；
 - 「超时先到」的余量放大：工作 400ms，断言 <300ms（仍能证明「没等工作收尾」）。
 
@@ -2168,6 +2174,7 @@ host 侧失败原因是纯字符串（`service.js` 的 13 种），客户端 `ER
 2. **映射值必须命中真实 locale 键**（`nextStep.*` 命名空间，中英都要有）。
 
 **范围划分**（这条划分本身就是文档价值）：
+
 - `gates.js`（`cheapSkipReason`）与 `turn-dispatch.js`（`consider:false` 的「这一轮不判定」，如
   `subagent` / `no-turn`）都在界面里**原样展示**，**不需要**映射表；
 - 只有 `service.js` 返回的是"失败"原因，必须能翻译。
@@ -2580,6 +2587,7 @@ pnpm verify                      # 全绿（架构检查 537 文件）
 ### 为什么先做这一步（而不是直接抽 runAdvisor）
 
 `runAdvisor`（557 行、18 个依赖）抽出去的最大障碍不是行数，而是**状态所有权**：
+
 - 它读写 7 个 service 字段（`inflight` / `seen` / `lastDeliveryTurn` / `lastResult` / `delivered` /
   `lastSkip` / `counters`）；
 - 其中 **`lastResult` 与 `seen` 会被整体重新赋值**（`this.seen = remembered.table`）——
@@ -2761,6 +2769,7 @@ pnpm verify                                    # 全绿（架构检查 541 文�
 新插件漏一处时**不会有任何东西报错**：CI 依旧全绿，只是那个插件从此没被门禁跑过。所以本轮把它变成契约：
 
 **`scripts/test/gate-coverage.test.js`（3 条）**
+
 1. 三份清单一致（`packages/*/package.json` 非 private ↔ `gate-all.RELEASE_PLUGINS` ↔ `index-meta.plugins`）；
 2. 每个已发布插件都有 `gate:<p>` / `smoke:<p>` / `smoke:<p>-desktop` 三个根脚本；
 3. 每个已发布插件都有 `scripts/smoke-<p>.mjs`、`scripts/smoke-<p>-desktop.mjs`、`docs/testing/<p>.md` 三份文件。
@@ -2795,6 +2804,7 @@ pnpm verify                                       # 全绿（架构检查 542 �
 ### 先复核：漂移是真的，但只缺一个字段
 
 审计说「5 处构造，字段已漂移（flow 版缺 `action`）」。实测 8 个 `appendAudit({…})` 调用点：
+
 - 6 个有完整信封；
 - **2 个缺 `action`**（`rewind-flow.js` 的主回溯记录、`apply.js` 的可选审计）——
   而客户端正是按 `action` 给时间线分类的，缺了只能退化成按 `mode` 猜：
@@ -2911,6 +2921,7 @@ pnpm verify                                            # 全绿（架构检查 5
 ### 先复核：不是「四份」，是「两份有、一份没有」
 
 审计说「advisor / btw / next-step / projects 四份设置，schemaVersion 策略不同」。实测：
+
 - `projects/lib/settings.js` **不是设置文件模块**（它是可编辑键/路由条件的校验辅助，设置存在
   `projects.json` 里，版本在 store 上）——不在本概念范围内；
 - `btw` / `next-step` 有 `SETTINGS_SCHEMA_VERSION` + 迁移函数；
@@ -3125,6 +3136,7 @@ pnpm verify                                           # 全绿（架构检查 54
 后果不是报错，而是：同一块「上次为什么没出卡片」面板上，有的原因被截断成一行，有的把整段错误信息铺满。
 
 **修法**（Deletion over Accumulation 的最小形态）：
+
 - 新增私有 `setLastSkip(kind, reason)` 作为**唯一写入点**（含截断与时间戳）；
 - 四个 `mark*` 改为委托它，计数器语义原样保留（`markSkip` 才 +skipped，`markAbort` 才 +aborted）；
 - 新增 `test/last-skip-single-writer.test.js`：`this.lastSkip = {` 形式的写入只许出现一次 +
@@ -3192,6 +3204,7 @@ pnpm verify                                      # 全绿（架构检查 549 文
 ### 复核：剩下的是两类，性质完全不同
 
 用「引用面 = 同包其它 lib + 本包测试 + scripts + templates + docs」重新扫：
+
 - **10 个是真实公开面**：`SETTINGS_FILE` / `SETTINGS_SCHEMA_VERSION`（`settings-schema` 契约测试按源码名断言）、
   `BUDGET_FILE` / `LEDGER_FILE` / `ADVISOR_SYSTEM_PROMPT`（文档按名字引用）、
   `readSettingsFile`（`smoke-next-step.mjs` 用）、`normalizePolicy` / `normalizeThreadDefaults`（测试文档引用）；
@@ -3238,6 +3251,7 @@ pnpm verify                                         # 全绿（架构检查 550 
 只会让「回溯到这里」落在**一段系统注入的上下文**上。
 
 实测 host 半有 **3 份**语义相同、写法不同的判定：
+
 - `plan.js` 的 `isHumanUserMessageEvent()`（唯一函数形态）；
 - `plan.js` 的 `countVisibleMessages()` 里内联一份；
 - `service.js` 的候选消息列表里内联一份（`source.kind !== "user"` 反向写法）。
@@ -3274,6 +3288,7 @@ pnpm verify                                           # 全绿（架构检查 55
 ### 复核：结构上**已经**是单一真相源，缺的只是证据
 
 读码结论（不是猜的）：
+
 - `rewind-flow` 先 `store.planRestore(...)` 算出 `filePlan`，**并把结果原样作为 `plan` 传给 `applyRestore`**；
 - `apply.js` 的执行入口是 `const plan = request?.plan ?? planRestoreShell()` —— 传了就用传的，
   没传才用一个空壳计划兜底（`planRestoreShell` 造的是空清单，不是「重新算一遍」）。
@@ -3285,6 +3300,7 @@ pnpm verify                                           # 全绿（架构检查 55
 新增 `test/restore-plan-handoff.test.js`（1 条，可区分）：
 
 用「传入真计划、断言恢复成功」把两种实现分开 —— 因为 `planRestoreShell()` 是**空计划**：
+
 - 真用了传入的 plan → 文件被恢复；
 - 自己重算成 shell → 一个文件都不动。
 
@@ -3451,6 +3467,7 @@ artifacts 4 处（`store.js` 里实际是 2 个名字：`artifacts/` 与 `artifa
 其余命中多为误报（`"session-rewind/files-conflict"` 是错误码、不是路径）。
 
 **处理**：
+
 1. `artifacts/lib/paths.js` 增加 `PLUGIN_DIR`、`artifactsDir()`、`artifactsTrashDir()` ——
    文件头本来就写着「其余函数是本包自己的目录布局」，这两个名字正该住这里；
 2. `store.js` 改为调用助手，不再手拼。
@@ -3557,6 +3574,7 @@ pnpm verify                  # 全绿（架构检查 555 文件）
 ### 但顺带挖出真问题：`formatBytes` 有两份实现
 
 提 `formatBytes` 时 `tsc` 报「同一作用域重复声明」——原来 client 里早就有两份：
+
 - 文件作用域（B5 计量行用）：`B / KiB / MiB`；
 - `ProjectDetail` 闭包里：`B / KB / MB`。
 
@@ -3678,6 +3696,7 @@ pnpm verify                                             # 全绿（架构检查 
 ### 共享运行时被这些迁移「补全」了（这正是漂移的代价）
 
 迁移过程中补了 5 个能力，每一个都是**某个包的本地副本独有**的：
+
 1. `expandTree(element)` —— 把无 hooks 的子组件就地展开，否则断言找不到嵌套锚点（session-rewind 有）；
 2. `installBrowserGlobals` 的 **localStorage 内存实现 + `storage` 视图 + `storageState.fail`**
    —— 让「真的写进去了」「写失败怎么显示」都能测；
@@ -3816,6 +3835,7 @@ pnpm verify                                     # 全绿（架构检查 560 文�
 > 否则净行数必然上涨、直接被规则挡住。
 
 下一轮的正确做法：
+
 1. 先在 `client.js` 里找**真正冗余**的内容（重复的主题映射、手抄的样式键、已无引用的分支）；
 2. 删够额度后再提取 `threadRowFacts`；
 3. 或者一次性提取**足够大**的块（`threadRowView` 整个 1,603 行），让净变化为负。
@@ -3840,6 +3860,7 @@ node --test packages/projects/test/*.test.js         # 859 pass
 ### 找删减：projects client 里没有可删的重复
 
 扫了 `projects/lib/client.js`（18,785 行）：
+
 - **完全相同的函数体：0 组**（第 84 轮修掉的 `formatBytes` 是最后一处）；
 - `styles` 里**没有重复定义的键**；
 - `data-projects-*` 锚点重复出现是**测试定位需要**，不是冗余。
@@ -4075,6 +4096,7 @@ pnpm verify                                      # 全绿
 ### 新增 `scripts/test/save-status-contract.test.js`
 
 按文档 §3 把包归到三类，要求：
+
 - 对应的测试文件存在；
 - 出现该类**必需的特征词**（按钮型 4 个状态、自动保存型的「重试」、只读型的 `readonly`+`不伪造`）；
 - 文档里也得有该包的一行（防止「文档新增了包、测试没加」）。
@@ -4279,10 +4301,12 @@ pnpm verify                                             # 全绿（架构检查 
 ### 修掉 casefile 的 `builder-sessions.jsonl`
 
 它的问题有两层：
+
 1. **重复记账**：同一会话重复记录也追加一行（而读取端用 `Set` 去重，等于白写）；
 2. **没有上限**：唯一 id 持续增加时文件无限长大，而每次读取都要整文件解析。
 
 改法（保持语义，只加边界）：
+
 - `recordBuilderSession`：**先查集合，已存在就不写**；
 - 新增 `compactBuilderSessions()`：文件超过 **256 KiB** 时压回「最新 5000 条唯一 id」
   （这份索引的用途只是「拦住还在跑的 builder 会话」，不需要全部历史）；
@@ -4385,6 +4409,7 @@ ADR 0026 是我自己在第 98 轮定的：**棘轮不开口子**——一旦允
 ### 改成了什么：把债务登记成机器可查的清单
 
 `memory-tracking-bounded.test.js` 增加 `PENDING` 名单（7 条，带原因注释）+ 两条用例：
+
 - 名单里的字段**仍然存在**（修好后必须从名单删掉，防止「名单腐烂成谎言」）；
 - `PENDING` 与已修好的 `TRACKED` **不重叠**（同一字段不能既已修又待修）。
 
@@ -4746,6 +4771,7 @@ README §3 表格 16 行、数量一致。**但 ARCH011 那一行排在 ARCH017 
 ### 加守卫：`scripts/test/arch-rules-documented.test.js`
 
 两条用例：
+
 1. 检查器里 `report("error", "ARCH0xx", …)` 报的规则集合 **==** README §3 表格里的规则集合
    （双向：文档缺一条 / 检查器缺一条都红）；
 2. 每条规则在 `check-architecture.test.js` 里都被提到过（这条与既有「每条规则都有单测」互为补充：
@@ -4792,6 +4818,7 @@ pnpm verify                                              # 全绿（架构检查
 已有链接是否有效，不校验「有没有漏条目」。
 
 `scripts/test/adr-index.test.js`（2 条）：
+
 1. 每个 `docs/adr/NNNN-*.md` 都在索引里有一行，且索引没有死条目（双向）；
 2. 每个 ADR 都有 `- 状态：` 行，且用词在允许集合里（提议中/已接受/已废弃/被 ADR-xxxx 取代）。
 
@@ -4942,6 +4969,7 @@ pnpm verify                                          # 全绿（架构检查 578
 ### 新增（追加到 `scripts/test/ci-covers-verify.test.js`）
 
 扫 `.github/workflows/*.yml`：
+
 - `node scripts/xxx.mjs` → 文件必须存在；
 - `pnpm <task>` → 必须是 `package.json` 的脚本（或 pnpm 内置任务 `install`/`exec`/`run`/…）。
 
@@ -5094,6 +5122,7 @@ pnpm verify                                             # 全绿（架构检查 
 ### 新增 `scripts/test/remote-contract-codes.test.js`
 
 双向检查：
+
 - 实现抛出、但文档没写的 code → 调用方会走进错误分支；
 - 文档写了、但实现从不发 → 调用方准备了永远不会触发的降级路径。
 
@@ -5137,6 +5166,7 @@ pnpm verify                                              # 全绿（架构检查
 ### §6.1：新增「桌面冒烟必须支持 `--require`」守卫
 
 `gate-coverage.test.js` 追加用例：
+
 - 每个 `scripts/smoke-<plugin>-desktop.mjs` 必须支持 `--require`（CI 里没有能人眼确认的窗口）；
 - 有 `--deep` 写路径时，必须有「默认只读」的门控说明。
 
@@ -5170,6 +5200,7 @@ pnpm verify                                      # 全绿（架构检查 581 文
 ### 守卫改成「两种合规实现」
 
 `scripts/test/destructive-ui-autofocus.test.js`：
+
 - 有 `data-modal-autofocus`（走宿主 modal 主按钮）；
 - **或** 显式焦点管理（`ref.focus()` ≥2 处 + 注释引用 §7.4.2）。
 
@@ -5316,11 +5347,13 @@ pnpm verify                                             # 全绿（架构检查 
 ### 新增 `scripts/test/runtime-versions-evidenced.test.js`
 
 两条用例，正好是一对反方向：
+
 1. RXMEADME（包 README + 根 README）里出现的每个 `0.2.x-rc.y` 都必须有对应勘察记录——
    「在 rc.6 上验证过」若没有记录，就是无法复核的承诺；
 2. 每个 `docs/runtime/*.md` 都必须被至少一个 Markdown 文件链接——没人链接的勘察记录等于丢了。
 
 负向验证（两个方向各做一次）：
+
 - 在 `packages/artifacts/README.md` 塞一句「验证版本：0.2.2-rc.9」→ 报「提到 rc.9，但没有 docs/runtime/rc.9.md」；
 - 临时移走 `0.2.1-rc.5.md` → 引用它的 README 立刻被判定为「提到没有记录的版本」。
 
@@ -5348,6 +5381,7 @@ pnpm verify                                                   # 全绿（架构�
 而它没有任何地方能查到「仓库到底有哪些机检约定」。
 
 同时写清了两层分工：
+
 - **§3 架构规则**（`check-architecture.mjs`，16 条，在 `pnpm check` 里跑）；
 - **§3.1 契约守卫**（`scripts/test/*.test.js`，在 `pnpm test` 里跑）。
 
@@ -5738,6 +5772,7 @@ pnpm verify                                      # 全绿（架构检查 592 文
 ### 补测（`tool-line-contract.test.js` 第 4 条）
 
 用真实 `renderToolOutput` 产出的文本，喂给真实的 `infoRowOf`：
+
 1. 失败行 → 显示「失败 · 原因」，且原因原样带出（`disk full`）；
 2. 列表行 → 显示「1 项」；
 3. 空列表 → 显示「0 项」。
@@ -5774,6 +5809,7 @@ pnpm verify                                      # 全绿（架构检查 592 文
 ### 补的契约测试（`packages/advisor/test/command-card-contract.test.js`，2 条）
 
 拿**真实的** `commandReply` 输出喂给**真实的** `commandCardView`：
+
 1. `hasEcho === true` 且剥掉首行后的正文与宿主正文**逐字相等**；
 2. 正文第二行又以 `/advisor` 开头时**只剥第一行**，其余原样保留（防止 `startsWith` 逻辑过度删行）。
 
@@ -5849,6 +5885,7 @@ pnpm verify                                    # 全绿（架构检查 593 文�
 | 错误消息 | `casefile` 曾按「：」「、」解析 blocker      | 文案一改，界面回退成内部令牌         |
 
 规范里写清三件事：
+
 1. **做法**：真实生成函数 → 真实解析函数（client 用共享运行时加载真实源码），并做负向验证；
 2. **反例**：手写样例文本（样例照着实现抄，两边同时错也测不出来）；
 3. **首选替代**：能加结构化字段（`details` / flag / 枚举）就不要拼文本；文本只留给人和 agent 读。
@@ -8219,6 +8256,7 @@ pnpm probe:client-chunk --plugin projects  # PASS chunks {interaction, memory, n
 `createB3ContextCard(deps)` 注入 13 项依赖。
 
 本阶段没有新坑，两条既有教训照例适用：
+
 1. 模块级依赖（`rowGap6` / `rowGap8` / `stackColumn6` / `baseName`）继续走注入；
 2. **说明注释要跟着代码走** —— 搬走后 client.js 留了一段孤立 JSDoc，ARCH015 立刻报出来。
 
@@ -8438,6 +8476,7 @@ node --test packages/projects/test/*.test.js   # 873 pass
 ### 守卫补强：锁「分发关系」而不是像素
 
 `chunks-render` 新增 `client.project-body` 用例：
+
 - 线程页签渲染列表/空态，且**不**请求 views chunk；
 - 库 / 例程页签**必须**发起委托（spy 数 `ensureViews` 调用）；
 - 视图页签自己渲染且不借 chunk。
@@ -9005,6 +9044,7 @@ pnpm probe:client-chunk --plugin casefile     # cfPanel true
 ### 这一轮的真正收获：**搬纯函数的性价比**
 
 被搬的是 69 个模块级函数，client 侧仍有 67 处引用 → 67 个转发包装（~200 行）+ 12 项共享声明回迁
+
 - 装载器。净收益 1,490 → 931，比率约 **2.5 : 1**；而组件层（Stage 5a–5g）约 **8 : 1**。
 
 **结论（写进 ADR）**：要给 session-rewind 继续减行，下一轮该切 `apply()` 里的**成套 UI 逻辑**

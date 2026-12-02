@@ -21,6 +21,7 @@ SMOKE_KEEP=1 pnpm smoke:casefile    # 成功也保留现场
 ```
 
 它验证的断言包括：
+
 - 插件安装进临时 profile、宿主持久化启动、没有未激活插件、数据根被创建；
 - 鉴权（`GET /?token=` → 303 → `dsh-auth-*` cookie）后，`listProjects` 可用；
 - 建项目 / 非法授权档被拒（`gateway/bad-request`）/ 记证据 / 写结论 / 勾选 / 建功能 / 记未知项；

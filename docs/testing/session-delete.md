@@ -114,6 +114,7 @@ pnpm gate session-delete --skip-desktop         # 明确跳过桌面端（会提
 >    所以这条「隔离复测」路线走不通——桌面回归**必须**在真 profile 上、把新版装好并重启后跑。
 
 pnpm smoke:session-delete
+
 ````
 
 它会自动：复制 desktop profile 到临时 `DSH_HOME` → 打包安装当前源码 → 起真实
@@ -348,7 +349,6 @@ DSH_AGENT_TOOL_PATCH=/tmp/model-overlay.yml ZHINAO_API_KEY=<key> pnpm smoke:agen
 **本轮发现并修了的假红**：回收站为空时，插件的面板只渲染空态，不渲染工具条与条目行，而脚本把这两条写成无条件断言，于是 `FAIL 回收站面板保留全选与批量操作`。这**不是**插件或 rc.5 的问题。修法只动脚本：按 `.dsh-sdel-row` 数量分支，空时 SKIP、非空时照旧断言（并去掉原先 `rows === 0` 直接算通过的假绿）；收尾补打印门禁依赖的 `N PASS / M SKIP / K FAIL`。详见 [runtime rc.5 §6.1](../runtime/0.2.2-rc.5.md#61-session-delete-桌面回归空回收站会假红)。
 
 结论：**rc.5 上 session-delete 无回归**（有真条目时的批量断言由 web 冒烟的 33 项覆盖，本机桌面这一轮未造删除）。
-
 
 ## 0.5.0 在 0.2.2-rc.3 上的复核记录（2026-11-14，DSH 0.2.2-rc.3）
 

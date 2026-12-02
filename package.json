@@ -80,7 +80,7 @@
     "*.{js,mjs,json,jsonc,md,yml,yaml}": "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.4",
+    "@biomejs/biome": "^2.6.9",
     "@changesets/changelog-github": "^2.0.0",
     "@changesets/cli": "^3.1.0",
     "@commitlint/cli": "^21.2.4",

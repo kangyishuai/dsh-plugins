@@ -10,7 +10,6 @@
 
 > **状态：早期可用。** 已在当前目标 DSH 版本上用 `pnpm smoke:session-delete`（临时 DSH home，33 项端到端断言）和 `pnpm probe:runtime` 验证；桌面只读回归已在 0.2.2-rc.5 上复跑（`pnpm gate:all`：20 PASS / 2 SKIP / 0 FAIL）。具体范围见[兼容性与降级](#兼容性与降级)表格。`pnpm gate session-delete` 一条命令跑完发版门禁。仍是年轻软件，重要数据请自行备份。
 
-
 ![删除确认框：一行影响面、可选的级联勾选、以及「详情」折叠](https://raw.githubusercontent.com/kangyishuai/dsh-plugins/main/packages/session-delete/docs/images/overview.png)
 
 ## 做什么
@@ -64,7 +63,6 @@ dsh plugin --profile desktop add /tmp/kangyishuai-dsh-session-delete-*.tgz
 **刷新**：回收站面板没有刷新按钮——打开时自动加载，之后每 5 秒、窗口重新可见、以及每次恢复/彻底删除后自动同步。
 
 **视图跟着会话走。** 删掉当前正在看的会话时，界面会自动切到下一个可用会话（没有就回同一工作区的新会话页），并留一条「已移入回收站，可在回收站恢复」的提示——不会把你留在已删除的会话上对着「会话不可用」。恢复会话（面板单条恢复或 toast「撤销」）会关闭面板、把主视图重新绑定到该会话并打开它——即使你当时正在看别的会话；批量恢复只刷新列表、不会在多个会话间来回跳。若某个 DSH 版本不提供客户端导航服务，插件降级为刷新列表/投影，此时可能仍需手动切换会话。
-
 
 入口都在侧栏的会话行上：
 

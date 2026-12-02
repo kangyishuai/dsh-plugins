@@ -80,7 +80,6 @@ pnpm gate projects              # 发版门禁：上面三项 + 宿主能力体�
 > 宿主侧另外断言：线程六态与 `resolvedAt` 已回写 `projects.json`、项目 `icon/repos/dirs` 落盘、
 > `firstRunDone=true` 在宿主 storageDomain 里可回读。
 
-
 > B2（把桩接通）再 +24，故 133 → 157。新增的 `data-*` 锚点与断言：
 > `data-projects-coordinator*`（项目页的协调者区：不是宿主 composer；空态 → 点「建协调者」→
 > 回读 `data-projects-coordinator-session` 非空；`compaction` 有无都要给出明确结论，这是 F10 的判空兜底）、
@@ -206,7 +205,6 @@ pnpm gate projects              # 发版门禁：上面三项 + 宿主能力体�
 > 对应的 `data-projects-library*` 旧锚点全部保留（只外包了
 > `data-projects-library-main`），因此 Library 数据面的 9 条断言一字未改。
 
-
 `pnpm smoke:projects` 在临时 home 里种子一个**真实 git 仓库**作为工作区，然后：
 
 1. 打开「项目」面板 → 断言导航入口、面板、`data-projects-status` 锚点、本地化摘要
@@ -241,6 +239,7 @@ pnpm smoke:projects-desktop --require
 `data-projects-audit`）、关闭后界面仍可用。
 
 **没有数据分支 SKIP**（2026-11-24 起）：
+
 - live profile 里**一个项目都没有** 时，不再记 SKIP——改为断言**真实的空态**：
   `data-projects-empty` 存在、标题与说明非空、新建 CTA 可用、`data-projects-summary` 是
   “0 个项目 … 0 个线程”、回收站提示可见且列表行数为 0。详情页本身由 `--create` 覆盖。
@@ -445,7 +444,6 @@ pnpm smoke:projects-desktop --require
    时会这样）做有界重试而不是硬拒。
 
 原计划（保留作步骤参考）：
-
 
 本地验证用的是 bare 远端 + 桩 `gh`（§8）。真机确认只需一次：
 
@@ -701,6 +699,7 @@ typert gateway: projects/purgeTrash: args fields do not match the descriptor: un
 界面都用**两步确认**：第一次点进入确认态，第二次点的按钮上直接写
 「确认彻底删除（1.6 KB，不可恢复）」——不可恢复的操作必须把代价写在按钮上。
 两个动作都写审计（`trash/entry-deleted` / `trash/emptied`）。
+
 ### 17.6 记忆页签可写（v0.6.x）
 
 | 动作         | RPC                                           | 语义                                                                |
@@ -1076,6 +1075,7 @@ AGENTS.md 受管区块幂等合并、`@` 候选排序）。`pnpm smoke:projects`
 在仓库内无法解析；Node 的 `mock.module` 也需要先能解析到该包。
 
 因此宿主半的回归防线是两层：
+
 1. 纯逻辑抽到 `lib/*.js`（`store`/`overview`/`executor`/`autopr`/`thread`/`trash` 等）并用真实数据单测；
 2. 高风险接线用**源码守卫**（`test/service-wiring-guards.test.js`）：读 `lib/service.js` / `lib/client.js`
    截出方法区间，断言关键调用存在（`pickRepoRoot`、`threadBusy`、`saveSoon`、`hidden` 门控、
