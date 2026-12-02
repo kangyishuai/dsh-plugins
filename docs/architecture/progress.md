@@ -9264,3 +9264,50 @@ pnpm probe:client-chunk --plugin advisor     # advisorModel/Fields/Settings 三�
 pnpm verify                              # V=0；架构检查 667 文件
 node --test scripts/test/client-chunk-extract.test.js   # 10 pass
 ```
+
+## 第 234 轮（2026-12-01 ~ 12-02）
+
+**目标**：把 `projects` 的 web 冒烟从 42 条失败清到全绿，并按发版规范发布、验收。
+
+### 结果：**42 FAIL → 0 FAIL**，并发布 `projects@0.12.0 / 0.12.1`
+
+三处产品缺陷（都在构造期捕获了空值 / 状态归属错位）：
+
+| 缺陷                         | 根因                                                                                                               | 影响                              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------- |
+| 删除项目永远失败、回收站恒空 | `ProjectsService` 在 `init()` 之前就按值捕获了 `this.dataRoot`（还是 `""`），协作对象拿到空串                      | 点删除+确认毫无反应；回收站永远空 |
+| 协调者/建会话不可用          | 同样按值捕获 `sessionController`（构造期还是 `undefined`）                                                         | `session controller unavailable`  |
+| 分组折叠跨进详情丢失         | 详情被挂载**两次**：写入落在 hook 实例 1，渲染的是实例 2（instanceId 打点证实 `setterInstance:1 / domInstance:2`） | 折叠后又变展开                    |
+
+修法：`dataRoot` 在构造器里赋值 + 协作方改惰性 getter；折叠状态提到模块级共享（`lastCollapsedGroups`）。
+
+### 冒烟侧的三次「假红」——教训
+
+| 现象                                  | 真相                                                                              |
+| ------------------------------------- | --------------------------------------------------------------------------------- |
+| F42 回读为空、宿主审计却 `found:true` | 受控 select 被 setter+change 赋值后 revert 回空串 → 保存提交空值。改走手填兜底    |
+| 面板偶发「打不开、行数 0」            | 用本地化 `aria-label` 点击，文案漂移就点空；改用稳定锚点 `data-projects-nav-icon` |
+| 断言全红但宿主正确                    | 在**隐藏的**设置抽屉里操作（`aside` `display:none`），点击不产生回执              |
+
+教训：**冒烟点隐藏元素 / 受控组件时极易伪装成产品 bug —— 先证明「操作真的生效」，再改产品代码。**
+
+### 发布与验收
+
+- `projects@0.12.0`（三个 P0）、`0.12.1`（折叠修复）已发；索引源已更新。
+- `pnpm gate projects`：**4 步全绿**（web 273/1/0，桌面 24/1/0）。
+- `pnpm gate:all` 首轮 **6/8**：
+  - advisor web 2 条 → 根因是冒烟把 `/` 草稿带进新会话，命令被前缀打歪（PR #467 修，现 16/0）；
+  - session-rewind 桌面 24 条 → 已立案 [#466](https://github.com/kangyishuai/dsh-plugins/issues/466)（「有用户行但无回溯候选」，与版本无关）；web 2 条属 #453。
+
+### 依赖升级（拆分合并）
+
+biome 2.6.4 → **2.6.9**（格式化规则变化，重排 diff 单独 PR）、changesets 3.0.3 → **3.1.0** + changelog-github **2.0.0**、`@types/node` / `lint-staged` 小版本；dependabot 原 PR #456 因混装与非法 scope 被拆成 #463/#464 后合并。
+
+### 验证
+
+```bash
+pnpm gate projects                       # 4 步全绿；web 273 PASS / 1 SKIP / 0 FAIL；桌面 24 / 1 / 0
+pnpm smoke:advisor                       # 16 PASS / 0 FAIL
+pnpm gate:all                            # 见上表：advisor 修复前 6/8
+pnpm verify                              # V=0
+```
