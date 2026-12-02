@@ -161,6 +161,15 @@ export class ArtifactsService extends TypertRemoteService {
   }
 
   /**
+   * 批注列表（v0.3）：`{ id }` → 完整批注数组 + 摘要。
+   * @param {any} [request]
+   * @returns {Promise<any>}
+   */
+  async notes(request) {
+    return this.library.notes(request ?? {});
+  }
+
+  /**
    * 加密分享（v0.3）：`{ id, version?, mode, password?, expiresAt?, iterations? }` →
    * `{ filename, html }`（自包含加密 HTML，见 library.share）。
    * @param {any} [request]

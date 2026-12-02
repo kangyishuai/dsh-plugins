@@ -70,6 +70,14 @@ Do not treat an artifact URL as an access-control boundary: the route authentica
 - The panel polls once per second while visible; a push channel is a later optimization.
 - A restored sidebar tab currently loses its navigation params, so it shows an empty panel until reopened. Tracked in the research notes.
 
+## What's new in 0.3
+
+- **Version diff** — `artifacts/diff` compares two versions of a text artifact and returns bounded hunks; the panel header has a **Compare** button.
+- **Annotations** — leave a one-line note on a specific version (`artifacts/annotate` / `artifacts/notes`); stored per artifact in `notes.json`, corrupt files are never overwritten.
+- **Encrypted sharing** — export one version as a **self-contained encrypted HTML** file (AES-256-GCM; password mode uses PBKDF2 600k, link mode keeps the 256-bit key in the URL fragment).
+
+> Encrypted sharing is a **transport envelope, not access control**: the file never talks to a server, but if you hand out the file _and_ the key together, there is no encryption left. No revocation, no per-person access, no audit log.
+
 ## Compatibility
 
 | Plugin | Verified on DSH | Notes                     |

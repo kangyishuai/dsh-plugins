@@ -46,6 +46,7 @@ export const LIBRARY_METHODS = Object.freeze([
   "diff",
   "annotate",
   "share",
+  "notes",
 ]);
 
 /**
@@ -466,6 +467,24 @@ export function createArtifactLibrary({ store, routePrefix = "/artifacts" }) {
           to,
           ...result,
         };
+      } catch (error) {
+        return failureOf(error);
+      }
+    },
+
+    /**
+     * 批注列表（v0.3）：面板需要完整列表（`latest` 只带摘要，避免契约行被长文本撑大）。
+     * @param {any} [request] `{ id }`
+     * @returns {Promise<any>}
+     */
+    async notes(request = {}) {
+      const id = typeof request?.id === "string" ? request.id : "";
+      if (id === "") return failure("artifacts/invalid", "notes needs an id");
+      try {
+        const meta = await store.readMeta(id);
+        if (meta === undefined) return failure("artifacts/not-found", `unknown artifact: ${id}`);
+        const notes = normalizeNotes(await store.readNotes(id));
+        return { ok: true, contract: CONTRACT, id, notes, summary: summarizeNotes(notes) };
       } catch (error) {
         return failureOf(error);
       }
