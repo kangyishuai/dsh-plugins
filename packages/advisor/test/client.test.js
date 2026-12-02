@@ -449,6 +449,63 @@ describe("receipt from a host command node (#469)", () => {
   });
 });
 
+describe("command node watcher (#469 兜底)", () => {
+  /** 可手动触发回调的假 MutationObserver。 */
+  class Capture {
+    /** @type {any} */
+    static last = null;
+    /** @param {any} cb */
+    constructor(cb) {
+      this.cb = cb;
+      Capture.last = this;
+    }
+    observe() {}
+    disconnect() {}
+    /** @param {any[]} nodes */
+    emit(nodes) {
+      this.cb([{ addedNodes: nodes }]);
+    }
+  }
+  /** @param {string} text */
+  const commandNode = (text) => ({
+    nodeType: 1,
+    matches: (/** @type {string} */ sel) => sel === '[data-chat-flow-kind="command"]',
+    textContent: text,
+    querySelector: () => null,
+  });
+
+  it("只上报新增的命令节点，且同一节点只报一次", () => {
+    /** @type {string[]} */
+    const seen = [];
+    const watcher = api.createCommandNodeWatcher({
+      Observer: Capture,
+      doc: { body: {} },
+      onText: (/** @type {string} */ text) => seen.push(text),
+    });
+    watcher.start();
+    const first = commandNode(">_/advisor status\n模式：advisory");
+    Capture.last.emit([first]);
+    Capture.last.emit([first]);
+    watcher.stop();
+    assert.deepEqual(seen, [">_/advisor status\n模式：advisory"]);
+  });
+
+  it("忽略非元素节点与非命令子树", () => {
+    /** @type {string[]} */
+    const seen = [];
+    const watcher = api.createCommandNodeWatcher({
+      Observer: Capture,
+      doc: { body: {} },
+      onText: (/** @type {string} */ text) => seen.push(text),
+    });
+    watcher.start();
+    Capture.last.emit([{ nodeType: 3, textContent: "text" }]);
+    Capture.last.emit([{ nodeType: 1, matches: () => false, querySelector: () => null }]);
+    watcher.stop();
+    assert.deepEqual(seen, []);
+  });
+});
+
 describe("toast store (#469: 不能依赖 deferred chunk)", () => {
   it("provides subscribe/getSnapshot/set with synchronous notification", () => {
     const store = api.makeToastStore();

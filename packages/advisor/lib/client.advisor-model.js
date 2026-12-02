@@ -515,20 +515,56 @@ window.__ModuleLoader__.load({
           return text === "" ? null : { tone: tone, text: text };
         }
 
-        /** toast/回执的极简 store（纯状态容器：只给 shell.overlay 的回执面板用）。 */
-        function makeToastStore() {
+        /**
+         * 命令节点观察器（#469 兜底）：宿主不广播 `command/executed` 时，从**新增**的
+         * `[data-chat-flow-kind="command"]` 节点上认领回执。纯逻辑：DOM/观察器由调用方注入。
+         * @param {{ Observer?: any, doc?: any, onText: (text: string) => void }} deps
+         * @returns {{ start: () => void, stop: () => void }}
+         */
+        function createCommandNodeWatcher(deps) {
+          const Observer = deps.Observer;
+          const doc = deps.doc;
+          const seen = new WeakSet();
+          /** @param {any} node @returns {any} */
+          const asCommandNode = (node) => {
+            if (node?.nodeType !== 1) return null;
+            const el = /** @type {any} */ (node);
+            if (typeof el.matches === "function" && el.matches('[data-chat-flow-kind="command"]'))
+              return el;
+            return el.querySelector?.('[data-chat-flow-kind="command"]') ?? null;
+          };
+          /** @param {any} el */
+          const handle = (el) => {
+            if (seen.has(el)) return;
+            seen.add(el);
+            deps.onText(String(el.textContent ?? ""));
+          };
           /** @type {any} */
-          let value = null;
-          const listeners = new Set();
+          let observer = null;
           return {
-            getSnapshot: () => value,
-            subscribe: (/** @type {() => void} */ fn) => {
-              listeners.add(fn);
-              return () => listeners.delete(fn);
+            start: () => {
+              if (typeof Observer !== "function" || !doc?.body) return;
+              observer = new Observer((/** @type {any} */ records) => {
+                for (const record of records) {
+                  for (const added of Array.from(record.addedNodes || [])) {
+                    const el = asCommandNode(added);
+                    if (el !== null) handle(el);
+                  }
+                }
+              });
+              try {
+                observer.observe(doc.body, { childList: true, subtree: true });
+              } catch (_error) {
+                observer = null;
+              }
             },
-            set: (/** @type {any} */ next) => {
-              value = typeof next === "function" ? next(value) : next;
-              for (const fn of listeners) fn();
+            stop: () => {
+              try {
+                observer?.disconnect?.();
+              } catch (_error) {
+                /* ignore */
+              }
+              observer = null;
             },
           };
         }
@@ -1185,7 +1221,7 @@ window.__ModuleLoader__.load({
           commandCardView,
           receiptOf,
           receiptOfCommandNodeText,
-          makeToastStore,
+          createCommandNodeWatcher,
           normalizeSettingsView,
           countOf,
           moneyOf,

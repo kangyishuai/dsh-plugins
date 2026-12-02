@@ -918,7 +918,7 @@ window.__ModuleLoader__.load({
       commandCardView,
       receiptOf,
       receiptOfCommandNodeText,
-      makeToastStore,
+      createCommandNodeWatcher,
       normalizeSettingsView,
       countOf,
       currencyOf,
@@ -969,7 +969,7 @@ window.__ModuleLoader__.load({
         "commandCardView",
         "receiptOf",
         "receiptOfCommandNodeText",
-        "makeToastStore",
+        "createCommandNodeWatcher",
         "normalizeSettingsView",
         "countOf",
         "moneyOf",
@@ -998,6 +998,24 @@ window.__ModuleLoader__.load({
       ],
       ensureAdvisorModel,
     );
+
+    /** toast/回执的极简 store（本地实现：deferred chunk 的工厂在 apply 阶段还没就绪，返回 undefined）。 */
+    function makeToastStore() {
+      /** @type {any} */
+      let value = null;
+      const listeners = new Set();
+      return {
+        getSnapshot: () => value,
+        subscribe: (/** @type {() => void} */ fn) => {
+          listeners.add(fn);
+          return () => listeners.delete(fn);
+        },
+        set: (/** @type {any} */ next) => {
+          value = typeof next === "function" ? next(value) : next;
+          for (const fn of listeners) fn();
+        },
+      };
+    }
 
     /**
      * shell.overlay 里的轻提示 + 命令回执面板。
@@ -2172,50 +2190,22 @@ window.__ModuleLoader__.load({
         /* 旧宿主没有这个事件：卡片仍可读，只是少了即时回执 */
       }
 
-      /** 事件不可达时的兜底：监听**新增**的命令节点（#469：实测有版本不广播 command/executed）。
-       * 只处理注册之后新增的节点，刷新历史不会补弹。 */
-      function watchCommandNodes() {
-        const Observer = /** @type {any} */ (globalThis).MutationObserver;
-        if (typeof Observer !== "function" || typeof document === "undefined") return;
-        /** @param {any} node @returns {any} */
-        const asCommandNode = (node) => {
-          if (node?.nodeType !== 1) return null;
-          const el = /** @type {any} */ (node);
-          if (typeof el.matches === "function" && el.matches('[data-chat-flow-kind="command"]'))
-            return el;
-          return el.querySelector?.('[data-chat-flow-kind="command"]') ?? null;
-        };
-        const receiptFromNode = (/** @type {any} */ el) =>
-          receiptOfCommandNodeText(asString(el.textContent));
-        const seen = new WeakSet();
-        const handle = (/** @type {any} */ el) => {
-          if (seen.has(el)) return;
-          seen.add(el);
-          const receipt = receiptFromNode(el);
+      // 事件不可达时的兜底：观察新增的命令节点（#469）。只处理注册之后新增的节点。
+      const commandNodes = createCommandNodeWatcher({
+        Observer: /** @type {any} */ (globalThis).MutationObserver,
+        doc: typeof document === "undefined" ? undefined : document,
+        onText: (/** @type {string} */ text) => {
+          const receipt = receiptOfCommandNodeText(text);
           if (receipt === null) return;
           lastCommandReceipt = receipt;
           showReceipt(receipt.text, receipt.tone);
-        };
-        const observer = new Observer((/** @type {any} */ records) => {
-          for (const record of records) {
-            for (const added of Array.from(record.addedNodes || [])) {
-              const el = asCommandNode(added);
-              if (el !== null) handle(el);
-            }
-          }
-        });
-        try {
-          observer.observe(document.body, { childList: true, subtree: true });
-          ctx.effect(() => () => observer.disconnect(), "advisor: command nodes");
-        } catch (_error) {
-          /* 观察不到就算了：卡片本身仍然可读 */
-        }
-      }
-
+        },
+      });
       try {
-        watchCommandNodes();
+        commandNodes.start();
+        ctx.effect(() => () => commandNodes.stop(), "advisor: command nodes");
       } catch (_error) {
-        /* 兜底也不可用：保持卡片通道 */
+        /* 观察不到就算了：卡片本身仍然可读 */
       }
 
       /**
@@ -2293,6 +2283,7 @@ window.__ModuleLoader__.load({
         receiptOf: receiptOf,
         lastCommandReceipt: () => lastCommandReceipt,
         receiptOfCommandNodeText: receiptOfCommandNodeText,
+        createCommandNodeWatcher: createCommandNodeWatcher,
         makeToastStore: makeToastStore,
         normalizeOptions: normalizeOptions,
         normalizeModels: normalizeModels,
