@@ -299,6 +299,12 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = React.useState("");
       const [kind, setKind] = React.useState("");
       const [error, setError] = React.useState("");
+      // v0.3：回收站入口（ADR 0002 要求破坏性操作有"查看/清空"的界面入口）
+      const [trashOpen, setTrashOpen] = React.useState(false);
+      /** @type {any[]} */
+      const [trashRows, setTrashRows] = React.useState([]);
+      const [trashMessage, setTrashMessage] = React.useState("");
+      const [purgeArmed, setPurgeArmed] = React.useState(false);
       const rpc = props.rpc;
 
       const load = React.useCallback(
@@ -325,18 +331,186 @@ window.__ModuleLoader__.load({
         [projectId, query, kind, rpc],
       );
 
+      const loadTrash = React.useCallback(async () => {
+        setTrashMessage("");
+        const result = await rpc("trash");
+        if (result?.ok !== true) {
+          setTrashMessage("读不到回收站");
+          return;
+        }
+        setTrashRows(Array.isArray(result.artifacts) ? result.artifacts : []);
+      }, [rpc]);
+
+      const openTrash = React.useCallback(async () => {
+        setPurgeArmed(false);
+        setTrashOpen(true);
+        await loadTrash();
+      }, [loadTrash]);
+
+      const restoreTrashEntry = React.useCallback(
+        async (/** @type {string} */ trashKey) => {
+          const result = await rpc("restore", { ids: [trashKey] });
+          setTrashMessage(
+            result?.ok === true ? `已恢复 ${Number(result.count ?? 0)} 项` : "恢复失败",
+          );
+          await loadTrash();
+          await load();
+        },
+        [load, loadTrash, rpc],
+      );
+
+      const purgeTrash = React.useCallback(async () => {
+        // 两步确认：先 dryRun 拿到影响面，再真正清空（ADR 0002）。
+        const preview = await rpc("purge", { dryRun: true });
+        if (preview?.ok !== true) {
+          setTrashMessage("无法统计影响面");
+          return;
+        }
+        if (purgeArmed !== true) {
+          setPurgeArmed(true);
+          setTrashMessage(
+            `将彻底删除 ${Number(preview.count ?? 0)} 项（${formatBytes(Number(preview.bytes ?? 0))}），不可恢复；再点一次确认`,
+          );
+          return;
+        }
+        const purged = await rpc("purge", {});
+        setPurgeArmed(false);
+        setTrashMessage(
+          purged?.ok === true ? `已清空 ${Number(purged.count ?? 0)} 项` : "清空失败",
+        );
+        await loadTrash();
+        await load();
+      }, [load, loadTrash, purgeArmed, rpc]);
+
       React.useEffect(() => {
         // 输入框用 200ms 去抖：搜索是宿主过滤，每敲一个字就 RPC 一次没必要。
         const timer = setTimeout(() => void load(), query.trim() === "" ? 0 : 200);
         return () => clearTimeout(timer);
       }, [load, query]);
 
+      /** @type {any} */
+      let trashOverlay = null;
+      if (trashOpen) {
+        /** @type {any[]} */
+        const content = [];
+        if (trashMessage !== "") {
+          content.push(
+            h(
+              "div",
+              { "data-dsh-artifact-trash-message": "", style: { opacity: 0.8 } },
+              trashMessage,
+            ),
+          );
+        }
+        if (trashRows.length === 0) {
+          content.push(h("div", { "data-dsh-artifact-trash-empty": "" }, "回收站是空的"));
+        }
+        for (const row of trashRows) {
+          content.push(
+            h(
+              "div",
+              {
+                key: String(row.trashKey ?? row.id ?? ""),
+                "data-dsh-artifact-trash-row": String(row.id ?? ""),
+                style: { display: "flex", gap: "8px", alignItems: "center", marginTop: "4px" },
+              },
+              h(
+                "span",
+                { style: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" } },
+                `${row.title ?? row.id} · v${row.latest ?? 0} · ${formatBytes(row.bytes ?? 0)}`,
+              ),
+              h(
+                "button",
+                {
+                  type: "button",
+                  "data-dsh-artifact-trash-restore": String(row.trashKey ?? ""),
+                  onClick: () => void restoreTrashEntry(String(row.trashKey ?? "")),
+                  style: BUTTON,
+                },
+                "恢复",
+              ),
+            ),
+          );
+        }
+        content.push(
+          h(
+            "div",
+            { style: { display: "flex", gap: "8px", marginTop: "10px" } },
+            h(
+              "button",
+              {
+                type: "button",
+                "data-dsh-artifact-trash-purge": "",
+                onClick: () => void purgeTrash(),
+                style: { ...BUTTON, color: "var(--dsw-alias-state-error-primary,#d9534f)" },
+              },
+              purgeArmed ? "确认彻底删除" : "清空回收站",
+            ),
+          ),
+        );
+        trashOverlay = h(
+          "div",
+          {
+            "data-dsh-artifact-dialog": "trash",
+            style: {
+              position: "absolute",
+              inset: "0",
+              background: "rgba(0,0,0,0.55)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 20,
+            },
+            onClick: (/** @type {any} */ event) => {
+              if (event.target === event.currentTarget) setTrashOpen(false);
+            },
+          },
+          h(
+            "div",
+            {
+              style: {
+                background: "var(--dsw-alias-bg-base,#171a21)",
+                border: "1px solid rgba(128,128,128,0.35)",
+                borderRadius: "10px",
+                padding: "14px",
+                width: "min(560px, 92%)",
+                maxHeight: "80%",
+                overflow: "auto",
+                fontSize: "12px",
+              },
+            },
+            h(
+              "div",
+              { style: { display: "flex", alignItems: "center", gap: "8px" } },
+              h("strong", null, "回收站"),
+              h("span", { style: { flex: 1 } }),
+              h(
+                "button",
+                {
+                  type: "button",
+                  "data-dsh-artifact-trash-close": "",
+                  onClick: () => setTrashOpen(false),
+                  style: BUTTON,
+                },
+                "关闭",
+              ),
+            ),
+            ...content,
+          ),
+        );
+      }
       return h(
         "div",
         {
           "data-dsh-artifact-library": "1",
           "data-dsh-artifact-library-scope": projectId === "" ? "all" : projectId,
-          style: { display: "flex", flexDirection: "column", minHeight: 0, height: "100%" },
+          style: {
+            display: "flex",
+            flexDirection: "column",
+            minHeight: 0,
+            height: "100%",
+            position: "relative",
+          },
         },
         h(
           "div",
@@ -362,6 +536,16 @@ window.__ModuleLoader__.load({
             `${summary.count} 条 · ${formatBytes(summary.bytes)}`,
           ),
           h("span", { style: { flex: 1 } }),
+          h(
+            "button",
+            {
+              type: "button",
+              "data-dsh-artifact-trash-open": "1",
+              onClick: () => void openTrash(),
+              style: BUTTON,
+            },
+            "回收站",
+          ),
           h(
             "button",
             {
@@ -568,6 +752,7 @@ window.__ModuleLoader__.load({
                 ),
               ),
             ),
+        trashOverlay,
       );
     }
 

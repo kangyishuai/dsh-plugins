@@ -419,6 +419,25 @@ check(
   JSON.stringify({ sandbox: panel.sandbox, srcdoc: panel.srcdoc.slice(0, 200) }),
 );
 // —— v0.3：面板头部三个入口（比较 / 批注 / 分享）——
+// v0.3：回收站入口（ADR 0002 要求"查看/清空"有界面入口）
+const trashDialog = await page.evaluate(async () => {
+  window.__dshArtifactsOpenTab({});
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  document.querySelector("[data-dsh-artifact-trash-open]")?.click();
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  return {
+    open: Boolean(document.querySelector('[data-dsh-artifact-dialog="trash"]')),
+    empty: Boolean(document.querySelector("[data-dsh-artifact-trash-empty]")),
+    purge: Boolean(document.querySelector("[data-dsh-artifact-trash-purge]")),
+  };
+});
+check(
+  "v0.3 回收站：面板入口可打开，且有清空入口（空态文案）",
+  trashDialog.open && trashDialog.purge === true && trashDialog.empty === true,
+  JSON.stringify(trashDialog),
+);
+await page.evaluate(() => document.querySelector("[data-dsh-artifact-trash-close]")?.click());
+
 const diffDialog = await page.evaluate(async () => {
   // 用 3 版工件（v1→v3）验证真实增删；单版工件比较出来是 identical，测不到 hunks。
   // 先回库视图再按 id 点卡片：直接带 id 打开已存在的页签不会改 params（会停在旧工件）。
