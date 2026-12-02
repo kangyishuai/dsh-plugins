@@ -12,6 +12,7 @@
 // （EACCES/ENOSPC/磁盘消失）都变成 `{ ok:false, code, message, processed?, ... }`，
 // 好让调用方的降级分支只需要看 `ok`（§8.4）。
 import { readFileSync } from "node:fs";
+import { appendNote, normalizeNotes, removeNote, summarizeNotes } from "./annotations.js";
 import {
   ARTIFACT_CONTRACT,
   ARTIFACT_KINDS,
@@ -41,6 +42,7 @@ export const LIBRARY_METHODS = Object.freeze([
   "trash",
   "purge",
   "diff",
+  "annotate",
 ]);
 
 /**
@@ -342,6 +344,14 @@ export function createArtifactLibrary({ store, routePrefix = "/artifacts" }) {
             changed: false,
           };
         }
+        // 批注摘要（v0.3）：只给条数与最近一条，不把正文塞进行里；读失败不影响预览。
+        /** @type {{ count: number, latest: any } | null} */
+        let notes = null;
+        try {
+          notes = summarizeNotes(await store.readNotes(id));
+        } catch {
+          notes = null;
+        }
         /** @type {any} */
         const payload = {
           ok: true,
@@ -351,6 +361,7 @@ export function createArtifactLibrary({ store, routePrefix = "/artifacts" }) {
           kind: found.kind,
           mime: found.mime,
           version: found.version,
+          notes,
           versions: found.meta.versions.map((item) => item.version),
           bytes: found.bytes,
           totalBytes: rowMeta.totalBytes,
@@ -451,6 +462,55 @@ export function createArtifactLibrary({ store, routePrefix = "/artifacts" }) {
           from,
           to,
           ...result,
+        };
+      } catch (error) {
+        return failureOf(error);
+      }
+    },
+
+    /**
+     * 批注（v0.3）：给某一版留一句话，或删除一条。
+     * 参数 `{ id, version?, text?, action?, index? }`：
+     * - 不传 `action`（或 `action: "add"`）= 追加，需要 `version` 与 `text`；
+     * - `action: "remove"` = 删除第 `index` 条（0 基）。
+     * @param {any} [request]
+     * @returns {Promise<any>}
+     */
+    async annotate(request = {}) {
+      const id = typeof request?.id === "string" ? request.id : "";
+      if (id === "") return failure("artifacts/invalid", "annotate needs an id");
+      try {
+        const meta = await store.readMeta(id);
+        if (meta === undefined) return failure("artifacts/not-found", `unknown artifact: ${id}`);
+        const notes = normalizeNotes(await store.readNotes(id));
+        const action = request?.action === "remove" ? "remove" : "add";
+        if (action === "remove") {
+          const removed = removeNote(notes, request?.index);
+          if (!removed.ok) return failure(removed.code, removed.message);
+          await store.writeNotes(id, removed.notes);
+          return {
+            ok: true,
+            contract: CONTRACT,
+            id,
+            action,
+            removed: removed.removed,
+            notes: summarizeNotes(removed.notes),
+          };
+        }
+        const appended = appendNote(notes, {
+          version: Number(request?.version ?? meta.latest),
+          text: request?.text,
+          author: request?.author,
+        });
+        if (!appended.ok) return failure(appended.code, appended.message);
+        await store.writeNotes(id, appended.notes);
+        return {
+          ok: true,
+          contract: CONTRACT,
+          id,
+          action,
+          note: appended.notes[appended.notes.length - 1],
+          notes: summarizeNotes(appended.notes),
         };
       } catch (error) {
         return failureOf(error);

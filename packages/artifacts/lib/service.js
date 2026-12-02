@@ -161,6 +161,15 @@ export class ArtifactsService extends TypertRemoteService {
   }
 
   /**
+   * 批注（v0.3）：`{ id, version?, text?, action?, index? }`（详见 library.annotate）。
+   * @param {any} [request]
+   * @returns {Promise<any>}
+   */
+  async annotate(request) {
+    return this.library.annotate(request ?? {});
+  }
+
+  /**
    * 契约探针（无参数）：返回 contract / packageVersion / kinds / maxBytes / methods。
    * @returns {Promise<any>}
    */

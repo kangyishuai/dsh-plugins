@@ -16,6 +16,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { normalizeNotes } from "./annotations.js";
 import {
   attributionOf,
   defaultMime,
@@ -196,6 +197,48 @@ export function createArtifactStore({ root }) {
    */
   async function writeMeta(id, meta) {
     await writeJsonAtomic(metaPath(id), { ...meta, schema: META_SCHEMA });
+  }
+
+  /**
+   * 批注文件与 meta 同目录（v0.3）：一个工件一份，独立于契约行。
+   * @param {string} id
+   * @returns {string}
+   */
+  const notesPath = (id) => join(artifactDir(id), "notes.json");
+
+  /**
+   * 读批注：没有文件 = 空数组；**解析失败抛错**（绝不返回空数组假装"没有批注"，
+   * 否则下一次写入会把用户的批注整份覆盖掉）。
+   * @param {string} id
+   * @returns {Promise<import("./annotations.js").ArtifactNote[]>}
+   */
+  async function readNotes(id) {
+    const meta = await readMeta(id);
+    if (meta === undefined)
+      throw new ArtifactError("artifacts/not-found", `unknown artifact: ${id}`);
+    try {
+      const raw = await readFile(notesPath(id), "utf8");
+      return normalizeNotes(JSON.parse(raw));
+    } catch (error) {
+      if (/** @type {any} */ (error)?.code === "ENOENT") return [];
+      throw new ArtifactError(
+        "artifacts/failed",
+        `notes.json is unreadable for ${id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  /**
+   * 原子写批注（整份替换；条目上限由 ./annotations.js 保证）。
+   * @param {string} id
+   * @param {import("./annotations.js").ArtifactNote[]} notes
+   * @returns {Promise<void>}
+   */
+  async function writeNotes(id, notes) {
+    const meta = await readMeta(id);
+    if (meta === undefined)
+      throw new ArtifactError("artifacts/not-found", `unknown artifact: ${id}`);
+    await writeJsonAtomic(notesPath(id), normalizeNotes(notes));
   }
 
   /**
@@ -630,6 +673,8 @@ export function createArtifactStore({ root }) {
     list,
     read,
     readMeta,
+    readNotes,
+    writeNotes,
     archive,
     remove,
     restore,
