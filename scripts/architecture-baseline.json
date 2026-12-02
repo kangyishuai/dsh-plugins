@@ -34,7 +34,7 @@
     ],
     "packages/advisor/lib/client.js": [
       {
-        "delta": 53,
+        "delta": 56,
         "reason": "命令回执兜底：监听新增命令节点（#469，宿主事件不可达时仍出回执）",
         "adr": "ADR-0002",
         "at": "2026-12-02"

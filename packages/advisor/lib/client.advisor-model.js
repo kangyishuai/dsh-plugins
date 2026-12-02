@@ -516,6 +516,20 @@ window.__ModuleLoader__.load({
         }
 
         /**
+         * 命令节点正文 → 回执（#469）。宿主渲染的命令节点带提示符前缀（实测形如
+         * `>_/advisor status\n模式：…`），不能直接 `^/advisor`；先剥行首 `>`/`_`/`$`/空白。
+         * @param {unknown} raw
+         * @returns {{ tone: "ok" | "error", text: string } | null}
+         */
+        function receiptOfCommandNodeText(raw) {
+          const text = asString(raw).trim();
+          if (text === "") return null;
+          const firstLine = (text.split("\n")[0] || "").replace(/^[>_$\s]+/u, "").trim();
+          if (!/^\/advisor(?:\s|$)/u.test(firstLine)) return null;
+          return receiptOf("advisor", { kind: "success", text: text });
+        }
+
+        /**
          * 只保留卡片关心的字段，并把畸形值夹回默认区间。
          * @param {any} raw
          * @returns {any}
@@ -1152,6 +1166,7 @@ window.__ModuleLoader__.load({
           commandLineOf,
           commandCardView,
           receiptOf,
+          receiptOfCommandNodeText,
           normalizeSettingsView,
           countOf,
           moneyOf,

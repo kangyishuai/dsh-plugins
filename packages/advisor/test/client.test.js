@@ -426,6 +426,29 @@ describe("command line and card view", () => {
   });
 });
 
+describe("receipt from a host command node (#469)", () => {
+  it("strips the host prompt prefix before matching", () => {
+    // 实测宿主渲染成 `>_/advisor status\n模式：…`，直接 ^/advisor 会漏。
+    const prefixed = api.receiptOfCommandNodeText(
+      ">_/advisor status\n模式：advisory\n生效：已生效",
+    );
+    assert.ok(prefixed !== null, "带提示符前缀的命令节点也必须认出来");
+    assert.equal(prefixed.tone, "ok");
+    assert.match(prefixed.text, /模式：advisory/u);
+  });
+
+  it("accepts plain and $-prefixed lines too", () => {
+    assert.ok(api.receiptOfCommandNodeText("/advisor doctor\n✅ 可用") !== null);
+    assert.ok(api.receiptOfCommandNodeText("$ /advisor doctor\n✅ 可用") !== null);
+  });
+
+  it("ignores other commands and non-command text", () => {
+    assert.equal(api.receiptOfCommandNodeText(">_/model status\n模式"), null);
+    assert.equal(api.receiptOfCommandNodeText(""), null);
+    assert.equal(api.receiptOfCommandNodeText(">_advisor 不是命令"), null);
+  });
+});
+
 describe("receipt of a local command execution", () => {
   it("only reacts to the advisor command", () => {
     assert.equal(api.receiptOf("btw", { kind: "success", text: "OK" }), null);
