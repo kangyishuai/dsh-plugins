@@ -484,3 +484,24 @@ test("i18n 守卫：组件区不允许再出现中文字面量（必须走字典
   }
   assert.deepEqual(offenders, [], "组件区还有硬编码中文，应改用 t(…)");
 });
+
+test("恢复页签指向已删除工件：回落到库视图（纯函数判定 + 负向）", async () => {
+  const client = await loadClient();
+  const { shouldFallbackToLibrary } = client.__test;
+  // 恢复的页签 + not-found → 回落到库
+  assert.equal(
+    shouldFallbackToLibrary({ ok: false, code: "artifacts/not-found" }, "", "gone-000000"),
+    true,
+  );
+  // 显式 params.id 打开的页签 → 保持错误态（用户就是点了这一条）
+  assert.equal(
+    shouldFallbackToLibrary({ ok: false, code: "artifacts/not-found" }, "gone-000000", ""),
+    false,
+  );
+  // 没有可恢复的 id（本来就该是库视图）→ 不触发
+  assert.equal(shouldFallbackToLibrary({ ok: false, code: "artifacts/not-found" }, "", ""), false);
+  // 其它错误（比如内部失败）→ 不静默切走
+  assert.equal(shouldFallbackToLibrary({ ok: false, code: "artifacts/failed" }, "", "x"), false);
+  // 成功响应 → 不触发
+  assert.equal(shouldFallbackToLibrary({ ok: true }, "", "x"), false);
+});
