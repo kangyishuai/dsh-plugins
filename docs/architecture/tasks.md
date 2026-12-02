@@ -289,6 +289,18 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | T16 | 源码文本断言整理：**换了个更好的做法** —— 接线契约没有运行期出口时，把字面量收成「词表 + 快照」（projects 审计动作 118 条 / 21 领域已经建好，`test/audit-actions.test.js`），守卫从逐处正则变成一处清单；`pin.test.js` 里与 Remote 快照重复的断言已删。剩余：`service-wiring-guards`（41 处）/ `autoresolve` / `coordinator-wiring` 的逐处正则 | 进行中（第 187 轮：`service-wiring-guards` 引入 `expectRegion` 表驱动 helper 并留一组示范，正则/文案未改；剩余逐处正则**随改随换**，不做一次性大改） |
 | T13 | 死 Remote 端点清理：**30 → 3**。casefile 删 13 个（actions 都能经 12 个工具触达）、projects 删 3 个真死方法 + 11 条无人调的声明（方法保留，内部仍在用）。剩 3 个是 casefile 的 L3 入口（setAutonomy / autonomyStatus / loopStatus），等 L3 接线后基线条目自动清空 | 已完成（L3 三个待接线） |
 
+## 4.9 已知门禁偏差（`pnpm gate:all` 目前 6/8，冻结到修复前）
+
+三处红不是「门禁坏了」，而是**已知偏差**；修好前请以本表为准，不要把 6/8 当成新回归。
+
+| 插件           | 步骤     | 现象                                                                                                                                                                                                     | 跟踪 |
+| -------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| advisor        | 桌面回归 | 2 条「命令回执」DOM 断言：`[data-advisor-receipt]` **从不渲染**（命令卡片 `ok`、会话日志有完整输出、宿主 `command/executed` 事件契约一致）。注意 **web 冒烟不覆盖该 DOM**，所以 web 全绿并不代表回执正常 | #469 |
+| session-rewind | 桌面回归 | 24 条：跨工作区切换不渲染 chat flow；`--sidebar-workspace` 限定后暴露「有用户行但回溯候选为 0」                                                                                                          | #466 |
+| session-rewind | web 冒烟 | 2 条：`SMOKE_STATE 缺失`、找不到可回溯会话                                                                                                                                                               | #453 |
+
+**#469 冻结理由**：定性需要给插件打点（`onCommandExecuted` / `receiptOf` / `showReceipt` / overlay 是否挂载）后**装进 desktop profile 并重启桌面**才能验证；命令本身可用（卡片与日志都正常），属可见性增强，暂不占用重启窗口。
+
 ## 5. 已确认不做的
 
 > 这一节的作用是**阻止复审时重新提议**。每条都写了「为什么不划算」，评审时直接引用。
