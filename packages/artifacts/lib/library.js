@@ -13,6 +13,7 @@
 // 好让调用方的降级分支只需要看 `ok`（§8.4）。
 import { readFileSync } from "node:fs";
 import { appendNote, normalizeNotes, removeNote, summarizeNotes } from "./annotations.js";
+import { createShareFile, encryptShare } from "./encrypted-share.js";
 import {
   ARTIFACT_CONTRACT,
   ARTIFACT_KINDS,
@@ -20,6 +21,7 @@ import {
   isTextKind,
   latestBytes,
   MAX_BYTES,
+  slugify,
   summarizeArtifacts,
   totalBytes,
 } from "./store.js";
@@ -43,6 +45,7 @@ export const LIBRARY_METHODS = Object.freeze([
   "purge",
   "diff",
   "annotate",
+  "share",
 ]);
 
 /**
@@ -462,6 +465,57 @@ export function createArtifactLibrary({ store, routePrefix = "/artifacts" }) {
           from,
           to,
           ...result,
+        };
+      } catch (error) {
+        return failureOf(error);
+      }
+    },
+
+    /**
+     * 加密分享（v0.3）：把某一版正文导出成自包含加密 HTML。
+     * 参数 `{ id, version?, mode: "password" | "link", password?, expiresAt?, iterations? }`。
+     * 只支持文本类型（图片没有"一段可加密的正文"以外的东西要保护，但分享文件本身是 HTML，
+     * 二进制无法内联渲染）；返回文件名 + HTML 正文（由 UI 存成文件）。
+     * @param {any} [request]
+     * @returns {Promise<any>}
+     */
+    async share(request = {}) {
+      const id = typeof request?.id === "string" ? request.id : "";
+      if (id === "") return failure("artifacts/invalid", "share needs an id");
+      const mode = request?.mode === "link" ? "link" : "password";
+      try {
+        const meta = await store.readMeta(id);
+        if (meta === undefined) return failure("artifacts/not-found", `unknown artifact: ${id}`);
+        if (!isTextKind(meta.kind)) {
+          return failure(
+            "artifacts/unsupported",
+            `share supports text artifacts; this one is ${meta.kind}`,
+          );
+        }
+        const version = Number.isInteger(request?.version) ? request.version : meta.latest;
+        const found = await store.read(id, version);
+        if (found === undefined)
+          return failure("artifacts/not-found", `unknown version: ${version}`);
+        const encrypted = await encryptShare({
+          plaintext: found.text,
+          mode,
+          password: request?.password,
+          title: meta.title,
+          expiresAt: request?.expiresAt,
+          iterations: request?.iterations,
+        });
+        const html = createShareFile({ payload: encrypted.payload });
+        return {
+          ok: true,
+          contract: CONTRACT,
+          id,
+          version,
+          title: meta.title,
+          mode,
+          filename: `${slugify(meta.title) || "artifact"}-v${version}.encrypted.html`,
+          bytes: Buffer.byteLength(html, "utf8"),
+          key: encrypted.key,
+          html,
         };
       } catch (error) {
         return failureOf(error);
