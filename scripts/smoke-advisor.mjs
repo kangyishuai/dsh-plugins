@@ -189,12 +189,21 @@ const newSession = async () => page.evaluate(() => {
 });
 const created = await newSession();
 await page.waitForTimeout(2500);
+// 前面为了打开斜杠菜单在 composer 里敲过 "/"，草稿会跟着进新会话；
+// 不先清掉的话「拿到空输入框」会读到残留的 "/"（实测 len:1）。
+await clearComposer();
 await focusComposer();
-const draftOk = await page.evaluate(() => {
-  const el = document.querySelector('[contenteditable="true"]');
-  return el ? (el.textContent || "").length === 0 : false;
+const draft = await page.evaluate(() => {
+  const el = document.querySelector('[contenteditable="true"], [data-composer-input]');
+  if (!el) return { found: false };
+  const text = String(el.innerText ?? el.textContent ?? "");
+  return { found: true, len: text.trim().length, text: text.slice(0, 40), tag: el.tagName };
 });
-check("可以新建会话并拿到空输入框", created && draftOk, JSON.stringify({ created, draftOk }));
+check(
+  "可以新建会话并拿到空输入框",
+  created && draft.found === true && draft.len === 0,
+  JSON.stringify({ created, draft }),
+);
 
 const runCommand = async (line) => {
   await clearComposer();
