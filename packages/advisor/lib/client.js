@@ -2170,39 +2170,30 @@ window.__ModuleLoader__.load({
         /* 旧宿主没有这个事件：卡片仍可读，只是少了即时回执 */
       }
 
-      /**
-       * 事件不可达时的兜底：监听**新出现**的命令节点，把它的正文弹成回执。
-       *
-       * 为什么需要：`command/executed` 是静态勘察来的契约，实测有版本不广播（#469：
-       * 命令卡片渲染正常、回执 DOM 从不出现）。宿主的命令节点锚点
-       * `[data-chat-flow-kind="command"]` 才是稳定事实——以它为准，且只处理**注册之后新增**
-       * 的节点，避免刷新时把历史命令全部弹一遍。
-       */
+      /** 事件不可达时的兜底：监听**新增**的命令节点（#469：实测有版本不广播 command/executed）。
+       * 只处理注册之后新增的节点，刷新历史不会补弹。 */
       function watchCommandNodes() {
-        const composerOf = /** @type {any} */ (globalThis).MutationObserver;
-        if (typeof composerOf !== "function" || typeof document === "undefined") return;
-        /** @param {any} node */
+        const Observer = /** @type {any} */ (globalThis).MutationObserver;
+        if (typeof Observer !== "function" || typeof document === "undefined") return;
+        /** @param {any} node @returns {any} */
         const asCommandNode = (node) => {
-          if (!node || node.nodeType !== 1) return null;
+          if (node?.nodeType !== 1) return null;
           const el = /** @type {any} */ (node);
           if (typeof el.matches === "function" && el.matches('[data-chat-flow-kind="command"]'))
             return el;
-          const inner =
-            typeof el.querySelector === "function"
-              ? el.querySelector('[data-chat-flow-kind="command"]')
-              : null;
-          return inner ?? null;
+          return typeof el.querySelector === "function"
+            ? el.querySelector('[data-chat-flow-kind="command"]')
+            : null;
         };
-        /** @param {any} el */
+        /** @param {any} el @returns {any} */
         const receiptFromNode = (el) => {
           const text = asString(el.textContent).trim();
-          if (!/^\/advisor\b/u.test(text)) return null;
-          // 单行（比如只回了"未知子命令"）也值得显示；多行就是 status/doctor 的正文。
-          return receiptOf("advisor", { kind: "success", text });
+          return /^\/advisor\b/u.test(text)
+            ? receiptOf("advisor", { kind: "success", text })
+            : null;
         };
         const seen = new WeakSet();
-        /** @param {any} el */
-        const handle = (el) => {
+        const handle = (/** @type {any} */ el) => {
           if (seen.has(el)) return;
           seen.add(el);
           const receipt = receiptFromNode(el);
@@ -2210,7 +2201,7 @@ window.__ModuleLoader__.load({
           lastCommandReceipt = receipt;
           showReceipt(receipt.text, receipt.tone);
         };
-        const observer = new composerOf((/** @type {any} */ records) => {
+        const observer = new Observer((/** @type {any} */ records) => {
           for (const record of records) {
             for (const added of Array.from(record.addedNodes || [])) {
               const el = asCommandNode(added);
