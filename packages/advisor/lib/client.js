@@ -918,6 +918,7 @@ window.__ModuleLoader__.load({
       commandCardView,
       receiptOf,
       receiptOfCommandNodeText,
+      makeToastStore,
       normalizeSettingsView,
       countOf,
       currencyOf,
@@ -940,7 +941,6 @@ window.__ModuleLoader__.load({
       triggerLabel,
       formatClock,
       traceTextOf,
-      createStore,
       tOf,
     } = deferredChunkTable(
       [
@@ -969,6 +969,7 @@ window.__ModuleLoader__.load({
         "commandCardView",
         "receiptOf",
         "receiptOfCommandNodeText",
+        "makeToastStore",
         "normalizeSettingsView",
         "countOf",
         "moneyOf",
@@ -992,7 +993,6 @@ window.__ModuleLoader__.load({
         "triggerLabel",
         "formatClock",
         "traceTextOf",
-        "createStore",
         "tOf",
         "ADVICE_SEVERITIES",
       ],
@@ -1649,7 +1649,7 @@ window.__ModuleLoader__.load({
         };
       }, "advisor: styles");
 
-      let toastStore = createStore(null);
+      let toastStore = makeToastStore();
       let toastSeq = 0;
 
       /**
@@ -2183,17 +2183,10 @@ window.__ModuleLoader__.load({
           const el = /** @type {any} */ (node);
           if (typeof el.matches === "function" && el.matches('[data-chat-flow-kind="command"]'))
             return el;
-          return typeof el.querySelector === "function"
-            ? el.querySelector('[data-chat-flow-kind="command"]')
-            : null;
+          return el.querySelector?.('[data-chat-flow-kind="command"]') ?? null;
         };
-        /** @param {any} el @returns {any} */
-        const receiptFromNode = (el) => {
-          const text = asString(el.textContent).trim();
-          return /^\/advisor\b/u.test(text)
-            ? receiptOf("advisor", { kind: "success", text })
-            : null;
-        };
+        const receiptFromNode = (/** @type {any} */ el) =>
+          receiptOfCommandNodeText(asString(el.textContent));
         const seen = new WeakSet();
         const handle = (/** @type {any} */ el) => {
           if (seen.has(el)) return;
@@ -2300,6 +2293,7 @@ window.__ModuleLoader__.load({
         receiptOf: receiptOf,
         lastCommandReceipt: () => lastCommandReceipt,
         receiptOfCommandNodeText: receiptOfCommandNodeText,
+        makeToastStore: makeToastStore,
         normalizeOptions: normalizeOptions,
         normalizeModels: normalizeModels,
         normalizeModelInfo: normalizeModelInfo,

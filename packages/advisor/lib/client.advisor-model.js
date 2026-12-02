@@ -515,6 +515,24 @@ window.__ModuleLoader__.load({
           return text === "" ? null : { tone: tone, text: text };
         }
 
+        /** toast/回执的极简 store（纯状态容器：只给 shell.overlay 的回执面板用）。 */
+        function makeToastStore() {
+          /** @type {any} */
+          let value = null;
+          const listeners = new Set();
+          return {
+            getSnapshot: () => value,
+            subscribe: (/** @type {() => void} */ fn) => {
+              listeners.add(fn);
+              return () => listeners.delete(fn);
+            },
+            set: (/** @type {any} */ next) => {
+              value = typeof next === "function" ? next(value) : next;
+              for (const fn of listeners) fn();
+            },
+          };
+        }
+
         /**
          * 命令节点正文 → 回执（#469）。宿主渲染的命令节点带提示符前缀（实测形如
          * `>_/advisor status\n模式：…`），不能直接 `^/advisor`；先剥行首 `>`/`_`/`$`/空白。
@@ -1167,6 +1185,7 @@ window.__ModuleLoader__.load({
           commandCardView,
           receiptOf,
           receiptOfCommandNodeText,
+          makeToastStore,
           normalizeSettingsView,
           countOf,
           moneyOf,

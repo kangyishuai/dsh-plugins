@@ -449,6 +449,27 @@ describe("receipt from a host command node (#469)", () => {
   });
 });
 
+describe("toast store (#469: 不能依赖 deferred chunk)", () => {
+  it("provides subscribe/getSnapshot/set with synchronous notification", () => {
+    const store = api.makeToastStore();
+    assert.equal(store.getSnapshot(), null);
+    let calls = 0;
+    const unsubscribe = store.subscribe(() => {
+      calls += 1;
+    });
+    store.set({ id: 1, message: "hi" });
+    assert.equal(calls, 1);
+    assert.deepEqual(store.getSnapshot(), { id: 1, message: "hi" });
+    unsubscribe();
+    store.set(null);
+    assert.equal(calls, 1, "退订后不再回调");
+    assert.equal(store.getSnapshot(), null);
+    // functional update（与宿主 store 语义一致）
+    store.set(() => ({ id: 2 }));
+    assert.deepEqual(store.getSnapshot(), { id: 2 });
+  });
+});
+
 describe("receipt of a local command execution", () => {
   it("only reacts to the advisor command", () => {
     assert.equal(api.receiptOf("btw", { kind: "success", text: "OK" }), null);
