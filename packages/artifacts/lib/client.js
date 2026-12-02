@@ -824,23 +824,6 @@ window.__ModuleLoader__.load({
         };
       }, [id, visible, props]);
 
-      if (id === "") {
-        return h(ArtifactLibrary, {
-          rpc: props.rpc,
-          open: props.open,
-          projectId,
-        });
-      }
-      if (state.error !== "" && state.html === "" && state.text === "") {
-        return h(
-          "div",
-          {
-            "data-dsh-artifact-error": state.error,
-            style: { padding: "12px", fontSize: "12px", color: "inherit" },
-          },
-          `读不到这个 artifact：${state.error}`,
-        );
-      }
       // —— v0.3 面板内浮层：比较 / 批注 / 分享 ——
       const [dialog, setDialog] = React.useState("");
       /** @type {any} */
@@ -937,6 +920,23 @@ window.__ModuleLoader__.load({
         }
       }, [id, props, shareMode, sharePassword]);
 
+      if (id === "") {
+        return h(ArtifactLibrary, {
+          rpc: props.rpc,
+          open: props.open,
+          projectId,
+        });
+      }
+      if (state.error !== "" && state.html === "" && state.text === "") {
+        return h(
+          "div",
+          {
+            "data-dsh-artifact-error": state.error,
+            style: { padding: "12px", fontSize: "12px", color: "inherit" },
+          },
+          `读不到这个 artifact：${state.error}`,
+        );
+      }
       /** @type {any} */
       let body = null;
       if (state.kind === "html") {
