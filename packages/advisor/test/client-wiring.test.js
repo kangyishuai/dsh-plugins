@@ -293,3 +293,19 @@ describe("client wiring: command receipt", () => {
     assert.equal(slotOf(record, "conversation.chat.commandview").length, 1);
   });
 });
+
+it("命令回执：除宿主事件外还兜底监听新增命令节点（#469）", () => {
+  const source = fs.readFileSync(clientPath, "utf8");
+  const chunk = fs.readFileSync(
+    path.join(path.dirname(clientPath), "client.advisor-model.js"),
+    "utf8",
+  );
+  // 事件通道（静态契约，可能在本版不广播）
+  assert.ok(source.includes('ctx.on("command/executed"'), "缺少 command/executed 订阅");
+  // 兜底通道：观察器在 chunk（纯逻辑），client 注入 MutationObserver + 命令节点锚点
+  assert.ok(chunk.includes("function createCommandNodeWatcher("), "chunk 缺少命令节点观察器");
+  assert.ok(chunk.includes('[data-chat-flow-kind="command"]'), "观察器必须依赖宿主命令节点锚点");
+  assert.ok(source.includes("createCommandNodeWatcher({"), "client 必须接线观察器");
+  assert.ok(source.includes("MutationObserver"), "client 必须注入 MutationObserver");
+  assert.ok(source.includes("lastCommandReceipt = receipt"), "兜底也要更新测试观测点");
+});

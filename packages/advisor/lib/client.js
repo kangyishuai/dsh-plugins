@@ -917,6 +917,8 @@ window.__ModuleLoader__.load({
       commandLineOf,
       commandCardView,
       receiptOf,
+      receiptOfCommandNodeText,
+      createCommandNodeWatcher,
       normalizeSettingsView,
       countOf,
       currencyOf,
@@ -939,7 +941,6 @@ window.__ModuleLoader__.load({
       triggerLabel,
       formatClock,
       traceTextOf,
-      createStore,
       tOf,
     } = deferredChunkTable(
       [
@@ -967,6 +968,8 @@ window.__ModuleLoader__.load({
         "commandLineOf",
         "commandCardView",
         "receiptOf",
+        "receiptOfCommandNodeText",
+        "createCommandNodeWatcher",
         "normalizeSettingsView",
         "countOf",
         "moneyOf",
@@ -990,12 +993,29 @@ window.__ModuleLoader__.load({
         "triggerLabel",
         "formatClock",
         "traceTextOf",
-        "createStore",
         "tOf",
         "ADVICE_SEVERITIES",
       ],
       ensureAdvisorModel,
     );
+
+    /** toast/回执的极简 store（本地实现：deferred chunk 的工厂在 apply 阶段还没就绪，返回 undefined）。 */
+    function makeToastStore() {
+      /** @type {any} */
+      let value = null;
+      const listeners = new Set();
+      return {
+        getSnapshot: () => value,
+        subscribe: (/** @type {() => void} */ fn) => {
+          listeners.add(fn);
+          return () => listeners.delete(fn);
+        },
+        set: (/** @type {any} */ next) => {
+          value = typeof next === "function" ? next(value) : next;
+          for (const fn of listeners) fn();
+        },
+      };
+    }
 
     /**
      * shell.overlay 里的轻提示 + 命令回执面板。
@@ -1647,7 +1667,7 @@ window.__ModuleLoader__.load({
         };
       }, "advisor: styles");
 
-      let toastStore = createStore(null);
+      let toastStore = makeToastStore();
       let toastSeq = 0;
 
       /**
@@ -2170,6 +2190,24 @@ window.__ModuleLoader__.load({
         /* 旧宿主没有这个事件：卡片仍可读，只是少了即时回执 */
       }
 
+      // 事件不可达时的兜底：观察新增的命令节点（#469）。只处理注册之后新增的节点。
+      const commandNodes = createCommandNodeWatcher({
+        Observer: /** @type {any} */ (globalThis).MutationObserver,
+        doc: typeof document === "undefined" ? undefined : document,
+        onText: (/** @type {string} */ text) => {
+          const receipt = receiptOfCommandNodeText(text);
+          if (receipt === null) return;
+          lastCommandReceipt = receipt;
+          showReceipt(receipt.text, receipt.tone);
+        },
+      });
+      try {
+        commandNodes.start();
+        ctx.effect(() => () => commandNodes.stop(), "advisor: command nodes");
+      } catch (_error) {
+        /* 观察不到就算了：卡片本身仍然可读 */
+      }
+
       /**
        * 装饰 `/advisor`：宿主 popupSelect 打开模型选择器。
        * 必须等 commandUi 服务就绪（它不一定在 apply 时已挂载），否则装饰会被静默跳过。
@@ -2244,6 +2282,9 @@ window.__ModuleLoader__.load({
         commandCardView: commandCardView,
         receiptOf: receiptOf,
         lastCommandReceipt: () => lastCommandReceipt,
+        receiptOfCommandNodeText: receiptOfCommandNodeText,
+        createCommandNodeWatcher: createCommandNodeWatcher,
+        makeToastStore: makeToastStore,
         normalizeOptions: normalizeOptions,
         normalizeModels: normalizeModels,
         normalizeModelInfo: normalizeModelInfo,

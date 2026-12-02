@@ -426,6 +426,107 @@ describe("command line and card view", () => {
   });
 });
 
+describe("receipt from a host command node (#469)", () => {
+  it("strips the host prompt prefix before matching", () => {
+    // 实测宿主渲染成 `>_/advisor status\n模式：…`，直接 ^/advisor 会漏。
+    const prefixed = api.receiptOfCommandNodeText(
+      ">_/advisor status\n模式：advisory\n生效：已生效",
+    );
+    assert.ok(prefixed !== null, "带提示符前缀的命令节点也必须认出来");
+    assert.equal(prefixed.tone, "ok");
+    assert.match(prefixed.text, /模式：advisory/u);
+  });
+
+  it("accepts plain and $-prefixed lines too", () => {
+    assert.ok(api.receiptOfCommandNodeText("/advisor doctor\n✅ 可用") !== null);
+    assert.ok(api.receiptOfCommandNodeText("$ /advisor doctor\n✅ 可用") !== null);
+  });
+
+  it("ignores other commands and non-command text", () => {
+    assert.equal(api.receiptOfCommandNodeText(">_/model status\n模式"), null);
+    assert.equal(api.receiptOfCommandNodeText(""), null);
+    assert.equal(api.receiptOfCommandNodeText(">_advisor 不是命令"), null);
+  });
+});
+
+describe("command node watcher (#469 兜底)", () => {
+  /** 可手动触发回调的假 MutationObserver。 */
+  class Capture {
+    /** @type {any} */
+    static last = null;
+    /** @param {any} cb */
+    constructor(cb) {
+      this.cb = cb;
+      Capture.last = this;
+    }
+    observe() {}
+    disconnect() {}
+    /** @param {any[]} nodes */
+    emit(nodes) {
+      this.cb([{ addedNodes: nodes }]);
+    }
+  }
+  /** @param {string} text */
+  const commandNode = (text) => ({
+    nodeType: 1,
+    matches: (/** @type {string} */ sel) => sel === '[data-chat-flow-kind="command"]',
+    textContent: text,
+    querySelector: () => null,
+  });
+
+  it("只上报新增的命令节点，且同一节点只报一次", () => {
+    /** @type {string[]} */
+    const seen = [];
+    const watcher = api.createCommandNodeWatcher({
+      Observer: Capture,
+      doc: { body: {} },
+      onText: (/** @type {string} */ text) => seen.push(text),
+    });
+    watcher.start();
+    const first = commandNode(">_/advisor status\n模式：advisory");
+    Capture.last.emit([first]);
+    Capture.last.emit([first]);
+    watcher.stop();
+    assert.deepEqual(seen, [">_/advisor status\n模式：advisory"]);
+  });
+
+  it("忽略非元素节点与非命令子树", () => {
+    /** @type {string[]} */
+    const seen = [];
+    const watcher = api.createCommandNodeWatcher({
+      Observer: Capture,
+      doc: { body: {} },
+      onText: (/** @type {string} */ text) => seen.push(text),
+    });
+    watcher.start();
+    Capture.last.emit([{ nodeType: 3, textContent: "text" }]);
+    Capture.last.emit([{ nodeType: 1, matches: () => false, querySelector: () => null }]);
+    watcher.stop();
+    assert.deepEqual(seen, []);
+  });
+});
+
+describe("toast store (#469: 不能依赖 deferred chunk)", () => {
+  it("provides subscribe/getSnapshot/set with synchronous notification", () => {
+    const store = api.makeToastStore();
+    assert.equal(store.getSnapshot(), null);
+    let calls = 0;
+    const unsubscribe = store.subscribe(() => {
+      calls += 1;
+    });
+    store.set({ id: 1, message: "hi" });
+    assert.equal(calls, 1);
+    assert.deepEqual(store.getSnapshot(), { id: 1, message: "hi" });
+    unsubscribe();
+    store.set(null);
+    assert.equal(calls, 1, "退订后不再回调");
+    assert.equal(store.getSnapshot(), null);
+    // functional update（与宿主 store 语义一致）
+    store.set(() => ({ id: 2 }));
+    assert.deepEqual(store.getSnapshot(), { id: 2 });
+  });
+});
+
 describe("receipt of a local command execution", () => {
   it("only reacts to the advisor command", () => {
     assert.equal(api.receiptOf("btw", { kind: "success", text: "OK" }), null);

@@ -516,6 +516,74 @@ window.__ModuleLoader__.load({
         }
 
         /**
+         * 命令节点观察器（#469 兜底）：宿主不广播 `command/executed` 时，从**新增**的
+         * `[data-chat-flow-kind="command"]` 节点上认领回执。纯逻辑：DOM/观察器由调用方注入。
+         * @param {{ Observer?: any, doc?: any, onText: (text: string) => void }} deps
+         * @returns {{ start: () => void, stop: () => void }}
+         */
+        function createCommandNodeWatcher(deps) {
+          const Observer = deps.Observer;
+          const doc = deps.doc;
+          const seen = new WeakSet();
+          /** @param {any} node @returns {any} */
+          const asCommandNode = (node) => {
+            if (node?.nodeType !== 1) return null;
+            const el = /** @type {any} */ (node);
+            if (typeof el.matches === "function" && el.matches('[data-chat-flow-kind="command"]'))
+              return el;
+            return el.querySelector?.('[data-chat-flow-kind="command"]') ?? null;
+          };
+          /** @param {any} el */
+          const handle = (el) => {
+            if (seen.has(el)) return;
+            seen.add(el);
+            deps.onText(String(el.textContent ?? ""));
+          };
+          /** @type {any} */
+          let observer = null;
+          return {
+            start: () => {
+              if (typeof Observer !== "function" || !doc?.body) return;
+              observer = new Observer((/** @type {any} */ records) => {
+                for (const record of records) {
+                  for (const added of Array.from(record.addedNodes || [])) {
+                    const el = asCommandNode(added);
+                    if (el !== null) handle(el);
+                  }
+                }
+              });
+              try {
+                observer.observe(doc.body, { childList: true, subtree: true });
+              } catch (_error) {
+                observer = null;
+              }
+            },
+            stop: () => {
+              try {
+                observer?.disconnect?.();
+              } catch (_error) {
+                /* ignore */
+              }
+              observer = null;
+            },
+          };
+        }
+
+        /**
+         * 命令节点正文 → 回执（#469）。宿主渲染的命令节点带提示符前缀（实测形如
+         * `>_/advisor status\n模式：…`），不能直接 `^/advisor`；先剥行首 `>`/`_`/`$`/空白。
+         * @param {unknown} raw
+         * @returns {{ tone: "ok" | "error", text: string } | null}
+         */
+        function receiptOfCommandNodeText(raw) {
+          const text = asString(raw).trim();
+          if (text === "") return null;
+          const firstLine = (text.split("\n")[0] || "").replace(/^[>_$\s]+/u, "").trim();
+          if (!/^\/advisor(?:\s|$)/u.test(firstLine)) return null;
+          return receiptOf("advisor", { kind: "success", text: text });
+        }
+
+        /**
          * 只保留卡片关心的字段，并把畸形值夹回默认区间。
          * @param {any} raw
          * @returns {any}
@@ -1152,6 +1220,8 @@ window.__ModuleLoader__.load({
           commandLineOf,
           commandCardView,
           receiptOf,
+          receiptOfCommandNodeText,
+          createCommandNodeWatcher,
           normalizeSettingsView,
           countOf,
           moneyOf,
