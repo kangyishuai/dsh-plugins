@@ -1,5 +1,11 @@
 # @kangyishuai/dsh-artifacts
 
+## 0.4.1
+
+### Patch Changes
+
+- [#479](https://github.com/kangyishuai/dsh-plugins/pull/479) [`5e61d4d`](https://github.com/kangyishuai/dsh-plugins/commit/5e61d4d44c882f89b382f309b4a5b3012ccc0ba4) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 恢复的页签指向**已删除**的工件时，回落到库视图并清掉 localStorage 里的死 id（以前会停在"not found"错误态，且每次都重复尝试）。显式带 `params.id` 打开的页签仍然显示错误，不会被静默切走。
+
 ## 0.4.0
 
 ### Minor Changes
