@@ -1,5 +1,11 @@
 # @kangyishuai/dsh-session-rewind
 
+## 0.8.5
+
+### Patch Changes
+
+- [#484](https://github.com/kangyishuai/dsh-plugins/pull/484) [`635a812`](https://github.com/kangyishuai/dsh-plugins/commit/635a812d47ad44bab722102ce0ecb34f11a78f6c) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 修复 deferred chunk 时序导致的回溯不可用（[#453](https://github.com/kangyishuai/dsh-plugins/issues/453) / [#466](https://github.com/kangyishuai/dsh-plugins/issues/466)）：`createStore` / `sanitizePrefs` / `createRecallCache` 在 chunk 就绪前不再返回 `undefined`（`store.set` 崩溃 → 抽屉打不开、设置分节崩、↑ 召回失效）。web 冒烟 63 PASS、桌面回归 35 PASS。
+
 ## 0.8.4
 
 ### Patch Changes
