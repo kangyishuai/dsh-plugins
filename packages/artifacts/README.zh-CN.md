@@ -87,6 +87,7 @@ dsh plugin --profile desktop add @kangyishuai/dsh-artifacts
 | 插件 | 验证过的 DSH | 说明 |
 | ---- | ------------ | ---- |
 
+| 0.4.0 | 0.2.2-rc.5 | **界面双语**（中/英，72 个键经宿主 `locale` 注册；没有 locale 服务时回退中文）。发布包验证：从 npm 装进全新 profile，**0 激活失败**；字典与 `locale.register` 都在，契约仍为 `artifacts/3`。验证：**155 项单测**；`pnpm smoke:artifacts` **16 PASS**；`pnpm gate artifacts` 全绿。 |
 | 0.3.0 | 0.2.2-rc.5 | v0.3：**版本比较**（`artifacts/diff`）、**批注**（`artifacts/annotate` / `notes`）、**加密分享**（`artifacts/share`，自包含 AES-256-GCM HTML），以及回收站面板入口；契约升级 **`artifacts/3`**（`list` 默认 200 条、带 `hasMore`）。发布包验证：从 npm 装进全新 profile，**0 激活失败**；`/artifacts/<id>` 200、封面 ETag + 304、匿名 401。验证：**151 项单测**；`pnpm gate artifacts` 全绿 —— web **16 PASS**、桌面 **4 PASS**。 |
 | 0.2.4 | 0.2.2-rc.5 | 本地化元数据/图标；工件库空态补解释（工件是什么、怎么发布）。验证：**101 项单测**；`pnpm gate:all` 全绿 —— web **12 PASS**、桌面 **4 PASS**。 |
 | 0.2.5 | 0.2.2-rc.5 | 发布包验证：从 npm 装进全新 profile，**0 激活失败**；`/artifacts/<id>` 200、`/cover.svg` 200、匿名 401。 |
