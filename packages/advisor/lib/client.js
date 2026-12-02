@@ -1277,7 +1277,8 @@ window.__ModuleLoader__.load({
      */
     function AdvisorCommandCard(props) {
       let t = tOf(props);
-      let view = commandCardView(props?.node);
+      // chunk 未就绪时 deferred 占位函数返回 undefined：卡片要降级，不能让 view.state 崩。
+      let view = commandCardView(props?.node) ?? { state: "", line: "", body: "" };
       let running = view.state === "running";
       let body = running ? "" : view.body;
       let children = [
@@ -2190,7 +2191,6 @@ window.__ModuleLoader__.load({
         /* 旧宿主没有这个事件：卡片仍可读，只是少了即时回执 */
       }
 
-      // 事件不可达时的兜底：观察新增的命令节点（#469）。只处理注册之后新增的节点。
       const commandNodes = createCommandNodeWatcher({
         Observer: /** @type {any} */ (globalThis).MutationObserver,
         doc: typeof document === "undefined" ? undefined : document,
@@ -2207,7 +2207,6 @@ window.__ModuleLoader__.load({
       } catch (_error) {
         /* 观察不到就算了：卡片本身仍然可读 */
       }
-
       /**
        * 装饰 `/advisor`：宿主 popupSelect 打开模型选择器。
        * 必须等 commandUi 服务就绪（它不一定在 apply 时已挂载），否则装饰会被静默跳过。

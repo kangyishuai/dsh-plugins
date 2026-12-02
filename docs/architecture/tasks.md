@@ -125,9 +125,9 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | ---- | --------------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
 | R-1  | `packages/projects/lib/client.js`             | 6,581                 | 已完成（17 片 chunk；18,765 → 6,581，−65%。余下是装配层，再拆是负收益）                                                                                                                                                                                   | 已完成 |
 | R-2  | `packages/projects/lib/service.js`            | 4,554                 | 已完成（§3-P3：7,404 → 4,616，抽出 13 个领域模块；第 106 轮删死方法后再降 33 行）                                                                                                                                                                         | 已完成 |
-| R-3  | `packages/session-rewind/lib/client.js`       | 3,955                 | 已完成（到此为止：两片 chunk，6,394 → 3,955，−38%。余下是 apply 内层 + 可变外层状态，见 ADR 0030 收尾节）                                                                                                                                                 | 已完成 |
+| R-3  | `packages/session-rewind/lib/client.js`       | 3,974                 | 已完成（到此为止：两片 chunk，6,394 → 3,955，−38%。余下是 apply 内层 + 可变外层状态，见 ADR 0030 收尾节）                                                                                                                                                 | 已完成 |
 | R-4  | `packages/session-rewind/lib/files.js`        | 355                   | 已完成（§3-W1：2,731 → 355，拆成 9 个层模块）                                                                                                                                                                                                             | 已完成 |
-| R-5  | `packages/advisor/lib/client.js`              | 2,496                 | 已完成（三片 chunk：设置分节 / 字段原语 / 数据模型；5,267 → 2,455，−53%。余下是 apply 装配与装载器）                                                                                                                                                      | 已完成 |
+| R-5  | `packages/advisor/lib/client.js`              | 2,495                 | 已完成（三片 chunk：设置分节 / 字段原语 / 数据模型；5,267 → 2,455，−53%。余下是 apply 装配与装载器）                                                                                                                                                      | 已完成 |
 | R-6  | `packages/session-delete/lib/client.js`       | 1,912                 | 已完成（sd-views 一片；3,443 → 1,912）                                                                                                                                                                                                                    | 已完成 |
 | R-7  | `packages/next-step/lib/client.js`            | 1,234                 | 已完成（ns-views 一片；2,692 → 1,234）                                                                                                                                                                                                                    | 已完成 |
 | R-8  | `packages/btw/lib/client.js`                  | 1,842                 | 已完成（btw-body 一片；2,623 → 1,842）                                                                                                                                                                                                                    | 已完成 |
@@ -289,14 +289,12 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | T16 | 源码文本断言整理：**换了个更好的做法** —— 接线契约没有运行期出口时，把字面量收成「词表 + 快照」（projects 审计动作 118 条 / 21 领域已经建好，`test/audit-actions.test.js`），守卫从逐处正则变成一处清单；`pin.test.js` 里与 Remote 快照重复的断言已删。剩余：`service-wiring-guards`（41 处）/ `autoresolve` / `coordinator-wiring` 的逐处正则 | 进行中（第 187 轮：`service-wiring-guards` 引入 `expectRegion` 表驱动 helper 并留一组示范，正则/文案未改；剩余逐处正则**随改随换**，不做一次性大改） |
 | T13 | 死 Remote 端点清理：**30 → 3**。casefile 删 13 个（actions 都能经 12 个工具触达）、projects 删 3 个真死方法 + 11 条无人调的声明（方法保留，内部仍在用）。剩 3 个是 casefile 的 L3 入口（setAutonomy / autonomyStatus / loopStatus），等 L3 接线后基线条目自动清空 | 已完成（L3 三个待接线） |
 
-## 4.9 已知门禁偏差（`pnpm gate:all` 目前 7/8，冻结到修复前）
+## 4.9 已知门禁偏差（`pnpm gate:all` 目前 8/8，已全部收口）
 
 三处红不是「门禁坏了」，而是**已知偏差**；修好前请以本表为准，不要把 6/8 当成新回归。
 
-| 插件           | 步骤     | 现象                                                                                            | 跟踪 |
-| -------------- | -------- | ----------------------------------------------------------------------------------------------- | ---- |
-| session-rewind | 桌面回归 | 24 条：跨工作区切换不渲染 chat flow；`--sidebar-workspace` 限定后暴露「有用户行但回溯候选为 0」 | #466 |
-| session-rewind | web 冒烟 | 2 条：`SMOKE_STATE 缺失`、找不到可回溯会话                                                      | #453 |
+| 插件 | 步骤 | 现象 | 跟踪 |
+| ---- | ---- | ---- | ---- |
 
 ## 5. 已确认不做的
 
