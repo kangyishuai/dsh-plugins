@@ -556,16 +556,35 @@ window.__ModuleLoader__.load({
       return rewindModel === null ? undefined : rewindModel.createDoubleEscape(...args);
     }
 
-    /** @param {...any} args @returns {any} */
-    function createRecallCache(...args) {
-      return rewindModel === null ? undefined : rewindModel.createRecallCache(...args);
+    /** 建一个小 store（#453/#466：chunk 未就绪时返回 undefined 会让 `store.set` 抛错）。 */
+    function createStore(/** @type {any} */ initial) {
+      if (rewindModel !== null) return rewindModel.createStore(initial);
+      let value = /** @type {any} */ (initial);
+      const listeners = new Set();
+      return {
+        getSnapshot: () => value,
+        subscribe: (/** @type {any} */ fn) => {
+          listeners.add(fn);
+          return () => listeners.delete(fn);
+        },
+        set: (/** @type {any} */ next) => {
+          value = typeof next === "function" ? next(value) : next;
+          for (const fn of listeners) fn();
+        },
+      };
     }
-
-    /** @param {...any} args @returns {any} */
-    function createStore(...args) {
-      return rewindModel === null ? undefined : rewindModel.createStore(...args);
+    /** 召回缓存（同族问题）：惰性代理，chunk 就绪后首次调用才建真实现。 */
+    function createRecallCache(/** @type {...any} */ ...args) {
+      let impl = /** @type {any} */ (null);
+      const resolve = () => (impl ??= rewindModel?.createRecallCache(...args) ?? null);
+      const has = (/** @type {string} */ name) => /** @type {any} */ (resolve())?.[name];
+      return {
+        peek: (/** @type {any} */ id) => has("peek")?.(id),
+        set: (/** @type {any} */ id, /** @type {any} */ items) => has("set")?.(id, items),
+        forget: (/** @type {any} */ id) => has("forget")?.(id),
+        fresh: (/** @type {any} */ id) => has("fresh")?.(id) ?? false,
+      };
     }
-
     /** @param {...any} args @returns {any} */
     function cutOfMarkerNode(...args) {
       return rewindModel === null ? undefined : rewindModel.cutOfMarkerNode(...args);
