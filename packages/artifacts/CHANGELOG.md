@@ -1,5 +1,11 @@
 # @kangyishuai/dsh-artifacts
 
+## 0.4.0
+
+### Minor Changes
+
+- [#475](https://github.com/kangyishuai/dsh-plugins/pull/475) [`036db6d`](https://github.com/kangyishuai/dsh-plugins/commit/036db6d63731b4d5bd83836eb6bf8784f52e00b5) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 界面双语（中/英）：库视图、面板头部、版本比较 / 批注 / 加密分享三个浮层、回收站与行摘要的文案全部走 `ctx.locale` 字典（72 个键，zh/en 键集一致）。宿主没注入 locale 时回退中文，旧宿主行为不变。新增两条守卫：组件区禁止硬编码中文、zh/en 键集 parity。
+
 ## 0.3.0
 
 ### Minor Changes
