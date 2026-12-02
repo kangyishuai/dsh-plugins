@@ -22,6 +22,7 @@ import {
   summarizeArtifacts,
   totalBytes,
 } from "./store.js";
+import { diffLines } from "./version-diff.js";
 
 /** 插件自身的包名/版本：`version()` 里回给调用方，便于排查"装的是哪一版"。 */
 const PACKAGE = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -39,6 +40,7 @@ export const LIBRARY_METHODS = Object.freeze([
   "restore",
   "trash",
   "purge",
+  "diff",
 ]);
 
 /**
@@ -392,6 +394,67 @@ export function createArtifactLibrary({ store, routePrefix = "/artifacts" }) {
         maxBytes: MAX_BYTES,
         methods: [...LIBRARY_METHODS],
       };
+    },
+
+    /**
+     * 版本差异（v0.3）：比较同一工件的两版文本，返回有界 hunks。
+     * 参数 `{ id, from?, to? }`；缺省 `from = to-1`、`to = latest`。
+     * 只支持文本类型；图片等二进制给 `artifacts/unsupported`。
+     * @param {any} [request]
+     * @returns {Promise<any>}
+     */
+    async diff(request = {}) {
+      const id = typeof request?.id === "string" ? request.id : "";
+      if (id === "") return failure("artifacts/invalid", "diff needs an id");
+      try {
+        const meta = await store.readMeta(id);
+        if (meta === undefined) return failure("artifacts/not-found", `unknown artifact: ${id}`);
+        if (!isTextKind(meta.kind)) {
+          return failure(
+            "artifacts/unsupported",
+            `diff supports text artifacts; this one is ${meta.kind}`,
+          );
+        }
+        const to = Number.isInteger(request?.to) ? request.to : meta.latest;
+        const from = Number.isInteger(request?.from) ? request.from : Math.max(1, to - 1);
+        if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < 1) {
+          return failure("artifacts/invalid", "diff needs positive from/to");
+        }
+        if (from === to) {
+          return {
+            ok: true,
+            contract: CONTRACT,
+            id,
+            title: meta.title,
+            kind: meta.kind,
+            from,
+            to,
+            added: 0,
+            removed: 0,
+            unchanged: 0,
+            hunks: [],
+            truncated: false,
+            identical: true,
+          };
+        }
+        const before = await store.read(id, from);
+        const after = await store.read(id, to);
+        if (before === undefined) return failure("artifacts/not-found", `unknown version: ${from}`);
+        if (after === undefined) return failure("artifacts/not-found", `unknown version: ${to}`);
+        const result = diffLines(before.text, after.text);
+        return {
+          ok: true,
+          contract: CONTRACT,
+          id,
+          title: meta.title,
+          kind: meta.kind,
+          from,
+          to,
+          ...result,
+        };
+      } catch (error) {
+        return failureOf(error);
+      }
     },
 
     /**

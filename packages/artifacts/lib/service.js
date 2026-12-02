@@ -152,6 +152,15 @@ export class ArtifactsService extends TypertRemoteService {
   }
 
   /**
+   * 版本差异（v0.3）：`{ id, from?, to? }` → 有界 hunks（详见 library.diff）。
+   * @param {any} [request]
+   * @returns {Promise<any>}
+   */
+  async diff(request) {
+    return this.library.diff(request ?? {});
+  }
+
+  /**
    * 契约探针（无参数）：返回 contract / packageVersion / kinds / maxBytes / methods。
    * @returns {Promise<any>}
    */
