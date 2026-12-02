@@ -2171,6 +2171,68 @@ window.__ModuleLoader__.load({
       }
 
       /**
+       * 事件不可达时的兜底：监听**新出现**的命令节点，把它的正文弹成回执。
+       *
+       * 为什么需要：`command/executed` 是静态勘察来的契约，实测有版本不广播（#469：
+       * 命令卡片渲染正常、回执 DOM 从不出现）。宿主的命令节点锚点
+       * `[data-chat-flow-kind="command"]` 才是稳定事实——以它为准，且只处理**注册之后新增**
+       * 的节点，避免刷新时把历史命令全部弹一遍。
+       */
+      function watchCommandNodes() {
+        const composerOf = /** @type {any} */ (globalThis).MutationObserver;
+        if (typeof composerOf !== "function" || typeof document === "undefined") return;
+        /** @param {any} node */
+        const asCommandNode = (node) => {
+          if (!node || node.nodeType !== 1) return null;
+          const el = /** @type {any} */ (node);
+          if (typeof el.matches === "function" && el.matches('[data-chat-flow-kind="command"]'))
+            return el;
+          const inner =
+            typeof el.querySelector === "function"
+              ? el.querySelector('[data-chat-flow-kind="command"]')
+              : null;
+          return inner ?? null;
+        };
+        /** @param {any} el */
+        const receiptFromNode = (el) => {
+          const text = asString(el.textContent).trim();
+          if (!/^\/advisor\b/u.test(text)) return null;
+          // 单行（比如只回了"未知子命令"）也值得显示；多行就是 status/doctor 的正文。
+          return receiptOf("advisor", { kind: "success", text });
+        };
+        const seen = new WeakSet();
+        /** @param {any} el */
+        const handle = (el) => {
+          if (seen.has(el)) return;
+          seen.add(el);
+          const receipt = receiptFromNode(el);
+          if (receipt === null) return;
+          lastCommandReceipt = receipt;
+          showReceipt(receipt.text, receipt.tone);
+        };
+        const observer = new composerOf((/** @type {any} */ records) => {
+          for (const record of records) {
+            for (const added of Array.from(record.addedNodes || [])) {
+              const el = asCommandNode(added);
+              if (el !== null) handle(el);
+            }
+          }
+        });
+        try {
+          observer.observe(document.body, { childList: true, subtree: true });
+          ctx.effect(() => () => observer.disconnect(), "advisor: command nodes");
+        } catch (_error) {
+          /* 观察不到就算了：卡片本身仍然可读 */
+        }
+      }
+
+      try {
+        watchCommandNodes();
+      } catch (_error) {
+        /* 兜底也不可用：保持卡片通道 */
+      }
+
+      /**
        * 装饰 `/advisor`：宿主 popupSelect 打开模型选择器。
        * 必须等 commandUi 服务就绪（它不一定在 apply 时已挂载），否则装饰会被静默跳过。
        * @param {any} scope
