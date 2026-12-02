@@ -283,7 +283,7 @@ async function main() {
 
 /**
  * ego-browser 里跑的脚本：库 → 封面 → 面板 → 刷新恢复 →（需求 10）按项目过滤的库视图 + 多类型预览。
- * @param {{ url: string, space: string, project: string, projectArtifact: string, markdownArtifact: string, imageArtifact: string }} input
+ * @param {{ url: string, space: string, project: string, projectArtifact: string, markdownArtifact: string, imageArtifact: string, multiVersionArtifact: string }} input
  */
 function makeBrowserScript({
   url,
@@ -425,7 +425,7 @@ const diffDialog = await page.evaluate(async () => {
   window.__dshArtifactsOpenTab({});
   await new Promise((resolve) => setTimeout(resolve, 1500));
   document
-    .querySelector('[data-dsh-artifact-card="${JSON.stringify(multiVersionArtifact).slice(1, -1)}"]')
+    .querySelector('[data-dsh-artifact-card="' + ${JSON.stringify(String(multiVersionArtifact ?? ""))} + '"]')
     ?.click();
   await new Promise((resolve) => setTimeout(resolve, 1800));
   const buttons = document.querySelectorAll("[data-dsh-artifact-diff-open]").length;
