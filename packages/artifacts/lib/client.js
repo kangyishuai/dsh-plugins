@@ -244,11 +244,7 @@ window.__ModuleLoader__.load({
       };
     }
 
-    /**
-     * UI 文案字典（v0.4 i18n）：键名按「区域.用途」，zh/en 两份必须键集一致
-     * （`test/client.test.js` 有 parity 断言）。宿主没注入 `t` 时 `tOf` 回退到中文，
-     * 这样单测与「locale 服务缺失」的环境行为不变。
-     */
+    /** UI 文案字典（键名「区域.用途」；zh/en 键集一致，由 test/client.test.js 断言）。 */
     const ZH = {
       "library.all": "全部工件",
       "library.project": "项目产物 · {id}",
@@ -404,12 +400,22 @@ window.__ModuleLoader__.load({
       "guide.description": "Local artifact library: pages and files the model published",
     };
 
-    /**
-     * 取翻译函数：宿主按 `locale: NS` 注入 `t`；没有时回退中文（单测/旧宿主行为不变）。
-     * @param {any} props
-     * @returns {(key: string, params?: Record<string, unknown>) => string}
-     */
-    function tOf(props) {
+    /** 恢复的页签指向已删除工件时该不该回落到库视图（单测直接断言）。 */
+    function shouldFallbackToLibrary(
+      /** @type {any} */ result,
+      /** @type {string} */ paramId,
+      /** @type {string} */ restoredId,
+    ) {
+      return (
+        paramId === "" &&
+        restoredId !== "" &&
+        result?.ok !== true &&
+        result?.code === "artifacts/not-found"
+      );
+    }
+
+    /** 取翻译函数：有宿主注入的 `t` 就用它，否则回退中文。 */
+    function tOf(/** @type {any} */ props) {
       const injected = props?.t;
       if (typeof injected === "function") return injected;
       return function fallback(/** @type {string} */ key, /** @type {any} */ params) {
@@ -418,13 +424,11 @@ window.__ModuleLoader__.load({
       };
     }
 
-    /**
-     * `{name}` 占位替换（刻意不引入 i18n 库：只有这一种占位）。
-     * @param {string} template
-     * @param {Record<string, unknown>} [params]
-     * @returns {string}
-     */
-    function formatTemplate(template, params) {
+    /** `{name}` 占位替换（不引 i18n 库）。 */
+    function formatTemplate(
+      /** @type {string} */ template,
+      /** @type {Record<string, unknown>} */ params,
+    ) {
       if (params === undefined) return template;
       return String(template).replace(/\{(\w+)\}/gu, (match, name) =>
         Object.hasOwn(params, name) ? String(params[name]) : match,
@@ -1133,7 +1137,7 @@ window.__ModuleLoader__.load({
       // `{ projectId }` 不带 id 时也进库视图（项目页就这么开：只看本项目产物）。
       const wantsLibrary = params.view === "library" || (paramId === "" && projectId !== "");
       // 恢复的页签没有 params：回退到"上次打开的工件"，仍没有才显示库视图（不出现空白错误态）。
-      const [restoredId] = React.useState(() =>
+      const [restoredId, setRestoredId] = React.useState(() =>
         paramId === "" && !wantsLibrary ? (readLast() ?? "") : "",
       );
       const id = paramId !== "" ? paramId : wantsLibrary ? "" : restoredId;
@@ -1179,6 +1183,13 @@ window.__ModuleLoader__.load({
           const result = await props.rpc("latest", { id, since: versionRef.current });
           if (!alive || !result) return;
           if (result.ok !== true) {
+            // 恢复的页签（没有 params）指向的工件已被删除时，别停在错误态：
+            // 忘掉这个 id 并回落到库视图（否则用户会看到一个打不开的空白页签）。
+            if (shouldFallbackToLibrary(result, paramId, restoredId)) {
+              forgetLast();
+              setRestoredId("");
+              return;
+            }
             setState((/** @type {any} */ prev) => ({
               ...prev,
               error: String(result.message ?? "not found"),
@@ -1815,6 +1826,15 @@ window.__ModuleLoader__.load({
     }
 
     /** @returns {string | undefined} */
+    /** Forget the remembered artifact id (a deleted artifact must not be retried). */
+    function forgetLast() {
+      try {
+        window.localStorage.removeItem(RECENT_KEY);
+      } catch {
+        /* localStorage 不可用时忽略：只是少一次恢复 */
+      }
+    }
+
     function readLast() {
       try {
         const value = window.localStorage.getItem(RECENT_KEY);
@@ -1972,6 +1992,7 @@ window.__ModuleLoader__.load({
       EN,
       tOf,
       formatTemplate,
+      shouldFallbackToLibrary,
     };
     return module.exports;
   },
