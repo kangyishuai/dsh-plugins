@@ -82,6 +82,12 @@ dsh plugin --profile desktop add @kangyishuai/dsh-artifacts
 
 面板文案支持**中文与英文**（通过宿主 `locale` 服务注册）。跟随 DSH 的语言设置切换；宿主没有 locale 服务时回退中文，旧宿主行为不变。
 
+## 0.5 新增
+
+- **回收站批量操作**：可全选 / 恢复选中 / 删除选中；删除仍走两步确认并先 dryRun 报影响面（ADR 0002）。
+- **加密分享口令强度提示**（弱 / 中 / 强，纯本地判定）。
+- 工件库视图拆进 `lib/client.library.js` chunk（ADR 0030）——行为不变，为后续 UI 腾出行数预算。
+
 ## 兼容性
 
 | 插件 | 验证过的 DSH | 说明 |

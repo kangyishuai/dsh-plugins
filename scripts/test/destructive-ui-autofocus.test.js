@@ -14,12 +14,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
 
 /**
- * 破坏性动作只在 **agent 工具**侧暴露、client 半是只读视图的插件（不需要确认框）。
- * 每条都要写明理由，新增条目同样需要。
+ * **例外清单**：破坏性动作只在 agent 工具侧暴露、client 半是只读视图的插件（不需要确认框）。
+ * 条目会随功能演进消失（守卫会拒绝腐烂条目）。artifacts 自 v0.4 起提供回收站（含批量删除），
+ * 已移出清单，改为按「有破坏性 UI 就必须有焦点契约」检查。
  */
-const NO_DESTRUCTIVE_UI = {
-  artifacts: "client 半只读（库视图 + 预览）；trash/remove/purge 走 agent 工具，界面不提供入口",
-};
+const NO_DESTRUCTIVE_UI = {};
 
 /** service 声明的 Remote 里有没有破坏性动作。 */
 function hasDestructiveRemote(plugin) {

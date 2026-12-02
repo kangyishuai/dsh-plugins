@@ -6,6 +6,7 @@
 // 执行**真实源码**，从 factory 返回的 `exports.__test` 上取纯函数与行组件来断言——
 // 不复制一份逻辑，避免单测与线上实现漂移。
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import vm from "node:vm";
@@ -69,10 +70,42 @@ async function loadClient() {
   vm.runInContext(source, context, { filename: "client.js" });
   assert.ok(definition, "client.js must call window.__ModuleLoader__.load");
   assert.equal(definition.id, PACKAGE_ID);
-  const exports = definition.factory((/** @type {string} */ id) => {
+  /** @type {any} */
+  const require = (/** @type {string} */ id) => {
     assert.equal(id, "react", "client.js should only require react");
     return reactStub();
-  });
+  };
+  // ADR 0030 铁律 5：手搓 vm 沙箱必须补 `require.async`（同步 thenable），否则 chunk 永远不到货。
+  /** @param {string} spec @returns {any} */
+  require.async = (spec) => {
+    const rel = String(spec).replace(/^\.\//u, "");
+    const file = new URL(`../lib/${rel}`, import.meta.url);
+    /** @type {any} */
+    let captured = null;
+    const previous = window.__ModuleLoader__.load;
+    window.__ModuleLoader__.load = (/** @type {any} */ input) => {
+      captured = input;
+    };
+    try {
+      const code = readFileSync(file, "utf8");
+      vm.runInContext(code, context, { filename: rel });
+    } finally {
+      window.__ModuleLoader__.load = previous;
+    }
+    assert.ok(captured, `chunk must self-register: ${rel}`);
+    const chunkExports = captured.factory(require);
+    /** @type {any} */
+    const thenable = {
+      // biome-ignore lint/suspicious/noThenProperty: 测试桩，模拟同步 thenable
+      then: (/** @type {any} */ onFulfilled) => {
+        if (typeof onFulfilled === "function") onFulfilled(chunkExports);
+        return thenable;
+      },
+      catch: () => thenable,
+    };
+    return thenable;
+  };
+  const exports = definition.factory(require);
   assert.ok(exports, "factory must return module.exports");
   assert.ok(Array.isArray(exports.inject));
   return exports;
@@ -426,6 +459,17 @@ function flatten(node) {
   if (typeof node !== "object") return [];
   return [node, ...flatten(node.props?.children)];
 }
+
+test("分享口令强度：空/弱/中/强四档（不引第三方库）", async () => {
+  const client = await loadClient();
+  const { passwordStrength } = client.__test;
+  assert.equal(passwordStrength(""), "empty");
+  assert.equal(passwordStrength("abc"), "weak", "太短一律弱");
+  assert.equal(passwordStrength("abcdefgh"), "weak", "8 位纯小写仍偏弱");
+  assert.equal(passwordStrength("Abcdefgh12"), "ok", "8 位含三类 → 中");
+  assert.equal(passwordStrength("Abcdefgh12345678"), "strong", "≥16 位且 ≥3 类 → 强");
+  assert.equal(passwordStrength("Abcdefgh!12345678"), "strong", "≥16 位 + 符号也算一类");
+});
 
 test("i18n 字典：zh/en 键集完全一致（缺翻译会在这里红）", async () => {
   const client = await loadClient();

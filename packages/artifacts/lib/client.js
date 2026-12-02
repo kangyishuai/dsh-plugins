@@ -280,6 +280,13 @@ window.__ModuleLoader__.load({
       "trash.loadError": "读不到回收站",
       "trash.empty": "回收站是空的",
       "trash.restore": "恢复",
+      "trash.restoreSelected": "恢复选中",
+      "trash.purgeSelected": "删除选中",
+      "trash.purgeSelectedConfirm": "确认删除选中",
+      "trash.purgeSelectedPreview": "将彻底删除 {count} 项，不可恢复；再点一次确认",
+      "trash.selectAll": "全选",
+      "trash.selectedCount": "已选 {count} 项",
+      "trash.restoredSelected": "已恢复 {count} 项",
       "trash.restored": "已恢复 {count} 项",
       "trash.restoreFailed": "恢复失败",
       "trash.purge": "清空回收站",
@@ -312,6 +319,9 @@ window.__ModuleLoader__.load({
       "share.modePassword": "口令",
       "share.passwordPlaceholder": "至少 8 个字符",
       "share.passwordTooShort": "口令至少 8 个字符",
+      "share.strength.weak": "强度：弱（建议 ≥8 位并混用大小写/数字/符号）",
+      "share.strength.ok": "强度：中",
+      "share.strength.strong": "强度：强",
       "share.honesty": "这是传输层的信封，不是访问控制：文件和钥匙一起给，等于没加密。",
       "share.download": "生成并下载加密文件",
       "share.downloaded": "已下载加密文件（用你设置的口令打开）",
@@ -357,6 +367,14 @@ window.__ModuleLoader__.load({
       "trash.loadError": "Cannot read the trash",
       "trash.empty": "The trash is empty",
       "trash.restore": "Restore",
+      "trash.restoreSelected": "Restore selected",
+      "trash.purgeSelected": "Delete selected",
+      "trash.purgeSelectedConfirm": "Confirm delete",
+      "trash.purgeSelectedPreview":
+        "This permanently deletes {count} item(s); click again to confirm",
+      "trash.selectAll": "Select all",
+      "trash.selectedCount": "{count} selected",
+      "trash.restoredSelected": "Restored {count}",
       "trash.restored": "Restored {count}",
       "trash.restoreFailed": "Restore failed",
       "trash.purge": "Empty trash",
@@ -390,6 +408,9 @@ window.__ModuleLoader__.load({
       "share.modePassword": "Password",
       "share.passwordPlaceholder": "At least 8 characters",
       "share.passwordTooShort": "Password must be at least 8 characters",
+      "share.strength.weak": "Strength: weak (use ≥8 chars mixing cases/digits/symbols)",
+      "share.strength.ok": "Strength: medium",
+      "share.strength.strong": "Strength: strong",
       "share.honesty":
         "This is a transport envelope, not access control: handing over both the file and the key means no encryption at all.",
       "share.download": "Generate and download the encrypted file",
@@ -452,6 +473,25 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * 口令强度粗判（长度 + 字符类；不引第三方库）。
+     * @param {string} password
+     * @returns {"empty" | "weak" | "ok" | "strong"}
+     */
+    function passwordStrength(password) {
+      const value = typeof password === "string" ? password : "";
+      if (value === "") return "empty";
+      let classes = 0;
+      if (/[a-z]/u.test(value)) classes += 1;
+      if (/[A-Z]/u.test(value)) classes += 1;
+      if (/[0-9]/u.test(value)) classes += 1;
+      if (/[^A-Za-z0-9]/u.test(value)) classes += 1;
+      if (value.length < 8) return "weak";
+      if (value.length >= 16 && classes >= 3) return "strong";
+      if (value.length >= 12 || classes >= 3) return "ok";
+      return "weak";
+    }
+
+    /**
      * @param {number} at
      * @returns {string}
      */
@@ -484,495 +524,39 @@ window.__ModuleLoader__.load({
       cursor: "pointer",
     };
 
-    /**
-     * 工件库：列表视图。`projectId` 非空时只显示该项目的产物（项目级 Library 的入口形态）；
-     * 顶部给条数与体积汇总（宿主 `artifacts/list` 的 summary），搜索/类型过滤走宿主过滤。
-     * @param {any} props
-     */
-    function ArtifactLibrary(props) {
-      const t = tOf(props);
-      const projectId = typeof props.projectId === "string" ? props.projectId : "";
-      const [rows, setRows] = React.useState(/** @type {any[]} */ ([]));
-      const [summary, setSummary] = React.useState({ count: 0, bytes: 0 });
-      const [query, setQuery] = React.useState("");
-      const [kind, setKind] = React.useState("");
-      const [error, setError] = React.useState("");
-      const [lastHasMore, setLastHasMore] = React.useState(false);
-      // v0.3：回收站入口（ADR 0002 要求破坏性操作有"查看/清空"的界面入口）
-      const [trashOpen, setTrashOpen] = React.useState(false);
-      /** @type {any[]} */
-      const [trashRows, setTrashRows] = React.useState([]);
-      const [trashMessage, setTrashMessage] = React.useState("");
-      const [purgeArmed, setPurgeArmed] = React.useState(false);
-      const rpc = props.rpc;
-
-      const load = React.useCallback(
-        /** @returns {Promise<void>} */
-        async () => {
-          /** @type {any} */
-          const request = {};
-          if (projectId !== "") request.projectId = projectId;
-          if (query.trim() !== "") request.title = query.trim();
-          if (kind !== "") request.kind = kind;
-          const result = await rpc("list", request);
-          if (result?.ok !== true) {
-            setError(t("library.loadError"));
-            return;
-          }
-          const listed = Array.isArray(result.artifacts) ? result.artifacts : [];
-          setRows(listed);
-          setSummary({
-            count: Number(result.summary?.count ?? listed.length) || 0,
-            bytes: Number(result.summary?.bytes ?? 0) || 0,
-          });
-          setLastHasMore(result.hasMore === true);
-          setError("");
-        },
-        [projectId, query, kind, rpc],
-      );
-
-      const loadTrash = React.useCallback(async () => {
-        setTrashMessage("");
-        const result = await rpc("trash");
-        if (result?.ok !== true) {
-          setTrashMessage(t("trash.loadError"));
-          return;
-        }
-        setTrashRows(Array.isArray(result.artifacts) ? result.artifacts : []);
-      }, [rpc]);
-
-      const openTrash = React.useCallback(async () => {
-        setPurgeArmed(false);
-        setTrashOpen(true);
-        await loadTrash();
-      }, [loadTrash]);
-
-      const restoreTrashEntry = React.useCallback(
-        async (/** @type {string} */ trashKey) => {
-          const result = await rpc("restore", { ids: [trashKey] });
-          setTrashMessage(
-            result?.ok === true
-              ? t("trash.restored", { count: Number(result.count ?? 0) })
-              : t("trash.restoreFailed"),
-          );
-          await loadTrash();
-          await load();
-        },
-        [load, loadTrash, rpc],
-      );
-
-      const purgeTrash = React.useCallback(async () => {
-        // 两步确认：先 dryRun 拿到影响面，再真正清空（ADR 0002）。
-        const preview = await rpc("purge", { dryRun: true });
-        if (preview?.ok !== true) {
-          setTrashMessage(t("trash.purgeNoPreview"));
-          return;
-        }
-        if (purgeArmed !== true) {
-          setPurgeArmed(true);
-          setTrashMessage(
-            t("trash.purgePreview", {
-              count: Number(preview.count ?? 0),
-              bytes: formatBytes(Number(preview.bytes ?? 0)),
-            }),
-          );
-          return;
-        }
-        const purged = await rpc("purge", {});
-        setPurgeArmed(false);
-        setTrashMessage(
-          purged?.ok === true
-            ? t("trash.purged", { count: Number(purged.count ?? 0) })
-            : t("trash.purgeFailed"),
-        );
-        await loadTrash();
-        await load();
-      }, [load, loadTrash, purgeArmed, rpc]);
-
-      React.useEffect(() => {
-        // 输入框用 200ms 去抖：搜索是宿主过滤，每敲一个字就 RPC 一次没必要。
-        const timer = setTimeout(() => void load(), query.trim() === "" ? 0 : 200);
-        return () => clearTimeout(timer);
-      }, [load, query]);
-
-      /** @type {any} */
-      let trashOverlay = null;
-      if (trashOpen) {
-        /** @type {any[]} */
-        const content = [];
-        if (trashMessage !== "") {
-          content.push(
-            h(
-              "div",
-              { "data-dsh-artifact-trash-message": "", style: { opacity: 0.8 } },
-              trashMessage,
-            ),
-          );
-        }
-        if (trashRows.length === 0) {
-          content.push(h("div", { "data-dsh-artifact-trash-empty": "" }, t("trash.empty")));
-        }
-        for (const row of trashRows) {
-          content.push(
-            h(
-              "div",
-              {
-                key: String(row.trashKey ?? row.id ?? ""),
-                "data-dsh-artifact-trash-row": String(row.id ?? ""),
-                style: { display: "flex", gap: "8px", alignItems: "center", marginTop: "4px" },
-              },
-              h(
-                "span",
-                { style: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" } },
-                `${row.title ?? row.id} · v${row.latest ?? 0} · ${formatBytes(row.bytes ?? 0)}`,
-              ),
-              h(
-                "button",
-                {
-                  type: "button",
-                  "data-dsh-artifact-trash-restore": String(row.trashKey ?? ""),
-                  onClick: () => void restoreTrashEntry(String(row.trashKey ?? "")),
-                  style: BUTTON,
-                },
-                t("trash.restore"),
-              ),
-            ),
-          );
-        }
-        content.push(
-          h(
-            "div",
-            { style: { display: "flex", gap: "8px", marginTop: "10px" } },
-            h(
-              "button",
-              {
-                type: "button",
-                "data-dsh-artifact-trash-purge": "",
-                onClick: () => void purgeTrash(),
-                style: { ...BUTTON, color: "var(--dsw-alias-state-error-primary,#d9534f)" },
-              },
-              purgeArmed ? t("trash.purgeConfirm") : t("trash.purge"),
-            ),
-          ),
-        );
-        trashOverlay = h(
-          "div",
-          {
-            "data-dsh-artifact-dialog": "trash",
-            style: {
-              position: "absolute",
-              inset: "0",
-              background: "rgba(0,0,0,0.55)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              zIndex: 20,
-            },
-            onClick: (/** @type {any} */ event) => {
-              if (event.target === event.currentTarget) setTrashOpen(false);
-            },
+    // 工件库视图在 chunk 里（ADR 0030）：用户打开页签时才渲染，属于「首帧之外」。
+    /** @type {any} */
+    let libraryView = null;
+    try {
+      if (typeof require.async === "function") {
+        require.async("./client.library.js").then(
+          (/** @type {any} */ mod) => {
+            libraryView = mod({ React, h, BUTTON, KINDS, formatBytes, formatTime, tOf });
+            /** @type {any} */ (window).__dshClientChunks = Object.assign(
+              /** @type {any} */ (window).__dshClientChunks || {},
+              { artifactsLibrary: true },
+            );
           },
-          h(
-            "div",
-            {
-              style: {
-                background: "var(--dsw-alias-bg-base,#171a21)",
-                border: "1px solid rgba(128,128,128,0.35)",
-                borderRadius: "10px",
-                padding: "14px",
-                width: "min(560px, 92%)",
-                maxHeight: "80%",
-                overflow: "auto",
-                fontSize: "12px",
-              },
-            },
-            h(
-              "div",
-              { style: { display: "flex", alignItems: "center", gap: "8px" } },
-              h("strong", null, t("trash.title")),
-              h("span", { style: { flex: 1 } }),
-              h(
-                "button",
-                {
-                  type: "button",
-                  "data-dsh-artifact-trash-close": "",
-                  onClick: () => setTrashOpen(false),
-                  style: BUTTON,
-                },
-                t("panel.close"),
-              ),
-            ),
-            ...content,
-          ),
+          (/** @type {any} */ error) => {
+            /** @type {any} */ (window).__dshClientChunks = Object.assign(
+              /** @type {any} */ (window).__dshClientChunks || {},
+              { artifactsLibrary: String(error?.message || error).slice(0, 200) },
+            );
+          },
         );
       }
-      return h(
-        "div",
-        {
-          "data-dsh-artifact-library": "1",
-          "data-dsh-artifact-library-scope": projectId === "" ? "all" : projectId,
-          style: {
-            display: "flex",
-            flexDirection: "column",
-            minHeight: 0,
-            height: "100%",
-            position: "relative",
-          },
-        },
-        h(
-          "div",
-          {
-            style: {
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-              padding: "8px 12px",
-              borderBottom: "1px solid rgba(128,128,128,0.28)",
-              fontSize: "12px",
-              minWidth: 0,
-            },
-          },
-          h(
-            "strong",
-            { style: { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } },
-            projectId === "" ? t("library.all") : t("library.project", { id: projectId }),
-          ),
-          h(
-            "span",
-            { "data-dsh-artifact-summary": String(summary.count), style: { opacity: 0.65 } },
-            t("library.summary", {
-              count: summary.count,
-              bytes: formatBytes(summary.bytes),
-            }),
-          ),
-          h("span", { style: { flex: 1 } }),
-          h(
-            "button",
-            {
-              type: "button",
-              "data-dsh-artifact-trash-open": "1",
-              onClick: () => void openTrash(),
-              style: BUTTON,
-            },
-            t("trash.open"),
-          ),
-          h(
-            "button",
-            {
-              type: "button",
-              "data-dsh-artifact-refresh": "1",
-              onClick: () => void load(),
-              style: BUTTON,
-            },
-            t("library.refresh"),
-          ),
-        ),
-        h(
-          "div",
-          {
-            style: {
-              display: "flex",
-              alignItems: "center",
-              gap: "6px",
-              // 窄窗口/窄右栏下类型筛选会溢出视口（USIM-U3-12）：允许换行，不把按钮推出屏幕。
-              flexWrap: "wrap",
-              rowGap: "6px",
-              padding: "6px 12px",
-              borderBottom: "1px solid rgba(128,128,128,0.18)",
-              fontSize: "12px",
-              minWidth: 0,
-            },
-          },
-          h("input", {
-            "data-dsh-artifact-search": "1",
-            "aria-label": t("library.searchAria"),
-            type: "search",
-            value: query,
-            placeholder: t("library.searchPlaceholder"),
-            onChange: (/** @type {any} */ event) => setQuery(event.target.value),
-            style: {
-              font: "inherit",
-              flex: 1,
-              minWidth: 0,
-              padding: "2px 6px",
-              borderRadius: "6px",
-              border: "1px solid rgba(128,128,128,0.35)",
-              background: "transparent",
-              color: "inherit",
-            },
-          }),
-          h(
-            "button",
-            {
-              type: "button",
-              "data-dsh-artifact-kind-filter": "all",
-              "aria-pressed": kind === "" ? "true" : "false",
-              "aria-label": t("library.kindAllAria"),
-              onClick: () => setKind(""),
-              style: { ...BUTTON, opacity: kind === "" ? 1 : 0.6 },
-            },
-            t("library.kindAll"),
-          ),
-          ...KINDS.map((value) =>
-            h(
-              "button",
-              {
-                key: value,
-                type: "button",
-                "data-dsh-artifact-kind-filter": value,
-                "aria-pressed": kind === value ? "true" : "false",
-                "aria-label": t("library.kindOnly", { kind: value }),
-                onClick: () => setKind(kind === value ? "" : value),
-                style: { ...BUTTON, opacity: kind === value ? 1 : 0.6 },
-              },
-              value,
-            ),
-          ),
-        ),
-        error === ""
-          ? null
-          : h(
-              "div",
-              {
-                "data-dsh-artifact-list-error": "1",
-                style: { padding: "8px 12px", fontSize: "12px", opacity: 0.7 },
-              },
-              error,
-            ),
-        // 契约 artifacts/3：默认只回前 200 条；还有更多时明确告诉用户（不静默截断）。
-        lastHasMore === true
-          ? h(
-              "div",
-              {
-                "data-dsh-artifact-has-more": "1",
-                style: { padding: "6px 12px", fontSize: "11.5px", opacity: 0.65 },
-              },
-              t("library.hasMore", { count: summary.count }),
-            )
-          : null,
-        rows.length === 0
-          ? h(
-              "div",
-              {
-                "data-dsh-artifact-empty": "1",
-                style: { padding: "16px 12px", fontSize: "12px", opacity: 0.65 },
-              },
-              // 空态不能只报「没有」：工件是什么、怎么让 AI 发布一个（USIM-U1-20），否则第一次
-              // 打开右栏的普通用户无从下手——入口本来就在右上角图标后面。
-              error === ""
-                ? [
-                    h(
-                      "div",
-                      { key: "empty" },
-                      projectId === "" ? t("library.empty") : t("library.emptyProject"),
-                    ),
-                    h(
-                      "div",
-                      {
-                        key: "hint",
-                        "data-dsh-artifact-empty-hint": "1",
-                        style: { marginTop: "6px", lineHeight: 1.6, opacity: 0.9 },
-                      },
-                      projectId === "" ? t("library.emptyHint") : t("library.emptyHintProject"),
-                    ),
-                  ]
-                : "",
-            )
-          : h(
-              "div",
-              {
-                "data-dsh-artifact-list": "1",
-                style: {
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "2px",
-                  padding: "6px",
-                  overflow: "auto",
-                  minHeight: 0,
-                },
-              },
-              rows.map((/** @type {any} */ row) =>
-                h(
-                  "button",
-                  {
-                    key: row.id,
-                    type: "button",
-                    "data-dsh-artifact-card": row.id,
-                    "data-dsh-artifact-card-kind": row.kind ?? "html",
-                    onClick: () => props.open(row.id, projectId === "" ? undefined : projectId),
-                    title: row.title,
-                    style: {
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "8px",
-                      padding: "6px",
-                      border: "1px solid rgba(128,128,128,0.25)",
-                      borderRadius: "8px",
-                      background: "transparent",
-                      color: "inherit",
-                      cursor: "pointer",
-                      textAlign: "left",
-                      minWidth: 0,
-                    },
-                  },
-                  h("img", {
-                    "data-dsh-artifact-cover": row.id,
-                    src: row.coverUrl,
-                    alt: "",
-                    width: 320,
-                    height: 200,
-                    style: {
-                      display: "block",
-                      width: "64px",
-                      height: "40px",
-                      objectFit: "cover",
-                      borderRadius: "4px",
-                      flex: "none",
-                    },
-                  }),
-                  h(
-                    "div",
-                    { style: { display: "flex", flexDirection: "column", minWidth: 0, flex: 1 } },
-                    h(
-                      "div",
-                      {
-                        style: {
-                          whiteSpace: "nowrap",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          fontSize: "12px",
-                        },
-                      },
-                      row.title,
-                    ),
-                    h(
-                      "div",
-                      {
-                        style: {
-                          opacity: 0.6,
-                          marginTop: "2px",
-                          fontSize: "11px",
-                          whiteSpace: "nowrap",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                        },
-                      },
-                      [
-                        row.kind ?? "html",
-                        `v${row.latest}`,
-                        formatBytes(row.bytes),
-                        row.projectId ? row.projectId : null,
-                        formatTime(row.updatedAt),
-                      ]
-                        .filter((part) => part !== null && part !== "")
-                        .join(" · "),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        trashOverlay,
-      );
+    } catch (_error) {
+      /* 旧宿主没有 require.async：库视图保持 null（降级为空面板） */
+    }
+
+    /**
+     * 工件库视图的**同名转发包装**：chunk 未就绪时返回 null。
+     * @param {any} props
+     * @returns {any}
+     */
+    function ArtifactLibrary(props) {
+      const views = libraryView;
+      return views === null ? null : views.ArtifactLibrary(props);
     }
 
     /** 面板头部的小按钮样式（比较/批注/分享共用）。 */
@@ -1246,6 +830,15 @@ window.__ModuleLoader__.load({
       const [noteDraft, setNoteDraft] = React.useState("");
       const [shareMode, setShareMode] = React.useState("link");
       const [sharePassword, setSharePassword] = React.useState("");
+
+      // 焦点契约（plugin-conventions §7.4.2）：浮层打开时把焦点放到安全项（关闭按钮），
+      // 避免回车直接落到破坏性/确认类按钮上。回收站浮层在 chunk 里用同样做法。
+      React.useEffect(() => {
+        if (dialog === "") return;
+        const node = document.querySelector("[data-dsh-artifact-dialog-close]");
+        const close = /** @type {{ focus?: () => void } | null} */ (node);
+        if (close && typeof close.focus === "function") close.focus();
+      }, [dialog]);
 
       const openDialog = React.useCallback(
         async (/** @type {string} */ next) => {
@@ -1545,6 +1138,7 @@ window.__ModuleLoader__.load({
             ),
           );
           if (shareMode === "password") {
+            const strength = passwordStrength(sharePassword);
             rows.push(
               h("input", {
                 type: "password",
@@ -1556,6 +1150,21 @@ window.__ModuleLoader__.load({
                 style: { width: "100%", marginTop: "6px", font: "inherit", padding: "6px" },
               }),
             );
+            if (strength !== "empty") {
+              const tone =
+                strength === "strong"
+                  ? "var(--dsw-alias-state-success-primary,#2f9e63)"
+                  : strength === "ok"
+                    ? "var(--dsw-alias-label-secondary,GrayText)"
+                    : "var(--dsw-alias-state-error-primary,#d9534f)";
+              rows.push(
+                h(
+                  "div",
+                  { "data-dsh-artifact-share-strength": strength, style: { color: tone } },
+                  t(`share.strength.${strength}`),
+                ),
+              );
+            }
           }
           rows.push(
             h(
@@ -1993,6 +1602,7 @@ window.__ModuleLoader__.load({
       tOf,
       formatTemplate,
       shouldFallbackToLibrary,
+      passwordStrength,
     };
     return module.exports;
   },
