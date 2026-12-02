@@ -129,6 +129,12 @@ console.log("trash:", JSON.stringify((await lib.trash()).artifacts.length), meta
    - 口令模式：选「口令」→ 输入 ≥8 字符 → 下载；打开文件输入口令 → 解密；输错 → 统一提示「无法解密（口令错误或文件已损坏）」。
    - 文件断网也能打开（不引用任何外部 URL）。
 
+### 2.2 i18n（v0.4）
+
+1. 把 DSH 语言切成英文 → 右栏「Artifacts」库视图与面板头部应是英文（`All artifacts` / `Compare` / `Notes` / `Share` / `Back to library` 等），回收站文案也是英文；
+2. 切回中文 → 全部回到中文；`hasMore` 提示同样会随语言变化；
+3. 单测里有一条守卫：组件区不允许再出现中文字面量（新文案必须走字典），另有一条 zh/en 键集一致性断言。
+
 ## 3. 每次提交的最小集
 
 ```bash

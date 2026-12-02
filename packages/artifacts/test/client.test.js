@@ -426,3 +426,61 @@ function flatten(node) {
   if (typeof node !== "object") return [];
   return [node, ...flatten(node.props?.children)];
 }
+
+test("i18n 字典：zh/en 键集完全一致（缺翻译会在这里红）", async () => {
+  const client = await loadClient();
+  const { ZH, EN } = client.__test;
+  const zhKeys = Object.keys(ZH).sort();
+  const enKeys = Object.keys(EN).sort();
+  assert.deepEqual(enKeys, zhKeys, "zh/en 键集必须一一对应");
+  for (const key of zhKeys) {
+    assert.equal(typeof ZH[key], "string");
+    assert.equal(typeof EN[key], "string");
+    assert.notEqual(ZH[key].trim(), "", `zh 空文案：${key}`);
+    assert.notEqual(EN[key].trim(), "", `en 空文案：${key}`);
+  }
+});
+
+test("i18n 取词器：注入 t 用注入的，未注入回退中文并支持 {name} 占位", async () => {
+  const client = await loadClient();
+  const { tOf, formatTemplate } = client.__test;
+  const en = tOf({ t: (/** @type {string} */ key) => `EN:${key}` });
+  assert.equal(en("row.open"), "EN:row.open");
+
+  const zh = tOf({});
+  assert.equal(zh("row.open"), "打开预览");
+  assert.equal(formatTemplate("v{from} → v{to}", { from: 1, to: 2 }), "v1 → v2");
+  assert.equal(formatTemplate("keep {unknown}", {}), "keep {unknown}");
+});
+
+test("i18n：行组件在英文 locale 下输出英文文案", async () => {
+  const client = await loadClient();
+  const t = (/** @type {string} */ key, /** @type {any} */ params) =>
+    client.__test.formatTemplate(client.__test.EN[key] ?? key, params);
+  const row = client.__test.ArtifactRow({
+    block: {
+      call: { argsRaw: '{"action":"publish"}' },
+      content: [{ text: "artifact demo-abc · T · v1 · 1 B · html" }],
+    },
+    t,
+  });
+  const rendered = JSON.stringify(row);
+  assert.ok(rendered.includes("Artifact"), `缺少英文行标签：${rendered.slice(0, 300)}`);
+  assert.ok(rendered.includes("Open preview"), `缺少英文按钮：${rendered.slice(0, 300)}`);
+});
+
+test("i18n 守卫：组件区不允许再出现中文字面量（必须走字典）", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(CLIENT_URL, "utf8");
+  const lines = source.split("\n");
+  const start = lines.findIndex((line) => line.includes("function ArtifactLibrary"));
+  assert.ok(start > 0, "找不到组件区起点");
+  const hanLiteral = /(["'])(?:\\.|(?!\1)[^\\])*[\u4e00-\u9fff]/u;
+  const offenders = [];
+  for (let index = start; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line.trimStart().startsWith("//") || line.trimStart().startsWith("*")) continue;
+    if (hanLiteral.test(line)) offenders.push(`${index + 1}: ${line.trim().slice(0, 80)}`);
+  }
+  assert.deepEqual(offenders, [], "组件区还有硬编码中文，应改用 t(…)");
+});

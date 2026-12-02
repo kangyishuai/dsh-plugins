@@ -78,6 +78,10 @@ Do not treat an artifact URL as an access-control boundary: the route authentica
 
 > Encrypted sharing is a **transport envelope, not access control**: the file never talks to a server, but if you hand out the file _and_ the key together, there is no encryption left. No revocation, no per-person access, no audit log.
 
+## Bilingual UI
+
+The panel ships **Chinese and English** strings (registered through the host `locale` service). The active language follows the DSH locale setting; if the locale service is unavailable the panel falls back to Chinese so nothing regresses on older hosts.
+
 ## Compatibility
 
 | Plugin | Verified on DSH | Notes                     |

@@ -23,6 +23,8 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
 
     const PLUGIN_ID = "@kangyishuai/dsh-artifacts";
+    /** 界面文案的 locale 命名空间（`ctx.locale.register(NS, { zh, en })`）。 */
+    const NS = "artifacts";
     const TAB_KIND = "artifact";
     const POLL_MS = 1000;
     const KINDS = ["html", "markdown", "json", "csv", "image"];
@@ -146,9 +148,10 @@ window.__ModuleLoader__.load({
      * `Artifact 列表失败 · <message>`。不拉 RPC、不给预览按钮（复审 B2）。
      * @param {any} props
      * @param {"list" | "read"} action
+     * @param {(key: string, params?: Record<string, unknown>) => string} [t]
      * @returns {{ label: string, detail: string, error: string }}
      */
-    function infoRowOf(props, action) {
+    function infoRowOf(props, action, t = tOf(props)) {
       const block = props?.block;
       /** @type {any[]} */
       const content = Array.isArray(block?.content) ? block.content : [];
@@ -159,13 +162,16 @@ window.__ModuleLoader__.load({
       // 工具失败走 `{ok:false}` 正常结果（不一定置 isError），正文首行是 `artifact failed: …`。
       const failure = /^artifact failed:\s*(.+)$/u.exec(text);
       const isError = block?.isError === true || failure !== null;
-      const label = action === "list" ? "列表" : "读取";
+      const label = action === "list" ? t("row.list") : t("row.read");
       if (isError) {
         const message = failure === null ? "" : String(failure[1]).trim().split("\n")[0];
         return {
           label,
           detail: "",
-          error: message === "" ? "失败" : `失败 · ${message.slice(0, 120)}`,
+          error:
+            message === ""
+              ? t("row.failed")
+              : t("row.failedWith", { message: message.slice(0, 120) }),
         };
       }
       /** @type {string} */
@@ -177,8 +183,8 @@ window.__ModuleLoader__.load({
         if (id !== "") detail = version === undefined ? id : `${id} v${version}`;
       } else {
         const count = /^(\d+) artifact\(s\)/u.exec(text);
-        if (count !== null) detail = `${count[1]} 项`;
-        else if (/^No artifacts yet\./u.test(text)) detail = "0 项";
+        if (count !== null) detail = t("row.items", { count: count[1] });
+        else if (/^No artifacts yet\./u.test(text)) detail = t("row.none");
       }
       return { label, detail, error: "" };
     }
@@ -238,6 +244,193 @@ window.__ModuleLoader__.load({
       };
     }
 
+    /**
+     * UI 文案字典（v0.4 i18n）：键名按「区域.用途」，zh/en 两份必须键集一致
+     * （`test/client.test.js` 有 parity 断言）。宿主没注入 `t` 时 `tOf` 回退到中文，
+     * 这样单测与「locale 服务缺失」的环境行为不变。
+     */
+    const ZH = {
+      "library.all": "全部工件",
+      "library.project": "项目产物 · {id}",
+      "library.summary": "{count} 条 · {bytes}",
+      "library.searchPlaceholder": "按标题搜索",
+      "library.searchAria": "按标题搜索工件",
+      "library.kindAll": "全部",
+      "library.kindAllAria": "显示全部类型",
+      "library.kindOnly": "只看 {kind} 类型",
+      "library.refresh": "刷新",
+      "library.empty": "还没有工件。",
+      "library.emptyProject": "这个项目还没有产物。",
+      "library.emptyHint":
+        "工件是 AI 发布、可在右栏预览的文件（html / markdown / json / csv / 图片）：让 AI 用 artifact 工具发布一个试试。",
+      "library.emptyHintProject": "让 AI 在这个项目里用 artifact 工具发布一个，就会出现在这里。",
+      "library.loadError": "读不到工件列表",
+      "library.hasMore": "只显示前 {count} 条，还有更多（用搜索/类型筛选缩小范围）",
+      "library.back": "返回工件库",
+      "library.download": "下载",
+      "library.openExternal": "浏览器打开",
+      "row.artifact": "Artifact",
+      "row.unknownId": "（未识别 id）",
+      "row.latest": "最新 v{version}",
+      "row.open": "打开预览",
+      "row.list": "列表",
+      "row.read": "读取",
+      "row.failed": "失败",
+      "row.failedWith": "失败 · {message}",
+      "row.items": "{count} 项",
+      "row.none": "0 项",
+      "trash.title": "回收站",
+      "trash.open": "回收站",
+      "trash.loadError": "读不到回收站",
+      "trash.empty": "回收站是空的",
+      "trash.restore": "恢复",
+      "trash.restored": "已恢复 {count} 项",
+      "trash.restoreFailed": "恢复失败",
+      "trash.purge": "清空回收站",
+      "trash.purgeConfirm": "确认彻底删除",
+      "trash.purgePreview": "将彻底删除 {count} 项（{bytes}），不可恢复；再点一次确认",
+      "trash.purgeNoPreview": "无法统计影响面",
+      "trash.purged": "已清空 {count} 项",
+      "trash.purgeFailed": "清空失败",
+      "panel.diff": "比较",
+      "panel.diffTitle": "与上一版比较",
+      "panel.diffHeading": "版本比较",
+      "panel.notes": "批注",
+      "panel.share": "分享",
+      "panel.shareTitle": "导出加密分享文件",
+      "panel.shareHeading": "加密分享",
+      "panel.close": "关闭",
+      "panel.busy": "处理中…",
+      "panel.loadFailed": "读取失败",
+      "diff.summary": "v{from} → v{to} · +{added} / −{removed}",
+      "diff.truncated": "（已截断）",
+      "diff.identical": "两版内容相同",
+      "notes.empty": "还没有批注",
+      "notes.placeholder": "写一句批注（≤500 字）",
+      "notes.add": "添加批注",
+      "notes.added": "已添加批注",
+      "notes.addFailed": "批注失败",
+      "notes.remove": "删除",
+      "notes.removeFailed": "删除失败",
+      "share.modeLink": "链接密钥（#k=…）",
+      "share.modePassword": "口令",
+      "share.passwordPlaceholder": "至少 8 个字符",
+      "share.passwordTooShort": "口令至少 8 个字符",
+      "share.honesty": "这是传输层的信封，不是访问控制：文件和钥匙一起给，等于没加密。",
+      "share.download": "生成并下载加密文件",
+      "share.downloaded": "已下载加密文件（用你设置的口令打开）",
+      "share.exportFailed": "导出失败",
+      "share.linkHint": "已下载。解密链接：文件地址后加 #k={key}",
+      "guide.title": "Artifacts",
+      "guide.description": "本地工件库：模型发布的页面与产物都在这里",
+    };
+    const EN = {
+      "library.all": "All artifacts",
+      "library.project": "Project artifacts · {id}",
+      "library.summary": "{count} items · {bytes}",
+      "library.searchPlaceholder": "Search by title",
+      "library.searchAria": "Search artifacts by title",
+      "library.kindAll": "All",
+      "library.kindAllAria": "Show all kinds",
+      "library.kindOnly": "Only {kind}",
+      "library.refresh": "Refresh",
+      "library.empty": "No artifacts yet.",
+      "library.emptyProject": "This project has no artifacts yet.",
+      "library.emptyHint":
+        "Artifacts are files the AI publishes and you preview in the right sidebar (html / markdown / json / csv / images) — ask the AI to publish one with the artifact tool.",
+      "library.emptyHintProject":
+        "Ask the AI to publish one in this project with the artifact tool and it will show up here.",
+      "library.loadError": "Cannot read the artifact list",
+      "library.hasMore":
+        "Showing the first {count} — more available (narrow it down with search or kind filters)",
+      "library.back": "Back to library",
+      "library.download": "Download",
+      "library.openExternal": "Open in browser",
+      "row.artifact": "Artifact",
+      "row.unknownId": "(id not recognized)",
+      "row.latest": "latest v{version}",
+      "row.open": "Open preview",
+      "row.list": "List",
+      "row.read": "Read",
+      "row.failed": "Failed",
+      "row.failedWith": "Failed · {message}",
+      "row.items": "{count} items",
+      "row.none": "0 items",
+      "trash.title": "Trash",
+      "trash.open": "Trash",
+      "trash.loadError": "Cannot read the trash",
+      "trash.empty": "The trash is empty",
+      "trash.restore": "Restore",
+      "trash.restored": "Restored {count}",
+      "trash.restoreFailed": "Restore failed",
+      "trash.purge": "Empty trash",
+      "trash.purgeConfirm": "Confirm permanent delete",
+      "trash.purgePreview":
+        "This permanently deletes {count} item(s) ({bytes}) and cannot be undone; click again to confirm",
+      "trash.purgeNoPreview": "Cannot measure the impact",
+      "trash.purged": "Deleted {count} item(s)",
+      "trash.purgeFailed": "Empty failed",
+      "panel.diff": "Compare",
+      "panel.diffTitle": "Compare with previous version",
+      "panel.diffHeading": "Version compare",
+      "panel.notes": "Notes",
+      "panel.share": "Share",
+      "panel.shareTitle": "Export an encrypted share file",
+      "panel.shareHeading": "Encrypted share",
+      "panel.close": "Close",
+      "panel.busy": "Working…",
+      "panel.loadFailed": "Failed to load",
+      "diff.summary": "v{from} → v{to} · +{added} / −{removed}",
+      "diff.truncated": " (truncated)",
+      "diff.identical": "Both versions are identical",
+      "notes.empty": "No notes yet",
+      "notes.placeholder": "Write a note (max 500 chars)",
+      "notes.add": "Add note",
+      "notes.added": "Note added",
+      "notes.addFailed": "Failed to add the note",
+      "notes.remove": "Delete",
+      "notes.removeFailed": "Failed to delete",
+      "share.modeLink": "Link key (#k=…)",
+      "share.modePassword": "Password",
+      "share.passwordPlaceholder": "At least 8 characters",
+      "share.passwordTooShort": "Password must be at least 8 characters",
+      "share.honesty":
+        "This is a transport envelope, not access control: handing over both the file and the key means no encryption at all.",
+      "share.download": "Generate and download the encrypted file",
+      "share.downloaded": "Downloaded — open it with the password you set",
+      "share.exportFailed": "Export failed",
+      "share.linkHint": "Downloaded. Decryption link: append #k={key} to the file URL",
+      "guide.title": "Artifacts",
+      "guide.description": "Local artifact library: pages and files the model published",
+    };
+
+    /**
+     * 取翻译函数：宿主按 `locale: NS` 注入 `t`；没有时回退中文（单测/旧宿主行为不变）。
+     * @param {any} props
+     * @returns {(key: string, params?: Record<string, unknown>) => string}
+     */
+    function tOf(props) {
+      const injected = props?.t;
+      if (typeof injected === "function") return injected;
+      return function fallback(/** @type {string} */ key, /** @type {any} */ params) {
+        const template = /** @type {Record<string, string>} */ (ZH)[key] ?? key;
+        return formatTemplate(template, params);
+      };
+    }
+
+    /**
+     * `{name}` 占位替换（刻意不引入 i18n 库：只有这一种占位）。
+     * @param {string} template
+     * @param {Record<string, unknown>} [params]
+     * @returns {string}
+     */
+    function formatTemplate(template, params) {
+      if (params === undefined) return template;
+      return String(template).replace(/\{(\w+)\}/gu, (match, name) =>
+        Object.hasOwn(params, name) ? String(params[name]) : match,
+      );
+    }
+
     /** @param {string} id @returns {string} */
     const previewUrlOf = (id) => `/artifacts/${encodeURIComponent(id)}`;
 
@@ -293,6 +486,7 @@ window.__ModuleLoader__.load({
      * @param {any} props
      */
     function ArtifactLibrary(props) {
+      const t = tOf(props);
       const projectId = typeof props.projectId === "string" ? props.projectId : "";
       const [rows, setRows] = React.useState(/** @type {any[]} */ ([]));
       const [summary, setSummary] = React.useState({ count: 0, bytes: 0 });
@@ -318,7 +512,7 @@ window.__ModuleLoader__.load({
           if (kind !== "") request.kind = kind;
           const result = await rpc("list", request);
           if (result?.ok !== true) {
-            setError("读不到工件列表");
+            setError(t("library.loadError"));
             return;
           }
           const listed = Array.isArray(result.artifacts) ? result.artifacts : [];
@@ -337,7 +531,7 @@ window.__ModuleLoader__.load({
         setTrashMessage("");
         const result = await rpc("trash");
         if (result?.ok !== true) {
-          setTrashMessage("读不到回收站");
+          setTrashMessage(t("trash.loadError"));
           return;
         }
         setTrashRows(Array.isArray(result.artifacts) ? result.artifacts : []);
@@ -353,7 +547,9 @@ window.__ModuleLoader__.load({
         async (/** @type {string} */ trashKey) => {
           const result = await rpc("restore", { ids: [trashKey] });
           setTrashMessage(
-            result?.ok === true ? `已恢复 ${Number(result.count ?? 0)} 项` : "恢复失败",
+            result?.ok === true
+              ? t("trash.restored", { count: Number(result.count ?? 0) })
+              : t("trash.restoreFailed"),
           );
           await loadTrash();
           await load();
@@ -365,20 +561,25 @@ window.__ModuleLoader__.load({
         // 两步确认：先 dryRun 拿到影响面，再真正清空（ADR 0002）。
         const preview = await rpc("purge", { dryRun: true });
         if (preview?.ok !== true) {
-          setTrashMessage("无法统计影响面");
+          setTrashMessage(t("trash.purgeNoPreview"));
           return;
         }
         if (purgeArmed !== true) {
           setPurgeArmed(true);
           setTrashMessage(
-            `将彻底删除 ${Number(preview.count ?? 0)} 项（${formatBytes(Number(preview.bytes ?? 0))}），不可恢复；再点一次确认`,
+            t("trash.purgePreview", {
+              count: Number(preview.count ?? 0),
+              bytes: formatBytes(Number(preview.bytes ?? 0)),
+            }),
           );
           return;
         }
         const purged = await rpc("purge", {});
         setPurgeArmed(false);
         setTrashMessage(
-          purged?.ok === true ? `已清空 ${Number(purged.count ?? 0)} 项` : "清空失败",
+          purged?.ok === true
+            ? t("trash.purged", { count: Number(purged.count ?? 0) })
+            : t("trash.purgeFailed"),
         );
         await loadTrash();
         await load();
@@ -405,7 +606,7 @@ window.__ModuleLoader__.load({
           );
         }
         if (trashRows.length === 0) {
-          content.push(h("div", { "data-dsh-artifact-trash-empty": "" }, "回收站是空的"));
+          content.push(h("div", { "data-dsh-artifact-trash-empty": "" }, t("trash.empty")));
         }
         for (const row of trashRows) {
           content.push(
@@ -429,7 +630,7 @@ window.__ModuleLoader__.load({
                   onClick: () => void restoreTrashEntry(String(row.trashKey ?? "")),
                   style: BUTTON,
                 },
-                "恢复",
+                t("trash.restore"),
               ),
             ),
           );
@@ -446,7 +647,7 @@ window.__ModuleLoader__.load({
                 onClick: () => void purgeTrash(),
                 style: { ...BUTTON, color: "var(--dsw-alias-state-error-primary,#d9534f)" },
               },
-              purgeArmed ? "确认彻底删除" : "清空回收站",
+              purgeArmed ? t("trash.purgeConfirm") : t("trash.purge"),
             ),
           ),
         );
@@ -484,7 +685,7 @@ window.__ModuleLoader__.load({
             h(
               "div",
               { style: { display: "flex", alignItems: "center", gap: "8px" } },
-              h("strong", null, "回收站"),
+              h("strong", null, t("trash.title")),
               h("span", { style: { flex: 1 } }),
               h(
                 "button",
@@ -494,7 +695,7 @@ window.__ModuleLoader__.load({
                   onClick: () => setTrashOpen(false),
                   style: BUTTON,
                 },
-                "关闭",
+                t("panel.close"),
               ),
             ),
             ...content,
@@ -530,12 +731,15 @@ window.__ModuleLoader__.load({
           h(
             "strong",
             { style: { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } },
-            projectId === "" ? "全部工件" : `项目产物 · ${projectId}`,
+            projectId === "" ? t("library.all") : t("library.project", { id: projectId }),
           ),
           h(
             "span",
             { "data-dsh-artifact-summary": String(summary.count), style: { opacity: 0.65 } },
-            `${summary.count} 条 · ${formatBytes(summary.bytes)}`,
+            t("library.summary", {
+              count: summary.count,
+              bytes: formatBytes(summary.bytes),
+            }),
           ),
           h("span", { style: { flex: 1 } }),
           h(
@@ -546,7 +750,7 @@ window.__ModuleLoader__.load({
               onClick: () => void openTrash(),
               style: BUTTON,
             },
-            "回收站",
+            t("trash.open"),
           ),
           h(
             "button",
@@ -556,7 +760,7 @@ window.__ModuleLoader__.load({
               onClick: () => void load(),
               style: BUTTON,
             },
-            "刷新",
+            t("library.refresh"),
           ),
         ),
         h(
@@ -577,10 +781,10 @@ window.__ModuleLoader__.load({
           },
           h("input", {
             "data-dsh-artifact-search": "1",
-            "aria-label": "按标题搜索工件",
+            "aria-label": t("library.searchAria"),
             type: "search",
             value: query,
-            placeholder: "按标题搜索",
+            placeholder: t("library.searchPlaceholder"),
             onChange: (/** @type {any} */ event) => setQuery(event.target.value),
             style: {
               font: "inherit",
@@ -599,11 +803,11 @@ window.__ModuleLoader__.load({
               type: "button",
               "data-dsh-artifact-kind-filter": "all",
               "aria-pressed": kind === "" ? "true" : "false",
-              "aria-label": "显示全部类型",
+              "aria-label": t("library.kindAllAria"),
               onClick: () => setKind(""),
               style: { ...BUTTON, opacity: kind === "" ? 1 : 0.6 },
             },
-            "全部",
+            t("library.kindAll"),
           ),
           ...KINDS.map((value) =>
             h(
@@ -613,7 +817,7 @@ window.__ModuleLoader__.load({
                 type: "button",
                 "data-dsh-artifact-kind-filter": value,
                 "aria-pressed": kind === value ? "true" : "false",
-                "aria-label": `只看 ${value} 类型`,
+                "aria-label": t("library.kindOnly", { kind: value }),
                 onClick: () => setKind(kind === value ? "" : value),
                 style: { ...BUTTON, opacity: kind === value ? 1 : 0.6 },
               },
@@ -639,7 +843,7 @@ window.__ModuleLoader__.load({
                 "data-dsh-artifact-has-more": "1",
                 style: { padding: "6px 12px", fontSize: "11.5px", opacity: 0.65 },
               },
-              `只显示前 ${summary.count} 条，还有更多（用搜索/类型筛选缩小范围）`,
+              t("library.hasMore", { count: summary.count }),
             )
           : null,
         rows.length === 0
@@ -656,7 +860,7 @@ window.__ModuleLoader__.load({
                     h(
                       "div",
                       { key: "empty" },
-                      projectId === "" ? "还没有工件。" : "这个项目还没有产物。",
+                      projectId === "" ? t("library.empty") : t("library.emptyProject"),
                     ),
                     h(
                       "div",
@@ -665,9 +869,7 @@ window.__ModuleLoader__.load({
                         "data-dsh-artifact-empty-hint": "1",
                         style: { marginTop: "6px", lineHeight: 1.6, opacity: 0.9 },
                       },
-                      projectId === ""
-                        ? "工件是 AI 发布、可在右栏预览的文件（html / markdown / json / csv / 图片）：让 AI 用 artifact 工具发布一个试试。"
-                        : "让 AI 在这个项目里用 artifact 工具发布一个，就会出现在这里。",
+                      projectId === "" ? t("library.emptyHint") : t("library.emptyHintProject"),
                     ),
                   ]
                 : "",
@@ -804,6 +1006,7 @@ window.__ModuleLoader__.load({
      * @returns {any}
      */
     function PanelHeader(args) {
+      const t = tOf(args);
       const { state, id, open, projectId } = args;
       return h(
         "div",
@@ -825,7 +1028,7 @@ window.__ModuleLoader__.load({
             "data-dsh-artifact-back": "1",
             type: "button",
             onClick: () => open("", projectId === "" ? undefined : projectId),
-            title: "返回工件库",
+            title: t("library.back"),
             style: {
               font: "inherit",
               padding: "0 6px",
@@ -862,10 +1065,10 @@ window.__ModuleLoader__.load({
             "data-dsh-artifact-diff-open": "",
             type: "button",
             onClick: args.onDiff,
-            title: "与上一版比较",
+            title: t("panel.diffTitle"),
             style: headerButtonStyle,
           },
-          "比较",
+          t("panel.diff"),
         ),
         h(
           "button",
@@ -873,10 +1076,10 @@ window.__ModuleLoader__.load({
             "data-dsh-artifact-notes-open": "",
             type: "button",
             onClick: args.onNotes,
-            title: "批注",
+            title: t("panel.notes"),
             style: headerButtonStyle,
           },
-          "批注",
+          t("panel.notes"),
         ),
         h(
           "button",
@@ -884,10 +1087,10 @@ window.__ModuleLoader__.load({
             "data-dsh-artifact-share-open": "",
             type: "button",
             onClick: args.onShare,
-            title: "导出加密分享文件",
+            title: t("panel.shareTitle"),
             style: headerButtonStyle,
           },
-          "分享",
+          t("panel.share"),
         ),
         state.previewUrl
           ? h(
@@ -898,7 +1101,7 @@ window.__ModuleLoader__.load({
                 rel: "noreferrer",
                 style: { color: "inherit", textDecoration: "underline", whiteSpace: "nowrap" },
               },
-              "下载",
+              t("library.download"),
             )
           : null,
         h(
@@ -910,7 +1113,7 @@ window.__ModuleLoader__.load({
             rel: "noreferrer",
             style: { color: "inherit", textDecoration: "underline", whiteSpace: "nowrap" },
           },
-          "浏览器打开",
+          t("library.openExternal"),
         ),
       );
     }
@@ -921,6 +1124,7 @@ window.__ModuleLoader__.load({
      * @param {any} props
      */
     function ArtifactPanel(props) {
+      const t = tOf(props);
       const info =
         typeof props.useTabInfo === "function" ? props.useTabInfo() : (props.tab ?? undefined);
       const params = info?.tab?.navigation?.params ?? {};
@@ -1046,7 +1250,8 @@ window.__ModuleLoader__.load({
                 : next === "notes"
                   ? await props.rpc("notes", { id })
                   : null;
-            if (result && result.ok !== true) setMessage(String(result.message ?? "读取失败"));
+            if (result && result.ok !== true)
+              setMessage(String(result.message ?? t("panel.loadFailed")));
             else setDialogData(result);
           } finally {
             setBusy(false);
@@ -1062,11 +1267,11 @@ window.__ModuleLoader__.load({
         try {
           const result = await props.rpc("annotate", { id, text, version: state.version });
           if (result?.ok !== true) {
-            setMessage(String(result?.message ?? "批注失败"));
+            setMessage(String(result?.message ?? t("notes.addFailed")));
             return;
           }
           setNoteDraft("");
-          setMessage("已添加批注");
+          setMessage(t("notes.added"));
           await openDialog("notes");
         } finally {
           setBusy(false);
@@ -1078,7 +1283,7 @@ window.__ModuleLoader__.load({
           setBusy(true);
           try {
             const result = await props.rpc("annotate", { id, action: "remove", index });
-            if (result?.ok !== true) setMessage(String(result?.message ?? "删除失败"));
+            if (result?.ok !== true) setMessage(String(result?.message ?? t("notes.removeFailed")));
             await openDialog("notes");
           } finally {
             setBusy(false);
@@ -1089,7 +1294,7 @@ window.__ModuleLoader__.load({
 
       const startShare = React.useCallback(async () => {
         if (shareMode === "password" && sharePassword.length < 8) {
-          setMessage("口令至少 8 个字符");
+          setMessage(t("share.passwordTooShort"));
           return;
         }
         setBusy(true);
@@ -1101,7 +1306,7 @@ window.__ModuleLoader__.load({
             password: shareMode === "password" ? sharePassword : undefined,
           });
           if (result?.ok !== true) {
-            setMessage(String(result?.message ?? "导出失败"));
+            setMessage(String(result?.message ?? t("share.exportFailed")));
             return;
           }
           downloadText(
@@ -1110,8 +1315,8 @@ window.__ModuleLoader__.load({
           );
           setMessage(
             shareMode === "link" && typeof result.key === "string"
-              ? `已下载。解密链接：文件地址后加 #k=${result.key}`
-              : "已下载加密文件（用你设置的口令打开）",
+              ? t("share.linkHint", { key: result.key })
+              : t("share.downloaded"),
           );
         } finally {
           setBusy(false);
@@ -1178,7 +1383,7 @@ window.__ModuleLoader__.load({
       if (dialog !== "") {
         /** @type {any[]} */
         const rows = [];
-        if (busy) rows.push(h("div", { style: { opacity: 0.7 } }, "处理中…"));
+        if (busy) rows.push(h("div", { style: { opacity: 0.7 } }, t("panel.busy")));
         if (dialog === "diff") {
           const diff = dialogData;
           if (diff && diff.ok === true) {
@@ -1186,12 +1391,16 @@ window.__ModuleLoader__.load({
               h(
                 "div",
                 { "data-dsh-artifact-diff-summary": "", style: { opacity: 0.8 } },
-                `v${diff.from} → v${diff.to} · +${diff.added} / −${diff.removed}` +
-                  (diff.truncated ? "（已截断）" : ""),
+                t("diff.summary", {
+                  from: diff.from,
+                  to: diff.to,
+                  added: diff.added,
+                  removed: diff.removed,
+                }) + (diff.truncated ? t("diff.truncated") : ""),
               ),
             );
             if (diff.identical === true) {
-              rows.push(h("div", { "data-dsh-artifact-diff-empty": "" }, "两版内容相同"));
+              rows.push(h("div", { "data-dsh-artifact-diff-empty": "" }, t("diff.identical")));
             } else {
               for (const [index, hunk] of (diff.hunks ?? []).entries()) {
                 rows.push(
@@ -1235,7 +1444,7 @@ window.__ModuleLoader__.load({
         } else if (dialog === "notes") {
           const list = Array.isArray(dialogData?.notes) ? dialogData.notes : [];
           if (list.length === 0) {
-            rows.push(h("div", { "data-dsh-artifact-notes-empty": "" }, "还没有批注"));
+            rows.push(h("div", { "data-dsh-artifact-notes-empty": "" }, t("notes.empty")));
           }
           for (const [index, note] of list.entries()) {
             rows.push(
@@ -1266,7 +1475,7 @@ window.__ModuleLoader__.load({
                     onClick: () => void removeNote(index),
                     style: headerButtonStyle,
                   },
-                  "删除",
+                  t("notes.remove"),
                 ),
               ),
             );
@@ -1276,7 +1485,7 @@ window.__ModuleLoader__.load({
               "data-dsh-artifact-note-input": "",
               value: noteDraft,
               rows: 2,
-              placeholder: "写一句批注（≤500 字）",
+              placeholder: t("notes.placeholder"),
               onChange: (/** @type {any} */ event) => setNoteDraft(String(event.target.value)),
               style: { width: "100%", marginTop: "8px", font: "inherit", padding: "6px" },
             }),
@@ -1290,7 +1499,7 @@ window.__ModuleLoader__.load({
                 onClick: () => void addNote(),
                 style: headerButtonStyle,
               },
-              "添加批注",
+              t("notes.add"),
             ),
           );
         } else if (dialog === "share") {
@@ -1308,7 +1517,7 @@ window.__ModuleLoader__.load({
                   checked: shareMode === "link",
                   onChange: () => setShareMode("link"),
                 }),
-                " 链接密钥（#k=…）",
+                ` ${t("share.modeLink")}`,
               ),
               h(
                 "label",
@@ -1320,7 +1529,7 @@ window.__ModuleLoader__.load({
                   checked: shareMode === "password",
                   onChange: () => setShareMode("password"),
                 }),
-                " 口令",
+                ` ${t("share.modePassword")}`,
               ),
             ),
           );
@@ -1330,7 +1539,7 @@ window.__ModuleLoader__.load({
                 type: "password",
                 "data-dsh-artifact-share-password": "",
                 value: sharePassword,
-                placeholder: "至少 8 个字符",
+                placeholder: t("share.passwordPlaceholder"),
                 onChange: (/** @type {any} */ event) =>
                   setSharePassword(String(event.target.value)),
                 style: { width: "100%", marginTop: "6px", font: "inherit", padding: "6px" },
@@ -1341,7 +1550,7 @@ window.__ModuleLoader__.load({
             h(
               "div",
               { style: { marginTop: "8px", opacity: 0.8, fontSize: "11.5px" } },
-              "这是传输层的信封，不是访问控制：文件和钥匙一起给，等于没加密。",
+              t("share.honesty"),
             ),
           );
           rows.push(
@@ -1353,7 +1562,7 @@ window.__ModuleLoader__.load({
                 onClick: () => void startShare(),
                 style: headerButtonStyle,
               },
-              "生成并下载加密文件",
+              t("share.download"),
             ),
           );
         }
@@ -1398,7 +1607,11 @@ window.__ModuleLoader__.load({
               h(
                 "strong",
                 null,
-                dialog === "diff" ? "版本比较" : dialog === "notes" ? "批注" : "加密分享",
+                dialog === "diff"
+                  ? t("panel.diffHeading")
+                  : dialog === "notes"
+                    ? t("panel.notes")
+                    : t("panel.shareHeading"),
               ),
               h("span", { style: { flex: 1 } }),
               h(
@@ -1409,7 +1622,7 @@ window.__ModuleLoader__.load({
                   onClick: () => setDialog(""),
                   style: headerButtonStyle,
                 },
-                "关闭",
+                t("panel.close"),
               ),
             ),
             ...rows,
@@ -1449,6 +1662,7 @@ window.__ModuleLoader__.load({
      * @param {any} props
      */
     function ArtifactRow(props) {
+      const t = tOf(props);
       const action = actionOf(props);
       // list/read 不认领 artifact id（正文是列表/整份内容，不是摘要行），也不拉 RPC。
       const id = isInfoAction(action) ? undefined : pickId(props);
@@ -1479,7 +1693,7 @@ window.__ModuleLoader__.load({
 
       // hooks 必须无条件调用（宿主可能在 start→result 阶段重渲染同一行），所以先跑完 hooks 再分支。
       if (isInfoAction(action)) {
-        const info = infoRowOf(props, /** @type {"list" | "read"} */ (action));
+        const info = infoRowOf(props, /** @type {"list" | "read"} */ (action), t);
         return h(
           "div",
           {
@@ -1487,7 +1701,7 @@ window.__ModuleLoader__.load({
             "data-dsh-artifact-row-info-state": info.error === "" ? "ok" : "error",
             style: ROW_STYLE,
           },
-          h("span", { style: { opacity: 0.7, whiteSpace: "nowrap" } }, "Artifact"),
+          h("span", { style: { opacity: 0.7, whiteSpace: "nowrap" } }, t("row.artifact")),
           h(
             "span",
             { "data-dsh-artifact-row-info-label": action, style: { opacity: 0.6 } },
@@ -1529,7 +1743,7 @@ window.__ModuleLoader__.load({
         },
         h("span", { style: { opacity: 0.7, whiteSpace: "nowrap" } }, "Artifact"),
         id === undefined
-          ? h("span", { style: { opacity: 0.6 } }, "（未识别 id）")
+          ? h("span", { style: { opacity: 0.6 } }, t("row.unknownId"))
           : h(
               "code",
               {
@@ -1547,7 +1761,7 @@ window.__ModuleLoader__.load({
           ? h(
               "span",
               { "data-dsh-artifact-row-latest": String(latest), style: { opacity: 0.6 } },
-              `最新 v${latest}`,
+              t("row.latest", { version: latest }),
             )
           : null,
         h(
@@ -1567,7 +1781,7 @@ window.__ModuleLoader__.load({
               cursor: "pointer",
             },
           },
-          "打开预览",
+          t("row.open"),
         ),
       );
     }
@@ -1614,6 +1828,14 @@ window.__ModuleLoader__.load({
      * @param {any} ctx
      */
     function apply(ctx) {
+      // i18n（v0.4）：字典注册进宿主 locale；apply 作用域里的 t 用于非组件文案（如 guide.description）。
+      ctx.effect(() => ctx.locale?.register?.(NS, { zh: ZH, en: EN }), "artifacts: dictionaries");
+      const t =
+        typeof ctx.locale?.bind === "function"
+          ? ctx.locale.bind(NS)
+          : (/** @type {string} */ key, /** @type {any} */ params) =>
+              formatTemplate(/** @type {Record<string, string>} */ (ZH)[key] ?? key, params);
+
       /**
        * 统一解 `{ ok, value }` 信封；失败返回 undefined（调用方降级）。
        * @param {string} method
@@ -1679,7 +1901,12 @@ window.__ModuleLoader__.load({
         () =>
           ctx.slots.inject("tool.call.toolview", () =>
             ctx.slots.register(
-              { name: "tool.call.toolview", key: "artifact", inject: () => ({ rpc, open }) },
+              {
+                name: "tool.call.toolview",
+                key: "artifact",
+                locale: NS,
+                inject: () => ({ rpc, open }),
+              },
               ArtifactRow,
             ),
           ),
@@ -1697,7 +1924,7 @@ window.__ModuleLoader__.load({
                 id: "artifact",
                 order: 40,
                 title: () => "Artifacts",
-                description: () => "本地工件库：模型发布的页面与产物都在这里",
+                description: () => t("guide.description"),
               },
             ],
           }),
@@ -1708,7 +1935,12 @@ window.__ModuleLoader__.load({
         () =>
           ctx.slots.inject("sidebar.right.pane.tab", () =>
             ctx.slots.register(
-              { name: "sidebar.right.pane.tab", key: PLUGIN_ID, inject: () => ({ rpc, open }) },
+              {
+                name: "sidebar.right.pane.tab",
+                key: PLUGIN_ID,
+                locale: NS,
+                inject: () => ({ rpc, open }),
+              },
               ArtifactPanel,
             ),
           ),
@@ -1717,7 +1949,7 @@ window.__ModuleLoader__.load({
     }
 
     // 不注入 `locale`：这个插件的界面文案目前全在客户端内联（见 B-6，迁移后再加回来）。
-    exports.inject = ["slots", "connection", "sidebarRightTabs", "sidebarRight"];
+    exports.inject = ["slots", "connection", "sidebarRightTabs", "sidebarRight", "locale"];
     exports.apply = apply;
     // 单测入口（test/client.test.js 用 node:vm 执行真实源码）：只暴露纯函数、行组件与库视图。
     // 仅测试用、生产无副作用：不挂 window 全局、不暴露服务/数据，宿主只消费 inject/apply；
@@ -1735,6 +1967,11 @@ window.__ModuleLoader__.load({
       ArtifactRow,
       ArtifactLibrary,
       PanelHeader,
+      // i18n（v0.4）：字典与取词器给单测做 parity / 英文渲染断言
+      ZH,
+      EN,
+      tOf,
+      formatTemplate,
     };
     return module.exports;
   },
