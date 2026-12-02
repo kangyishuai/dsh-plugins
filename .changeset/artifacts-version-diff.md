@@ -7,3 +7,5 @@ v0.3 第一步：新增 `artifacts/diff` —— 比较同一工件的两版文�
 同批还有 `artifacts/annotate`（v0.3 批注）：给某一版留一句话，单条 ≤500 字、单工件 ≤100 条，存 `notes.json`（与 meta 分离，损坏不覆盖）；`artifacts/latest` 附带 `notes` 摘要。
 
 以及 `artifacts/share`（v0.3 加密分享）：把某一版导出成**自包含加密 HTML**（AES-256-GCM；口令模式 PBKDF2 600k 次、链接模式密钥放 URL fragment），失败统一报「无法解密」不给预言机。README 须写明它是「传输层信封」而非访问控制。
+
+顺带把两条 backlog 收掉：`latest` 在 `since === 最新版` 时只读 meta（不再读整版正文）；封面响应带 `ETag`，`If-None-Match` 命中回 304。

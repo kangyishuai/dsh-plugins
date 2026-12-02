@@ -331,23 +331,28 @@ export function createArtifactLibrary({ store, routePrefix = "/artifacts" }) {
       const id = typeof request?.id === "string" ? request.id : "";
       if (id === "") return failure("artifacts/invalid", "latest needs an id");
       try {
-        const found = await store.read(id);
-        if (found === undefined) return failure("artifacts/not-found", `unknown artifact: ${id}`);
-        const rowMeta = publicArtifact(found.meta, routePrefix);
+        // 优化（backlog）：轮询命中的那一路（`since === 当前版本`）只需要 meta——
+        // 以前先 `store.read()` 把整份正文读出来再做判断，大工件 1s 轮询纯浪费 I/O。
+        const meta = await store.readMeta(id);
+        if (meta === undefined) return failure("artifacts/not-found", `unknown artifact: ${id}`);
         const since = Number(request?.since);
-        if (Number.isInteger(since) && since === found.version) {
+        if (Number.isInteger(since) && since === meta.latest && meta.latest > 0) {
+          const record = meta.versions.find((item) => item.version === meta.latest);
           return {
             ok: true,
             contract: CONTRACT,
             id,
-            title: found.meta.title,
-            kind: found.kind,
-            mime: found.mime,
-            version: found.version,
-            bytes: found.bytes,
+            title: meta.title,
+            kind: meta.kind,
+            mime: meta.mime,
+            version: meta.latest,
+            bytes: Number(record?.bytes ?? 0) || latestBytes(meta),
             changed: false,
           };
         }
+        const found = await store.read(id);
+        if (found === undefined) return failure("artifacts/not-found", `unknown artifact: ${id}`);
+        const rowMeta = publicArtifact(found.meta, routePrefix);
         // 批注摘要（v0.3）：只给条数与最近一条，不把正文塞进行里；读失败不影响预览。
         /** @type {{ count: number, latest: any } | null} */
         let notes = null;

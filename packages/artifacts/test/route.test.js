@@ -17,9 +17,9 @@ let artifactId;
 
 /**
  * 造一个最小 req/res：res 记录状态码、响应头与 body。
- * @param {{ method?: string, url?: string }} input
+ * @param {{ method?: string, url?: string, requestHeaders?: Record<string, string> }} [input]
  */
-function fakeExchange({ method = "GET", url = "/artifacts/x" } = {}) {
+function fakeExchange({ method = "GET", url = "/artifacts/x", requestHeaders = {} } = {}) {
   /** @type {Record<string, string>} */
   const headers = {};
   /** @type {any} */
@@ -33,7 +33,7 @@ function fakeExchange({ method = "GET", url = "/artifacts/x" } = {}) {
       res.body = body ?? "";
     },
   };
-  return { req: { method, url }, res, headers };
+  return { req: { method, url, headers: requestHeaders }, res, headers };
 }
 
 before(async () => {
@@ -266,4 +266,29 @@ test("AUD-ARTIFACTS-02：版本文件被篡改 → 500 + 明确文案，不送�
   assert.equal(res.statusCode, 500);
   assert.equal(res.body, "artifact version corrupted");
   assert.doesNotMatch(res.body, /evil|<h1>/u);
+});
+
+test("封面：带 ETag；If-None-Match 命中回 304 且不重算 SVG", async () => {
+  const handler = createRouteHandler({ store, connection: () => undefined });
+  const first = fakeExchange({ url: `/artifacts/${artifactId}/cover.svg` });
+  await handler(first.req, first.res);
+  assert.equal(first.res.statusCode, 200);
+  const etag = first.headers.etag;
+  assert.equal(typeof etag, "string");
+  assert.match(etag, /^W\/".+-v\d+-/u);
+
+  const second = fakeExchange({
+    url: `/artifacts/${artifactId}/cover.svg`,
+    requestHeaders: { "if-none-match": etag },
+  });
+  await handler(second.req, second.res);
+  assert.equal(second.res.statusCode, 304);
+  assert.equal(second.res.body, "");
+  assert.equal(second.headers.etag, etag);
+
+  // 追加一版后 ETag 必须变（否则列表永远拿到旧封面）
+  await store.append(artifactId, { html: "<h1>hello v2</h1>" });
+  const third = fakeExchange({ url: `/artifacts/${artifactId}/cover.svg` });
+  await handler(third.req, third.res);
+  assert.notEqual(third.headers.etag, etag);
 });

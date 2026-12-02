@@ -87,7 +87,25 @@ export function createRouteHandler({ store, connection }) {
         return;
       }
       // 封面：GET /artifacts/<id>/cover.svg —— 纯 SVG，不需要 headless 渲染器。
+      // backlog：封面内容只由「id + 标题 + 最新版字节」决定，所以先读 meta 算 ETag：
+      // 命中 If-None-Match 直接 304（连 SVG 都不重算），大工件滚动列表能省掉整版读盘。
       if (sub === "cover.svg") {
+        const meta = await store.readMeta(id);
+        if (meta === undefined) {
+          res.statusCode = 404;
+          res.end("not found");
+          return;
+        }
+        const latest = meta.versions.find(
+          (/** @type {any} */ item) => item.version === meta.latest,
+        );
+        const etag = `W/"${id}-v${meta.latest}-${String(latest?.sha256 ?? "").slice(0, 16)}"`;
+        if (String(req.headers?.["if-none-match"] ?? "") === etag) {
+          res.statusCode = 304;
+          res.setHeader("etag", etag);
+          res.end();
+          return;
+        }
         const target = await store.read(id);
         if (target === undefined) {
           res.statusCode = 404;
@@ -101,6 +119,7 @@ export function createRouteHandler({ store, connection }) {
           kind: target.kind,
         });
         res.statusCode = 200;
+        res.setHeader("etag", etag);
         res.setHeader("content-type", "image/svg+xml; charset=utf-8");
         res.setHeader(
           "content-security-policy",
