@@ -25,6 +25,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
+import { AUTH_BOOTSTRAP_SOURCE } from "./lib/browser-helpers.mjs";
 import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   reclaimTimedOutTaskSpace,
@@ -170,6 +171,11 @@ async function main() {
       markdownArtifact: markdownArtifact.id,
       imageArtifact: imageArtifact.id,
     });
+    console.log(
+      "# debug script type:",
+      typeof script,
+      String(script).slice(0, 60).replace(/\n/gu, " "),
+    );
     const scriptPath = join(work, "browser.mjs");
     await writeFile(scriptPath, script);
     // 外部超时标记：ego-browser 被 kill 时浏览器脚本没机会跑 finally，需要 Node 侧兜底回收。
@@ -268,6 +274,8 @@ async function main() {
     if (!ok) process.exitCode = 1;
   } catch (error) {
     console.error(`FAIL ${error instanceof Error ? error.message : String(error)}`);
+    if (process.env.SMOKE_STACK === "1")
+      console.error(String(/** @type {any} */ (error)?.stack ?? ""));
     process.exitCode = 1;
   } finally {
     if (host) host.kill("SIGTERM");
@@ -309,7 +317,9 @@ const check = (name, good, detail) => checks.push({ name, ok: Boolean(good), det
 const URL_ = ${JSON.stringify(url)};
 task = await taskSpace(${JSON.stringify(space)});
 const page = await task.newPage();
-await page.goto(URL_, { timeout: 120000 });
+${AUTH_BOOTSTRAP_SOURCE}
+const bootNav = await gotoWithAuthCookie(URL_);
+console.log("SMOKE_BOOT " + JSON.stringify(bootNav));
 await page.waitForTimeout(2500);
 // 调试钩子默认不挂 window 全局（P2 复审）：写 localStorage 后重载一次，冒烟后面要用它开页签。
 await page.evaluate(() => {

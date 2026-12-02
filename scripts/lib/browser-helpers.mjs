@@ -53,6 +53,7 @@ const dismissNotice = () => dismissNoticesOn(page);
  *
  * 注入到浏览器脚本里执行（依赖脚本作用域里的 `page`）。
  */
+
 export const PURGE_LOOPBACK_COOKIES_SOURCE = `
 const purgeLoopbackCookies = async () => {
   try {
@@ -74,5 +75,59 @@ const purgeLoopbackCookies = async () => {
   } catch (_error) {
     return { removed: 0, total: 0 };
   }
+};
+`;
+
+/**
+ * 带 token 的导航（注入到浏览器脚本里执行，依赖脚本作用域里的 `page`）。
+ *
+ * 为什么需要：`/?token=…` 会 303 到 `/` 并下发 `dsh-auth-*` cookie。某些 Chromium/ego 版本把
+ * 这次 303 直接判成 `net::ERR_HTTP_RESPONSE_CODE_FAILURE`，而且**cookie 不一定已经生效**——
+ * 只做 `goto(base)` 会落到 `dsh web authentication required` 页面（整份冒烟因此全红）。
+ * 这里先用 Node 侧 `fetch(..., {redirect:"manual"})` 拿到 `set-cookie`，用 CDP 直接种进页面，再导航。
+ */
+export const AUTH_BOOTSTRAP_SOURCE = `
+const gotoWithAuthCookie = async (url, timeout = 120000) => {
+  const cut = url.indexOf("?");
+  const base = cut > 0 ? url.slice(0, cut) : url;
+  // 1) 先按 origin 清掉这个临时宿主遗留的 dsh-auth-* cookie。
+  //    ego 新版本禁止用 CDP **读取** cookie（Network.getCookies / Storage.getCookies 会被拒），
+  //    但允许按 origin 清除（只影响该 origin，不碰用户其它站点）。不清会怎样：
+  //    历史上每跑一次冒烟就多一枚 dsh-auth-*，请求头超限后 Chromium 报
+  //    net::ERR_HTTP_RESPONSE_CODE_FAILURE（真实原因是 HTTP 431），整份冒烟全红。
+  try {
+    await page.cdp("Storage.clearDataForOrigin", {
+      origin: new URL(base).origin,
+      storageTypes: "cookies",
+    });
+  } catch (error) {
+    // 清不掉也继续：下面的 goto 会给出真实错误。
+  }
+  // 2) 正常路径：token URL 303 到根路径，cookie 由响应种下。
+  try {
+    await page.goto(url, { timeout });
+    return { via: "token" };
+  } catch (error) {
+    // 303 被 Chromium 判成失败：手工取 set-cookie 再种进去。
+  }
+  // 3) 兜底：Node 侧手动跟随一次（不自动跳转），拿到 set-cookie 后用 CDP 种 cookie，再走根路径。
+  try {
+    const response = await fetch(url, { redirect: "manual" });
+    const raw = String(response.headers.get("set-cookie") || "");
+    const match = /^([^=]+)=([^;]+)/u.exec(raw.trim());
+    if (match !== null) {
+      await page.cdp("Network.enable");
+      await page.cdp("Network.setCookie", {
+        name: match[1],
+        value: match[2],
+        domain: "127.0.0.1",
+        path: "/",
+      });
+    }
+  } catch (error) {
+    // 拿不到 cookie 也继续：下面的 goto 会给出真实错误
+  }
+  await page.goto(base, { timeout });
+  return { via: "cookie" };
 };
 `;
