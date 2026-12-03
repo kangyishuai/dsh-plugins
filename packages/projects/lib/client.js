@@ -10,6 +10,40 @@ window.__ModuleLoader__.load({
     var module = { exports: /** @type {any} */ ({}) };
     var exports = module.exports;
 
+    // >>> canonical:start client-chunk-loader
+    /**
+     * 装载可选 client chunk（ADR 0030）：规格见 cross-cutting.md「client-chunk-loader」。
+     * 成功 → onLoad → 记 `window.__dshClientChunks[key] = true`；失败合并写截断错误。
+     * @param {string} key
+     * @param {string} spec
+     * @param {(mod: any) => void} [onLoad]
+     * @returns {void}
+     */
+    function loadClientChunk(key, spec, onLoad) {
+      /** @param {boolean | string} value */
+      const record = (value) => {
+        /** @type {any} */ (window).__dshClientChunks = Object.assign(
+          /** @type {any} */ (window).__dshClientChunks || {},
+          { [key]: value },
+        );
+      };
+      try {
+        if (typeof require.async === "function") {
+          require.async(spec).then(
+            (mod) => {
+              if (onLoad) onLoad(mod);
+              record(true);
+            },
+            (error) => record(String(/** @type {any} */ (error)?.message || error).slice(0, 200)),
+          );
+        }
+      } catch (error) {
+        record(String(/** @type {any} */ (error)?.message || error).slice(0, 200));
+      }
+    }
+
+    // <<< canonical:end client-chunk-loader
+
     /** @type {any} */
     var React = require("react");
     // chunk 就绪版本：惰性包装在 chunk 到达后必须**主动触发一次重渲染**，否则会永远停在 null
@@ -32,38 +66,6 @@ window.__ModuleLoader__.load({
         },
         () => chunkReadyVersion,
       );
-    }
-
-    /**
-     * 装载一个可选的 client chunk（ADR 0030）：宿主不支持 `require.async` 时静默降级；
-     * 成功/失败都记进 `window.__dshClientChunks`（真机 probe 的判据，失败值是截断后的错误文本）。
-     * 装载协议只有这一处：新增 chunk 不许再各抄一份 try / catch / 诊断记录。
-     * @param {string} key `window.__dshClientChunks` 的键（与 probe 的判据同名）
-     * @param {string} spec chunk 相对路径（与 client.js 同目录）
-     * @param {(mod: any) => void} [onLoad] 装载成功后的模块处理
-     * @returns {void}
-     */
-    function loadClientChunk(key, spec, onLoad) {
-      /** @param {boolean | string} value */
-      const record = (value) => {
-        /** @type {any} */ (window).__dshClientChunks = Object.assign(
-          /** @type {any} */ (window).__dshClientChunks || {},
-          { [key]: value },
-        );
-      };
-      if (typeof require.async !== "function") return;
-      try {
-        require.async(spec).then(
-          (mod) => {
-            if (onLoad) onLoad(mod);
-            markChunkReady();
-            record(true);
-          },
-          (error) => record(String(/** @type {any} */ (error)?.message || error).slice(0, 200)),
-        );
-      } catch (error) {
-        record(String(/** @type {any} */ (error)?.message || error).slice(0, 200));
-      }
     }
 
     var h = React.createElement;
@@ -114,51 +116,67 @@ window.__ModuleLoader__.load({
     loadClientChunk("interaction", "./client.interaction.js", (mod) => {
       interaction = mod || {};
       interactionReady = true;
+      markChunkReady();
     });
     loadClientChunk("newProject", "./client.new-project.js", (mod) => {
       newProjectModule = mod;
+      markChunkReady();
     });
     loadClientChunk("memory", "./client.memory.js", (mod) => {
       memoryModule = mod;
+      markChunkReady();
     });
     loadClientChunk("panel", "./client.panel.js", (mod) => {
       panelModule = mod;
+      markChunkReady();
     });
     loadClientChunk("settingsCard", "./client.settings-card.js", (mod) => {
       settingsCardModule = mod;
+      markChunkReady();
     });
     loadClientChunk("views", "./client.views.js", (mod) => {
       viewsModule = mod;
+      markChunkReady();
     });
     loadClientChunk("misc", "./client.misc.js", (mod) => {
       miscModule = mod;
+      markChunkReady();
     });
     loadClientChunk("threadRow", "./client.thread-row.js", (mod) => {
       threadRowModule = mod;
+      markChunkReady();
     });
     loadClientChunk("projectBody", "./client.project-body.js", (mod) => {
       projectBodyModule = mod;
+      markChunkReady();
     });
     loadClientChunk("detailCoordinator", "./client.detail-coordinator.js", (mod) => {
       detailCoordinatorModule = mod;
+      markChunkReady();
     });
     loadClientChunk("detailOverview", "./client.detail-overview.js", (mod) => {
       detailOverviewModule = mod;
+      markChunkReady();
     });
     loadClientChunk("projectRail", "./client.project-rail.js", (mod) => {
       projectRailModule = mod;
+      markChunkReady();
     });
     loadClientChunk("projectOverlays", "./client.project-overlays.js", (mod) => {
       projectOverlaysModule = mod;
+      markChunkReady();
     });
     loadClientChunk("projectHeader", "./client.project-header.js", (mod) => {
       projectHeaderModule = mod;
+      markChunkReady();
     });
     loadClientChunk("projectMain", "./client.project-main.js", (mod) => {
       projectMainModule = mod;
+      markChunkReady();
     });
     loadClientChunk("detailCore", "./client.detail-core.js", (mod) => {
       detailCoreModule = mod;
+      markChunkReady();
     });
 
     var NS = "projects";
@@ -3696,6 +3714,7 @@ window.__ModuleLoader__.load({
         inlineRowGap4: inlineRowGap4,
         uiIcon: uiIcon,
       });
+      markChunkReady();
     });
     /** @param {string} text @returns {any[]} */
     function parseArtifactBlocks(text) {
@@ -4715,6 +4734,7 @@ window.__ModuleLoader__.load({
     var b3Views = /** @type {any} */ (null);
     loadClientChunk("b3Views", "./client.b3-views.js", (mod) => {
       b3ViewsModule = mod;
+      markChunkReady();
     });
     /**
      * B3 chunk 的惰性实例工厂：模块级依赖（`DANGER_KEYS` / `smallButton` 等）在本文件后段才赋值，
@@ -4924,6 +4944,7 @@ window.__ModuleLoader__.load({
 
     loadClientChunk("projectsSettings", "./client.projects-settings.js", (mod) => {
       projectsSettingsModule = mod;
+      markChunkReady();
     });
 
     exports.inject = ["slots", "locale", "connection", "sidebarRight"];
