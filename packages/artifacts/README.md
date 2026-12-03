@@ -82,6 +82,13 @@ Do not treat an artifact URL as an access-control boundary: the route authentica
 
 The panel ships **Chinese and English** strings (registered through the host `locale` service). The active language follows the DSH locale setting; if the locale service is unavailable the panel falls back to Chinese so nothing regresses on older hosts.
 
+## What's new in 0.6
+
+- **Empty states tell the truth**: a search with no matches now says “No artifacts match “…”” and offers a **Clear search** button, instead of claiming there are no artifacts at all (en/zh).
+- **Trash empty state explains itself**: deleted artifacts land there first, and can be restored or deleted for good.
+- **Copy the decryption fragment**: after exporting a link-key share, the `#k=…` fragment is shown next to a **Copy** button (clipboard API, with a selection fallback when the clipboard is denied).
+- 0.5.1 (same release train): the byte/token display format was unified across all plugins (ADR 0032) — `1 MB` instead of `1.0 MiB`, `1.2K` instead of `1.2k`.
+
 ## What's new in 0.5
 
 - **Trash batch actions**: select rows in the trash (select-all / restore selected / delete selected). Deleting selected keeps the two-step confirm and shows the impact via a dry run first (ADR 0002).
@@ -94,6 +101,7 @@ The panel ships **Chinese and English** strings (registered through the host `lo
 | ------ | --------------- | ------------------------- |
 | 0.0.0  | 0.2.2-rc.3      | preview/version mechanics |
 
+| 0.6.0 | 0.2.2-rc.5 | Panel empty states (search-no-match vs no-artifacts, trash guidance) and **copy decryption fragment** for link-key shares; 0.5.1 unified byte/token formats across plugins (ADR 0032). Verified: **158 unit tests**, `smoke:artifacts` **18 PASS / 0 FAIL**, `gate:all` 8/8 (841s), and the published 0.6.0 in the desktop profile passes the read-only regression **4 PASS / 0 FAIL**. |
 | 0.5.0 | 0.2.2-rc.5 | Panel polish: **trash batch actions** (select-all / restore selected / delete selected with the two-step dry-run confirm) and a **password strength hint** for encrypted shares; the library view moved into the `client.library.js` chunk (ADR 0030). Published-package check: installed from npm into a fresh profile → **0 activation failures**; live desktop probe shows `__dshClientChunks.artifactsLibrary = true` and the library renders from the chunk. Verified: 157 unit tests, `smoke:artifacts` **18 PASS**, `gate artifacts` 4/4. |
 | 0.4.1 | 0.2.2-rc.5 | Patch: a restored tab that points at a **deleted** artifact now falls back to the library view (and forgets the stale id) instead of showing a `not found` error; explicit `params.id` tabs still surface the error. Verified: 156 unit tests, `smoke:artifacts` 16 PASS, `gate artifacts` 4/4. |
 | 0.4.0 | 0.2.2-rc.5 | **Bilingual UI** (zh/en, 72 keys via host `locale`, falls back to Chinese when the locale service is absent). Published-package check: installed from npm into a fresh profile → **0 activation failures**; dictionaries + `locale.register` present, contract still `artifacts/3`. Verified: **155 unit tests**; `pnpm smoke:artifacts` **16 PASS**; `pnpm gate artifacts` green. |

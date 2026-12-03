@@ -9373,3 +9373,42 @@ pnpm probe:client-chunk --plugin artifacts  # PASS {"artifactsLibrary":true}
 - **chunk 是异步的**：apply 期把 chunk 函数的结果**存下来**，等于把 undefined 存下来；要么惰性求值，要么给同语义本地兜底（ADR 0030 铁律 1）。
 - **client 半改动刷新页面即生效**（不必重启桌面），诊断循环因此可以很快；但**同一版本号重装不会换 bundle**，验证新包要 bump 版本或换 profile。
 - 发布 PR 偶发没有 PR 检查（`pull_request` 事件未触发）：按 `docs/runtime` 兜底 `gh workflow run ci.yml --ref changeset-release/main` 补跑；若连 push 都不产生 run，是 GitHub 侧偶发，等自愈即可（本次约 7 小时）。
+
+## 第 236 轮（2026-12-03）
+
+**目标**：把第 235 轮之后沉淀出的一批「结构性欠账」全部收口，并发布一轮补丁版本。
+
+### 结果：任务池 T9/B-8/B-7② 全部完成，`gate:all` 8/8（841s）
+
+| 项                             | 结论                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **T9 `checkRepo`**             | 484 行单函数 → **64 行编排器 + 7 个阶段函数**（19–109 行）；`pnpm check` 输出逐字不变、`scaffold-and-check` 11 PASS                                                                                                                                                                                                                        |
+| **函数级体积棘轮（ARCH018）**  | 新规则：单函数 **250 行**上限，61 条基线、增长需 `functionSizeAdjustments` 登记（[ADR 0031](../adr/0031-function-size-ratchet.md)）；随后又补上**块体箭头函数**（基线 61 → 72，类方法仍为已记录边界）                                                                                                                                      |
+| **B-8 显示格式统一**           | 参考实现 `scripts/lib/format-canonical.mjs`，8 份副本逐样本对账（[ADR 0032](../adr/0032-display-format-unification.md)）；用户可见变化：`1 MB` 而非 `1.0 MiB`、`1.2K` 而非 `1.2k`、非法值统一 `0 B`/`0`                                                                                                                                    |
+| **B-7② projects 大文件拆分**   | 两片新 chunk：`client.artifact-view.js`（508 行：块解析/块渲染/缩略卡/进度环）+ `client.b3-views.js`（570 行：会话归属菜单/例程删除框/权限卡/危险开关/草稿统计）；`client.js` **6,591 → 5,774**。装配层不再拆的依据量化成 [ADR 0033](../adr/0033-projects-assembly-layer-freeze.md)（261 个自由标识符 / 净收益 150–200 行 / 200 键依赖面） |
+| **artifacts 0.6.0（产品 UI）** | 搜索无结果空态 + 清除按钮、回收站空态引导、分享片段一键复制（剪贴板兜底）；ARCH018 首次真实拦人（`ArtifactPanel` +31 / `ArtifactLibrary` +30 按规则登记后通过）                                                                                                                                                                            |
+
+### 冒烟与门禁
+
+- 冒烟 flake 治理（`#496`）：清草稿改逐字退格 + 选区删除兜底、确认框影响面改轮询、默认模型回读改轮询落盘；`gate:all` 复跑 **8/8（841s）**。
+- 门禁 SSOT（`#492`）：CI 只调 `gate:all --dry-run`（不再手抄 5/8 清单）；nightly 的 `probe-runtime` 带 `--surface`，并由一次真实 nightly run 验证。
+- 测试拆分：rewind `client.test.js` 3,083 行 → 3 个行为文件 + harness；`files.test.js` 1,964 → 3 文件 + harness（包内 885 + 335 用例）。
+
+### 发布
+
+- 补丁批次：artifacts 0.5.1 / advisor 0.6.8 / btw 0.6.7 / session-delete 0.6.4 / **projects 0.12.2**（B-8 + M4 chunk）。
+- `projects 0.12.3`（B3 chunk）与 **`artifacts 0.6.0`**（UI）随后发布；8 个插件版本与 npm `latest` 对齐，desktop profile 同步到最新，桌面只读回归全部通过（artifacts 4/0、advisor 26/1、btw 16/2、projects 24/1、session-delete 20/2）。
+
+### 验证
+
+```bash
+pnpm verify                       # exit 0（含 ARCH006/ARCH016/ARCH018、baseline-tightness、审计数字、文档一致性）
+pnpm gate:all                     # 8/8 全绿（841s）
+pnpm report:tests                 # 334 文件 / 2,871 用例
+```
+
+### 教训
+
+- **规则生效会立刻拦人**：ARCH018 上线当天就拦下 artifacts UI 的 +31/+30 行，登记 `functionSizeAdjustments` 比放宽规则更可持续。
+- **chunk 拆分要看依赖面**：M4/B3 两片是「纯渲染 + 交互期组件」，拆得动；`ProjectDetail` 装配层要传 261 个自由标识符，净收益 150–200 行但依赖面 200 键——量化后维持冻结。
+- **「当前计数」类文档必须带日期**：`docs/testing/index.md` 的同名小节已改成 2026-12-03 快照并保留历史快照，避免下一次会话按旧数字判断。
