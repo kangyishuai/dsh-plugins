@@ -124,3 +124,46 @@ test("workflow 里调用的脚本与 pnpm 任务都真实存在", () => {
   }
   assert.deepEqual(problems, [], problems.join("\n"));
 });
+
+test("门禁结构检查走 gate:all --dry-run（插件清单 SSOT，不再逐个手抄）", () => {
+  const ci = readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8");
+  const executed = executedCommands(ci);
+  assert.ok(
+    executed.includes("pnpm gate:all --dry-run"),
+    "CI 必须调用 `pnpm gate:all --dry-run`（插件清单的唯一来源是 scripts/gate-all.mjs 的 RELEASE_PLUGINS）",
+  );
+  const manual = [...executed.matchAll(/pnpm gate ([a-z][a-z-]*) --dry-run/gu)].map((match) =>
+    String(match[1]),
+  );
+  assert.deepEqual(
+    manual,
+    [],
+    `CI 里不要再逐个插件手抄 dry-run（历史清单只有 5/8，会漏 artifacts/projects）：${manual.join(", ")}`,
+  );
+});
+
+test("gate:all 的插件清单是唯一来源，且每个插件都有 gate 脚本", () => {
+  const source = readFileSync(join(root, "scripts", "gate-all.mjs"), "utf8");
+  const block = /export const RELEASE_PLUGINS = \[([\s\S]*?)\];/u.exec(source);
+  assert.ok(block, "找不到 RELEASE_PLUGINS 数组");
+  const plugins = [...String(block[1]).matchAll(/"([a-z][a-z-]*)"/gu)].map((match) =>
+    String(match[1]),
+  );
+  assert.equal(
+    plugins.length,
+    8,
+    `发布插件应为 8 个，实际 ${plugins.length}：${plugins.join(", ")}`,
+  );
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const missing = plugins.filter((plugin) => pkg.scripts[`gate:${plugin}`] === undefined);
+  assert.deepEqual(missing, [], `这些插件缺 gate:<name> 脚本：${missing.join(", ")}`);
+});
+
+test("nightly 的 runtime 体检必须带 --surface（无宿主面时探针会 SKIP 假绿）", () => {
+  const nightly = readFileSync(join(root, ".github", "workflows", "nightly.yml"), "utf8");
+  const executed = executedCommands(nightly);
+  assert.ok(
+    /probe-runtime\.mjs --surface/u.test(executed),
+    "nightly 的 probe-runtime 必须带 --surface（AUD-XCT-02/T8）",
+  );
+});

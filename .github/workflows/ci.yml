@@ -65,14 +65,9 @@ jobs:
           key: dsh-surface-${{ runner.os }}-${{ hashFiles('AGENTS.md') }}
       - run: node scripts/prepare-dsh-surface.mjs --output "$RUNNER_TEMP/dsh-surface"
       - run: node scripts/probe-runtime.mjs --surface "$RUNNER_TEMP/dsh-surface/node_modules"
-      # 门禁结构检查：每个插件都必须有 verify/probe/web 冒烟三个必需步骤。
-      - run: pnpm gate session-rewind --dry-run
-      - run: pnpm gate session-delete --dry-run
-      - run: pnpm gate advisor --dry-run
-      - run: pnpm gate artifacts --dry-run
-      - run: pnpm gate projects --dry-run
-      # 八个发布插件的批量门禁结构（verify/probe 只跑一次 + 每插件 web/桌面脚本齐全），纯离线。
-      # AUD-XCT-04：旧清单只有六个，artifacts / projects 不在其中。
+      # 门禁结构检查（纯离线）：**插件清单只有一份事实来源** —— `scripts/gate-all.mjs` 的
+      # `RELEASE_PLUGINS`。这里只调 `gate:all --dry-run`，不再逐个手抄插件名
+      # （历史上手抄的清单只列了 5/8，`artifacts` / `projects` 漏检，AUD-XCT-04/T8）。
       - run: pnpm gate:all --dry-run
 
   secrets:
