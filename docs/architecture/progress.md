@@ -9458,3 +9458,61 @@ pnpm report:tests                                # 334 文件 / 2,873 用例
 
 - **协议复制**要用「协议」的眼光扫：19 份装载块在跨文件去重扫描里是隐形的不重复代码。
 - client 半里「合成一处」只应合**协议**，不应合**调用顺序**：顺序本身是时序契约（同步 thenable 会立刻惩罚）。
+## 第 238 轮（2026-12-04）
+
+**目标**：P13 —— client 半 chunk 装载协议跨包唯一（第 8 个规范副本）。
+
+### 发现
+
+第 237 轮把 projects 的 19 份内联装载块合成一处后，其余 7 包仍有 **10 份**内联副本
+（advisor 3 / session-rewind 2 / artifacts·btw·casefile·next-step·session-delete 各 1）。
+结构同源但语义已经漂移：artifacts 的同步 catch 只留注释、不记诊断；markChunkReady() 只在
+advisor / session-rewind / projects 里有；错误文本的截断写法三四种。真机 probe 与 ADR 0030 都依赖
+window.__dshClientChunks 的形状，所以这属于「同一协议多套实现」。
+
+### 做法
+
+- 新增第 8 个跨包概念 **client-chunk-loader**：规格进 cross-cutting.md，8 个 lib/client.js 留
+  逐字节副本（ARCH008 锁）。helper 是唯一 require.async：不支持时静默降级；onLoad 之后记
+  __dshClientChunks[key] = true；失败/同步抛错合并写截断错误（不整份覆盖）。
+- 7 包 10 处内联块全部删除，改成原位 loadClientChunk(key, spec, onLoad)；有就绪机制的包把
+  markChunkReady() 放到 onLoad 末尾（数据先就绪、再触发重渲染）。projects 也换成同一副本，
+  19 处补就绪通知。
+- **边际成本诚实记录**：代码净 **+44 行**（8 × 32 行副本，删除 368 行内联块），其中
+  projects/client.js +21 按 ARCH006 通道登记 oversizeAdjustments（原因「协议单源成本，非新功能」），
+  advisor 基线相应收紧到 2,424。这是「client 半 classic script 不能 import」的副本模型固有成本；
+  换来的是协议单源 + 漂移即红。
+- 守卫升级：scripts/test/chunk-inventory.test.js 新增一条（唯一 require.async / 每片 chunk
+  恰一条 loadClientChunk 声明 / key 与 probe 判据一致 + 历史命名 artifactsLibrary 显式登记），
+  projects 包内两条同义用例删除（**单实现**，不留双份守卫）。
+- ARCH008 新增 canonicalNesting 登记：client 副本活在 factory 里（4 空格），Markdown 代码块会被
+  biome 格式化到 0 缩进；比对前按登记值剥离，副本乱重缩进会**明确报错**而不是静默放行。
+
+### 验证
+
+```bash
+pnpm verify                             # exit 0（含 ARCH008 新概念 / 棘轮新鲜度 / 文档一致）
+node --test packages/*/test/*.test.js   # 受影响 8 包 2,582 pass / 0 fail
+pnpm probe:client-chunk --plugin <包>    # 8/8 PASS（真宿主，全部 chunk key true）
+pnpm report:tests                       # 334 文件 / 2,872 用例
+```
+
+负向验证：改一份副本一行 → ARCH008 红；多一处 require.async + 删一条声明 → 协议守卫红；
+还原后都绿。
+
+### 数字
+
+| 范围                    | 之前          | 现在                                     |
+| ----------------------- | ------------- | ---------------------------------------- |
+| 8 包 lib/client.js 合计 | 19,810        | **19,854**（+44；内联 368 行 → 8×32 行） |
+| projects / advisor      | 5,381 / 2,495 | 5,402 / 2,464                            |
+| 跨包规范副本概念        | 7             | **8**（+client-chunk-loader）            |
+
+任务池：**P13 已完成**；P8 的状态修正为「已完成（多余导出 0 个 offender，由 export-surface.test.js 守）」。
+
+### 教训
+
+- 「同一协议的内联副本」可能按**协议**分散在一个文件内、也可能跨文件；按函数名扫会漏，按
+  「唯一入口 + 诊断键 + 失败语义」扫才会命中。
+- 规范副本的比对语义必须写进文档：Markdown 格式化会把代码块拍平，嵌套缩进要由检查器按**登记值**
+  处理；否则「锁」会在第一次 pnpm format 后假红。

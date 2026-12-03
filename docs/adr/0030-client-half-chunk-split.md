@@ -25,7 +25,9 @@ chunk 自己 `window.__ModuleLoader__.load({ id: "<ownerId>/<fileName>", factory
 
 - 文件名必须匹配 `^client\.[A-Za-z0-9][A-Za-z0-9._-]*\.js$`（`client.settings.js` ✅ / `chunk.js` ❌）；
 - chunk 只能来自**同一个包**（宿主用请求方 ownerId 算 URL）；
-- chunk **不会自动加载**：`lib/client.js` 里必须有 `require.async("./client.<name>.js")`。
+- chunk **不会自动加载**：`lib/client.js` 里必须用 `loadClientChunk("<key>", "./client.<name>.js", onLoad)` 显式声明。
+  装载协议是跨包规范副本（[cross-cutting.md](../architecture/cross-cutting.md#client-chunk-loaderclient-半的可选-chunk-装载)，ARCH008 锁）：
+  每个 `client.js` 只有一处 `require.async(`，失败合并写 `__dshClientChunks` 诊断。
 
 ### 约束 2：首帧不动 —— chunk 到达前不能有「必须已经可用」的东西
 
@@ -54,7 +56,7 @@ window.__ModuleLoader__.load({
 });
 ```
 
-`client.js` 侧只留一行挂载 + 一行 `require.async`，用 `deps` 把依赖显式交出去。**不许**为了省事把
+`client.js` 侧只留一行挂载 + 一行 `loadClientChunk`，用 `deps` 把依赖显式交出去。**不许**为了省事把
 `window` 上挂共享变量当依赖通道。
 
 ## 验证方式（不许凭「看起来对」）
@@ -892,9 +894,11 @@ ADR 0030 的分阶段路线（Stage 1 → 6g）全部落地，中途两次越界
    id 必须是 `<包名>/<文件名>`；`factory()` **无参**，返回「接受 deps 的工厂」。
 4. **让 tsc 列依赖**：先不声明，`Cannot find name` 就是 deps 清单（含 `shorthand property` 那一类）。
    内有同名声明（常量/类）要从 deps 里去掉；**两边都要用的声明留在 client、chunk 通过 deps 取**。
-5. **client 侧接线**：`require.async("./client.x.js")` → **惰性构建**（渲染期再建，见铁律 1）
-   → 需要时保留**同名转发包装**（组件/纯函数；未就绪返回 `null` / `undefined`）。
-6. **同步登记**：`docs/architecture/README.md` §2.1、本 ADR 的清单表、`window.__dshClientChunks` 的 key。
+5. **client 侧接线**：`loadClientChunk("<key>", "./client.x.js", onLoad)` → **惰性构建**（渲染期再建，见铁律 1）
+   → 需要时保留**同名转发包装**（组件/纯函数；未就绪返回 `null` / `undefined`）。有就绪机制的包在
+   `onLoad` 末尾调 `markChunkReady()`（规范块约定：数据先就绪、再触发重渲染）。
+6. **同步登记**：`docs/architecture/README.md` §2.1、本 ADR 的清单表、`window.__dshClientChunks` 的 key
+   （key 由 `scripts/test/chunk-inventory.test.js` 对照文件名；历史命名例外要显式登记）。
 7. **跑三件套**：`pnpm probe:client-chunk --plugin <包>`、包内单测、`pnpm gate:<plugin>`；
    搬的是组件就跑一次**真机**（CDP 看 chunk 装载 + `data-slot-error` 为 0）。
 
