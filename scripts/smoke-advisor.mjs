@@ -156,12 +156,60 @@ const focusComposer = async () => {
   });
   await page.waitForTimeout(250);
 };
+/** 当前 composer 的纯文本（找不到元素返回 ""）。 */
+const composerText = () =>
+  page.evaluate(() => {
+    const el = document.querySelector('[contenteditable="true"], [data-composer-input]');
+    return el ? String(el.innerText ?? el.textContent ?? "") : "";
+  });
+/**
+ * 清空草稿。不用 Cmd/Ctrl+A 全选：ego 在 macOS 上对组合键支持不稳，且斜杠菜单打开时
+ * Backspace 会被菜单吃掉——真机实测会残留一个 "/"（len:1）。这里改成「逐个退格 + 选区删除兜底」。
+ */
 const clearComposer = async () => {
   await focusComposer();
-  await page.keyboard.press("Meta+A").catch(() => {});
-  await page.keyboard.press("Control+A").catch(() => {});
-  await page.keyboard.press("Backspace");
-  await page.waitForTimeout(200);
+  for (let i = 0; i < 8; i += 1) {
+    if ((await composerText()).trim() === "") break;
+    await page.keyboard.press("Backspace").catch(() => {});
+    await page.waitForTimeout(120);
+  }
+  if ((await composerText()).trim() !== "") {
+    await page.evaluate(() => {
+      const el = document.querySelector('[contenteditable="true"], [data-composer-input]');
+      if (!el) return;
+      el.focus();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.execCommand("delete");
+    });
+    await page.waitForTimeout(200);
+  }
+};
+/** 草稿是否为空白（新会话刚挂载时 composer 可能换节点，单次 clear 会落空）。 */
+const composerEmpty = () =>
+  page.evaluate(() => {
+    const el = document.querySelector('[contenteditable="true"], [data-composer-input]');
+    if (!el) return false;
+    return String(el.innerText ?? el.textContent ?? "").trim() === "";
+  });
+
+/**
+ * 清空草稿直到真的为空（最多 6 次）：新建会话后 composer 会异步换节点，
+ * 只清一次可能清到旧节点上，草稿里的 "/" 会残留进断言（真机实测过 len:1）。
+ */
+const clearComposerUntilEmpty = async () => {
+  for (let i = 0; i < 10; i += 1) {
+    // 先收掉可能还挂着的斜杠菜单：菜单打开时 Backspace 会被它吃掉（实测草稿残留 "/"）。
+    await page.keyboard.press("Escape").catch(() => {});
+    await page.waitForTimeout(150);
+    await clearComposer();
+    if (await composerEmpty()) return true;
+    await page.waitForTimeout(400);
+  }
+  return false;
 };
 await focusComposer();
 await page.keyboard.type("/");
@@ -192,7 +240,7 @@ const created = await newSession();
 await page.waitForTimeout(2500);
 // 前面为了打开斜杠菜单在 composer 里敲过 "/"，草稿会跟着进新会话；
 // 不先清掉的话「拿到空输入框」会读到残留的 "/"（实测 len:1）。
-await clearComposer();
+await clearComposerUntilEmpty();
 await focusComposer();
 const draft = await page.evaluate(() => {
   const el = document.querySelector('[contenteditable="true"], [data-composer-input]');

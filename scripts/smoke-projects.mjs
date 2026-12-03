@@ -439,7 +439,23 @@ const main = async () => {
 
     // Node 侧：宿主真的落盘了，且没有残留临时文件
     const storePath = join(home, "projects", "projects.json");
-    const storeText = await readIfExists(storePath);
+    let storeText = await readIfExists(storePath);
+    // B3 的「线程默认模型」回写是异步的：轮询到**这轮 UI 选的默认值**落盘再断言。
+    // 固定只读一次会读到播种值（gate:all 连续跑、机器负载高时真机踩过）。
+    if (result?.restoredDefaults?.provider) {
+      const wanted = {
+        provider: String(result.restoredDefaults.provider),
+        model: String(result.restoredDefaults.modelId ?? ""),
+      };
+      const deadline = Date.now() + 8000;
+      const landed = () =>
+        storeText.includes(`"provider": "${wanted.provider}"`) &&
+        (wanted.model === "" || storeText.includes(`"model": "${wanted.model}"`));
+      while (!landed() && Date.now() < deadline) {
+        await new Promise((/** @type {any} */ resolve) => setTimeout(resolve, 250));
+        storeText = await readIfExists(storePath);
+      }
+    }
     // projects.json 没落盘 = 插件的落盘路径整条没跑通（数据根不可写/激活失败），
     // 不是某一条断言的问题：INFRA fail-fast，避免把 20+ 条回读断言变成噪音。
     if (storeText === "") {
