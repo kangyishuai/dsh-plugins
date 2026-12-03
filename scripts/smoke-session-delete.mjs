@@ -461,13 +461,22 @@ const workspaceMenu = await page.evaluate(async () => {
   const opened = await window.__sdsOpenMenu("workspace");
   if (opened.status !== "ok") return opened;
   window.__sdsClickMenuItem("删除此工作区的全部会话");
-  await new Promise((r) => setTimeout(r, 2400));
-  const dialog = [...document.querySelectorAll('[role="dialog"]')].find((d) =>
-    (d.textContent || "").includes("里的全部会话"));
-  return {
-    status: dialog ? "ok" : "no-dialog",
-    text: dialog ? (dialog.textContent || "").replace(/\\s+/g, " ").slice(0, 200) : "",
-  };
+  // 影响面要等宿主统计（"正在读取影响面…"）：轮询到出现「N 个会话 · 约」再返回。
+  // 固定 2.4s 在慢机器/负载高时会读到空计数（真机实测过「（0）」）。
+  const deadline = Date.now() + 8000;
+  let result = { status: "no-dialog", text: "" };
+  while (Date.now() < deadline) {
+    const dialog = [...document.querySelectorAll('[role="dialog"]')].find((d) =>
+      (d.textContent || "").includes("里的全部会话"),
+    );
+    if (dialog) {
+      const text = (dialog.textContent || "").replace(/\\s+/g, " ").slice(0, 200);
+      result = { status: "ok", text };
+      if (/个会话 · 约/u.test(text)) break;
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  return result;
 });
 check(
   "工作区「…」菜单能打开「删除此工作区的全部会话」确认框",
