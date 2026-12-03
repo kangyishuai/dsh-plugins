@@ -18,6 +18,7 @@ window.__ModuleLoader__.load({
       var formatBytes = deps.formatBytes;
       var formatTime = deps.formatTime;
       var tOf = deps.tOf;
+      var emptyState = deps.emptyState;
 
       /**
        * 工件库：列表视图。`projectId` 非空时只显示该项目的产物（项目级 Library 的入口形态）；
@@ -222,7 +223,21 @@ window.__ModuleLoader__.load({
             );
           }
           if (trashRows.length === 0) {
-            content.push(h("div", { "data-dsh-artifact-trash-empty": "" }, t("trash.empty")));
+            content.push(
+              h(
+                "div",
+                { "data-dsh-artifact-trash-empty": "" },
+                h("div", null, t("trash.empty")),
+                h(
+                  "div",
+                  {
+                    "data-dsh-artifact-trash-empty-hint": "1",
+                    style: { marginTop: "6px", fontSize: "11.5px", opacity: 0.75, lineHeight: 1.6 },
+                  },
+                  t("trash.emptyHint"),
+                ),
+              ),
+            );
           }
           for (const row of trashRows) {
             content.push(
@@ -521,23 +536,39 @@ window.__ModuleLoader__.load({
                 },
                 // 空态不能只报「没有」：工件是什么、怎么让 AI 发布一个（USIM-U1-20），否则第一次
                 // 打开右栏的普通用户无从下手——入口本来就在右上角图标后面。
+                // 搜索没有结果 ≠ 还没有工件（用同一句会误导），所以走统一的 emptyState 判定。
                 error === ""
-                  ? [
-                      h(
-                        "div",
-                        { key: "empty" },
-                        projectId === "" ? t("library.empty") : t("library.emptyProject"),
-                      ),
-                      h(
-                        "div",
-                        {
-                          key: "hint",
-                          "data-dsh-artifact-empty-hint": "1",
-                          style: { marginTop: "6px", lineHeight: 1.6, opacity: 0.9 },
-                        },
-                        projectId === "" ? t("library.emptyHint") : t("library.emptyHintProject"),
-                      ),
-                    ]
+                  ? (() => {
+                      const state = emptyState(t, query, projectId);
+                      const parts = [
+                        h("div", { key: "empty" }, state.title),
+                        h(
+                          "div",
+                          {
+                            key: "hint",
+                            "data-dsh-artifact-empty-hint": "1",
+                            style: { marginTop: "6px", lineHeight: 1.6, opacity: 0.9 },
+                          },
+                          state.hint,
+                        ),
+                      ];
+                      if (state.clear) {
+                        parts.push(
+                          h(
+                            "button",
+                            {
+                              key: "clear",
+                              type: "button",
+                              "data-dsh-artifact-clear-search": "1",
+                              onClick: () => setQuery(""),
+                              style: { ...BUTTON, marginTop: "8px" },
+                            },
+                            t("library.clearSearch"),
+                          ),
+                        );
+                      }
+                      return parts;
+                    })()
                   : "",
               )
             : h(
