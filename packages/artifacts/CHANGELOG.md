@@ -1,5 +1,15 @@
 # @kangyishuai/dsh-artifacts
 
+## 0.6.0
+
+### Minor Changes
+
+- [#506](https://github.com/kangyishuai/dsh-plugins/pull/506) [`5230692`](https://github.com/kangyishuai/dsh-plugins/commit/523069263ef4cb74ae32a9e5e2d07f7b427f13e0) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 界面小改进：
+  - **搜索无结果不再说「还没有工件」**：区分「没有匹配「{query}」的工件」并给「清除搜索」按钮；
+  - **回收站空态加引导**：说明删除的工件会先放这里（可恢复 / 可彻底删除）；
+  - **分享结果可一键复制解密片段**（`#k=…`，剪贴板不可用时退回选区复制），复制结果有提示。
+  无契约变化。
+
 ## 0.5.1
 
 ### Patch Changes
