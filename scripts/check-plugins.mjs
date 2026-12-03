@@ -9,6 +9,39 @@ import { isMain, listPluginDirs, PREFIX, REPO_ROOT, readJson, toCamel } from "./
 
 /** @typedef {{ level: "error" | "warn", plugin: string, message: string }} Issue */
 
+/**
+ * 单插件检查的上下文（checkRepo 在循环里组装一次，各 `check*` 阶段函数共用）。
+ * @typedef {{
+ *   root: string,
+ *   dir: string,
+ *   base: string,
+ *   pkg: any,
+ *   has: (rel: string) => boolean,
+ *   report: (level: Issue["level"], message: string) => void,
+ *   expectedName: string,
+ *   registered: any,
+ *   identityEnforced: boolean,
+ *   indexMeta: any,
+ *   hostTokens: Set<string>,
+ *   issues: Issue[],
+ *   clientFile: string,
+ *   zhPath: string,
+ *   enPath: string,
+ *   cordisIds: Map<string, string>,
+ *   settingsOrderOwners: Map<number, string[]>,
+ * }} RepoCheckContext
+ */
+
+/**
+ * 仓库级检查的上下文（模板 token / 登记清单 / settings 并列 / 冒烟计数行）。
+ * @typedef {{
+ *   root: string,
+ *   issues: Issue[],
+ *   hostTokens: Set<string>,
+ *   settingsOrderOwners: Map<number, string[]>,
+ * }} RepoWideContext
+ */
+
 const REPO_URL = "git+https://github.com/kangyishuai/dsh-plugins.git";
 
 /**
@@ -215,360 +248,424 @@ export function checkRepo(root = REPO_ROOT) {
     const registered = indexMeta?.plugins?.[expectedName];
     const identityEnforced = Boolean(registered) && pkg.version !== "0.0.0";
 
-    // 命名与元信息
-    if (pkg.name !== expectedName) report("error", `包名应为 ${expectedName}，实际 ${pkg.name}`);
-    if (pkg.private) report("warn", "package.json 标记了 private，不会被发布");
-    if (pkg.type !== "module") report("error", 'type 必须是 "module"');
-    if (pkg.license !== "MIT") report("error", "license 必须是 MIT");
-    if (!has("LICENSE")) report("error", "缺少 LICENSE（npm pack 不会带上根目录的 LICENSE）");
-    if (!has("README.md")) report("error", "缺少 README.md（AGENTS.md 硬性约定 6）");
-    if (pkg.publishConfig?.access !== "public") {
-      report("error", 'publishConfig.access 必须是 "public"，否则 scoped 包默认按私有发布');
-    }
-    if (pkg.repository?.url !== REPO_URL || pkg.repository?.directory !== `packages/${dir}`) {
+    /** @type {any} */
+    const ctx = {
+      root,
+      dir,
+      base,
+      pkg,
+      has,
+      report,
+      expectedName,
+      registered,
+      identityEnforced,
+      indexMeta,
+      hostTokens,
+      issues,
+      clientFile: join(base, "lib", "client.js"),
+      zhPath: join(base, "locale/zh.json"),
+      enPath: join(base, "locale/en.json"),
+      cordisIds,
+      settingsOrderOwners,
+    };
+    checkPackageMeta(ctx);
+    checkFilesExportsAndDeps(ctx);
+    checkAnchorsAndRemotes(ctx);
+    checkWiringAndClientHalf(ctx);
+    checkSettingsThemeAndLocale(ctx);
+    checkIdentityAndIcon(ctx);
+  }
+  checkRepoWide({ root, issues, hostTokens, settingsOrderOwners });
+
+  return issues;
+}
+
+/** 命名与元信息（AGENTS.md 硬性约定 6/③）。 */
+/** @param {RepoCheckContext} ctx */
+function checkPackageMeta(ctx) {
+  const { dir, pkg, has, report, expectedName } = ctx;
+  // 命名与元信息
+  if (pkg.name !== expectedName) report("error", `包名应为 ${expectedName}，实际 ${pkg.name}`);
+  if (pkg.private) report("warn", "package.json 标记了 private，不会被发布");
+  if (pkg.type !== "module") report("error", 'type 必须是 "module"');
+  if (pkg.license !== "MIT") report("error", "license 必须是 MIT");
+  if (!has("LICENSE")) report("error", "缺少 LICENSE（npm pack 不会带上根目录的 LICENSE）");
+  if (!has("README.md")) report("error", "缺少 README.md（AGENTS.md 硬性约定 6）");
+  if (pkg.publishConfig?.access !== "public") {
+    report("error", 'publishConfig.access 必须是 "public"，否则 scoped 包默认按私有发布');
+  }
+  if (pkg.repository?.url !== REPO_URL || pkg.repository?.directory !== `packages/${dir}`) {
+    report(
+      "error",
+      `repository 必须是 { url: "${REPO_URL}", directory: "packages/${dir}" }（npm provenance 需要）`,
+    );
+  }
+}
+
+/** 发布文件清单 + exports 解析 + locale 覆盖 + 依赖约束。 */
+/** @param {RepoCheckContext} ctx */
+function checkFilesExportsAndDeps(ctx) {
+  const { pkg, base, has, report, identityEnforced } = ctx;
+  // 发布文件清单
+  for (const entry of pkg.files ?? []) {
+    if (!has(entry)) report("error", `files 中的 ${entry} 不存在`);
+  }
+  if (pkg.main && !has(pkg.main)) report("error", `main 指向的 ${pkg.main} 不存在`);
+  // exports：字面量按文件存在判断；`./locale/*.json` 这类 Node exports pattern 按包内文件
+  // 做 glob 匹配。宿主用 Node 的模块解析器读 locale，通配与逐文件显式都能被解析。
+  const packageFiles = listPackageFiles(base);
+  /** @type {Map<string, string[]>} */
+  const exportMatches = new Map();
+  for (const [key, target] of Object.entries(pkg.exports ?? {})) {
+    if (typeof target !== "string") continue;
+    const matches = matchedExportFiles(base, target, packageFiles);
+    exportMatches.set(key, matches);
+    if (matches.length === 0) {
       report(
         "error",
-        `repository 必须是 { url: "${REPO_URL}", directory: "packages/${dir}" }（npm provenance 需要）`,
+        target.includes("*")
+          ? `exports["${key}"] 的通配 ${target} 没有匹配到任何文件`
+          : `exports["${key}"] 指向的 ${target} 不存在`,
       );
     }
-
-    // 发布文件清单
-    for (const entry of pkg.files ?? []) {
-      if (!has(entry)) report("error", `files 中的 ${entry} 不存在`);
-    }
-    if (pkg.main && !has(pkg.main)) report("error", `main 指向的 ${pkg.main} 不存在`);
-    // exports：字面量按文件存在判断；`./locale/*.json` 这类 Node exports pattern 按包内文件
-    // 做 glob 匹配。宿主用 Node 的模块解析器读 locale，通配与逐文件显式都能被解析。
-    const packageFiles = listPackageFiles(base);
-    /** @type {Map<string, string[]>} */
-    const exportMatches = new Map();
-    for (const [key, target] of Object.entries(pkg.exports ?? {})) {
-      if (typeof target !== "string") continue;
-      const matches = matchedExportFiles(base, target, packageFiles);
-      exportMatches.set(key, matches);
-      if (matches.length === 0) {
-        report(
-          "error",
-          target.includes("*")
-            ? `exports["${key}"] 的通配 ${target} 没有匹配到任何文件`
-            : `exports["${key}"] 指向的 ${target} 不存在`,
-        );
-      }
-    }
-    // locale 目录里的每个 .json 都必须能被某个 exports 子路径解析到：宿主的 dictionariesOf()
-    // 会遍历整个目录逐个解析，只要漏掉一个就返回 {error}，连带 title/description/icon 全丢。
-    const localeDir = join(base, "locale");
-    if (identityEnforced && existsSync(localeDir)) {
-      for (const entry of readdirSync(localeDir, { withFileTypes: true })) {
-        if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
-        const rel = `locale/${entry.name}`;
-        if (![...exportMatches.values()].some((matches) => matches.includes(rel))) {
-          report(
-            "error",
-            `locale/${entry.name} 未被 exports 覆盖（宿主解析失败会丢整套 meta/icon）`,
-          );
-        }
-      }
-    }
-
-    // 不把宿主包当依赖、不写 DSH 版本约束（AGENTS.md 硬性约定 3）
-    for (const field of [
-      "dependencies",
-      "devDependencies",
-      "peerDependencies",
-      "optionalDependencies",
-    ]) {
-      for (const dep of Object.keys(pkg[field] ?? {})) {
-        if (dep.startsWith("@deepseek-ai/"))
-          report("error", `${field} 里不能声明 ${dep}（运行时由宿主提供）`);
-      }
-    }
-    if (pkg.engines?.dsh)
-      report("warn", "声明了 engines.dsh：预发布版本下 semver 不可靠，确认已验证过");
-
-    // 冒烟脚本里用到的 data-* 锚点必须真的在 client 半里定义，
-    // 否则选择器写错了断言会"空转通过"（拿到 null 也能被写成宽容断言）。
-    const clientFile = join(base, "lib", "client.js");
-    if (existsSync(clientFile)) {
-      // client 半可以拆成 chunk（ADR 0030）：锚点可能住在 `lib/client.<name>.js` 里，
-      // 所以把 client.js 与同目录的 chunk 拼起来再找——否则「代码搬到 chunk」会把这条
-      // 检查变成假红（第 202 轮实测：搬 NewProjectModal 后 7 个锚点报不存在）。
-      const clientLibDir = join(base, "lib");
-      const chunkFiles = readdirSync(clientLibDir).filter((name) =>
-        /^client\.[A-Za-z0-9._-]+\.js$/u.test(name),
-      );
-      const clientSrc = [
-        readFileSync(clientFile, "utf8"),
-        ...chunkFiles.map((name) => readFileSync(join(clientLibDir, name), "utf8")),
-      ].join("\n");
-      for (const smokeName of [`smoke-${dir}.mjs`, `smoke-${dir}-desktop.mjs`]) {
-        const smokePath = join(root, "scripts", smokeName);
-        if (!existsSync(smokePath)) continue;
-        const smokeSrc = readFileSync(smokePath, "utf8");
-        const anchors = new Set(
-          [
-            ...smokeSrc.matchAll(new RegExp(`data-${dir.replace(/-/g, "\\-")}-[a-z0-9-]+`, "g")),
-          ].map((m) => m[0]),
-        );
-        for (const anchorName of anchors) {
-          if (!clientSrc.includes(anchorName)) {
-            report("error", `${smokeName} 里的锚点 ${anchorName} 在 lib/client.js 中不存在`);
-          }
-        }
-      }
-    }
-
-    // Remote 方法签名必须是裸标识符：typert 的 SRC 生成器会把行内类型注释当成
-    // 解构/复杂参数而拒绝注册端点，表现为运行时 404（单测与 verify 都发现不了）。
-    const serviceFile = join(base, "lib", "service.js");
-    if (existsSync(serviceFile)) {
-      const serviceSrc = readFileSync(serviceFile, "utf8");
-      const serviceLines = serviceSrc.split("\n");
-      const remotes = [...serviceSrc.matchAll(/declareRemote\(\w+,\s*"([\w$]+)"\)/g)].map(
-        (m) => m[1],
-      );
-      for (const name of remotes) {
-        const idx = serviceLines.findIndex((line) =>
-          new RegExp(`^\\s*(async\\s+)?${name.replace(/\$/g, "\\$")}\\s*\\(`).test(line),
-        );
-        if (idx < 0) continue;
-        const signature = serviceLines[idx];
-        if (signature.includes("/**")) {
-          report(
-            "error",
-            `Remote 方法 ${name} 的参数表里不能有行内类型注释（SRC 网关会拒绝注册）；请改用上方 JSDoc @param`,
-          );
-        }
-        if (/\(\s*\{/.test(signature) || /=\s*[^,)]/.test(signature) || /\.\.\./.test(signature)) {
-          report("error", `Remote 方法 ${name} 不能有解构/默认值/rest 参数（SRC 网关限制）`);
-        }
-      }
-    }
-
-    // host 半接线
-    const patch = pkg.dsh?.bundle?.patch;
-    if (!patch) {
-      report("error", "缺少 dsh.bundle.patch");
-    } else if (!has(patch)) {
-      report("error", `dsh.bundle.patch 指向的 ${patch} 不存在`);
-    } else {
-      const yml = readFileSync(join(base, patch), "utf8");
-      const ids = [...yml.matchAll(/^\s*-?\s*id:\s*['"]?([^'"\s]+)/gm)].map((m) => m[1]);
-      const names = [...yml.matchAll(/^\s*name:\s*['"]?([^'"\s]+)/gm)].map((m) => m[1]);
-      if (ids.length === 0) report("error", `${patch} 里没有 id`);
-      for (const id of ids) {
-        if (!/^[a-z][a-z0-9-]*$/.test(id)) report("error", `cordis id「${id}」必须是 kebab-case`);
-        const owner = cordisIds.get(id);
-        if (owner) report("error", `cordis id「${id}」与 ${owner} 重复`);
-        else cordisIds.set(id, dir);
-      }
-      if (!names.includes(expectedName)) report("error", `${patch} 的 name 应为 ${expectedName}`);
-    }
-
-    // client 半
-    if (pkg.dsh?.client) {
-      if (!has("lib/client.js")) {
-        report("error", "声明了 dsh.client 但缺少 lib/client.js");
-      } else {
-        const src = readFileSync(join(base, "lib/client.js"), "utf8");
-        if (!src.includes("__ModuleLoader__.load"))
-          report("error", "lib/client.js 没有调用 window.__ModuleLoader__.load");
-        if (!src.includes(`"${expectedName}"`))
-          report("error", `lib/client.js 的 load id 应为 "${expectedName}"`);
-        if (/^\s*import\s/m.test(src))
-          report("error", "lib/client.js 是 classic script，不能使用 import 语句");
-      }
-    }
-
-    // 桌面端自动化测试（硬性要求：有 client 半就必须有桌面套件）
-    if (pkg.dsh?.client) {
-      const rootPkgPath = join(root, "package.json");
-      /** @type {Record<string, string>} */
-      let rootScripts = {};
-      try {
-        rootScripts = JSON.parse(readFileSync(rootPkgPath, "utf8")).scripts ?? {};
-      } catch {
-        rootScripts = {};
-      }
-      const desktopScript = `smoke:${dir}-desktop`;
-      const desktopFile = join(root, "scripts", `smoke-${dir}-desktop.mjs`);
-      if (rootScripts[desktopScript] === undefined) {
-        report(
-          "error",
-          `有 client 半，必须提供桌面端自动化测试：根 package.json 缺少 "${desktopScript}" 脚本（约定见 docs/plugin-conventions.md §6）`,
-        );
-      } else if (!existsSync(desktopFile)) {
-        report("error", `${desktopScript} 指向的 scripts/smoke-${dir}-desktop.mjs 不存在`);
-      } else {
-        const src = readFileSync(desktopFile, "utf8");
-        if (!/remote-debugging-port|DSH_CDP_PORT/u.test(src)) {
-          report(
-            "error",
-            `${desktopScript} 没有走 CDP（应支持 --remote-debugging-port / DSH_CDP_PORT）`,
-          );
-        }
-        if (!/--require|require:/u.test(src)) {
-          report("error", `${desktopScript} 必须支持 --require（连不上端口时判失败，而不是跳过）`);
-        }
-      }
-    }
-
-    // 设置分节 order：每个插件一个分节，order 必须落在约定区间（docs/plugin-conventions.md §7.1）。
-    // 并列会让设置页顺序取决于注册时序（用户上次记住的位置会漂），所以下面按仓库级查重。
-    if (existsSync(clientFile)) {
-      const clientSrc = readFileSync(clientFile, "utf8");
-      const orderMatch =
-        /name\s*:\s*[`"']settings\.section[`"'][\s\S]{0,240}?order\s*:\s*(\d+)/u.exec(clientSrc);
-      if (orderMatch) {
-        const order = Number(orderMatch[1]);
-        if (order < 90 || order > 96) {
-          report(
-            "error",
-            `settings.section 的 order=${order} 不在约定的 90–96（见 docs/plugin-conventions.md §7.1）`,
-          );
-        }
-        const owners = settingsOrderOwners.get(order) ?? [];
-        owners.push(dir);
-        settingsOrderOwners.set(order, owners);
-      }
-    }
-
-    // 主题 token：只能用宿主真实存在的 `--dsw-*` / `--ds-*`（写错名会静默落到硬编码兜底色）
-    for (const file of listJsFiles(join(base, "lib"))) {
-      checkThemeTokens(issues, dir, file, file.slice(root.length + 1), hostTokens);
-    }
-
-    // locale：zh/en 必须同时存在且 key 完全一致
-    const zhPath = join(base, "locale/zh.json");
-    const enPath = join(base, "locale/en.json");
-    if (existsSync(zhPath) || existsSync(enPath)) {
-      if (!existsSync(zhPath) || !existsSync(enPath)) {
-        report("error", "locale/zh.json 与 locale/en.json 必须同时存在");
-      } else {
-        const zh = readJson(zhPath);
-        const en = readJson(enPath);
-        const zhKeys = new Set(flattenKeys(zh));
-        const enKeys = new Set(flattenKeys(en));
-        for (const k of zhKeys) if (!enKeys.has(k)) report("error", `locale/en.json 缺少 ${k}`);
-        for (const k of enKeys) if (!zhKeys.has(k)) report("error", `locale/zh.json 缺少 ${k}`);
-        const ns = toCamel(dir);
-        if (!(ns in zh)) report("warn", `locale 顶层命名空间建议为 ${ns}`);
-      }
-    }
-
-    // 插件身份：locale 根对象 `meta` 与 package.json 顶层 `icon` 是「插件 → 已安装/详情」的
-    // 标题、描述和图标来源（宿主不激活插件就读它们）。只在登记进索引源的正式版本插件上强制
-    // （上面的 identityEnforced），模板/脚手架生成的 0.0.0 临时插件由 build-index 兜底。
-    if (identityEnforced && registered) {
-      for (const lang of ["en", "zh"]) {
-        const localeFile = join(base, `locale/${lang}.json`);
-        if (!existsSync(localeFile)) continue; // 上面的 locale 配对检查已经报错
-        const meta = readJson(localeFile).meta;
-        for (const field of ["title", "description"]) {
-          const value = meta?.[field];
-          if (typeof value !== "string" || value.trim() === "") {
-            report(
-              "error",
-              `locale/${lang}.json 缺少非空的 meta.${field}（宿主直接读它当插件身份）`,
-            );
-          }
-        }
-      }
-      // 中文身份有 index-meta.json 与 locale/zh.json 两个来源，不一致会让「已安装」与「发现」漂移。
-      const zhMeta = existsSync(zhPath) ? readJson(zhPath).meta : undefined;
-      const zhTitle = registered.title?.zh;
-      const zhDescription = registered.descriptionZh;
-      if (zhMeta && typeof zhTitle === "string" && zhMeta.title !== zhTitle) {
-        report(
-          "error",
-          "locale/zh.json 的 meta.title 与 scripts/index-meta.json 的 title.zh 不一致",
-        );
-      }
-      if (zhMeta && typeof zhDescription === "string") {
-        const description = zhMeta.description;
-        if (zhDescription.length <= 200) {
-          if (description !== zhDescription) {
-            report(
-              "error",
-              "locale/zh.json 的 meta.description 与 scripts/index-meta.json 的 descriptionZh 不一致",
-            );
-          }
-        } else if (
-          typeof description !== "string" ||
-          description.length > 200 ||
-          !zhDescription.startsWith(description)
-        ) {
-          report(
-            "error",
-            "scripts/index-meta.json 的 descriptionZh 超过 200 字符时必须截断成它的前缀（≤200）",
-          );
-        }
-      }
-    }
-
-    // 图标：顶层 `icon` 是宿主「已安装/详情」页的图标来源（宿主读顶层字段、不走 exports），
-    // 缺了会静默回退通用图形，和发现页（读索引条目的 `icon`）对不上。已登记索引源且版本
-    // 离开 0.0.0 的正式插件**必须**有它；0.0.0 脚手架只告警（模板自带占位 `icon.svg`，
-    // 发版前要换成自己的图），未登记插件由 build-index 的登记检查兜底。
-    // 有 `icon` 时再校验：包内相对路径、文件存在、进 files 白名单、≤256 KiB、文件头合法。
-    // 之前这段整体挂在 `if (pkg.icon !== undefined)` 下，删掉顶层字段就能让身份校验整段跳过
-    // （2026-11-28 复审 N2：已登记的正式插件删 icon 仍 0 错），所以缺字段也要单独判。
-    if (pkg.icon === undefined) {
-      if (identityEnforced) {
-        report(
-          "error",
-          "已登记索引源且版本非 0.0.0，必须有 package.json 顶层 icon（宿主读它当「已安装」图标，缺了会回退通用图形）",
-        );
-      } else if (registered) {
-        report(
-          "warn",
-          "已登记索引源但缺少 package.json 顶层 icon：版本离开 0.0.0 后会按 error 拦（模板自带 icon.svg）",
-        );
-      }
-    } else {
-      const icon = pkg.icon;
-      if (typeof icon !== "string" || icon.trim() === "") {
-        report("error", "package.json 的 icon 必须是非空相对路径");
-      } else if (
-        isAbsolute(icon) ||
-        /^[A-Za-z][A-Za-z\d+.-]*:/u.test(icon) ||
-        icon.split("/").includes("..")
-      ) {
-        report("error", `package.json 的 icon「${icon}」必须是包目录内的相对路径`);
-      } else {
-        const iconRel = icon.replace(/^\.\//, "");
-        const iconPath = join(base, iconRel);
-        const ext = extname(iconRel).toLowerCase();
-        const iconStat = existsSync(iconPath) ? statSync(iconPath) : undefined;
-        if (!ICON_EXTENSIONS.has(ext)) {
-          report(
-            "error",
-            `icon「${iconRel}」的扩展名必须是 ${[...ICON_EXTENSIONS].join("/")}（宿主只接受这四种）`,
-          );
-        } else if (iconStat === undefined) {
-          report("error", `icon 指向的 ${iconRel} 不存在`);
-        } else if (!iconStat.isFile()) {
-          report("error", `icon 指向的 ${iconRel} 必须是普通文件`);
-        } else {
-          if (iconStat.size > MAX_ICON_BYTES) {
-            report("error", `icon ${iconRel} 超过宿主上限 256 KiB`);
-          }
-          const head = readFileSync(iconPath).subarray(0, ICON_HEAD_BYTES);
-          if (!hasIconSignature(head, ext)) {
-            report("error", `icon ${iconRel} 不是合法的 ${ext} 文件头（宿主解码失败会回退默认图）`);
-          }
-        }
-        const listed = /** @type {unknown[]} */ (pkg.files ?? []).some((entry) => {
-          if (typeof entry !== "string") return false;
-          const clean = entry.replace(/^\.\//, "");
-          return (
-            clean === "." || clean === "" || clean === iconRel || iconRel.startsWith(`${clean}/`)
-          );
-        });
-        if (!listed) report("error", `icon ${iconRel} 不在 files 白名单里（npm pack 不会带上它）`);
+  }
+  // locale 目录里的每个 .json 都必须能被某个 exports 子路径解析到：宿主的 dictionariesOf()
+  // 会遍历整个目录逐个解析，只要漏掉一个就返回 {error}，连带 title/description/icon 全丢。
+  const localeDir = join(base, "locale");
+  if (identityEnforced && existsSync(localeDir)) {
+    for (const entry of readdirSync(localeDir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+      const rel = `locale/${entry.name}`;
+      if (![...exportMatches.values()].some((matches) => matches.includes(rel))) {
+        report("error", `locale/${entry.name} 未被 exports 覆盖（宿主解析失败会丢整套 meta/icon）`);
       }
     }
   }
+
+  // 不把宿主包当依赖、不写 DSH 版本约束（AGENTS.md 硬性约定 3）
+  for (const field of [
+    "dependencies",
+    "devDependencies",
+    "peerDependencies",
+    "optionalDependencies",
+  ]) {
+    for (const dep of Object.keys(pkg[field] ?? {})) {
+      if (dep.startsWith("@deepseek-ai/"))
+        report("error", `${field} 里不能声明 ${dep}（运行时由宿主提供）`);
+    }
+  }
+  if (pkg.engines?.dsh)
+    report("warn", "声明了 engines.dsh：预发布版本下 semver 不可靠，确认已验证过");
+}
+
+/** 冒烟锚点 + Remote 签名（选错锚点会假绿、SRC 网关会 404）。 */
+/** @param {RepoCheckContext} ctx */
+function checkAnchorsAndRemotes(ctx) {
+  const { root, dir, base, report, clientFile } = ctx;
+  // 冒烟脚本里用到的 data-* 锚点必须真的在 client 半里定义，
+  // 否则选择器写错了断言会"空转通过"（拿到 null 也能被写成宽容断言）。
+  if (existsSync(clientFile)) {
+    // client 半可以拆成 chunk（ADR 0030）：锚点可能住在 `lib/client.<name>.js` 里，
+    // 所以把 client.js 与同目录的 chunk 拼起来再找——否则「代码搬到 chunk」会把这条
+    // 检查变成假红（第 202 轮实测：搬 NewProjectModal 后 7 个锚点报不存在）。
+    const clientLibDir = join(base, "lib");
+    const chunkFiles = readdirSync(clientLibDir).filter((name) =>
+      /^client\.[A-Za-z0-9._-]+\.js$/u.test(name),
+    );
+    const clientSrc = [
+      readFileSync(clientFile, "utf8"),
+      ...chunkFiles.map((name) => readFileSync(join(clientLibDir, name), "utf8")),
+    ].join("\n");
+    for (const smokeName of [`smoke-${dir}.mjs`, `smoke-${dir}-desktop.mjs`]) {
+      const smokePath = join(root, "scripts", smokeName);
+      if (!existsSync(smokePath)) continue;
+      const smokeSrc = readFileSync(smokePath, "utf8");
+      const anchors = new Set(
+        [...smokeSrc.matchAll(new RegExp(`data-${dir.replace(/-/g, "\\-")}-[a-z0-9-]+`, "g"))].map(
+          (m) => m[0],
+        ),
+      );
+      for (const anchorName of anchors) {
+        if (!clientSrc.includes(anchorName)) {
+          report("error", `${smokeName} 里的锚点 ${anchorName} 在 lib/client.js 中不存在`);
+        }
+      }
+    }
+  }
+
+  // Remote 方法签名必须是裸标识符：typert 的 SRC 生成器会把行内类型注释当成
+  // 解构/复杂参数而拒绝注册端点，表现为运行时 404（单测与 verify 都发现不了）。
+  const serviceFile = join(base, "lib", "service.js");
+  if (existsSync(serviceFile)) {
+    const serviceSrc = readFileSync(serviceFile, "utf8");
+    const serviceLines = serviceSrc.split("\n");
+    const remotes = [...serviceSrc.matchAll(/declareRemote\(\w+,\s*"([\w$]+)"\)/g)].map(
+      (m) => m[1],
+    );
+    for (const name of remotes) {
+      const idx = serviceLines.findIndex((line) =>
+        new RegExp(`^\\s*(async\\s+)?${name.replace(/\$/g, "\\$")}\\s*\\(`).test(line),
+      );
+      if (idx < 0) continue;
+      const signature = serviceLines[idx];
+      if (signature.includes("/**")) {
+        report(
+          "error",
+          `Remote 方法 ${name} 的参数表里不能有行内类型注释（SRC 网关会拒绝注册）；请改用上方 JSDoc @param`,
+        );
+      }
+      if (/\(\s*\{/.test(signature) || /=\s*[^,)]/.test(signature) || /\.\.\./.test(signature)) {
+        report("error", `Remote 方法 ${name} 不能有解构/默认值/rest 参数（SRC 网关限制）`);
+      }
+    }
+  }
+}
+
+/** host 半接线 + client 半形态 + 桌面套件（硬性约定 11）。 */
+/** @param {RepoCheckContext} ctx */
+function checkWiringAndClientHalf(ctx) {
+  const { root, dir, base, pkg, has, report, expectedName, cordisIds } = ctx;
+  // host 半接线
+  const patch = pkg.dsh?.bundle?.patch;
+  if (!patch) {
+    report("error", "缺少 dsh.bundle.patch");
+  } else if (!has(patch)) {
+    report("error", `dsh.bundle.patch 指向的 ${patch} 不存在`);
+  } else {
+    const yml = readFileSync(join(base, patch), "utf8");
+    const ids = [...yml.matchAll(/^\s*-?\s*id:\s*['"]?([^'"\s]+)/gm)].map((m) => m[1]);
+    const names = [...yml.matchAll(/^\s*name:\s*['"]?([^'"\s]+)/gm)].map((m) => m[1]);
+    if (ids.length === 0) report("error", `${patch} 里没有 id`);
+    for (const id of ids) {
+      if (!/^[a-z][a-z0-9-]*$/.test(id)) report("error", `cordis id「${id}」必须是 kebab-case`);
+      const owner = cordisIds.get(id);
+      if (owner) report("error", `cordis id「${id}」与 ${owner} 重复`);
+      else cordisIds.set(id, dir);
+    }
+    if (!names.includes(expectedName)) report("error", `${patch} 的 name 应为 ${expectedName}`);
+  }
+
+  // client 半
+  if (pkg.dsh?.client) {
+    if (!has("lib/client.js")) {
+      report("error", "声明了 dsh.client 但缺少 lib/client.js");
+    } else {
+      const src = readFileSync(join(base, "lib/client.js"), "utf8");
+      if (!src.includes("__ModuleLoader__.load"))
+        report("error", "lib/client.js 没有调用 window.__ModuleLoader__.load");
+      if (!src.includes(`"${expectedName}"`))
+        report("error", `lib/client.js 的 load id 应为 "${expectedName}"`);
+      if (/^\s*import\s/m.test(src))
+        report("error", "lib/client.js 是 classic script，不能使用 import 语句");
+    }
+  }
+
+  // 桌面端自动化测试（硬性要求：有 client 半就必须有桌面套件）
+  if (pkg.dsh?.client) {
+    const rootPkgPath = join(root, "package.json");
+    /** @type {Record<string, string>} */
+    let rootScripts = {};
+    try {
+      rootScripts = JSON.parse(readFileSync(rootPkgPath, "utf8")).scripts ?? {};
+    } catch {
+      rootScripts = {};
+    }
+    const desktopScript = `smoke:${dir}-desktop`;
+    const desktopFile = join(root, "scripts", `smoke-${dir}-desktop.mjs`);
+    if (rootScripts[desktopScript] === undefined) {
+      report(
+        "error",
+        `有 client 半，必须提供桌面端自动化测试：根 package.json 缺少 "${desktopScript}" 脚本（约定见 docs/plugin-conventions.md §6）`,
+      );
+    } else if (!existsSync(desktopFile)) {
+      report("error", `${desktopScript} 指向的 scripts/smoke-${dir}-desktop.mjs 不存在`);
+    } else {
+      const src = readFileSync(desktopFile, "utf8");
+      if (!/remote-debugging-port|DSH_CDP_PORT/u.test(src)) {
+        report(
+          "error",
+          `${desktopScript} 没有走 CDP（应支持 --remote-debugging-port / DSH_CDP_PORT）`,
+        );
+      }
+      if (!/--require|require:/u.test(src)) {
+        report("error", `${desktopScript} 必须支持 --require（连不上端口时判失败，而不是跳过）`);
+      }
+    }
+  }
+}
+
+/** settings.section 唯一区间 + 主题 token + locale 键集。 */
+/** @param {RepoCheckContext} ctx */
+function checkSettingsThemeAndLocale(ctx) {
+  const {
+    root,
+    dir,
+    base,
+    issues,
+    report,
+    clientFile,
+    zhPath,
+    enPath,
+    hostTokens,
+    settingsOrderOwners,
+  } = ctx;
+  // 设置分节 order：每个插件一个分节，order 必须落在约定区间（docs/plugin-conventions.md §7.1）。
+  // 并列会让设置页顺序取决于注册时序（用户上次记住的位置会漂），所以下面按仓库级查重。
+  if (existsSync(clientFile)) {
+    const clientSrc = readFileSync(clientFile, "utf8");
+    const orderMatch =
+      /name\s*:\s*[`"']settings\.section[`"'][\s\S]{0,240}?order\s*:\s*(\d+)/u.exec(clientSrc);
+    if (orderMatch) {
+      const order = Number(orderMatch[1]);
+      if (order < 90 || order > 96) {
+        report(
+          "error",
+          `settings.section 的 order=${order} 不在约定的 90–96（见 docs/plugin-conventions.md §7.1）`,
+        );
+      }
+      const owners = settingsOrderOwners.get(order) ?? [];
+      owners.push(dir);
+      settingsOrderOwners.set(order, owners);
+    }
+  }
+
+  // 主题 token：只能用宿主真实存在的 `--dsw-*` / `--ds-*`（写错名会静默落到硬编码兜底色）
+  for (const file of listJsFiles(join(base, "lib"))) {
+    checkThemeTokens(issues, dir, file, file.slice(root.length + 1), hostTokens);
+  }
+
+  // locale：zh/en 必须同时存在且 key 完全一致
+  if (existsSync(zhPath) || existsSync(enPath)) {
+    if (!existsSync(zhPath) || !existsSync(enPath)) {
+      report("error", "locale/zh.json 与 locale/en.json 必须同时存在");
+    } else {
+      const zh = readJson(zhPath);
+      const en = readJson(enPath);
+      const zhKeys = new Set(flattenKeys(zh));
+      const enKeys = new Set(flattenKeys(en));
+      for (const k of zhKeys) if (!enKeys.has(k)) report("error", `locale/en.json 缺少 ${k}`);
+      for (const k of enKeys) if (!zhKeys.has(k)) report("error", `locale/zh.json 缺少 ${k}`);
+      const ns = toCamel(dir);
+      if (!(ns in zh)) report("warn", `locale 顶层命名空间建议为 ${ns}`);
+    }
+  }
+}
+
+/** 插件身份（locale meta / index-meta 对账 / icon 文件头）。 */
+/** @param {RepoCheckContext} ctx */
+function checkIdentityAndIcon(ctx) {
+  const { base, pkg, report, registered, identityEnforced, zhPath } = ctx;
+  // 插件身份：locale 根对象 `meta` 与 package.json 顶层 `icon` 是「插件 → 已安装/详情」的
+  // 标题、描述和图标来源（宿主不激活插件就读它们）。只在登记进索引源的正式版本插件上强制
+  // （上面的 identityEnforced），模板/脚手架生成的 0.0.0 临时插件由 build-index 兜底。
+  if (identityEnforced && registered) {
+    for (const lang of ["en", "zh"]) {
+      const localeFile = join(base, `locale/${lang}.json`);
+      if (!existsSync(localeFile)) continue; // 上面的 locale 配对检查已经报错
+      const meta = readJson(localeFile).meta;
+      for (const field of ["title", "description"]) {
+        const value = meta?.[field];
+        if (typeof value !== "string" || value.trim() === "") {
+          report("error", `locale/${lang}.json 缺少非空的 meta.${field}（宿主直接读它当插件身份）`);
+        }
+      }
+    }
+    // 中文身份有 index-meta.json 与 locale/zh.json 两个来源，不一致会让「已安装」与「发现」漂移。
+    const zhMeta = existsSync(zhPath) ? readJson(zhPath).meta : undefined;
+    const zhTitle = registered.title?.zh;
+    const zhDescription = registered.descriptionZh;
+    if (zhMeta && typeof zhTitle === "string" && zhMeta.title !== zhTitle) {
+      report("error", "locale/zh.json 的 meta.title 与 scripts/index-meta.json 的 title.zh 不一致");
+    }
+    if (zhMeta && typeof zhDescription === "string") {
+      const description = zhMeta.description;
+      if (zhDescription.length <= 200) {
+        if (description !== zhDescription) {
+          report(
+            "error",
+            "locale/zh.json 的 meta.description 与 scripts/index-meta.json 的 descriptionZh 不一致",
+          );
+        }
+      } else if (
+        typeof description !== "string" ||
+        description.length > 200 ||
+        !zhDescription.startsWith(description)
+      ) {
+        report(
+          "error",
+          "scripts/index-meta.json 的 descriptionZh 超过 200 字符时必须截断成它的前缀（≤200）",
+        );
+      }
+    }
+  }
+
+  // 图标：顶层 `icon` 是宿主「已安装/详情」页的图标来源（宿主读顶层字段、不走 exports），
+  // 缺了会静默回退通用图形，和发现页（读索引条目的 `icon`）对不上。已登记索引源且版本
+  // 离开 0.0.0 的正式插件**必须**有它；0.0.0 脚手架只告警（模板自带占位 `icon.svg`，
+  // 发版前要换成自己的图），未登记插件由 build-index 的登记检查兜底。
+  // 有 `icon` 时再校验：包内相对路径、文件存在、进 files 白名单、≤256 KiB、文件头合法。
+  // 之前这段整体挂在 `if (pkg.icon !== undefined)` 下，删掉顶层字段就能让身份校验整段跳过
+  // （2026-11-28 复审 N2：已登记的正式插件删 icon 仍 0 错），所以缺字段也要单独判。
+  if (pkg.icon === undefined) {
+    if (identityEnforced) {
+      report(
+        "error",
+        "已登记索引源且版本非 0.0.0，必须有 package.json 顶层 icon（宿主读它当「已安装」图标，缺了会回退通用图形）",
+      );
+    } else if (registered) {
+      report(
+        "warn",
+        "已登记索引源但缺少 package.json 顶层 icon：版本离开 0.0.0 后会按 error 拦（模板自带 icon.svg）",
+      );
+    }
+  } else {
+    const icon = pkg.icon;
+    if (typeof icon !== "string" || icon.trim() === "") {
+      report("error", "package.json 的 icon 必须是非空相对路径");
+    } else if (
+      isAbsolute(icon) ||
+      /^[A-Za-z][A-Za-z\d+.-]*:/u.test(icon) ||
+      icon.split("/").includes("..")
+    ) {
+      report("error", `package.json 的 icon「${icon}」必须是包目录内的相对路径`);
+    } else {
+      const iconRel = icon.replace(/^\.\//, "");
+      const iconPath = join(base, iconRel);
+      const ext = extname(iconRel).toLowerCase();
+      const iconStat = existsSync(iconPath) ? statSync(iconPath) : undefined;
+      if (!ICON_EXTENSIONS.has(ext)) {
+        report(
+          "error",
+          `icon「${iconRel}」的扩展名必须是 ${[...ICON_EXTENSIONS].join("/")}（宿主只接受这四种）`,
+        );
+      } else if (iconStat === undefined) {
+        report("error", `icon 指向的 ${iconRel} 不存在`);
+      } else if (!iconStat.isFile()) {
+        report("error", `icon 指向的 ${iconRel} 必须是普通文件`);
+      } else {
+        if (iconStat.size > MAX_ICON_BYTES) {
+          report("error", `icon ${iconRel} 超过宿主上限 256 KiB`);
+        }
+        const head = readFileSync(iconPath).subarray(0, ICON_HEAD_BYTES);
+        if (!hasIconSignature(head, ext)) {
+          report("error", `icon ${iconRel} 不是合法的 ${ext} 文件头（宿主解码失败会回退默认图）`);
+        }
+      }
+      const listed = /** @type {unknown[]} */ (pkg.files ?? []).some((entry) => {
+        if (typeof entry !== "string") return false;
+        const clean = entry.replace(/^\.\//, "");
+        return (
+          clean === "." || clean === "" || clean === iconRel || iconRel.startsWith(`${clean}/`)
+        );
+      });
+      if (!listed) report("error", `icon ${iconRel} 不在 files 白名单里（npm pack 不会带上它）`);
+    }
+  }
+}
+/** 仓库级检查（模板 token / 登记清单 / settings 并列 / 冒烟计数行）。 */
+/** @param {RepoWideContext} ctx */
+function checkRepoWide(ctx) {
+  const { root, issues, hostTokens, settingsOrderOwners } = ctx;
   // 模板也要守同一条规则：模板里写错的 token 会被每个新插件继承。
   for (const file of listJsFiles(join(root, "templates"))) {
     checkThemeTokens(issues, "templates", file, file.slice(root.length + 1), hostTokens);
@@ -663,8 +760,6 @@ export function checkRepo(root = REPO_ROOT) {
       }
     }
   }
-
-  return issues;
 }
 
 /**
