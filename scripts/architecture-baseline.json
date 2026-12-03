@@ -3,7 +3,7 @@
   "fileLineCeiling": 2000,
   "oversize": {
     "packages/advisor/lib/client.js": 2455,
-    "packages/projects/lib/client.js": 5774,
+    "packages/projects/lib/client.js": 5381,
     "packages/projects/lib/service.js": 4544,
     "packages/session-rewind/lib/client.js": 3955,
     "scripts/lib/smoke-projects-browser-script.mjs": 4999

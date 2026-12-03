@@ -34,6 +34,38 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /**
+     * 装载一个可选的 client chunk（ADR 0030）：宿主不支持 `require.async` 时静默降级；
+     * 成功/失败都记进 `window.__dshClientChunks`（真机 probe 的判据，失败值是截断后的错误文本）。
+     * 装载协议只有这一处：新增 chunk 不许再各抄一份 try / catch / 诊断记录。
+     * @param {string} key `window.__dshClientChunks` 的键（与 probe 的判据同名）
+     * @param {string} spec chunk 相对路径（与 client.js 同目录）
+     * @param {(mod: any) => void} [onLoad] 装载成功后的模块处理
+     * @returns {void}
+     */
+    function loadClientChunk(key, spec, onLoad) {
+      /** @param {boolean | string} value */
+      const record = (value) => {
+        /** @type {any} */ (window).__dshClientChunks = Object.assign(
+          /** @type {any} */ (window).__dshClientChunks || {},
+          { [key]: value },
+        );
+      };
+      if (typeof require.async !== "function") return;
+      try {
+        require.async(spec).then(
+          (mod) => {
+            if (onLoad) onLoad(mod);
+            markChunkReady();
+            record(true);
+          },
+          (error) => record(String(/** @type {any} */ (error)?.message || error).slice(0, 200)),
+        );
+      } catch (error) {
+        record(String(/** @type {any} */ (error)?.message || error).slice(0, 200));
+      }
+    }
+
     var h = React.createElement;
     var useEffect = React.useEffect;
     var useState = React.useState;
@@ -76,412 +108,58 @@ window.__ModuleLoader__.load({
     var newProjectModal = /** @type {any} */ (null);
     var interaction = /** @type {any} */ ({});
     var interactionReady = false;
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.interaction.js").then(
-          (mod) => {
-            interaction = mod || {};
-            interactionReady = true;
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { interaction: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { interaction: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = { interaction: String(error) };
-    }
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.new-project.js").then(
-          (mod) => {
-            newProjectModule = mod;
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { newProject: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { newProject: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { newProject: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.memory.js").then(
-          (mod) => {
-            memoryModule = mod;
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { memory: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { memory: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { memory: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.panel.js").then(
-          (mod) => {
-            panelModule = mod;
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { panel: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { panel: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { panel: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.settings-card.js").then(
-          (mod) => {
-            settingsCardModule = mod;
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { settingsCard: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { settingsCard: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { settingsCard: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.views.js").then(
-          (mod) => {
-            viewsModule = mod;
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { views: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { views: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { views: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.misc.js").then(
-          (mod) => {
-            miscModule = mod;
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { misc: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { misc: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { misc: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.thread-row.js").then(
-          (mod) => {
-            threadRowModule = mod;
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { threadRow: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { threadRow: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { threadRow: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.project-body.js").then(
-          (mod) => {
-            projectBodyModule = mod;
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { projectBody: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { projectBody: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { projectBody: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.detail-coordinator.js").then(
-          (mod) => {
-            detailCoordinatorModule = mod;
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { detailCoordinator: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              {
-                detailCoordinator: String(/** @type {any} */ (error)?.message || error).slice(
-                  0,
-                  200,
-                ),
-              },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { detailCoordinator: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.detail-overview.js").then(
-          (mod) => {
-            detailOverviewModule = mod;
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { detailOverview: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              {
-                detailOverview: String(/** @type {any} */ (error)?.message || error).slice(0, 200),
-              },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { detailOverview: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.project-rail.js").then(
-          (mod) => {
-            projectRailModule = mod;
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { projectRail: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { projectRail: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { projectRail: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.project-overlays.js").then(
-          (mod) => {
-            projectOverlaysModule = mod;
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { projectOverlays: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              {
-                projectOverlays: String(/** @type {any} */ (error)?.message || error).slice(0, 200),
-              },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { projectOverlays: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.project-header.js").then(
-          (mod) => {
-            projectHeaderModule = mod;
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { projectHeader: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { projectHeader: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { projectHeader: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.project-main.js").then(
-          (mod) => {
-            projectMainModule = mod;
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { projectMain: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { projectMain: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { projectMain: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.detail-core.js").then(
-          (mod) => {
-            detailCoreModule = mod;
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { detailCore: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { detailCore: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { detailCore: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
+    // ================= chunk 装载清单（ADR 0030）=================
+    // 装载协议只在 loadClientChunk 一处；这里逐个声明「哪片 chunk、装好后放到哪个变量」。
+    // 新增 chunk：写好 lib/client.<name>.js 工厂 → 这里加一行 → 使用点加惰性 ensure（ADR 0030 七步）。
+    loadClientChunk("interaction", "./client.interaction.js", (mod) => {
+      interaction = mod || {};
+      interactionReady = true;
+    });
+    loadClientChunk("newProject", "./client.new-project.js", (mod) => {
+      newProjectModule = mod;
+    });
+    loadClientChunk("memory", "./client.memory.js", (mod) => {
+      memoryModule = mod;
+    });
+    loadClientChunk("panel", "./client.panel.js", (mod) => {
+      panelModule = mod;
+    });
+    loadClientChunk("settingsCard", "./client.settings-card.js", (mod) => {
+      settingsCardModule = mod;
+    });
+    loadClientChunk("views", "./client.views.js", (mod) => {
+      viewsModule = mod;
+    });
+    loadClientChunk("misc", "./client.misc.js", (mod) => {
+      miscModule = mod;
+    });
+    loadClientChunk("threadRow", "./client.thread-row.js", (mod) => {
+      threadRowModule = mod;
+    });
+    loadClientChunk("projectBody", "./client.project-body.js", (mod) => {
+      projectBodyModule = mod;
+    });
+    loadClientChunk("detailCoordinator", "./client.detail-coordinator.js", (mod) => {
+      detailCoordinatorModule = mod;
+    });
+    loadClientChunk("detailOverview", "./client.detail-overview.js", (mod) => {
+      detailOverviewModule = mod;
+    });
+    loadClientChunk("projectRail", "./client.project-rail.js", (mod) => {
+      projectRailModule = mod;
+    });
+    loadClientChunk("projectOverlays", "./client.project-overlays.js", (mod) => {
+      projectOverlaysModule = mod;
+    });
+    loadClientChunk("projectHeader", "./client.project-header.js", (mod) => {
+      projectHeaderModule = mod;
+    });
+    loadClientChunk("projectMain", "./client.project-main.js", (mod) => {
+      projectMainModule = mod;
+    });
+    loadClientChunk("detailCore", "./client.detail-core.js", (mod) => {
+      detailCoreModule = mod;
+    });
 
     var NS = "projects";
     // 运行时字典：无构建插件没有 typert 产物，必须在代码里注册（locale/*.json 只供插件管理器显示）。
@@ -4007,39 +3685,18 @@ window.__ModuleLoader__.load({
     // `markChunkReady()` 触发一次重渲染。依赖必须与 chunk 的 `deps.*` 完全对齐。
     var artifactViewModule = /** @type {any} */ (null);
     var artifactView = /** @type {any} */ (null);
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.artifact-view.js").then(
-          (mod) => {
-            artifactViewModule = mod;
-            artifactView = artifactViewModule({
-              h: h,
-              T: T,
-              styles: styles,
-              formatWhen: formatWhen,
-              text: text,
-              inlineRowGap4: inlineRowGap4,
-              uiIcon: uiIcon,
-            });
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { artifactView: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { artifactView: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = {
-        artifactView: String(error).slice(0, 200),
-      };
-    }
+    loadClientChunk("artifactView", "./client.artifact-view.js", (mod) => {
+      artifactViewModule = mod;
+      artifactView = artifactViewModule({
+        h: h,
+        T: T,
+        styles: styles,
+        formatWhen: formatWhen,
+        text: text,
+        inlineRowGap4: inlineRowGap4,
+        uiIcon: uiIcon,
+      });
+    });
     /** @param {string} text @returns {any[]} */
     function parseArtifactBlocks(text) {
       return artifactView === null ? [] : artifactView.parseArtifactBlocks(text);
@@ -5056,30 +4713,9 @@ window.__ModuleLoader__.load({
     // `markChunkReady()` 触发重渲染。依赖必须与 chunk 的 `deps.*` 完全对齐。
     var b3ViewsModule = /** @type {any} */ (null);
     var b3Views = /** @type {any} */ (null);
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.b3-views.js").then(
-          (mod) => {
-            b3ViewsModule = mod;
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { b3Views: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { b3Views: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = {
-        b3Views: String(error).slice(0, 200),
-      };
-    }
+    loadClientChunk("b3Views", "./client.b3-views.js", (mod) => {
+      b3ViewsModule = mod;
+    });
     /**
      * B3 chunk 的惰性实例工厂：模块级依赖（`DANGER_KEYS` / `smallButton` 等）在本文件后段才赋值，
      * 不能在 apply 期的 loader 里建实例（会拿到 undefined，渲染时 `.map` 直接炸）。
@@ -5286,38 +4922,9 @@ window.__ModuleLoader__.load({
 
     // ================= B3 第二批 UI：本地优势 / 设置入口 / 记忆碎片 / 线程动作 =================
 
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.projects-settings.js").then(
-          (mod) => {
-            projectsSettingsModule = mod;
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { projectsSettings: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              {
-                projectsSettings: String(/** @type {any} */ (error)?.message || error).slice(
-                  0,
-                  200,
-                ),
-              },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        {
-          projectsSettings: String(/** @type {any} */ (error)?.message || error).slice(0, 200),
-        },
-      );
-    }
+    loadClientChunk("projectsSettings", "./client.projects-settings.js", (mod) => {
+      projectsSettingsModule = mod;
+    });
 
     exports.inject = ["slots", "locale", "connection", "sidebarRight"];
 
