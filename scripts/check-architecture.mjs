@@ -99,8 +99,14 @@ export function countLines(text) {
   return text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
 }
 
-/** `function` 声明的起始行（含 `export` / `async` 前缀；不匹配箭头函数与类方法）。 */
-const FUNCTION_DECL_RE = /^[ \t]*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/u;
+/**
+ * 函数体的起始行：
+ * - `function` 声明（含 `export` / `async` 前缀）；
+ * - 赋值给 const/let/var 的**块体**箭头函数（`const X = (…) => {`，含 async）。
+ * 类方法仍不匹配（需要类作用域信息，见 ADR 0031 的已知边界）。
+ */
+const FUNCTION_DECL_RE =
+  /^[ \t]*(?:(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(|(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*\{)/u;
 
 /**
  * 列出源码里的 `function` 声明及其行数（含嵌套函数；按花括号配对切界）。
@@ -132,7 +138,8 @@ export function listFunctions(text) {
       if (started && depth <= 0) break;
     }
     const closed = j < lines.length;
-    out.push({ name: match[1], lines: closed ? j - i + 1 : -1, start: i + 1 });
+    const fnName = match[1] ?? match[2];
+    out.push({ name: fnName, lines: closed ? j - i + 1 : -1, start: i + 1 });
     if (closed) i = j;
   }
   return out;
@@ -725,8 +732,8 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
   //
   // 与 ARCH006 同一套「基线 + 登记增量」语义，粒度落到函数（文件内拆分是 ADR 0026 允许的
   // 唯一方向，函数级同理：把一个 600 行函数拆成三个 200 行函数不会让文件变大）。
-  // 已知边界：只认 `function` 声明（含嵌套）；箭头函数 / 类方法不在本规则内（判定要类型信息，
-  // 不适合放在只做确定性正则的检查里）。模板渲染函数（巨大 template literal）同样按普通函数计。
+  // 判定范围：`function` 声明（含嵌套）与**块体箭头函数**（`const X = (…) => {`）；类方法仍不在
+  // 规则内（需要类作用域信息）。模板渲染函数（巨大 template literal）按普通函数计。
   const fnCeiling = baseline.functionLineCeiling ?? 250;
   const fnSizes = baseline.functionSizes ?? {};
   const fnAdjustments = Object.fromEntries(

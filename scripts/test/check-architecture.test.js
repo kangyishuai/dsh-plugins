@@ -470,6 +470,26 @@ test("真实仓库：架构检查必须零 error（防止规则被悄悄放宽�
   assert.deepEqual(errors, [], `架构检查有 ${errors.length} 条 error`);
 });
 
+test("ARCH018 覆盖块体箭头函数（const X = (…) => {）", () => {
+  const bigArrow = `const BigArrow = (props) => {\n${"  const a = 1;\n".repeat(260)}};\n`;
+  const fx = fixture({
+    "packages/one/lib/paths.js": pathsFile(),
+    "packages/one/lib/fs-atomic.js": fsAtomicFile(),
+    "packages/one/lib/arrow.js": bigArrow,
+  });
+  try {
+    const issues = findArchitectureIssues({
+      root: fx.root,
+      baseline: readBaseline(fx.root),
+    }).filter((issue) => issue.rule === "ARCH018");
+    assert.equal(issues.length, 1, JSON.stringify(issues));
+    assert.match(issues[0].message, /BigArrow/u);
+    assert.match(issues[0].message, /超过函数上限/u);
+  } finally {
+    fx.cleanup();
+  }
+});
+
 test("ARCH018 函数超限报错；基线里的函数涨了也报错、降到上限内只警告", () => {
   /** 生成一个 bodyLines 行的函数声明。 */
   const bigFunction = (name, bodyLines) =>
