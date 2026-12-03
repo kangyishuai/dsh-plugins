@@ -21,5 +21,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
-      - run: node scripts/probe-runtime.mjs
+      # 体检必须给宿主面：缺省时探针会打印 SKIP 后 exit 0，nightly 于是「恒绿」（AUD-XCT-02/T8）。
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/dsh-surface
+          key: dsh-surface-${{ runner.os }}-${{ hashFiles('AGENTS.md') }}
+      - run: node scripts/prepare-dsh-surface.mjs --output "$RUNNER_TEMP/dsh-surface"
+      - run: node scripts/probe-runtime.mjs --surface "$RUNNER_TEMP/dsh-surface/node_modules"
       - run: node scripts/smoke-session-delete.mjs
