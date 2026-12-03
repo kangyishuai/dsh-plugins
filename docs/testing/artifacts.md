@@ -112,7 +112,7 @@ console.log("trash:", JSON.stringify((await lib.trash()).artifacts.length), meta
 3. **面板**：点任意一行的「打开预览」→ 右栏出现面板，header 显示标题 / `html` / `v3` / 字节数；iframe 渲染 `<h1>v3</h1>`；**旧行与最新行打开的是同一个最新版**。
 4. **原地刷新**：面板打开时再 append 一版 → 版本号变化、iframe 不闪不重建（同一元素）。
 5. **刷新恢复**：刷新页面 → 之前打开的页签仍在，显示最新版；若页签被恢复但参数丢失，应回退到"上次打开的工件"，不得出现空白错误态。
-6. **库（0.2 起是列表视图）**：右栏页签的添加入口 → 「Artifacts」→ 列表：每行有缩略图（`naturalWidth=320`）、标题、类型、`vN`、字节、项目 id、更新时间；顶部有 `n 条 · X KiB` 汇总；搜索框按标题过滤，类型按钮按 `html/markdown/json/csv/image` 过滤；点行打开面板，`‹` 返回库。
+6. **库（0.2 起是列表视图）**：右栏页签的添加入口 → 「Artifacts」→ 列表：每行有缩略图（`naturalWidth=320`）、标题、类型、`vN`、字节、项目 id、更新时间；顶部有 `n 条 · X KB` 汇总；搜索框按标题过滤，类型按钮按 `html/markdown/json/csv/image` 过滤；点行打开面板，`‹` 返回库。
 7. **多类型预览**：让模型用 `kind: "markdown"` / `"json"` / `"csv"` 各发布一个 → 面板显示 `<pre>` 文本；用 `kind: "image"` + data URL 发布 → 面板显示图片；三者都能在库里列出并显示类型。
 8. **空态（USIM-U1-20）**：右栏「Artifacts」在没有任何工件时显示「还没有工件。」，下面一行解释工件是什么、怎么让 AI 用 `artifact` 工具发布一个（`data-dsh-artifact-empty-hint`）；项目范围显示「这个项目还没有产物。」+ 对应提示。
 9. **项目过滤视图（需求 9）**：在页面 console 执行 `window.__dshArtifactsOpenTab({ projectId: "<id>" })`（见 §1.3）→ 右栏 `artifact` 页签变成库视图，`data-dsh-artifact-library-scope` 等于项目 id，行只含该项目产物；没有产物时显示「这个项目还没有产物。」。正式入口是 projects 0.10.x 项目页的 Library / 「打开产物库」，它用同一组 params 打开。

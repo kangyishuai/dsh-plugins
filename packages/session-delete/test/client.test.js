@@ -210,14 +210,14 @@ describe("dialog presentation helpers", () => {
     assert.equal(impactLine({}, t), "");
     assert.equal(
       impactLine({ sizeBytes: 2048 }, t),
-      "约 2.0 KB",
+      "约 2 KB",
       "a plan without children or live work must not invent empty facts",
     );
     assert.equal(
       impactLine({ sizeBytes: 2048, live: true, children: [{ id: "a" }] }, t),
       // O2：plan.live 是「会话在本机注册（已打开）」，不等于侧栏的「回合在跑」。
       // 原来写「正在运行」会和侧栏的「空闲」直接冲突，改成只陈述真实后果。
-      "约 2.0 KB · 1 个子会话 · 本机已打开，会先关闭",
+      "约 2 KB · 1 个子会话 · 本机已打开，会先关闭",
     );
   });
 

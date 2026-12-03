@@ -38,6 +38,14 @@
         "adr": "ADR-0002",
         "at": "2026-12-02"
       }
+    ],
+    "packages/projects/lib/client.js": [
+      {
+        "delta": 10,
+        "reason": "B-8：formatBytes 统一到 1024 进档 KB/MB/GB/TB（ADR 0032），实现比原来的三档版本长 10 行",
+        "adr": "ADR-0032",
+        "at": "2026-12-03"
+      }
     ]
   },
   "functionLineCeiling": 250,

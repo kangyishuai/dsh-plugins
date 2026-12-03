@@ -339,12 +339,6 @@ window.__ModuleLoader__.load({
     }
 
     // ---- 自适应格式化（与 lib/format.js 行为等价；client 是 classic script，无法 import）--
-    const TOKEN_UNITS = [
-      { scale: 1e3, suffix: "K" },
-      { scale: 1e6, suffix: "M" },
-      { scale: 1e9, suffix: "B" },
-      { scale: 1e12, suffix: "T" },
-    ];
     /** @param {number} value */
     const oneDecimal = (value) => (Math.round(value * 10) / 10).toFixed(1).replace(/\.0+$/u, "");
     /** @param {number} value */
@@ -352,20 +346,26 @@ window.__ModuleLoader__.load({
 
     /** @param {unknown} value */
     function formatTokens(value) {
-      const number = Math.max(0, Math.round(Number(value) || 0));
+      var number = Math.max(0, Math.round(Number(value) || 0));
       if (number < 1000) return String(number);
-      let index = 0;
-      for (let i = 0; i < TOKEN_UNITS.length; i += 1) {
-        if (number >= TOKEN_UNITS[i].scale) index = i;
+      var units = [
+        { scale: 1e3, suffix: "K" },
+        { scale: 1e6, suffix: "M" },
+        { scale: 1e9, suffix: "B" },
+        { scale: 1e12, suffix: "T" },
+      ];
+      var index = 0;
+      var i = 0;
+      for (; i < units.length; i += 1) {
+        if (number >= units[i].scale) index = i;
       }
-      let unit = TOKEN_UNITS[index];
-      let scaled = number / unit.scale;
-      if (index < TOKEN_UNITS.length - 1 && scaled >= 999.5) {
+      var scaled = number / units[index].scale;
+      if (index < units.length - 1 && scaled >= 999.5) {
         index += 1;
-        unit = TOKEN_UNITS[index];
-        scaled = number / unit.scale;
+        scaled = number / units[index].scale;
       }
-      return `${scaledText(scaled)}${unit.suffix}`;
+      var text = scaled < 100 ? scaled.toFixed(1).replace(/\.0$/u, "") : String(Math.round(scaled));
+      return text + units[index].suffix;
     }
 
     /** @param {unknown} value */

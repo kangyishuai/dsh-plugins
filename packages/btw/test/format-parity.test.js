@@ -17,7 +17,7 @@ const clientSource = readFileSync(join(import.meta.dirname, "..", "lib", "client
 
 /** 从 client 源码里抠出「自适应格式化」那一段并求值（该段自包含：TOKEN_UNITS + 两个 helper + 两个函数）。 */
 function clientFormatters() {
-  const start = clientSource.indexOf("const TOKEN_UNITS = [");
+  const start = clientSource.indexOf("    const oneDecimal =");
   const endMarker = "    }\n\n    // ---- 输入 / 回执的纯逻辑";
   const end = clientSource.indexOf(endMarker);
   assert.ok(start >= 0 && end > start, "client.js 里找不到自适应格式化段");
