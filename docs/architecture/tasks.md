@@ -121,20 +121,19 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 所以 client 半的「变小」只有两条路：**删掉重复**（例如客户端自留的默认值/校验/状态机副本，改由 host 回传）
 和**文件内分层**（让读的人能按段跳读，行数不降）。
 
-| #    | 文件                                          | 行数（第 191 轮实测） | 方向与现状                                                                                                                                                                                                                                                | 状态   |
-| ---- | --------------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| R-1  | `packages/projects/lib/client.js`             | 6,581                 | 已完成（17 片 chunk；18,765 → 6,581，−65%。余下是装配层，再拆是负收益）                                                                                                                                                                                   | 已完成 |
-| R-2  | `packages/projects/lib/service.js`            | 4,554                 | 已完成（§3-P3：7,404 → 4,616，抽出 13 个领域模块；第 106 轮删死方法后再降 33 行）                                                                                                                                                                         | 已完成 |
-| R-3  | `packages/session-rewind/lib/client.js`       | 3,974                 | 已完成（到此为止：两片 chunk，6,394 → 3,955，−38%。余下是 apply 内层 + 可变外层状态，见 ADR 0030 收尾节）                                                                                                                                                 | 已完成 |
-| R-4  | `packages/session-rewind/lib/files.js`        | 355                   | 已完成（§3-W1：2,731 → 355，拆成 9 个层模块）                                                                                                                                                                                                             | 已完成 |
-| R-5  | `packages/advisor/lib/client.js`              | 2,495                 | 已完成（三片 chunk：设置分节 / 字段原语 / 数据模型；5,267 → 2,455，−53%。余下是 apply 装配与装载器）                                                                                                                                                      | 已完成 |
-| R-6  | `packages/session-delete/lib/client.js`       | 1,912                 | 已完成（sd-views 一片；3,443 → 1,912）                                                                                                                                                                                                                    | 已完成 |
-| R-7  | `packages/next-step/lib/client.js`            | 1,234                 | 已完成（ns-views 一片；2,692 → 1,234）                                                                                                                                                                                                                    | 已完成 |
-| R-8  | `packages/btw/lib/client.js`                  | 1,842                 | 已完成（btw-body 一片；2,623 → 1,842）                                                                                                                                                                                                                    | 已完成 |
-| R-9  | `packages/casefile/lib/client.js`             | 1,233                 | 已完成（cf-panel 一片；2,191 → 1,233）                                                                                                                                                                                                                    | 已完成 |
-| R-10 | `scripts/smoke-projects.mjs`                  | 6,573                 | 部分完成：已抽出 `scripts/lib/smoke-projects-helpers.mjs`（`waitUntil` / `openProjectsPanel` / `createViaModal` / 右栏 helper / `openDetailMenu` / `openGeneralPane`），6,673 → 6,597，腾出约 80 行额度；余下候选：截图与 cookie 清理、面板创建与归属流程 | 进行中 |
-| R-11 | `scripts/smoke-next-step.mjs`                 | 1,933                 | 同 R-10                                                                                                                                                                                                                                                   | 待开始 |
-| R-12 | `packages/session-rewind/test/client.test.js` | 3,083                 | 测试桩已支持 chunk 加载（+32 行，已登记增量）；按行为分组拆测试文件（测试不受棘轮约束）                                                                                                                                                                   | 待开始 |
+| #    | 文件                                          | 行数（第 191 轮实测） | 方向与现状                                                                                                | 状态   |
+| ---- | --------------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------- | ------ |
+| R-1  | `packages/projects/lib/client.js`             | 6,581                 | 已完成（17 片 chunk；18,765 → 6,581，−65%。余下是装配层，再拆是负收益）                                   | 已完成 |
+| R-2  | `packages/projects/lib/service.js`            | 4,554                 | 已完成（§3-P3：7,404 → 4,616，抽出 13 个领域模块；第 106 轮删死方法后再降 33 行）                         | 已完成 |
+| R-3  | `packages/session-rewind/lib/client.js`       | 3,974                 | 已完成（到此为止：两片 chunk，6,394 → 3,955，−38%。余下是 apply 内层 + 可变外层状态，见 ADR 0030 收尾节） | 已完成 |
+| R-4  | `packages/session-rewind/lib/files.js`        | 355                   | 已完成（§3-W1：2,731 → 355，拆成 9 个层模块）                                                             | 已完成 |
+| R-5  | `packages/advisor/lib/client.js`              | 2,495                 | 已完成（三片 chunk：设置分节 / 字段原语 / 数据模型；5,267 → 2,455，−53%。余下是 apply 装配与装载器）      | 已完成 |
+| R-6  | `packages/session-delete/lib/client.js`       | 1,912                 | 已完成（sd-views 一片；3,443 → 1,912）                                                                    | 已完成 |
+| R-7  | `packages/next-step/lib/client.js`            | 1,234                 | 已完成（ns-views 一片；2,692 → 1,234）                                                                    | 已完成 |
+| R-8  | `packages/btw/lib/client.js`                  | 1,842                 | 已完成（btw-body 一片；2,623 → 1,842）                                                                    | 已完成 |
+| R-9  | `packages/casefile/lib/client.js`             | 1,233                 | 已完成（cf-panel 一片；2,191 → 1,233）                                                                    | 已完成 |
+| R-11 | `scripts/smoke-next-step.mjs`                 | 1,933                 | 仍接近 2,000 上限：照 #490 的手法可把内联模板抽进 `scripts/lib/`（未到期，先记录手法）                    | 待开始 |
+| R-12 | `packages/session-rewind/test/client.test.js` | 3,083                 | 测试桩已支持 chunk 加载（+32 行，已登记增量）；按行为分组拆测试文件（测试不受棘轮约束）                   | 待开始 |
 
 > 「行数不降」的条目（R-3/R-6–R-9）做的是**让读的人能按段跳读**（加分区注释、把散落的同主题代码聚到一起），
 > 不是为了减少行数。任何需要**新增**包装层的拆分都会踩 ARCH006，见 ADR 0026。
@@ -282,7 +281,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | T6 | `workspace-register.mjs` 增 `seedTestWorkspace()`，替掉 6 处手写 `workspace.json`（现存 realpath/symlink/原子写保护只有 CLI 用到） | 已完成（第 132 轮复核） |
 | T7 | gate / gate-all 的 plan、runner、汇总收敛到 `lib/gate-plan.mjs`（两套 stage 循环 + 两套 runner + 两套报告，−500~600 行） | 已完成（157–158 轮：步骤推导 → `scripts/lib/gate-plan.mjs` + 7 条测试；执行侧/结构侧统一到 `required` 一个字段；修掉「无 client 半被误判 MISS」） |
 | T8 | 门禁 SSOT：「哪些插件 / 哪些阶段」现在 4 处手工同步且**已经不一致**（CI dry-run 只列 5/8 个插件）；收敛成一份数据，CI verify 直接调 `pnpm verify`；nightly 的 `probe-runtime` 无 `--surface` 会 SKIP 假绿 | 待开始（`.github/**` 属人工合并档） |
-| T9 | `checkRepo` 单函数 478 行、`smoke-projects` 单块 4,914 行、`build-index` icon 流水线 → 按规则/阶段拆函数，为「函数级体积棘轮」铺路 | 待开始（`checkRepo` 498 行；拆分需产品决策：是否接受基线登记 vs 继续拆） |
+| T9 | `checkRepo` 单函数 478 行、`build-index` icon 流水线 → 按规则/阶段拆函数，为「函数级体积棘轮」铺路 | 待开始（`checkRepo` 498 行；拆分需产品决策：是否接受基线登记 vs 继续拆） |
 | T10 | 补机器检查：① 禁止冒烟脚本重新定义 `fail`（已做，见 T2）；② **每个 `scripts/*.mjs` 必须有入口**（package.json / workflow / import / 文档），做过负向验证；③ **顶层脚本不许互相 import**（共享逻辑走 `scripts/lib/`）。②③ 已接入 `pnpm test`，扫描跳过 `.` 开头的临时探针文件（并发测试会创建） | 已完成 |
 | T11 | `automerge-guard.mjs` 头注释与行为一致（已核对：文件头 4–9 行明确写「武装权只在 guard 手里」，代码里有 `armAutoMerge`） | 已完成 |
 | T12 | 测试里的固定 sleep：**已收口** —— 6 份 settings-save-status 统一用 `waitUntil` 轮询、btw 面板降级定时器、projects b4-store 两处改轮询。口径：只有「等异步效果发生」的才改，真实超时语义（`deadline.test.js`）与微任务让出（`sleep(5)`）保留 | 已完成 |

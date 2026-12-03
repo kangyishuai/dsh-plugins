@@ -7,7 +7,7 @@
     "packages/projects/lib/service.js": 4544,
     "packages/session-rewind/lib/client.js": 3955,
     "packages/session-rewind/test/client.test.js": 3083,
-    "scripts/smoke-projects.mjs": 6466
+    "scripts/lib/smoke-projects-browser-script.mjs": 4999
   },
   "legacy": {
     "dataRootSites": {},
@@ -20,14 +20,6 @@
       {
         "delta": 10,
         "reason": "dataRoot 构造期赋值 + sessionController 惰性 getter（修复删除/回收站/协调者全坏）",
-        "adr": "ADR-0002",
-        "at": "2026-12-01"
-      }
-    ],
-    "scripts/smoke-projects.mjs": [
-      {
-        "delta": 131,
-        "reason": "§4-T2 抽 harness 后保留的修复与诊断",
         "adr": "ADR-0002",
         "at": "2026-12-01"
       }
