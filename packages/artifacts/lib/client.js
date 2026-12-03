@@ -19,6 +19,40 @@ window.__ModuleLoader__.load({
   factory(require) {
     const module = { exports: /** @type {any} */ ({}) };
     const exports = module.exports;
+
+    // >>> canonical:start client-chunk-loader
+    /**
+     * 装载可选 client chunk（ADR 0030）：规格见 cross-cutting.md「client-chunk-loader」。
+     * 成功 → onLoad → 记 `window.__dshClientChunks[key] = true`；失败合并写截断错误。
+     * @param {string} key
+     * @param {string} spec
+     * @param {(mod: any) => void} [onLoad]
+     * @returns {void}
+     */
+    function loadClientChunk(key, spec, onLoad) {
+      /** @param {boolean | string} value */
+      const record = (value) => {
+        /** @type {any} */ (window).__dshClientChunks = Object.assign(
+          /** @type {any} */ (window).__dshClientChunks || {},
+          { [key]: value },
+        );
+      };
+      try {
+        if (typeof require.async === "function") {
+          require.async(spec).then(
+            (mod) => {
+              if (onLoad) onLoad(mod);
+              record(true);
+            },
+            (error) => record(String(/** @type {any} */ (error)?.message || error).slice(0, 200)),
+          );
+        }
+      } catch (error) {
+        record(String(/** @type {any} */ (error)?.message || error).slice(0, 200));
+      }
+    }
+
+    // <<< canonical:end client-chunk-loader
     const React = require("react");
     const h = React.createElement;
 
@@ -573,36 +607,18 @@ window.__ModuleLoader__.load({
     // 工件库视图在 chunk 里（ADR 0030）：用户打开页签时才渲染，属于「首帧之外」。
     /** @type {any} */
     let libraryView = null;
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.library.js").then(
-          (/** @type {any} */ mod) => {
-            libraryView = mod({
-              React,
-              h,
-              BUTTON,
-              KINDS,
-              formatBytes,
-              formatTime,
-              tOf,
-              emptyState: libraryEmptyState,
-            });
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { artifactsLibrary: true },
-            );
-          },
-          (/** @type {any} */ error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { artifactsLibrary: String(error?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (_error) {
-      /* 旧宿主没有 require.async：库视图保持 null（降级为空面板） */
-    }
+    loadClientChunk("artifactsLibrary", "./client.library.js", (mod) => {
+      libraryView = mod({
+        React,
+        h,
+        BUTTON,
+        KINDS,
+        formatBytes,
+        formatTime,
+        tOf,
+        emptyState: libraryEmptyState,
+      });
+    });
 
     /**
      * 工件库视图的**同名转发包装**：chunk 未就绪时返回 null。
