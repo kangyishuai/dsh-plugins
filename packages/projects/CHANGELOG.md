@@ -1,5 +1,11 @@
 # @kangyishuai/dsh-projects
 
+## 0.12.3
+
+### Patch Changes
+
+- [#504](https://github.com/kangyishuai/dsh-plugins/pull/504) [`49f31e4`](https://github.com/kangyishuai/dsh-plugins/commit/49f31e412ab289d21011c097bb7b1c6353f4610e) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部拆分：B3 第二批 UI（会话菜单归属项 / 例程删除确认框 / 权限收窄卡 / 危险开关 / 例程草稿与统计，约 500 行）搬进 `lib/client.b3-views.js` chunk（ADR 0030 Stage 6c）。无用户可见行为变化。
+
 ## 0.12.2
 
 ### Patch Changes
