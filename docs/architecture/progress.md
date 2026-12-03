@@ -9311,3 +9311,55 @@ pnpm smoke:advisor                       # 16 PASS / 0 FAIL
 pnpm gate:all                            # 见上表：advisor 修复前 6/8
 pnpm verify                              # V=0
 ```
+
+## 第 235 轮（2026-12-02 ~ 12-03）
+
+**目标**：把 `artifacts` 推进到规格 100%（含 v0.3），并把 `gate:all` 的已知偏差清零。
+
+### 结果：`artifacts` 四个版本 + 三条冻结项全修，`gate:all` **8/8**
+
+| 版本              | 内容                                                                                                                                                                                    |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `artifacts@0.3.0` | v0.3 三功能：**版本比较**（有界 hunks）、**批注**（`annotate`/`notes`）、**加密分享**（AES-256-GCM 自包含 HTML）+ 面板三入口；契约升 `artifacts/3`（`list` 默认 limit 200 + `hasMore`） |
+| `artifacts@0.4.0` | 界面双语（zh/en 72 键走宿主 `locale`，两条守卫：键集 parity + 组件区禁硬编码中文）                                                                                                      |
+| `artifacts@0.4.1` | 恢复的页签指向已删除工件时回落到库视图（并清掉死 id）                                                                                                                                   |
+| `artifacts@0.5.0` | 面板打磨：回收站**批量选择**（全选/恢复选中/删除选中，两步确认 + dryRun）、分享**口令强度提示**；库视图拆进 `client.library.js` chunk（ADR 0030）                                       |
+
+### 三条冻结项：同一个根因家族
+
+`gate:all` 长期 6/8 的三条红（#469 / #453 / #466）全部是 **deferred chunk 时序**问题：
+
+| 现象                                  | 根因                                                                                                                                                                   | 修法                                                               |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| advisor 命令回执从不渲染（#469）      | ① `command/executed` 事件本版不广播；② 命令节点正文带 `>_` 前缀；③ **`toastStore = createStore(null)` 取自 deferred chunk，未就绪时返回 undefined** → 覆盖层一渲染就崩 | 本地 `makeToastStore`（不依赖时序）+ 观察新增命令节点兜底 + 剥前缀 |
+| rewind 抽屉打不开、候选恒 0（#466）   | `createStore()` 同上返回 undefined → 点回溯按钮 `store.set` 抛错                                                                                                       | 本地同语义 store 兜底                                              |
+| rewind 设置页空白、↑ 召回失效（#453） | `sanitizePrefs()` / `createRecallCache()` 同样返回 undefined                                                                                                           | 本地默认值/校验 + 惰性代理                                         |
+
+发布 `advisor@0.6.7`、`session-rewind@0.8.5`；双冒烟：rewind web **63/0/0**、桌面 **35/0/0**；advisor 桌面 **26/1/0**。
+
+### 冒烟基础设施：ego 禁读 cookie → HTTP 431
+
+多份 web 冒烟整片红在 `net::ERR_HTTP_RESPONSE_CODE_FAILURE`，实为 **HTTP 431**（ego profile 累积了上千个 `dsh-auth-*` loopback cookie）。ego 新版本**禁止 CDP 读 cookie**，旧的「列出来逐个删」失效。新增共享 `AUTH_BOOTSTRAP_SOURCE`：按 origin `Storage.clearDataForOrigin` → token 303 → 失败则取 `set-cookie` 用 CDP 种进去再导航；推广到 advisor / btw / index / next-step / projects / session-delete / session-rewind / readme-shots（PR #477）。
+
+### ARCH006 预算治理
+
+`oversizeAdjustments` 曾 **200/200 满**（smoke-projects 131 + advisor 40 + rewind 19 + projects 10）。把 `smoke-projects.mjs` 里 **约 5,000 行的 `browserScript` 模板**真实迁到 `scripts/lib/smoke-projects-browser-script.mjs`（PR #490）：冒烟主体 6,573 → **1,603 行**、不再是超限文件，累计增量降到 **69/200**，给 artifacts 后续 UI 空出 **131 行**。
+
+### 验证
+
+```bash
+pnpm verify                       # exit 0（含 ARCH006 / baseline-tightness / 架构地图 / 审计数字）
+pnpm gate:all                     # 8/8 全绿（847s）
+pnpm smoke:session-rewind         # 63 PASS / 0 SKIP / 0 FAIL
+pnpm smoke:session-rewind-desktop # 35 PASS / 0 SKIP / 0 FAIL
+pnpm smoke:advisor-desktop        # 26 PASS / 1 SKIP / 0 FAIL
+pnpm smoke:artifacts              # 18 PASS / 0 SKIP / 0 FAIL
+pnpm smoke:projects               # 273 PASS / 1 SKIP / 0 FAIL
+pnpm probe:client-chunk --plugin artifacts  # PASS {"artifactsLibrary":true}
+```
+
+### 教训
+
+- **chunk 是异步的**：apply 期把 chunk 函数的结果**存下来**，等于把 undefined 存下来；要么惰性求值，要么给同语义本地兜底（ADR 0030 铁律 1）。
+- **client 半改动刷新页面即生效**（不必重启桌面），诊断循环因此可以很快；但**同一版本号重装不会换 bundle**，验证新包要 bump 版本或换 profile。
+- 发布 PR 偶发没有 PR 检查（`pull_request` 事件未触发）：按 `docs/runtime` 兜底 `gh workflow run ci.yml --ref changeset-release/main` 补跑；若连 push 都不产生 run，是 GitHub 侧偶发，等自愈即可（本次约 7 小时）。
