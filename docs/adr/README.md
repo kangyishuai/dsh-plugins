@@ -37,3 +37,4 @@
 | [0028](0028-module-extraction-criteria.md) | 拆壳的三条判据与两个坑（依赖方向 / 门面是否契约 / 状态与写入者一起搬） | 已接受 |
 | [0029](0029-merge-verdict-kernel-vs-authorization.md) | 抽合并判定内核、但不合并授权：重复与差别要分开处置 | 已接受 |
 | [0030](0030-client-half-chunk-split.md) | client 半拆分：用包内动态 chunk，但只搬「首帧之外」的东西 | 已接受 |
+| [0031](0031-function-size-ratchet.md) | 函数级体积棘轮：文件拆小之后，函数也不能长成新的上帝函数 | 已接受 |

@@ -469,3 +469,46 @@ test("真实仓库：架构检查必须零 error（防止规则被悄悄放宽�
   const errors = issues.filter((issue) => issue.level === "error");
   assert.deepEqual(errors, [], `架构检查有 ${errors.length} 条 error`);
 });
+
+test("ARCH018 函数超限报错；基线里的函数涨了也报错、降到上限内只警告", () => {
+  /** 生成一个 bodyLines 行的函数声明。 */
+  const bigFunction = (name, bodyLines) =>
+    `function ${name}() {\n${"  const a = 1;\n".repeat(bodyLines)}}\n`;
+  const fx = fixture({
+    "packages/one/lib/paths.js": pathsFile(),
+    "packages/one/lib/fs-atomic.js": fsAtomicFile(),
+    "packages/one/lib/over.js": bigFunction("overCap", 260),
+    "packages/one/lib/baselined.js": bigFunction("grew", 262),
+    "packages/one/lib/shrunk.js": bigFunction("shrank", 100),
+    "scripts/architecture-baseline.json": JSON.stringify({
+      fileLineCeiling: 2000,
+      functionLineCeiling: 250,
+      functionSizes: {
+        "packages/one/lib/baselined.js::grew": 260,
+        "packages/one/lib/shrunk.js::shrank": 260,
+      },
+      legacy: { dataRootSites: {} },
+    }),
+  });
+  try {
+    const issues = findArchitectureIssues({
+      root: fx.root,
+      baseline: readBaseline(fx.root),
+    }).filter((issue) => issue.rule === "ARCH018");
+    const errors = issues.filter((issue) => issue.level === "error");
+    const warns = issues.filter((issue) => issue.level === "warn");
+    assert.equal(errors.length, 2, JSON.stringify(errors));
+    assert.ok(
+      errors.some(
+        (issue) => issue.message.includes("overCap") && /超过函数上限/u.test(issue.message),
+      ),
+    );
+    assert.ok(
+      errors.some((issue) => issue.message.includes("grew") && /涨到/u.test(issue.message)),
+    );
+    assert.equal(warns.length, 1, JSON.stringify(warns));
+    assert.match(warns[0].message, /shrank/u);
+  } finally {
+    fx.cleanup();
+  }
+});

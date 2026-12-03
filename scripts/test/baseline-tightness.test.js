@@ -43,3 +43,56 @@ test("ARCH006 基线没有被放任松动（余量 ≤ 25 行）", () => {
   }
   assert.deepEqual(loose, [], `这些基线需要收紧（只改小）：\n${loose.join("\n")}`);
 });
+
+test("ARCH018 函数基线没有被放任松动（余量 ≤ 25 行）", async () => {
+  const { listCheckedFiles, listFunctions } = await import("../check-architecture.mjs");
+  const baseline = JSON.parse(
+    readFileSync(join(root, "scripts", "architecture-baseline.json"), "utf8"),
+  );
+  const ceiling = baseline.functionLineCeiling ?? 250;
+  const sizes = baseline.functionSizes ?? {};
+  const adjustments = Object.fromEntries(
+    Object.entries(baseline.functionSizeAdjustments ?? {}).map(([key, rows]) => [
+      key,
+      Array.isArray(rows) ? rows.reduce((sum, row) => sum + Number(row?.delta ?? 0), 0) : 0,
+    ]),
+  );
+  /** @type {Map<string, number>} */
+  const actual = new Map();
+  for (const rel of listCheckedFiles(root)) {
+    const seen = new Map();
+    for (const fn of listFunctions(readFileSync(join(root, rel), "utf8"))) {
+      if (fn.lines < 0) continue;
+      const occurrence = (seen.get(fn.name) ?? 0) + 1;
+      seen.set(fn.name, occurrence);
+      actual.set(`${rel}::${fn.name}${occurrence > 1 ? `#${occurrence}` : ""}`, fn.lines);
+    }
+  }
+  /** @type {string[]} */
+  const problems = [];
+  for (const [key, baseLines] of Object.entries(sizes)) {
+    const lines = actual.get(key);
+    if (lines === undefined) {
+      problems.push(`${key}: 基线里的函数已不存在，删掉这条`);
+      continue;
+    }
+    if (lines > ceiling) {
+      const effective = baseLines + (adjustments[key] ?? 0);
+      if (effective - lines > SLACK_LIMIT) {
+        problems.push(
+          `${key}: 基线 ${baseLines}（+${adjustments[key] ?? 0}），实际 ${lines}，余量 ${effective - lines} 行`,
+        );
+      }
+      if (lines > effective)
+        problems.push(`${key}: 基线 ${baseLines} 比实际 ${lines} 还小（ARCH018 本应已红）`);
+    } else {
+      problems.push(`${key}: 实际 ${lines} 行已在上限内，把基线里这条删掉`);
+    }
+  }
+  for (const [key, lines] of actual) {
+    if (lines > ceiling && sizes[key] === undefined) {
+      problems.push(`${key}: ${lines} 行超过上限 ${ceiling} 且未登记`);
+    }
+  }
+  assert.deepEqual(problems, [], `这些函数基线需要收紧/登记：\n${problems.join("\n")}`);
+});

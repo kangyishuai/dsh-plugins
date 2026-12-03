@@ -280,7 +280,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | T6 | `workspace-register.mjs` 增 `seedTestWorkspace()`，替掉 6 处手写 `workspace.json`（现存 realpath/symlink/原子写保护只有 CLI 用到） | 已完成（第 132 轮复核） |
 | T7 | gate / gate-all 的 plan、runner、汇总收敛到 `lib/gate-plan.mjs`（两套 stage 循环 + 两套 runner + 两套报告，−500~600 行） | 已完成（157–158 轮：步骤推导 → `scripts/lib/gate-plan.mjs` + 7 条测试；执行侧/结构侧统一到 `required` 一个字段；修掉「无 client 半被误判 MISS」） |
 | T8 | 门禁 SSOT：「哪些插件 / 哪些阶段」现在 4 处手工同步且**已经不一致**（CI dry-run 只列 5/8 个插件）；收敛成一份数据，CI verify 直接调 `pnpm verify`；nightly 的 `probe-runtime` 无 `--surface` 会 SKIP 假绿 | 已完成（第 235 轮） |
-| T9 | `checkRepo` 单函数 478 行、`build-index` icon 流水线 → 按规则/阶段拆函数，为「函数级体积棘轮」铺路 | 已完成（第 235 轮：checkRepo 484 → 64 行，拆成 7 个阶段函数；函数级体积棘轮是否引入仍待拍板） |
+| T9 | `checkRepo` 单函数 478 行、`build-index` icon 流水线 → 按规则/阶段拆函数，为「函数级体积棘轮」铺路 | 已完成（第 235 轮：checkRepo 484 → 64 行；**函数级体积棘轮已引入**：ARCH018 + 61 条基线，见 ADR 0031） |
 | T10 | 补机器检查：① 禁止冒烟脚本重新定义 `fail`（已做，见 T2）；② **每个 `scripts/*.mjs` 必须有入口**（package.json / workflow / import / 文档），做过负向验证；③ **顶层脚本不许互相 import**（共享逻辑走 `scripts/lib/`）。②③ 已接入 `pnpm test`，扫描跳过 `.` 开头的临时探针文件（并发测试会创建） | 已完成 |
 | T11 | `automerge-guard.mjs` 头注释与行为一致（已核对：文件头 4–9 行明确写「武装权只在 guard 手里」，代码里有 `armAutoMerge`） | 已完成 |
 | T12 | 测试里的固定 sleep：**已收口** —— 6 份 settings-save-status 统一用 `waitUntil` 轮询、btw 面板降级定时器、projects b4-store 两处改轮询。口径：只有「等异步效果发生」的才改，真实超时语义（`deadline.test.js`）与微任务让出（`sleep(5)`）保留 | 已完成 |
