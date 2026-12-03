@@ -2,7 +2,7 @@
   "$comment": "架构检查基线（scripts/check-architecture.mjs 读）。规则：超过 fileLineCeiling 的文件只能变小；新增条目必须在 PR 里显式说明理由（这行注释和每一条都会出现在 diff 里）。降到上限以内后请删掉对应条目。 legacy.unusedRemotes 是 ARCH012 的死端点基线（只许变短）。",
   "fileLineCeiling": 2000,
   "oversize": {
-    "packages/advisor/lib/client.js": 2455,
+    "packages/advisor/lib/client.js": 2424,
     "packages/projects/lib/client.js": 5381,
     "packages/projects/lib/service.js": 4544,
     "packages/session-rewind/lib/client.js": 3955,
@@ -37,6 +37,14 @@
         "reason": "createStore 本地兜底（#453/#466：deferred chunk 未就绪时的 undefined store 让回溯抽屉打不开）",
         "adr": "ADR-0002",
         "at": "2026-12-02"
+      }
+    ],
+    "packages/projects/lib/client.js": [
+      {
+        "delta": 21,
+        "reason": "第 238 轮：换成跨包规范副本 client-chunk-loader（就绪通知显式化）；协议单一实现的成本，不是新功能",
+        "adr": "ADR-0030 / docs/architecture/cross-cutting.md",
+        "at": "2026-12-04"
       }
     ]
   },
