@@ -16,6 +16,40 @@ window.__ModuleLoader__.load({
     const module = { exports: /** @type {any} */ ({}) };
     const exports = module.exports;
 
+    // >>> canonical:start client-chunk-loader
+    /**
+     * 装载可选 client chunk（ADR 0030）：规格见 cross-cutting.md「client-chunk-loader」。
+     * 成功 → onLoad → 记 `window.__dshClientChunks[key] = true`；失败合并写截断错误。
+     * @param {string} key
+     * @param {string} spec
+     * @param {(mod: any) => void} [onLoad]
+     * @returns {void}
+     */
+    function loadClientChunk(key, spec, onLoad) {
+      /** @param {boolean | string} value */
+      const record = (value) => {
+        /** @type {any} */ (window).__dshClientChunks = Object.assign(
+          /** @type {any} */ (window).__dshClientChunks || {},
+          { [key]: value },
+        );
+      };
+      try {
+        if (typeof require.async === "function") {
+          require.async(spec).then(
+            (mod) => {
+              if (onLoad) onLoad(mod);
+              record(true);
+            },
+            (error) => record(String(/** @type {any} */ (error)?.message || error).slice(0, 200)),
+          );
+        }
+      } catch (error) {
+        record(String(/** @type {any} */ (error)?.message || error).slice(0, 200));
+      }
+    }
+
+    // <<< canonical:end client-chunk-loader
+
     /** @type {any} */
     let React = require("react");
     // chunk 就绪版本：惰性包装在 chunk 到达后必须**主动触发一次重渲染**，否则会永远停在 null
@@ -2307,32 +2341,11 @@ window.__ModuleLoader__.load({
       }),
     });
 
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.advisor-fields.js").then(
-          (mod) => {
-            advisorFieldsModule = mod;
-            markChunkReady();
-            buildAdvisorFields = advisorFieldsModule({ h });
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { advisorFields: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { advisorFields: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { advisorFields: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
+    loadClientChunk("advisorFields", "./client.advisor-fields.js", (mod) => {
+      advisorFieldsModule = mod;
+      buildAdvisorFields = advisorFieldsModule({ h });
+      markChunkReady();
+    });
 
     /**
      * 设置分节（chunk）的惰性工厂：未就绪返回 null，就绪后创建一次并复用。
@@ -2383,33 +2396,10 @@ window.__ModuleLoader__.load({
       return advisorSettingsComponent;
     }
 
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.advisor-settings.js").then(
-          (mod) => {
-            advisorSettingsModule = mod;
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { advisorSettings: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              {
-                advisorSettings: String(/** @type {any} */ (error)?.message || error).slice(0, 200),
-              },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { advisorSettings: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
+    loadClientChunk("advisorSettings", "./client.advisor-settings.js", (mod) => {
+      advisorSettingsModule = mod;
+      markChunkReady();
+    });
 
     // ADR 0030 Stage 6g：数据模型层 chunk（advisor-model）。
     /** @type {any} */
@@ -2443,43 +2433,22 @@ window.__ModuleLoader__.load({
       return table;
     }
 
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.advisor-model.js").then(
-          (mod) => {
-            advisorModelModule = mod;
-            advisorModelDeps = {
-              ADVICE_SEVERITIES,
-              TOAST_LAYOUT,
-              ADVICE_TRIGGERS,
-              SETTINGS_DEFAULTS,
-              SETTINGS_EDITABLE_FIELDS,
-              SETTINGS_INT_FIELDS,
-              SETTINGS_LIMITS,
-              SETTINGS_MODES,
-              SETTINGS_MONEY_FIELDS,
-              SETTINGS_SCOPES,
-            };
-            markChunkReady();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { advisorModel: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { advisorModel: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { advisorModel: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
+    loadClientChunk("advisorModel", "./client.advisor-model.js", (mod) => {
+      advisorModelModule = mod;
+      advisorModelDeps = {
+        ADVICE_SEVERITIES,
+        TOAST_LAYOUT,
+        ADVICE_TRIGGERS,
+        SETTINGS_DEFAULTS,
+        SETTINGS_EDITABLE_FIELDS,
+        SETTINGS_INT_FIELDS,
+        SETTINGS_LIMITS,
+        SETTINGS_MODES,
+        SETTINGS_MONEY_FIELDS,
+        SETTINGS_SCOPES,
+      };
+      markChunkReady();
+    });
 
     /** 设置分节的惰性包装：组件身份稳定，内部按需取 chunk（hooks 归属本组件）。 */
     /** @param {any} props */
