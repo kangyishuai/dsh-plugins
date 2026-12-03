@@ -628,17 +628,23 @@ window.__ModuleLoader__.load({
       return facts.join(" · ");
     }
 
-    function formatBytes(/** @type {any} */ bytes) {
-      if (typeof bytes !== "number" || bytes < 0) return "?";
+    /** @param {unknown} value @returns {string} */
+    function formatBytes(value) {
+      var bytes = Number(value);
+      if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
       if (bytes < 1024) return `${Math.round(bytes)} B`;
-      var units = ["KB", "MB", "GB", "TB"];
-      var value = bytes / 1024;
-      var unit = 0;
-      while (value >= 1024 && unit < units.length - 1) {
-        value = value / 1024;
-        unit += 1;
+      var units = ["B", "KB", "MB", "GB", "TB"];
+      var scaled = bytes / 1024;
+      var index = 1;
+      while (scaled >= 999.5 && index < units.length - 1) {
+        scaled /= 1024;
+        index += 1;
       }
-      return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
+      return (
+        (scaled < 10 ? scaled.toFixed(1).replace(/\.0$/u, "") : String(Math.round(scaled))) +
+        " " +
+        units[index]
+      );
     }
 
     function formatTime(/** @type {any} */ value) {

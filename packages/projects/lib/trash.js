@@ -75,11 +75,18 @@ export function impactOf(input) {
  * @returns {string}
  */
 export function formatBytes(bytes) {
-  const value = Math.max(0, Number(bytes) || 0);
-  if (value < 1024) return `${value} B`;
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
-  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value <= 0) return "0 B";
+  if (value < 1024) return `${Math.round(value)} B`;
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let scaled = value / 1024;
+  let index = 1;
+  while (scaled >= 999.5 && index < units.length - 1) {
+    scaled /= 1024;
+    index += 1;
+  }
+  const text = scaled < 10 ? scaled.toFixed(1).replace(/\.0$/u, "") : String(Math.round(scaled));
+  return `${text} ${units[index]}`;
 }
 
 /**

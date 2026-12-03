@@ -416,3 +416,16 @@ function isSubagentSession(session) {
 | 回收站         | 3 套语义不同（见上）；共享的只有 rename、拒绝覆盖、未知条目保留                                                                                       | 只锁不变量清单，不锁实现                                                                                             | C-3               |
 | 设置持久化     | **已完成**：`schemaVersion` 成为契约（每个「设置文件模块」必须声明版本，`scripts/test/settings-schema.test.js` 守），写串行化已并入 `atomic-write`    | 完成                                                                                                                 | C-5 ✅            |
 | 目录布局       | 数据根已锁（`data-root`）；本地日键已锁（`local-date-key`）。**插件目录名的单源**：advisor / btw 已有 `PLUGIN_DIR`，其余包仍分散                      | 每包 `paths.js` 拥有自己的目录名（纯布局，不跨包锁）                                                                 | C-6（部分完成）   |
+
+## 显示格式：字节数与 token 数（B-8，ADR 0032）
+
+同一语义在 5 个包里各有一份副本（client 半是 classic script，不能跨包 import），但**行为只有一份规格**：
+参考实现 `scripts/lib/format-canonical.mjs`，机器对账 `scripts/test/format-canonical.test.js`。
+
+| 类型     | 规则                                                                                                                      | 示例                              |
+| -------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| 字节数   | 1024 进制，进档 `B / KB / MB / GB / TB`；<1024 取整；缩放后 <10 保留 1 位并去 `.0`、≥10 取整；999.5 进位；非法/≤0 → `0 B` | `1536 → 1.5 KB`、`1048576 → 1 MB` |
+| token 数 | 1000 进制，进档 `K / M / B / T`；<1000 整数；缩放后 <100 保留 1 位并去 `.0`、≥100 取整；999.5 进位；负数/NaN → `0`        | `1234 → 1.2K`、`999999 → 1M`      |
+
+改规格的步骤：改参考实现与样本表 → 同步所有副本（`format-canonical.test.js` 的 `COPIES` 表）→ 更新
+[ADR 0032](../adr/0032-display-format-unification.md) 的示例。任何副本偏离都会让 `pnpm verify` 红。

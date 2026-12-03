@@ -20,7 +20,7 @@
 | B-4  | 治理重构的分支 / 合并节奏：现在全部提交在一条长期分支上                                                                                                                                                                                                                                                                                                                                          | 未推送、未开 PR；长期分支会积累合并风险，每轮开 PR 又有评审成本                                                       | 已完成（PR #413 早已合并；此后「每轮开分支 + PR + CI 绿后按分级合并」已是常规流程，第 235 轮 10 个 PR 均按此走完）                                                                                                                                                                                       |
 | B-5  | 审计落盘 vs logger：**已拆成两半并定其一** —— [ADR 0027](../adr/0027-audit-record-envelope.md) 定「最小信封」（action + 时间戳 + 可选 sessionId），不做字段改名迁移；session-rewind 写入路径补 `ts`，`audit-envelope-covered.test.js` 守两包真实写入。**仍需拍板**：`artifacts` 要不要也落盘（当前只进 `ctx.logger`，ADR 0002 允许）                                                             | 部分定案                                                                                                              | 已定案：**不做额外落盘**（logger 已满足 ADR 0002 §4；理由见 §5）                                                                                                                                                                                                                                         |
 | B-7  | **ARCH006 棘轮与「文件内拆分」冲突**：已由 [ADR 0026](../adr/0026-oversize-file-ratchet-vs-decomposition.md) 定案 ——**规则不变、不执行会让文件变大的拆分**；`projects/client.js` 的复杂度治理冻结在当前状态，直到满足其一：① 找到等价的真实删除（第 91 轮扫过：0 重复函数体 / 0 重复样式键 / 0 未用 i18n 键）；② 显式拍板允许「真实拆分」做一次性基线调整。量化快照：`pnpm report:client-halves` | 待确认（需选 ① 或 ②）                                                                                                 | 之一（ADR 0030）：跨插件推广已收官 —— advisor 5,267 → 2,455、session-rewind 6,394 → 3,955 等；projects 余装配层（见 ADR 0030 收尾节）                                                                                                                                                                    |
-| B-8  | 显示格式跨包统一：`formatTokens`（advisor 简化版 vs btw 分档版）、`formatBytes`（projects 4 档 vs session-delete 5 档）——同一语义两套实现，但**精度/档位是各自 UI 的既定观感**，统一会改用户可见文案                                                                                                                                                                                             | 待确认（技术上很便宜，改文案需拍板）                                                                                  | B-8（§0.1）                                                                                                                                                                                                                                                                                              |
+| B-8  | 显示格式跨包统一：`formatTokens`（advisor 简化版 vs btw 分档版）、`formatBytes`（projects 4 档 vs session-delete 5 档）——同一语义两套实现，但**精度/档位是各自 UI 的既定观感**，统一会改用户可见文案                                                                                                                                                                                             | 待确认（技术上很便宜，改文案需拍板）                                                                                  | 已完成（第 235 轮：统一到 ADR 0032 规格；8 份副本由 `format-canonical.test.js` 逐样本锁死）                                                                                                                                                                                                              |
 
 ### 0.1 逐条：现状证据 / 选项 / 建议
 
@@ -36,6 +36,9 @@
 - 选项 B：引入共享包。代价 = 8 个包的**发布依赖**变成矩阵问题（宿主注入 vs npm 依赖）、
   版本对齐成本、以及 ADR 0001「无构建」的边界。
 - **建议 A**：副本数量（6）远小于收益阈值，且 ARCH008 已把「漂移」变成红灯。
+- **2026-12-03 收口**：改为统一（[ADR 0032](../adr/0032-display-format-unification.md)）。理由：用户会同时看到
+  「2 MiB」与「2.0 MB」，而「未知 vs 零」的差异在真实 UI 里没有产品意义；副本仍内联，但行为由
+  `scripts/test/format-canonical.test.js` 逐样本锁死。
 
 **B-8 显示格式跨包统一（`formatTokens` / `formatBytes` 各两套）**
 
@@ -123,12 +126,12 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 
 | #    | 文件                                    | 行数（第 191 轮实测） | 方向与现状                                                                                                | 状态   |
 | ---- | --------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------- | ------ |
-| R-1  | `packages/projects/lib/client.js`       | 6,581                 | 已完成（17 片 chunk；18,765 → 6,581，−65%。余下是装配层，再拆是负收益）                                   | 已完成 |
+| R-1  | `packages/projects/lib/client.js`       | 6591                  | 已完成（17 片 chunk；18,765 → 6,581，−65%。余下是装配层，再拆是负收益）                                   | 已完成 |
 | R-2  | `packages/projects/lib/service.js`      | 4,554                 | 已完成（§3-P3：7,404 → 4,616，抽出 13 个领域模块；第 106 轮删死方法后再降 33 行）                         | 已完成 |
 | R-3  | `packages/session-rewind/lib/client.js` | 3,974                 | 已完成（到此为止：两片 chunk，6,394 → 3,955，−38%。余下是 apply 内层 + 可变外层状态，见 ADR 0030 收尾节） | 已完成 |
 | R-4  | `packages/session-rewind/lib/files.js`  | 355                   | 已完成（§3-W1：2,731 → 355，拆成 9 个层模块）                                                             | 已完成 |
 | R-5  | `packages/advisor/lib/client.js`        | 2,495                 | 已完成（三片 chunk：设置分节 / 字段原语 / 数据模型；5,267 → 2,455，−53%。余下是 apply 装配与装载器）      | 已完成 |
-| R-6  | `packages/session-delete/lib/client.js` | 1,912                 | 已完成（sd-views 一片；3,443 → 1,912）                                                                    | 已完成 |
+| R-6  | `packages/session-delete/lib/client.js` | 1918                  | 已完成（sd-views 一片；3,443 → 1,912）                                                                    | 已完成 |
 | R-7  | `packages/next-step/lib/client.js`      | 1,234                 | 已完成（ns-views 一片；2,692 → 1,234）                                                                    | 已完成 |
 | R-8  | `packages/btw/lib/client.js`            | 1,842                 | 已完成（btw-body 一片；2,623 → 1,842）                                                                    | 已完成 |
 | R-9  | `packages/casefile/lib/client.js`       | 1,233                 | 已完成（cf-panel 一片；2,191 → 1,233）                                                                    | 已完成 |
@@ -353,14 +356,10 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
   没有可抽的重复块（逐块检查后重复逻辑 < 100 行）。表驱动化会把「读得懂的 if」变成「要查表的 DSL」，
   违背「不为形式统一牺牲可读性」；拆文件只把「一堆检查」变成「一堆模块 + 一张目录」。
   **判据**：等规则数翻倍（比如 > 40 条）或出现第一组真正重复的规则时再评估。
-- **B-8 显示格式「统一」只做了一半（2026-11-30 部分否决）**：逐份读过 8 处 `formatBytes` 与 3 处
-  `formatTokens` 后发现它们是**三种语义**，不是同一份拷贝换皮：
-  ① 单位制不同（`artifacts` / `projects` 用 **KiB/MiB**，其余用 KB/MB——这是 1024 vs 1000 的口径差，
-  不是排版差）；② 无效输入回落不同（`session-delete` 的 client 显示 `?`「未知」，host 与别的包显示 `0 B`）；
-  ③ 档位按场景不同（`artifacts` 有大小上限、永远到不了 GB）。
-  合并它们等于**把「未知」和「零」合并**、把 KiB 说成 KB——正是「为形式统一合并语义不同的概念」。
-  **真正做了的**：`advisor` 的 `formatTokens` 从单档 `x.xk` 改成 K/M 两档（1.2M 不再渲染成 `1234.0k`），
-  并抽成 `lib/format.js` + 单测；`btw` 那份（K/M/B/T）保持不变，两者行为差异记在这里。
+- **B-8 显示格式统一（2026-12-03 结论翻转）**：2026-11-30 曾判定「三种语义不可合并」而部分否决，
+  第 235 轮改为**统一**（[ADR 0032](../adr/0032-display-format-unification.md)）——「未知 vs 零」「KiB vs KB」
+  放进程序代码里是语义差，放到给人看的列表行里只是噪音；现在单位/精度/非法值只有一份规格，
+  8 份副本由 `scripts/test/format-canonical.test.js` 逐样本锁死。此条保留用于复盘判断依据的变化。
 - **P7 `ProjectDetail`（7,239 行单函数）组件化 / B-7 棘轮冲突**（2026-11-30 定案）：两者同源——
   任何组件化都会让 `projects/lib/client.js` **净涨**，而 ARCH006 基线 = 实际行数（第 193 轮刚收紧）。
   在「宿主能否加载多个 client 脚本」被验证之前（B-3 实验），不存在可执行路径。

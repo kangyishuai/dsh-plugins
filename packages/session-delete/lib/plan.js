@@ -196,14 +196,16 @@ export function summarizePlan(plan) {
  * @returns {string}
  */
 export function formatBytes(bytes) {
-  if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let value = bytes / 1024;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value <= 0) return "0 B";
+  if (value < 1024) return `${Math.round(value)} B`;
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let scaled = value / 1024;
+  let index = 1;
+  while (scaled >= 999.5 && index < units.length - 1) {
+    scaled /= 1024;
+    index += 1;
   }
-  return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
+  const text = scaled < 10 ? scaled.toFixed(1).replace(/\.0$/u, "") : String(Math.round(scaled));
+  return `${text} ${units[index]}`;
 }

@@ -51,7 +51,7 @@ describe("impactOf", () => {
     assert.equal(impact.liveThreadCount, 1);
     assert.equal(impact.restorable, true);
     assert.match(impact.summary, /2 个线程（1 个在跑）/u);
-    assert.match(impact.summary, /2\.0 KB/u);
+    assert.match(impact.summary, /2 KB/u);
     assert.match(impact.summary, /可恢复/u);
     assert.match(impact.summary, /会话日志不受影响/u);
   });
@@ -77,9 +77,9 @@ describe("formatBytes", () => {
   it("按量级给单位", () => {
     assert.equal(formatBytes(0), "0 B");
     assert.equal(formatBytes(1023), "1023 B");
-    assert.equal(formatBytes(1024), "1.0 KB");
-    assert.equal(formatBytes(1024 * 1024), "1.0 MB");
-    assert.equal(formatBytes(3 * 1024 * 1024 * 1024), "3.00 GB");
+    assert.equal(formatBytes(1024), "1 KB");
+    assert.equal(formatBytes(1024 * 1024), "1 MB");
+    assert.equal(formatBytes(3 * 1024 * 1024 * 1024), "3 GB");
   });
 });
 

@@ -6,13 +6,6 @@
 //   - client 半是 classic script，无法 import 本模块，`lib/client.js` 里有一份
 //     **行为等价**的副本；两处都由各自的单测/冒烟兜住（见 README 的「成本徽章」）。
 
-const TOKEN_UNITS = [
-  { scale: 1e3, suffix: "K" },
-  { scale: 1e6, suffix: "M" },
-  { scale: 1e9, suffix: "B" },
-  { scale: 1e12, suffix: "T" },
-];
-
 /**
  * 保留一位小数并去掉末尾的 `.0`。
  * @param {number} value
@@ -41,19 +34,23 @@ function scaledText(value) {
 export function formatTokens(value) {
   const number = Math.max(0, Math.round(Number(value) || 0));
   if (number < 1000) return String(number);
+  const units = [
+    { scale: 1e3, suffix: "K" },
+    { scale: 1e6, suffix: "M" },
+    { scale: 1e9, suffix: "B" },
+    { scale: 1e12, suffix: "T" },
+  ];
   let index = 0;
-  for (let i = 0; i < TOKEN_UNITS.length; i += 1) {
-    if (number >= TOKEN_UNITS[i].scale) index = i;
+  for (let i = 0; i < units.length; i += 1) {
+    if (number >= units[i].scale) index = i;
   }
-  let unit = TOKEN_UNITS[index];
-  let scaled = number / unit.scale;
-  // 999_999 / 1e3 = 999.999 → 四舍五入成 1000K 很丑，升一档写成 1M。
-  if (index < TOKEN_UNITS.length - 1 && scaled >= 999.5) {
+  let scaled = number / units[index].scale;
+  if (index < units.length - 1 && scaled >= 999.5) {
     index += 1;
-    unit = TOKEN_UNITS[index];
-    scaled = number / unit.scale;
+    scaled = number / units[index].scale;
   }
-  return `${scaledText(scaled)}${unit.suffix}`;
+  const text = scaled < 100 ? scaled.toFixed(1).replace(/\.0$/u, "") : String(Math.round(scaled));
+  return `${text}${units[index].suffix}`;
 }
 
 /**

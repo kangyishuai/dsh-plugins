@@ -3981,9 +3981,19 @@ window.__ModuleLoader__.load({
     function formatBytes(value) {
       var bytes = Number(value);
       if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-      if (bytes < 1024) return `${bytes} B`;
-      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-      return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+      if (bytes < 1024) return `${Math.round(bytes)} B`;
+      var units = ["B", "KB", "MB", "GB", "TB"];
+      var scaled = bytes / 1024;
+      var index = 1;
+      while (scaled >= 999.5 && index < units.length - 1) {
+        scaled /= 1024;
+        index += 1;
+      }
+      return (
+        (scaled < 10 ? scaled.toFixed(1).replace(/\.0$/u, "") : String(Math.round(scaled))) +
+        " " +
+        units[index]
+      );
     }
 
     /** B5：epoch ms → 相对时间（不依赖宿主的 i18n 格式）。 @param {any} t @param {unknown} value */

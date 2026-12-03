@@ -14,8 +14,23 @@
  * @returns {string}
  */
 export function formatTokens(value) {
-  const n = Math.max(0, Math.round(Number(value) || 0));
-  if (n < 1000) return String(n);
-  if (n < 1e6) return `${(n / 1000).toFixed(1)}k`;
-  return `${(n / 1e6).toFixed(1)}M`;
+  const number = Math.max(0, Math.round(Number(value) || 0));
+  if (number < 1000) return String(number);
+  const units = [
+    { scale: 1e3, suffix: "K" },
+    { scale: 1e6, suffix: "M" },
+    { scale: 1e9, suffix: "B" },
+    { scale: 1e12, suffix: "T" },
+  ];
+  let index = 0;
+  for (let i = 0; i < units.length; i += 1) {
+    if (number >= units[i].scale) index = i;
+  }
+  let scaled = number / units[index].scale;
+  if (index < units.length - 1 && scaled >= 999.5) {
+    index += 1;
+    scaled = number / units[index].scale;
+  }
+  const text = scaled < 100 ? scaled.toFixed(1).replace(/\.0$/u, "") : String(Math.round(scaled));
+  return `${text}${units[index].suffix}`;
 }

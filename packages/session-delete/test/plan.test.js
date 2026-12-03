@@ -64,7 +64,7 @@ test("stableStringify 键排序且忽略 undefined", () => {
 test("formatBytes 人类可读", () => {
   assert.equal(formatBytes(0), "0 B");
   assert.equal(formatBytes(1023), "1023 B");
-  assert.equal(formatBytes(1024), "1.0 KB");
+  assert.equal(formatBytes(1024), "1 KB");
   assert.equal(formatBytes(1536), "1.5 KB");
   assert.equal(formatBytes(10 * 1024 * 1024), "10 MB");
 });

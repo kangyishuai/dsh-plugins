@@ -31,13 +31,13 @@ test("只有一份字节格式化实现（避免 KB / KiB 两种写法并存）"
   assert.equal(count, 1, `client.js 里有 ${count} 份 formatBytes，应只保留一份`);
 });
 
-test("formatBytes：0 / 非法输入 / 三档单位", () => {
+test("formatBytes：0 / 非法输入 / 统一单位（ADR 0032）", () => {
   assert.equal(formatBytes(0), "0 B");
   assert.equal(formatBytes(Number.NaN), "0 B");
   assert.equal(formatBytes(-1), "0 B");
   assert.equal(formatBytes(512), "512 B");
-  assert.equal(formatBytes(1024), "1.0 KiB");
-  assert.equal(formatBytes(1536), "1.5 KiB");
-  assert.equal(formatBytes(1024 * 1024), "1.0 MiB");
-  assert.equal(formatBytes(5 * 1024 * 1024), "5.0 MiB");
+  assert.equal(formatBytes(1024), "1 KB");
+  assert.equal(formatBytes(1536), "1.5 KB");
+  assert.equal(formatBytes(1024 * 1024), "1 MB");
+  assert.equal(formatBytes(5 * 1024 * 1024), "5 MB");
 });

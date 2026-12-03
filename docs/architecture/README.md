@@ -78,7 +78,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 ### advisor（27 个领域模块 / 5871 行）
 
-| 21 | `format.js` | **可读性格式化**：成本行的 token 数（K/M 两档，`1234.0k` 这种该进位没进位的写法被单测挡住） |
+| 36 | `format.js` | **可读性格式化**：成本行的 token 数（K/M/B/T 四档，999.5 进位；与 `format-canonical` 规格一致，见 ADR 0032） |
 | 148 | `command-handler.js` | **`/advisor` 命令处理**：子命令解析 → 改设置 / 跑顾问 / 出报告 / 体检 → 拼回执（依赖显式注入） |
 `service.js` · `run-advisor.js` · `decisions.js` · `settings.js` · `ledger.js` · `prompt.js` · `call.js` · `transcript.js` · `guard.js` · `catalog.js` · `tool-schema.js` · `redact.js` · `anchors.js` · `command-text.js` · `route.js` · `budget.js` · `messages.js` · `verifier.js` · `adoption.js` · `deadline.js` · `money.js` · `twopass.js` · `tool-result.js` · `day.js` · `trace.js` · `abort-reason.js`
 
@@ -226,7 +226,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 100        | `mentions.js`                           | F62：`@` 提及 provider 的数据面。宿主 client 半有 `ctx.inputTriggers.registerSourc                                                                                                                                                 |
 | 98         | `untrusted.js`                          | 不可信输入隔离：纯函数、零 I/O                                                                                                                                                                                                     |
 | 97         | `purge.js`                              | 回收站保留期清理的纯逻辑（规格 §7.5 行 4c）：只挑「已在回收站且超保留期」的条目，                                                                                                                                                  |
-| 96         | `trash.js`                              | 删除项目的安全逻辑：回收站路径、影响面汇总、可恢复性判定。纯函数、零 I/O                                                                                                                                                           |
+| 103        | `trash.js`                              | 删除项目的安全逻辑：回收站路径、影响面汇总、可恢复性判定。纯函数、零 I/O                                                                                                                                                           |
 | 90         | `artifact-ref.js`                       | F33 产物归属：从 artifacts 工具的 `tool/result` 里取出可记录的产物引用                                                                                                                                                             |
 | 89         | `model-choice.js`                       | 模型目录（`sessionController.modelCatalog`）的**判定与提示**（审计 AUD-PROJ-24）                                                                                                                                                   |
 | 87         | `project-files.js`                      | 项目内容文件（人可读、可 git 管理）的读取                                                                                                                                                                                          |
@@ -252,7 +252,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 379  | `trash.js`           | 回收站：原子移动 + meta.json + 恢复 + 彻底删除                                                |
 | 275  | `health.js`          | session-delete 的「体检」（只读扫描 + 清理失效引用）                                          |
 | 209  | `agent-tool.js`      | 模型工具的两段式控制器：先 plan 拿一次性 token，再 delete                                     |
-| 209  | `plan.js`            | plan 是纯函数：输入一份事实快照，输出可展示、可比对的影响面对象                               |
+| 211  | `plan.js`            | plan 是纯函数：输入一份事实快照，输出可展示、可比对的影响面对象                               |
 | 187  | `restore.js`         | 恢复之后的校验（AUD-SD-02）：光把目录搬回来不算「恢复成功」——                                 |
 | 176  | `journal.js`         | 两阶段提交日志：先写 intent（打算做什么），执行，最后标记 done                                |
 | 129  | `locate.js`          | 定位一个会话在磁盘上的目录。优先用后端的 locate()（官方给出的路径），                         |
@@ -343,6 +343,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `automerge-guard.test.js`                   | automerge 标签机检的白名单判定                                                                                                      |
 | `changeset-packages.test.js`                | changeset 包名/bump 合法、正文非空                                                                                                  |
 | `check-architecture.test.js`                | 16 条 ARCH 规则各自的单测                                                                                                           |
+| `format-canonical.test.js`                  | 字节/ token 格式的每份副本与参考规格逐样本一致（B-8 / ADR 0032）                                                                    |
 | `check-docs.test.js`                        | 文档链接/锚点/版本引用一致性                                                                                                        |
 | `check-plugins.test.js`                     | 包构成、exports、locale、files、README 清单                                                                                         |
 | `check-public.test.js`                      | 公开边界：notes 不入库、绝对路径、token 形态                                                                                        |
