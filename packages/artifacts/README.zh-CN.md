@@ -82,6 +82,13 @@ dsh plugin --profile desktop add @kangyishuai/dsh-artifacts
 
 面板文案支持**中文与英文**（通过宿主 `locale` 服务注册）。跟随 DSH 的语言设置切换；宿主没有 locale 服务时回退中文，旧宿主行为不变。
 
+## 0.6 新增
+
+- **空态说实话**：搜索没有结果时显示「没有匹配「…」的工件」并给「清除搜索」按钮，不再误报「还没有工件」（中英同步）。
+- **回收站空态带引导**：说明删除的工件先放到这里，可恢复或彻底删除。
+- **复制解密片段**：链接密钥模式导出后，`#k=…` 片段旁有「复制」按钮（剪贴板 API 不可用时退回选区复制）。
+- 0.5.1（同一趟发版）：字节/token 显示格式在全部插件内统一（ADR 0032）——`1 MB` 而非 `1.0 MiB`、`1.2K` 而非 `1.2k`。
+
 ## 0.5 新增
 
 - **回收站批量操作**：可全选 / 恢复选中 / 删除选中；删除仍走两步确认并先 dryRun 报影响面（ADR 0002）。
@@ -93,6 +100,7 @@ dsh plugin --profile desktop add @kangyishuai/dsh-artifacts
 | 插件 | 验证过的 DSH | 说明 |
 | ---- | ------------ | ---- |
 
+| 0.6.0 | 0.2.2-rc.5 | 空态改真话（搜索无结果 vs 还没有工件；回收站引导）+ **分享片段一键复制**；0.5.1 统一字节/token 格式（ADR 0032）。验证：**158 单测**、`smoke:artifacts` **18 PASS / 0 FAIL**、`gate:all` 8/8（841s），桌面 profile 里已安装的 0.6.0 只读回归 **4 PASS / 0 FAIL**。 |
 | 0.5.0 | 0.2.2-rc.5 | 面板打磨：回收站**批量操作**（全选/恢复选中/删除选中，删除仍两步确认 + dryRun 影响面）+ 分享**口令强度提示**；工件库视图拆进 `client.library.js` chunk（ADR 0030）。发布包验证：npm 装进全新 profile → **0 激活失败**；桌面实测 `__dshClientChunks.artifactsLibrary = true` 且库视图由 chunk 渲染。验证：157 项单测、`smoke:artifacts` **18 PASS**、`gate artifacts` 4/4。 |
 | 0.4.1 | 0.2.2-rc.5 | 补丁：恢复的页签若指向**已删除**工件，回落到库视图并清掉死 id（以前停在 `not found` 错误态）；显式带 `params.id` 的页签仍显示错误。验证：156 项单测、`smoke:artifacts` 16 PASS、`gate artifacts` 4/4。 |
 | 0.4.0 | 0.2.2-rc.5 | **界面双语**（中/英，72 个键经宿主 `locale` 注册；没有 locale 服务时回退中文）。发布包验证：从 npm 装进全新 profile，**0 激活失败**；字典与 `locale.register` 都在，契约仍为 `artifacts/3`。验证：**155 项单测**；`pnpm smoke:artifacts` **16 PASS**；`pnpm gate artifacts` 全绿。 |

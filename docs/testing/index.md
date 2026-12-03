@@ -198,23 +198,28 @@ tarball 的 HTTP 状态），可见后 `gh run rerun <run-id> --failed` 即可�
 - **发现页的图标来自索引条目的 `icon` 字段**（不是包内 `icon.svg`）：生成器已内置 8 个图标（data URL，源文件合计 5 412 B），发版后由 `index.yml` 重建索引才在用户端生效；`icon` 在格式里是可选字段，别人的索引条目没带图标时宿主回退通用图形。详见上文「发现页图标」小节。
 - **不写 `engines.dsh`**：发现页因此不会按版本过滤；兼容性以各插件 README 的表格为准。
 
-## 4. 2026-11-28 全插件体检/修复后的当前计数（18:00 复核）
+## 4. 2026-12-03 全插件门禁复跑后的当前计数
 
-> 来源：2026-11-28 的审计修复与 3 个用户模拟画像修复批次（PR #352–#371）合并后的实测；
-> 历史记录保留在各插件文档里，下列是**当前状态**。web 冒烟已在独占 ego 窗口全量复跑（2026-11-28 11:00，8/8 全绿，合计 **561 PASS / 5 SKIP / 0 FAIL**）；桌面只读回归在 **2026-11-29 00:30 `pnpm gate:all`** 复跑，并在 next-step 0.5.4 上单插件复验（8/8，合计 **180 PASS / 8 SKIP / 0 FAIL**）。
+> 来源：第 235 轮（artifacts v0.3→0.6.0、三条冻结项、B-8 显示格式统一、B-7② chunk 拆分、ARCH018 函数级棘轮）合并并发布后的实测。
+> 历史记录保留在各插件文档里，下列是**当前状态**。web 冒烟与桌面只读回归都在 **2026-12-03 的 `pnpm gate:all`** 复跑（8/8 全绿，**841s**，`pnpm verify` 前置通过）。
 
-| 插件           | 单测（`node --test`） | 桌面只读回归（2026-11-28 23:0x gate:all 复跑） | web 冒烟（2026-11-28 23:0x gate:all 复跑） |
-| -------------- | --------------------- | ---------------------------------------------- | ------------------------------------------ |
-| advisor        | **244**               | 27 PASS / 0 SKIP                               | **16/16 PASS**                             |
-| artifacts      | **101**               | 4 PASS                                         | **12/12 PASS**                             |
-| btw            | **125**               | 16 PASS / 2 SKIP                               | **24 PASS / 3 SKIP**（默认段）             |
-| casefile       | **285**               | 31 PASS / 1 SKIP                               | **69/69 PASS**                             |
-| next-step      | **280**               | 23 PASS / 2 SKIP                               | **74 PASS / 0 SKIP**                       |
-| projects       | **839**               | 24 PASS / 1 SKIP                               | **271 PASS / 1 SKIP**                      |
-| session-delete | **141**               | 20 PASS / 2 SKIP                               | **32 PASS / 1 SKIP**                       |
-| session-rewind | **300**               | **35 PASS**（含确认框默认聚焦）                | **63/63 PASS**                             |
+| 插件           | 单测（`pnpm report:tests`） | 桌面只读回归（2026-12-03 gate:all） | web 冒烟（2026-12-03 gate:all） |
+| -------------- | --------------------------- | ----------------------------------- | ------------------------------- |
+| advisor        | 271                         | 26 PASS / 1 SKIP                    | 16 PASS / 0 SKIP                |
+| artifacts      | 158                         | 4 PASS / 0 SKIP                     | 18 PASS / 0 SKIP                |
+| btw            | 134                         | 16 PASS / 2 SKIP                    | 24 PASS / 3 SKIP                |
+| casefile       | 326                         | 31 PASS / 1 SKIP                    | 69 PASS / 0 SKIP                |
+| next-step      | 307                         | 18 PASS / 7 SKIP                    | 74 PASS / 0 SKIP                |
+| projects       | 885                         | 24 PASS / 1 SKIP                    | 273 PASS / 1 SKIP               |
+| session-delete | 163                         | 20 PASS / 2 SKIP                    | 32 PASS / 1 SKIP                |
+| session-rewind | 335                         | 35 PASS / 0 SKIP                    | 63 PASS / 0 SKIP                |
 
-基线命令：`pnpm verify`（lint/typecheck/check/check:docs/check:public/全部单测）+ `pnpm probe:runtime`（**100 项**，见 [runtime §23](../runtime/0.2.2-rc.5.md#23-2026-11-28-第二轮实测能力挂载时序导航调度契约与命令回执)）。
+合计：单测 **2,871 用例**（334 文件）；web 冒烟 **569 PASS / 5 SKIP / 0 FAIL**；桌面回归 **174 PASS / 14 SKIP / 0 FAIL**。
+基线命令：`pnpm verify`（lint/typecheck/check/check:docs/check:public/全部单测）+ `pnpm probe:runtime`。
+
+### 2026-11-28 的历史快照（保留）
+
+2026-11-28 11:00 web 冒烟全量复跑 8/8（合计 **561 PASS / 5 SKIP / 0 FAIL**）；2026-11-29 00:30 `pnpm gate:all` 桌面复跑（合计 **180 PASS / 8 SKIP**），当时 next-step 为 0.5.4。
 
 ### 插件身份（meta/icon）实测（2026-11-28）
 
