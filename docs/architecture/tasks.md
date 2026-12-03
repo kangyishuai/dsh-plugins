@@ -132,7 +132,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | R-7  | `packages/next-step/lib/client.js`            | 1,234                 | 已完成（ns-views 一片；2,692 → 1,234）                                                                    | 已完成 |
 | R-8  | `packages/btw/lib/client.js`                  | 1,842                 | 已完成（btw-body 一片；2,623 → 1,842）                                                                    | 已完成 |
 | R-9  | `packages/casefile/lib/client.js`             | 1,233                 | 已完成（cf-panel 一片；2,191 → 1,233）                                                                    | 已完成 |
-| R-11 | `scripts/smoke-next-step.mjs`                 | 1,933                 | 同 R-10                                                                                                   | 待开始 |
+| R-11 | `scripts/smoke-next-step.mjs`                 | 1,933                 | 仍接近 2,000 上限：照 #490 的手法可把内联模板抽进 `scripts/lib/`（未到期，先记录手法）                    | 待开始 |
 | R-12 | `packages/session-rewind/test/client.test.js` | 3,083                 | 测试桩已支持 chunk 加载（+32 行，已登记增量）；按行为分组拆测试文件（测试不受棘轮约束）                   | 待开始 |
 
 > 「行数不降」的条目（R-3/R-6–R-9）做的是**让读的人能按段跳读**（加分区注释、把散落的同主题代码聚到一起），
