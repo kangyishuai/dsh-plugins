@@ -6,7 +6,6 @@
     "packages/projects/lib/client.js": 6581,
     "packages/projects/lib/service.js": 4544,
     "packages/session-rewind/lib/client.js": 3955,
-    "packages/session-rewind/test/client.test.js": 3083,
     "scripts/lib/smoke-projects-browser-script.mjs": 4999
   },
   "legacy": {
