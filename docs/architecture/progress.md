@@ -9358,6 +9358,16 @@ pnpm smoke:projects               # 273 PASS / 1 SKIP / 0 FAIL
 pnpm probe:client-chunk --plugin artifacts  # PASS {"artifactsLibrary":true}
 ```
 
+### 收尾小项（第 235 轮后续批次）
+
+| 项                      | 结果                                                                                                                                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ARCH006 预算治理        | `smoke-projects.mjs` 的 5k 行 `browserScript` 模板迁到 `scripts/lib/`：冒烟主体 6,573 → **1,603 行**、不再是超限文件；`oversizeAdjustments` **200/200 → 69/200**                      |
+| 门禁 SSOT（T8）         | CI 只调 `gate:all --dry-run`（不再手抄 5/8 清单）；nightly 的 `probe-runtime` 带 `--surface`；新增 3 条守卫（已用 workflow_dispatch 真跑验证：nightly 成功执行 prepare/probe 新步骤） |
+| rewind 测试拆分（R-12） | `client.test.js` 3,083 行 → 3 个行为文件 + 608 行共享 harness；包内测试 **337 PASS**                                                                                                  |
+| `checkRepo` 拆分（T9）  | 484 行单函数 → **64 行编排器** + 7 个阶段函数（19–109 行）；`pnpm check` 输出逐字不变、`scaffold-and-check` 11 PASS                                                                   |
+| 议题收口                | #469 / #453 / #466 全部关闭（附修复版本与冒烟证据）                                                                                                                                   |
+
 ### 教训
 
 - **chunk 是异步的**：apply 期把 chunk 函数的结果**存下来**，等于把 undefined 存下来；要么惰性求值，要么给同语义本地兜底（ADR 0030 铁律 1）。
