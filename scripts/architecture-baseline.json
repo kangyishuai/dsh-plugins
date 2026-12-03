@@ -3,7 +3,7 @@
   "fileLineCeiling": 2000,
   "oversize": {
     "packages/advisor/lib/client.js": 2455,
-    "packages/projects/lib/client.js": 6581,
+    "packages/projects/lib/client.js": 6176,
     "packages/projects/lib/service.js": 4544,
     "packages/session-rewind/lib/client.js": 3955,
     "scripts/lib/smoke-projects-browser-script.mjs": 4999
@@ -37,14 +37,6 @@
         "reason": "createStore 本地兜底（#453/#466：deferred chunk 未就绪时的 undefined store 让回溯抽屉打不开）",
         "adr": "ADR-0002",
         "at": "2026-12-02"
-      }
-    ],
-    "packages/projects/lib/client.js": [
-      {
-        "delta": 10,
-        "reason": "B-8：formatBytes 统一到 1024 进档 KB/MB/GB/TB（ADR 0032），实现比原来的三档版本长 10 行",
-        "adr": "ADR-0032",
-        "at": "2026-12-03"
       }
     ]
   },

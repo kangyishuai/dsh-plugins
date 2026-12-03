@@ -1,5 +1,5 @@
 // @ts-check
-// `stepRing` 的快照测试 —— P7 的第一个试点。
+// `stepRing` 的快照测试 —— P7 的第一个试点（已随 M4 搬进 client.artifact-view.js chunk）。
 //
 // 它是 `ProjectDetail`（7,189 行）里唯一「无闭包依赖」的渲染块，被提到文件作用域后可以
 // 用共享渲染运行时拍成稳定结构。以后拆更大的块（`threadRowView` 1,603 行）都走同一条路：
@@ -11,13 +11,18 @@ import { test } from "node:test";
 import vm from "node:vm";
 import { serializeElement } from "../../../scripts/lib/client-test-runtime.mjs";
 
-const clientPath = join(dirname(new URL(import.meta.url).pathname), "..", "lib", "client.js");
+const chunkPath = join(
+  dirname(new URL(import.meta.url).pathname),
+  "..",
+  "lib",
+  "client.artifact-view.js",
+);
 
 /** 从源码里取出文件作用域的 `stepRing` 并求值（client 是 classic script，不能 import）。 */
 function loadStepRing() {
-  const source = readFileSync(clientPath, "utf8");
-  const match = /(function stepRing\(done, total\) \{[\s\S]*?\n {4}\})/u.exec(source);
-  assert.ok(match, "client.js 里找不到文件作用域的 stepRing");
+  const source = readFileSync(chunkPath, "utf8");
+  const match = /(function stepRing\(done, total\) \{[\s\S]*?\n {6}\})/u.exec(source);
+  assert.ok(match, "client.artifact-view.js 里找不到 stepRing");
   // 它依赖模块级的 `h` 与主题 `T`；两者用最小桩即可（本测试只关心结构，不关心颜色值）。
   const sandbox = {
     h: (/** @type {any} */ type, /** @type {any} */ props, /** @type {any[]} */ ...children) => ({
