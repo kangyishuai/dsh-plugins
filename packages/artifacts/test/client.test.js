@@ -549,3 +549,22 @@ test("恢复页签指向已删除工件：回落到库视图（纯函数判定 +
   // 成功响应 → 不触发
   assert.equal(shouldFallbackToLibrary({ ok: true }, "", "x"), false);
 });
+
+test("库空态区分「搜索无结果」与「还没有工件」（U1-20 的后续）", async () => {
+  const client = await loadClient();
+  const { libraryEmptyState } = client.__test;
+
+  const empty = libraryEmptyState("", "");
+  assert.equal(empty.clear, false, "没有搜索词时不出现「清除搜索」");
+  assert.match(empty.title, /还没有工件/u);
+  assert.match(empty.hint, /artifact/u);
+
+  const scoped = libraryEmptyState("", "demo");
+  assert.equal(scoped.clear, false);
+  assert.match(scoped.title, /这个项目还没有产物/u);
+
+  const noMatch = libraryEmptyState("weekly", "");
+  assert.equal(noMatch.clear, true, "搜索没结果时才给「清除搜索」");
+  assert.match(noMatch.title, /weekly/u, "无结果文案要回显搜索词");
+  assert.match(noMatch.hint, /清除搜索/u);
+});

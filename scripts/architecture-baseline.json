@@ -104,5 +104,22 @@
     "scripts/smoke-casefile.mjs::main": 1042,
     "scripts/smoke-session-delete.mjs::browserScript": 831
   },
-  "functionSizeAdjustments": {}
+  "functionSizeAdjustments": {
+    "packages/artifacts/lib/client.js::ArtifactPanel": [
+      {
+        "delta": 31,
+        "reason": "分享对话框新增「复制解密片段」按钮与剪贴板兜底（artifacts 0.6.0）",
+        "adr": "docs/testing/artifacts.md §2.3（0.6.0 UI）",
+        "at": "2026-12-03"
+      }
+    ],
+    "packages/artifacts/lib/client.library.js::ArtifactLibrary": [
+      {
+        "delta": 30,
+        "reason": "空态区分搜索无结果 / 真没有工件（含「清除搜索」按钮）与回收站空态引导（artifacts 0.6.0）",
+        "adr": "docs/testing/artifacts.md §2.3（0.6.0 UI）",
+        "at": "2026-12-03"
+      }
+    ]
+  }
 }

@@ -257,6 +257,9 @@ window.__ModuleLoader__.load({
       "library.refresh": "刷新",
       "library.empty": "还没有工件。",
       "library.emptyProject": "这个项目还没有产物。",
+      "library.noMatch": "没有匹配「{query}」的工件",
+      "library.noMatchHint": "换个关键词，或清除搜索查看全部。",
+      "library.clearSearch": "清除搜索",
       "library.emptyHint":
         "工件是 AI 发布、可在右栏预览的文件（html / markdown / json / csv / 图片）：让 AI 用 artifact 工具发布一个试试。",
       "library.emptyHintProject": "让 AI 在这个项目里用 artifact 工具发布一个，就会出现在这里。",
@@ -279,6 +282,7 @@ window.__ModuleLoader__.load({
       "trash.open": "回收站",
       "trash.loadError": "读不到回收站",
       "trash.empty": "回收站是空的",
+      "trash.emptyHint": "删除的工件会先放到这里：可以恢复，也可以彻底删除。",
       "trash.restore": "恢复",
       "trash.restoreSelected": "恢复选中",
       "trash.purgeSelected": "删除选中",
@@ -327,6 +331,9 @@ window.__ModuleLoader__.load({
       "share.downloaded": "已下载加密文件（用你设置的口令打开）",
       "share.exportFailed": "导出失败",
       "share.linkHint": "已下载。解密链接：文件地址后加 #k={key}",
+      "share.copyFragment": "复制解密片段（#k=…）",
+      "share.copied": "已复制到剪贴板",
+      "share.copyFailed": "复制失败，请手动选中",
       "guide.title": "Artifacts",
       "guide.description": "本地工件库：模型发布的页面与产物都在这里",
     };
@@ -342,6 +349,9 @@ window.__ModuleLoader__.load({
       "library.refresh": "Refresh",
       "library.empty": "No artifacts yet.",
       "library.emptyProject": "This project has no artifacts yet.",
+      "library.noMatch": 'No artifacts match "{query}"',
+      "library.noMatchHint": "Try another keyword, or clear the search to see everything.",
+      "library.clearSearch": "Clear search",
       "library.emptyHint":
         "Artifacts are files the AI publishes and you preview in the right sidebar (html / markdown / json / csv / images) — ask the AI to publish one with the artifact tool.",
       "library.emptyHintProject":
@@ -366,6 +376,8 @@ window.__ModuleLoader__.load({
       "trash.open": "Trash",
       "trash.loadError": "Cannot read the trash",
       "trash.empty": "The trash is empty",
+      "trash.emptyHint":
+        "Deleted artifacts land here first: restore them, or delete them for good.",
       "trash.restore": "Restore",
       "trash.restoreSelected": "Restore selected",
       "trash.purgeSelected": "Delete selected",
@@ -417,6 +429,9 @@ window.__ModuleLoader__.load({
       "share.downloaded": "Downloaded — open it with the password you set",
       "share.exportFailed": "Export failed",
       "share.linkHint": "Downloaded. Decryption link: append #k={key} to the file URL",
+      "share.copyFragment": "Copy decryption fragment (#k=…)",
+      "share.copied": "Copied to clipboard",
+      "share.copyFailed": "Copy failed — select it manually",
       "guide.title": "Artifacts",
       "guide.description": "Local artifact library: pages and files the model published",
     };
@@ -436,6 +451,29 @@ window.__ModuleLoader__.load({
     }
 
     /** 取翻译函数：有宿主注入的 `t` 就用它，否则回退中文。 */
+    /**
+     * 库视图的空态文案：搜索没结果 ≠ 还没有工件（用同一句「还没有工件」会误导）。
+     * @param {(key: string, params?: any) => string} t
+     * @param {string} query
+     * @param {string} projectId
+     * @returns {{ title: string, hint: string, clear: boolean }}
+     */
+    function libraryEmptyState(t, query, projectId) {
+      const trimmed = String(query ?? "").trim();
+      if (trimmed !== "") {
+        return {
+          title: t("library.noMatch", { query: trimmed }),
+          hint: t("library.noMatchHint"),
+          clear: true,
+        };
+      }
+      return {
+        title: projectId === "" ? t("library.empty") : t("library.emptyProject"),
+        hint: projectId === "" ? t("library.emptyHint") : t("library.emptyHintProject"),
+        clear: false,
+      };
+    }
+
     function tOf(/** @type {any} */ props) {
       const injected = props?.t;
       if (typeof injected === "function") return injected;
@@ -539,7 +577,16 @@ window.__ModuleLoader__.load({
       if (typeof require.async === "function") {
         require.async("./client.library.js").then(
           (/** @type {any} */ mod) => {
-            libraryView = mod({ React, h, BUTTON, KINDS, formatBytes, formatTime, tOf });
+            libraryView = mod({
+              React,
+              h,
+              BUTTON,
+              KINDS,
+              formatBytes,
+              formatTime,
+              tOf,
+              emptyState: libraryEmptyState,
+            });
             /** @type {any} */ (window).__dshClientChunks = Object.assign(
               /** @type {any} */ (window).__dshClientChunks || {},
               { artifactsLibrary: true },
@@ -579,6 +626,36 @@ window.__ModuleLoader__.load({
       whiteSpace: "nowrap",
     };
 
+    /**
+     * 复制文本到剪贴板：优先 `navigator.clipboard`，不可用时退回临时 textarea + `execCommand("copy")`。
+     * 宿主里两种环境都真实存在过（桌面包 / 浏览器），所以两条路都要能走通。
+     * @param {string} text
+     * @returns {Promise<boolean>}
+     */
+    async function copyText(text) {
+      try {
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch (_error) {
+        /* 权限被拒时走下面的兜底 */
+      }
+      try {
+        const area = document.createElement("textarea");
+        area.value = text;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        const ok = document.execCommand("copy");
+        area.remove();
+        return ok === true;
+      } catch (_error) {
+        return false;
+      }
+    }
     /**
      * 把文本存成文件（分享导出用）。Blob + 临时 a[download]，不碰宿主。
      * @param {string} filename
@@ -835,6 +912,7 @@ window.__ModuleLoader__.load({
       const [dialogData, setDialogData] = React.useState(null);
       const [busy, setBusy] = React.useState(false);
       const [message, setMessage] = React.useState("");
+      const [shareFragment, setShareFragment] = React.useState("");
       const [noteDraft, setNoteDraft] = React.useState("");
       const [shareMode, setShareMode] = React.useState("link");
       const [sharePassword, setSharePassword] = React.useState("");
@@ -930,10 +1008,18 @@ window.__ModuleLoader__.load({
               ? t("share.linkHint", { key: result.key })
               : t("share.downloaded"),
           );
+          setShareFragment(
+            shareMode === "link" && typeof result.key === "string" ? `#k=${result.key}` : "",
+          );
         } finally {
           setBusy(false);
         }
       }, [id, props, shareMode, sharePassword]);
+
+      const copyShareFragment = React.useCallback(async () => {
+        const ok = await copyText(shareFragment);
+        setMessage(ok ? t("share.copied") : t("share.copyFailed"));
+      }, [shareFragment]);
 
       if (id === "") {
         return h(ArtifactLibrary, {
@@ -1193,6 +1279,28 @@ window.__ModuleLoader__.load({
               t("share.download"),
             ),
           );
+          if (shareFragment !== "") {
+            rows.push(
+              h(
+                "div",
+                {
+                  "data-dsh-artifact-share-fragment-row": "1",
+                  style: { display: "flex", gap: "8px", alignItems: "center", marginTop: "8px" },
+                },
+                h("code", { style: { fontSize: "11.5px", wordBreak: "break-all" } }, shareFragment),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    "data-dsh-artifact-share-copy": "1",
+                    onClick: () => void copyShareFragment(),
+                    style: headerButtonStyle,
+                  },
+                  t("share.copyFragment"),
+                ),
+              ),
+            );
+          }
         }
         overlay = h(
           "div",
@@ -1610,6 +1718,8 @@ window.__ModuleLoader__.load({
       tOf,
       formatTemplate,
       shouldFallbackToLibrary,
+      libraryEmptyState: (/** @type {string} */ query, /** @type {string} */ projectId) =>
+        libraryEmptyState(tOf({}), query, projectId),
       passwordStrength,
     };
     return module.exports;
