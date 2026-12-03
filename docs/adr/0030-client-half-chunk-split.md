@@ -512,6 +512,7 @@ own initializer`。修法：**先把 `api/t/project` 从 props 取出来**，hoo
 | `client.panel.js`              | 1,212 | `createProjectsPanel(deps)` → 组件                   |
 | `client.views.js`              | 1,223 | `createViews(deps)` → 两个组件                       |
 | `client.misc.js`               | 987   | `createMisc(deps)` → 五个组件                        |
+| `client.artifact-view.js`      | 502   | `createArtifactView(deps)` → 四个纯渲染函数          |
 
 ### 新增一个 chunk 的标准动作（照做即可，别再踩之前的坑）
 

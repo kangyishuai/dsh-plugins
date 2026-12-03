@@ -397,3 +397,44 @@ test("chunk 渲染：client.project-body（详情页 tab 内容）", () => {
     harness.restore();
   }
 });
+
+test("chunk 渲染：client.artifact-view（块解析 / 块渲染 / 缩略卡 / 进度环）", () => {
+  const harness = makeHarness();
+  try {
+    const view = harness.loadChunk(
+      "client.artifact-view.js",
+      "@kangyishuai/dsh-projects/client.artifact-view.js",
+      {
+        T: {
+          text: "text",
+          border: "border",
+          borderSoft: "borderSoft",
+          dim: "dim",
+          bg: "bg",
+          accentText: "accent",
+        },
+        styles: { meta: { color: "meta" }, error: { color: "error" } },
+        formatWhen: () => "刚刚",
+        text: (/** @type {any} */ _t, /** @type {any} */ key) => key,
+        inlineRowGap4: {},
+        uiIcon: () => null,
+      },
+    );
+    const blocks = view.parseArtifactBlocks("# 标题\n\n正文");
+    assert.ok(blocks.length >= 2, "Markdown 块应至少解析出标题与正文");
+    const rendered = view.renderArtifactBlocks(blocks);
+    assert.ok(rendered !== null, "块渲染应返回元素树");
+    const ring = view.stepRing(2, 4);
+    assert.ok(ring !== null && ring.props["data-projects-step-ring"] === "2/4", "进度环结构不变");
+    const card = view.artifactCardFor(
+      (/** @type {any} */ _key, /** @type {any} */ name) => name,
+      { id: "a1", title: "示例", kind: "html", versions: 2, updatedAt: Date.now() },
+      true,
+      "card",
+      () => {},
+    );
+    assert.ok(card !== null, "缩略卡应可渲染");
+  } finally {
+    harness.restore();
+  }
+});
