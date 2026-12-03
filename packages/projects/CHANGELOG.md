@@ -1,5 +1,13 @@
 # @kangyishuai/dsh-projects
 
+## 0.12.2
+
+### Patch Changes
+
+- [#501](https://github.com/kangyishuai/dsh-plugins/pull/501) [`b46f6fb`](https://github.com/kangyishuai/dsh-plugins/commit/b46f6fb337618d370f5dd2056cd441e5364ea228) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 统一字节数 / token 数的显示格式（B-8，ADR 0032）：按 1024/1000 进档，缩放后 <阈值保留一位小数并去掉 `.0`（如 `1 MB` 而不是 `1.0 MiB`）、≥阈值取整，`999.5` 进位，非法值统一为 `0 B` / `0`。此前各包单位名（KB vs KiB）与精度不一致。
+
+- [#503](https://github.com/kangyishuai/dsh-plugins/pull/503) [`16a3a5d`](https://github.com/kangyishuai/dsh-plugins/commit/16a3a5d36c962135ede9239802b99b1a821cd9ec) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 内部拆分：`client.js` 的产物内容查看器（Markdown 块解析 / 块渲染 / 产物缩略卡 / 进度环，约 425 行）搬进 `lib/client.artifact-view.js` chunk（ADR 0030 Stage 4j）。无用户可见行为变化。
+
 ## 0.12.1
 
 ### Patch Changes
