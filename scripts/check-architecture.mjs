@@ -3,7 +3,8 @@
 // 用法：node scripts/check-architecture.mjs
 //
 // 把 [docs/architecture/README.md] 里的架构规则变成机器检查：包隔离、半分割、入口叶子、
-// 跨包概念的规范副本（逐字节锁）、文件体积棘轮。error 让 `pnpm verify` 失败，warn 只提示。
+// 跨包概念的规范副本（逐字节锁）、文件体积棘轮（ARCH006）、函数体积棘轮（ARCH018）。
+// error 让 `pnpm verify` 失败，warn 只提示。
 //
 // 设计原则：这里只放**确定性、无歧义**的规则——能用一行正则判定的，就不要靠人评审。
 // 「同一个概念有多种实现」这种需要语义判断的检查不适合放这里（会误报），
@@ -35,6 +36,9 @@ const CLIENT_ONLY_PREFIX = "@deepseek-ai/dsh-client-";
  *   fileLineCeiling: number,
  *   oversize: Record<string, number>,
  *   oversizeAdjustments: Record<string, Array<{ delta: number, reason: string, adr: string, at: string }>>,
+ *   functionLineCeiling: number,
+ *   functionSizes: Record<string, number>,
+ *   functionSizeAdjustments: Record<string, Array<{ delta: number, reason: string, adr: string, at: string }>>,
  *   legacy: { dataRootSites: Record<string, number>, unusedRemotes: Record<string, string[]> },
  * }} ArchBaseline
  */
@@ -44,6 +48,9 @@ export const DEFAULT_BASELINE = {
   fileLineCeiling: 2000,
   oversize: {},
   oversizeAdjustments: {},
+  functionLineCeiling: 250,
+  functionSizes: {},
+  functionSizeAdjustments: {},
   legacy: { dataRootSites: {}, unusedRemotes: {} },
 };
 
@@ -90,6 +97,45 @@ export function listCheckedFiles(root) {
 export function countLines(text) {
   if (text === "") return 0;
   return text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+}
+
+/** `function` 声明的起始行（含 `export` / `async` 前缀；不匹配箭头函数与类方法）。 */
+const FUNCTION_DECL_RE = /^[ \t]*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/u;
+
+/**
+ * 列出源码里的 `function` 声明及其行数（含嵌套函数；按花括号配对切界）。
+ *
+ * 只做确定性判定：花括号在字符串/模板里也会被计数，因此对「切不到闭合」的函数返回
+ * `lines: -1`（调用方按未知处理，不参与棘轮），避免把未知当成超限。
+ * @param {string} text
+ * @returns {Array<{ name: string, lines: number, start: number }>}
+ */
+export function listFunctions(text) {
+  const lines = text.split("\n");
+  /** @type {Array<{ name: string, lines: number, start: number }>} */
+  const out = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = FUNCTION_DECL_RE.exec(lines[i]);
+    if (match === null) continue;
+    let depth = 0;
+    let started = false;
+    let j = i;
+    for (; j < lines.length; j += 1) {
+      for (const ch of lines[j]) {
+        if (ch === "{") {
+          depth += 1;
+          started = true;
+        } else if (ch === "}") {
+          depth -= 1;
+        }
+      }
+      if (started && depth <= 0) break;
+    }
+    const closed = j < lines.length;
+    out.push({ name: match[1], lines: closed ? j - i + 1 : -1, start: i + 1 });
+    if (closed) i = j;
+  }
+  return out;
 }
 
 /**
@@ -675,6 +721,58 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
     if (!sources.has(rel)) report("warn", "ARCH006", `基线里的 ${rel} 已不存在，删掉这条`);
   }
 
+  // ---- ARCH018 函数体积棘轮：超长函数只能变小，新函数不许超过上限 ----
+  //
+  // 与 ARCH006 同一套「基线 + 登记增量」语义，粒度落到函数（文件内拆分是 ADR 0026 允许的
+  // 唯一方向，函数级同理：把一个 600 行函数拆成三个 200 行函数不会让文件变大）。
+  // 已知边界：只认 `function` 声明（含嵌套）；箭头函数 / 类方法不在本规则内（判定要类型信息，
+  // 不适合放在只做确定性正则的检查里）。模板渲染函数（巨大 template literal）同样按普通函数计。
+  const fnCeiling = baseline.functionLineCeiling ?? 250;
+  const fnSizes = baseline.functionSizes ?? {};
+  const fnAdjustments = Object.fromEntries(
+    Object.entries(baseline.functionSizeAdjustments ?? {}).map(([key, rows]) => [
+      key,
+      Array.isArray(rows) ? rows.reduce((sum, row) => sum + Number(row?.delta ?? 0), 0) : 0,
+    ]),
+  );
+  /** @type {Set<string>} */
+  const seenFunctions = new Set();
+  for (const [rel, source] of sources) {
+    const seenInFile = new Map();
+    for (const fn of listFunctions(source)) {
+      if (fn.lines < 0) continue; // 花括号无法配对：按未知处理，不参与棘轮
+      const occurrence = (seenInFile.get(fn.name) ?? 0) + 1;
+      seenInFile.set(fn.name, occurrence);
+      const key = `${rel}::${fn.name}${occurrence > 1 ? `#${occurrence}` : ""}`;
+      seenFunctions.add(key);
+      const baselineLines = fnSizes[key];
+      const effectiveCeiling =
+        baselineLines === undefined ? undefined : baselineLines + (fnAdjustments[key] ?? 0);
+      if (fn.lines > fnCeiling) {
+        if (baselineLines === undefined) {
+          report(
+            "error",
+            "ARCH018",
+            `${key} 有 ${fn.lines} 行，超过函数上限 ${fnCeiling}：拆开，或先在基线 functionSizes 登记并说明理由`,
+          );
+        } else if (fn.lines > /** @type {number} */ (effectiveCeiling)) {
+          report(
+            "error",
+            "ARCH018",
+            `${key} 从基线 ${baselineLines} 行（已登记增量 ${fnAdjustments[key] ?? 0}）涨到 ${fn.lines} 行` +
+              "（超限函数只许变小；新增功能请先在 functionSizeAdjustments 登记）",
+          );
+        }
+      } else if (baselineLines !== undefined) {
+        report("warn", "ARCH018", `${key} 已降到 ${fn.lines} 行（上限内），把基线里这条删掉`);
+      }
+    }
+  }
+  for (const key of Object.keys(fnSizes)) {
+    if (!seenFunctions.has(key))
+      report("warn", "ARCH018", `基线里的函数 ${key} 已不存在，删掉这条`);
+  }
+
   return issues;
 }
 
@@ -690,8 +788,11 @@ export function readBaseline(root) {
   return {
     fileLineCeiling: parsed.fileLineCeiling ?? DEFAULT_BASELINE.fileLineCeiling,
     oversize: parsed.oversize ?? {},
-    // 新增功能造成的增量必须显式登记（见 ARCH006 的注释与 baseline-adjustments 守卫）。
+    // 新增功能造成的增量必须显式登记（见 ARCH006/ARCH018 的注释与 baseline-adjustments 守卫）。
     oversizeAdjustments: parsed.oversizeAdjustments ?? {},
+    functionLineCeiling: parsed.functionLineCeiling ?? DEFAULT_BASELINE.functionLineCeiling,
+    functionSizes: parsed.functionSizes ?? {},
+    functionSizeAdjustments: parsed.functionSizeAdjustments ?? {},
     legacy: {
       dataRootSites: parsed.legacy?.dataRootSites ?? {},
       unusedRemotes: parsed.legacy?.unusedRemotes ?? {},

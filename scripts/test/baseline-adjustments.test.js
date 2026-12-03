@@ -56,3 +56,34 @@ test("累计增量不超过 200 行（通道不能被当成「随便加」）", 
   );
   assert.ok(total <= 200, `累计登记增量 ${total} 行，超过 200 行的口子——该拆分了`);
 });
+
+test("functionSizeAdjustments：每条都有 delta/reason/adr/at，且函数本身在基线里", () => {
+  /** @type {string[]} */
+  const problems = [];
+  const adjustments = baseline.functionSizeAdjustments ?? {};
+  for (const [key, rows] of Object.entries(adjustments)) {
+    if (baseline.functionSizes?.[key] === undefined) {
+      problems.push(`${key}: 不在 functionSizes 基线里，不需要登记增量`);
+    }
+    if (!Array.isArray(rows) || rows.length === 0) {
+      problems.push(`${key}: 登记项必须是数组且至少一条`);
+      continue;
+    }
+    for (const [index, row] of rows.entries()) {
+      const label = `${key}[${index}]`;
+      if (!Number.isInteger(row?.delta) || row.delta <= 0) {
+        problems.push(`${label}: delta 必须是正整数（加了多少行）`);
+      }
+      if (typeof row?.reason !== "string" || row.reason.length < 10) {
+        problems.push(`${label}: reason 太短，写清「为什么这次增长是必要的」`);
+      }
+      if (typeof row?.adr !== "string" || row.adr.trim() === "") {
+        problems.push(`${label}: 必须写明依据（ADR / tasks 小节 / 审计文档）`);
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/u.test(String(row?.at ?? ""))) {
+        problems.push(`${label}: at 必须是 YYYY-MM-DD`);
+      }
+    }
+  }
+  assert.deepEqual(problems, [], problems.join("\n"));
+});
