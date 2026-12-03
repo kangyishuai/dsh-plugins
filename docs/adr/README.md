@@ -39,3 +39,4 @@
 | [0030](0030-client-half-chunk-split.md) | client 半拆分：用包内动态 chunk，但只搬「首帧之外」的东西 | 已接受 |
 | [0031](0031-function-size-ratchet.md) | 函数级体积棘轮：文件拆小之后，函数也不能长成新的上帝函数 | 已接受 |
 | [0032](0032-display-format-unification.md) | 显示格式统一：字节数与 token 数只有一份规格，各包副本逐样本对齐 | 已接受 |
+| [0033](0033-projects-assembly-layer-freeze.md) | `projects` 详情页装配层冻结：量化「再拆是负收益」，给出复核条件 | 已接受 |
