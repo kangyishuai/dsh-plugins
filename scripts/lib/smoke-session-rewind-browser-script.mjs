@@ -621,19 +621,23 @@ let page2 = null;
 let tab2Before = -1;
 try {
   page2 = await task.newPage();
-  await page2.goto(${JSON.stringify(url)});
-  await page2.waitForTimeout(4500);
-  await dismissNoticesOn(page2);
-  await page2.evaluate(() => {
-    for (const el of document.querySelectorAll('[data-row-key^="workspace:"][aria-expanded="false"]')) el.click();
-  });
-  await page2.waitForTimeout(600);
-  await page2.evaluate((key) => {
-    const row = document.querySelector('[data-row-key="' + key + '"]');
-    if (row) { row.scrollIntoView({ block: "center" }); row.click(); }
-  }, picked.rowKey);
-  await page2.waitForTimeout(1500);
-  tab2Before = await page2.evaluate(() => document.querySelectorAll('[data-chat-flow-kind="user"]').length);
+  // 偶发 0 行（真机跑 gate:all 时出现过）：第二页刚起来时侧栏/会话还没渲染完，
+  // 单次点击会落空。重试「展开 + 点行 + 量行数」，最多 3 轮（每轮重新导航，避免停在半加载态）。
+  for (let attempt = 0; attempt < 3 && tab2Before <= 0; attempt += 1) {
+    await page2.goto(${JSON.stringify(url)});
+    await page2.waitForTimeout(4500);
+    await dismissNoticesOn(page2);
+    await page2.evaluate(() => {
+      for (const el of document.querySelectorAll('[data-row-key^="workspace:"][aria-expanded="false"]')) el.click();
+    });
+    await page2.waitForTimeout(600);
+    await page2.evaluate((key) => {
+      const row = document.querySelector('[data-row-key="' + key + '"]');
+      if (row) { row.scrollIntoView({ block: "center" }); row.click(); }
+    }, picked.rowKey);
+    await page2.waitForTimeout(1500);
+    tab2Before = await page2.evaluate(() => document.querySelectorAll('[data-chat-flow-kind="user"]').length);
+  }
 } catch (_error) {
   page2 = null;
 }
