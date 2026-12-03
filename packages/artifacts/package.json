@@ -1,6 +1,6 @@
 {
   "name": "@kangyishuai/dsh-artifacts",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Local deliverable pages for DSH sessions: publish, preview live, keep versions",
   "icon": "icon.svg",
   "keywords": [
