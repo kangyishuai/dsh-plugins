@@ -9412,3 +9412,49 @@ pnpm report:tests                 # 334 文件 / 2,871 用例
 - **规则生效会立刻拦人**：ARCH018 上线当天就拦下 artifacts UI 的 +31/+30 行，登记 `functionSizeAdjustments` 比放宽规则更可持续。
 - **chunk 拆分要看依赖面**：M4/B3 两片是「纯渲染 + 交互期组件」，拆得动；`ProjectDetail` 装配层要传 261 个自由标识符，净收益 150–200 行但依赖面 200 键——量化后维持冻结。
 - **「当前计数」类文档必须带日期**：`docs/testing/index.md` 的同名小节已改成 2026-12-03 快照并保留历史快照，避免下一次会话按旧数字判断。
+
+## 第 237 轮（2026-12-04）
+
+**目标**：扫描 client 半装配层时发现的第一个新熵源 —— projects 的 19 份重复 chunk 装载协议。
+
+### 发现（可复算）
+
+`packages/projects/lib/client.js` 里 19 片 chunk 各抄一份约 20 行的装载块（`try` / `require.async` /
+成功时「赋值 + `markChunkReady` + `__dshClientChunks` 诊断」/ 失败时诊断 / 同步 catch 兜底），合计 **495 行**。
+失败语义已经漂移：`interaction` 的同步 catch 会**整份覆盖** `window.__dshClientChunks`，其余 18 份合并写；
+`markChunkReady()` 只有 18 份调用。跨文件重复扫描（第 183 轮）看不见这种**同文件内的协议复制**。
+
+### 做法（单实现 + 原位迁移 + 机器守卫）
+
+- 新增 `loadClientChunk(key, spec, onLoad)`：client.js 里**唯一**一处 `require.async`；宿主不支持时静默降级；
+  成功先 `onLoad` → `markChunkReady()` → 记 `__dshClientChunks[key] = true`；失败/同步抛错记截断错误并**合并写**。
+- 19 个调用点**原位替换**（顺序不变）：模块变量声明、惰性 `ensureX`、artifactView 的立即建实例全部留在原处——
+  测试桩的 `require.async` 是同步 thenable，把调用挪到一起会读到尚未定义的 `T` / `styles`（ADR 0030 铁律 1）。
+- `packages/projects/test/chunks-deps.test.js` 新增两条守卫：① client.js 只许一处 `require.async(`；
+  ② 每片 chunk 恰有一条 `loadClientChunk` 声明且 key = 文件名的 camelCase。
+  **负向验证过**：同时注入「第二处 require.async」+「删掉一条声明」→ 两条都红；还原后绿。
+
+### 数字
+
+| 文件                              | 之前  | 现在                 |
+| --------------------------------- | ----- | -------------------- |
+| `packages/projects/lib/client.js` | 5,774 | **5,381**（−393 行） |
+
+`scripts/architecture-baseline.json` 的 ARCH006 棘轮收紧到 5,381；`tasks.md` §2 R-1 同步；
+ADR 0033 数值刷新（**装配层冻结的结论不变**：这次是删重复，不是拆分）。
+任务池新增 **P13**：其余 7 个包（约 10 份内联副本）按包逐个迁移，每迁一包在守卫白名单里删一条。
+
+### 验证
+
+```bash
+pnpm verify                                     # 全绿（含 ARCH006 / 棘轮新鲜度 / 文档一致）
+node --test packages/projects/test/*.test.js     # 887 pass
+pnpm probe:client-chunk --plugin projects        # PASS：19 个 chunk key 全部 true（真机）
+pnpm smoke:projects                              # 273 PASS / 1 SKIP / 0 FAIL（临时宿主 + 真浏览器）
+pnpm report:tests                                # 334 文件 / 2,873 用例
+```
+
+### 教训
+
+- **协议复制**要用「协议」的眼光扫：19 份装载块在跨文件去重扫描里是隐形的不重复代码。
+- client 半里「合成一处」只应合**协议**，不应合**调用顺序**：顺序本身是时序契约（同步 thenable 会立刻惩罚）。

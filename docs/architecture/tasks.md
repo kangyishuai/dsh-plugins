@@ -124,18 +124,18 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 所以 client 半的「变小」只有两条路：**删掉重复**（例如客户端自留的默认值/校验/状态机副本，改由 host 回传）
 和**文件内分层**（让读的人能按段跳读，行数不降）。
 
-| #    | 文件                                    | 行数（第 191 轮实测） | 方向与现状                                                                                                | 状态   |
-| ---- | --------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------- | ------ |
-| R-1  | `packages/projects/lib/client.js`       | 5774                  | 已完成（17 片 chunk；18,765 → 6,581，−65%。余下是装配层，再拆是负收益）                                   | 已完成 |
-| R-2  | `packages/projects/lib/service.js`      | 4,554                 | 已完成（§3-P3：7,404 → 4,616，抽出 13 个领域模块；第 106 轮删死方法后再降 33 行）                         | 已完成 |
-| R-3  | `packages/session-rewind/lib/client.js` | 3,974                 | 已完成（到此为止：两片 chunk，6,394 → 3,955，−38%。余下是 apply 内层 + 可变外层状态，见 ADR 0030 收尾节） | 已完成 |
-| R-4  | `packages/session-rewind/lib/files.js`  | 355                   | 已完成（§3-W1：2,731 → 355，拆成 9 个层模块）                                                             | 已完成 |
-| R-5  | `packages/advisor/lib/client.js`        | 2,495                 | 已完成（三片 chunk：设置分节 / 字段原语 / 数据模型；5,267 → 2,455，−53%。余下是 apply 装配与装载器）      | 已完成 |
-| R-6  | `packages/session-delete/lib/client.js` | 1918                  | 已完成（sd-views 一片；3,443 → 1,912）                                                                    | 已完成 |
-| R-7  | `packages/next-step/lib/client.js`      | 1,234                 | 已完成（ns-views 一片；2,692 → 1,234）                                                                    | 已完成 |
-| R-8  | `packages/btw/lib/client.js`            | 1,842                 | 已完成（btw-body 一片；2,623 → 1,842）                                                                    | 已完成 |
-| R-9  | `packages/casefile/lib/client.js`       | 1,233                 | 已完成（cf-panel 一片；2,191 → 1,233）                                                                    | 已完成 |
-| R-11 | `scripts/smoke-next-step.mjs`           | 735                   | 已完成（第 235 轮：模板迁到 `scripts/lib/`；1,933 → 735 行）                                              | 已完成 |
+| #    | 文件                                    | 行数（第 191 轮实测） | 方向与现状                                                                                                                                        | 状态   |
+| ---- | --------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| R-1  | `packages/projects/lib/client.js`       | 5381                  | 已完成（19 片 chunk；18,765 → 5,381，−71%。余下是装配层，再拆是负收益；第 237 轮把 19 份 chunk 装载协议合成 `loadClientChunk` 一处，再降 393 行） | 已完成 |
+| R-2  | `packages/projects/lib/service.js`      | 4,554                 | 已完成（§3-P3：7,404 → 4,616，抽出 13 个领域模块；第 106 轮删死方法后再降 33 行）                                                                 | 已完成 |
+| R-3  | `packages/session-rewind/lib/client.js` | 3,974                 | 已完成（到此为止：两片 chunk，6,394 → 3,955，−38%。余下是 apply 内层 + 可变外层状态，见 ADR 0030 收尾节）                                         | 已完成 |
+| R-4  | `packages/session-rewind/lib/files.js`  | 355                   | 已完成（§3-W1：2,731 → 355，拆成 9 个层模块）                                                                                                     | 已完成 |
+| R-5  | `packages/advisor/lib/client.js`        | 2,495                 | 已完成（三片 chunk：设置分节 / 字段原语 / 数据模型；5,267 → 2,455，−53%。余下是 apply 装配与装载器）                                              | 已完成 |
+| R-6  | `packages/session-delete/lib/client.js` | 1918                  | 已完成（sd-views 一片；3,443 → 1,912）                                                                                                            | 已完成 |
+| R-7  | `packages/next-step/lib/client.js`      | 1,234                 | 已完成（ns-views 一片；2,692 → 1,234）                                                                                                            | 已完成 |
+| R-8  | `packages/btw/lib/client.js`            | 1,842                 | 已完成（btw-body 一片；2,623 → 1,842）                                                                                                            | 已完成 |
+| R-9  | `packages/casefile/lib/client.js`       | 1,233                 | 已完成（cf-panel 一片；2,191 → 1,233）                                                                                                            | 已完成 |
+| R-11 | `scripts/smoke-next-step.mjs`           | 735                   | 已完成（第 235 轮：模板迁到 `scripts/lib/`；1,933 → 735 行）                                                                                      | 已完成 |
 
 > 「行数不降」的条目（R-3/R-6–R-9）做的是**让读的人能按段跳读**（加分区注释、把散落的同主题代码聚到一起），
 > 不是为了减少行数。任何需要**新增**包装层的拆分都会踩 ARCH006，见 ADR 0026。
@@ -162,6 +162,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | P5  | **Action registry**（安全面）：动作词表 5 份（`tools:18`、`executor:12/404`、`execute:44` + client 3 份手抄）+ `switchForAction` 映射 → 一张表，并补「每个动作必须有 planner + executor」机械测试                                                                                                                                                                                                              | 已完成（第 133 轮）                                                                     |
 | P6  | projects 审批队列抽出（AUD-PROJ-08/09）：`lib/approvals.js`（243 行）拥有队列上限、淘汰已了结、占位 claim/TTL 接管、过期回收、已执行不可再动、分页；store 保留同名门面方法。store.js 1919 → 1788 行；新增 6 条脱库单测（含「淘汰后必须真的写回 state」这条易错点）                                                                                                                                             | 已完成                                                                                  |
 | P7  | client 内部组件化 + parity 测试：**3 张手抄常量表补上对照测试**（危险开关键 / PR 档位 / 可预授权动作），并把危险开关键收敛为 `executor.js` 的 `DANGER_KEYS`（此前 executor 的 switch、service 的审计面、client 各一份）。已完成（`ProjectDetail` 已拆到 662 行；`client-constant-parity.test.js` 覆盖常量表；`DANGER_KEYS` 收敛在 `executor.js`）                                                              | 已完成（第 235 轮复核）                                                                 |
+| P13 | **chunk 装载协议推广**（第 237 轮起）：projects 的 19 份「try / catch / `__dshClientChunks` 诊断」已合成 `loadClientChunk` 一处，并由 `chunks-deps.test.js` 两条用例锁住；其余 7 个包（advisor / btw / casefile / next-step / artifacts / session-delete / session-rewind）仍有逐块内联副本（约 10 份），按包逐个迁移，每迁一包在守卫的 PENDING 白名单里删一条                                                 | 待开始（第 237 轮落地 projects；其余按包续做）                                          |
 | P8  | 小件清理包：worktree V1（已删）、`artifact-render` 移出 lib（已做）、6 个零调用 RPC（已删）、**memory 布局单源（本轮完成：`lib/memory-layout.js`）**；剩「53 个只在本文件用却 export 的多余面」逐包清理                                                                                                                                                                                                        | 已完成（多余导出待续）                                                                  |
 
 层级问题（P4 的动因）：`store.js:12-18` 让**持久化层**依赖呈现词表 / 路由规则 / routine timing；
@@ -363,7 +364,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 - **P7 `ProjectDetail`（7,239 行单函数）组件化 / B-7 棘轮冲突**（2026-11-30 定案，2026-12-03 收口）：
   当初的顾虑是「任何组件化都会让 `client.js` 净涨」。B-3 实验验证了宿主能按需加载包内 chunk 后，
   走 [ADR 0030](../adr/0030-client-half-chunk-split.md) 的路线把 `ProjectDetail` 拆成 17 片 chunk
-  （外加上下文式 Hook 与两片纯渲染/表单 chunk），`client.js` 现在只剩装配层（6,591 → 5,774 行），
+  （外加上下文式 Hook 与两片纯渲染/表单 chunk），`client.js` 现在只剩装配层（6,591 → 5,381 行），
   **不需要任何一次性基线调整**。
 
 > 拆壳类任务（N3 / D4 / C4）已于第 142–153 轮完成，判据沉淀在 [ADR 0028](../adr/0028-module-extraction-criteria.md)。
