@@ -438,3 +438,54 @@ test("chunk 渲染：client.artifact-view（块解析 / 块渲染 / 缩略卡 / 
     harness.restore();
   }
 });
+
+test("chunk 渲染：client.b3-views（归属菜单 / 例程删除 / 权限卡 / 危险开关）", () => {
+  const harness = makeHarness();
+  try {
+    const b3 = harness.loadChunk(
+      "client.b3-views.js",
+      "@kangyishuai/dsh-projects/client.b3-views.js",
+      {
+        DANGER_KEYS: ["forcePushOwnBranch", "autoMerge"],
+        smallButton: {},
+        getInteraction: () => ({ routineDeleteImpact: () => "影响面" }),
+        isInteractionReady: () => true,
+      },
+    );
+    assert.equal(b3.summarize([]).failed, 0);
+    const summary = b3.summarize([
+      { kind: "failed" },
+      { kind: "waiting-user" },
+      { kind: "completed" },
+    ]);
+    assert.deepEqual(summary, { failed: 1, waiting: 1, completed: 1 });
+    const draft = b3.defaultRoutineDraft();
+    assert.equal(draft.frequency, "daily");
+    assert.equal(b3.routineDraftAfterCreate(draft, { ok: false }), draft);
+    assert.deepEqual(b3.routineDraftAfterCreate(draft, { ok: true }), b3.defaultRoutineDraft());
+    assert.equal(b3.routineDeleteCloseAllowed(null), true);
+    assert.equal(b3.routineDeleteCloseAllowed({ busy: true }), false);
+
+    const dialogAnchors = harness.mountAnchors(b3.RoutineDeleteDialog, {
+      t: (/** @type {string} */ key) => key,
+      routine: { name: "nightly", frequency: "daily" },
+      busy: false,
+      error: "",
+      onCancel: () => {},
+      onConfirm: () => {},
+    });
+    assert.ok(
+      dialogAnchors.includes("data-projects-routine-delete-dialog"),
+      dialogAnchors.join(","),
+    );
+
+    const dangerAnchors = harness.mountAnchors(b3.DangerSwitches, {
+      t: (/** @type {string} */ key) => key,
+      policy: { danger: {} },
+      onChange: () => {},
+    });
+    assert.ok(dangerAnchors.includes("data-projects-policy-danger"), dangerAnchors.join(","));
+  } finally {
+    harness.restore();
+  }
+});

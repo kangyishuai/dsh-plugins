@@ -513,6 +513,7 @@ own initializer`。修法：**先把 `api/t/project` 从 props 取出来**，hoo
 | `client.views.js`              | 1,223 | `createViews(deps)` → 两个组件                       |
 | `client.misc.js`               | 987   | `createMisc(deps)` → 五个组件                        |
 | `client.artifact-view.js`      | 502   | `createArtifactView(deps)` → 四个纯渲染函数          |
+| `client.b3-views.js`           | 570   | `createB3Views(deps)` → 组件 + 纯函数表              |
 
 ### 新增一个 chunk 的标准动作（照做即可，别再踩之前的坑）
 
