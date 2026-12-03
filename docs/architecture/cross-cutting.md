@@ -19,7 +19,8 @@
 被机器锁定的概念列在 [README](README.md#3-机器可执行的架构规则) 的规则表里。往这份文档加新概念时：
 
 - 代码块用 `<!-- canonical:start <id> -->` / `<!-- canonical:end <id> -->` 包住；
-- 代码块必须**自包含**：只依赖 `node:` 内置模块，不 import 别的包内模块；
+  - 代码块必须**自包含**：host 半的块只依赖 `node:` 内置模块；client 半的块只依赖经典脚本合约
+    （全局 `window` 与 factory 参数 `require`）；两者都不 import 任何模块；
 - 代码块里不放包名、不放插件专属路径——那属于包自己的代码，放在标记块外面。
 
 ---
@@ -389,6 +390,72 @@ function isSubagentSession(session) {
 ```
 
 <!-- canonical:end subagent-session -->
+
+## client-chunk-loader：client 半的可选 chunk 装载
+
+八个包的 client 半都按 [ADR 0030](../adr/0030-client-half-chunk-split.md) 把「首帧之外」的 UI / 纯函数
+拆进 `lib/client.<name>.js`，由 `client.js` 用 `require.async` 按需取。这段装载协议以前每片 chunk 内联一份
+（projects 里一度有 19 份、合计 495 行），失败语义已经漂移：有的包同步 catch 会**整份覆盖**
+`window.__dshClientChunks`、有的包根本不记同步失败、`markChunkReady()` 的调用数量也不一致。
+而真机 probe（`pnpm probe:client-chunk`）与 ADR 0030 都依赖 `window.__dshClientChunks` 的形状，
+所以协议必须只有一份规格。client 半是 classic script、不能跨包 import，因此仍走「规范副本 + 机器锁」。
+
+不变量：
+
+- 每个 `client.js` 只有**一处** `require.async(`，就在本块里；新增 chunk 必须走 `loadClientChunk`，
+  spec 必须是字面量（probe 用 `"./client.<name>.js"` 字面量判定「是否被请求过」）。
+- 宿主不支持 `require.async` 时**静默降级**：不抛错、不写诊断——那是宿主版本差异，不是装载失败；
+  装载块里的同步抛错（宿主 API 形状意外）才记为失败。
+- 成功顺序固定：`onLoad(mod)`（存模块 / 惰性建实例）→ `__dshClientChunks[key] = true`。
+  有就绪机制的包（advisor / projects / session-rewind）在 `onLoad` **末尾**调 `markChunkReady()`，
+  保证「数据先就绪、再触发重渲染」；其余包的组件在用户打开时才渲染，不需要这个通知。
+- 失败（then 拒绝或同步抛错）一律记 `String(error?.message || error).slice(0, 200)`，并**合并写**
+  到 `window.__dshClientChunks`——不能整份替换，否则一个 chunk 失败会把其它 chunk 的装载状态抹掉。
+- key 与真机 probe、`chunk-inventory.test.js` 使用同名判据；key 与文件名不一致时（`artifacts` 的
+  `client.library.js` → `artifactsLibrary`，历史命名且 probe / 文档都在用）必须在守卫里显式登记。
+- 本块跑在 factory 作用域内（4 空格缩进），而 Markdown 代码块会被格式化到 0 缩进：副本保留 4 空格，
+  ARCH008 比对时按 `canonicalNesting` 登记值剥掉这层（副本乱重缩进会明确报错，不会静默放行）。
+
+副本位置：8 个发布包的 `packages/<pkg>/lib/client.js`（`advisor` / `artifacts` / `btw` / `casefile` /
+`next-step` / `projects` / `session-delete` / `session-rewind`），全部由 ARCH008 逐字节锁定。
+
+<!-- canonical:start client-chunk-loader -->
+
+```js
+/**
+ * 装载可选 client chunk（ADR 0030）：规格见 cross-cutting.md「client-chunk-loader」。
+ * 成功 → onLoad → 记 `window.__dshClientChunks[key] = true`；失败合并写截断错误。
+ * @param {string} key
+ * @param {string} spec
+ * @param {(mod: any) => void} [onLoad]
+ * @returns {void}
+ */
+function loadClientChunk(key, spec, onLoad) {
+  /** @param {boolean | string} value */
+  const record = (value) => {
+    /** @type {any} */ (window).__dshClientChunks = Object.assign(
+      /** @type {any} */ (window).__dshClientChunks || {},
+      { [key]: value },
+    );
+  };
+  try {
+    if (typeof require.async === "function") {
+      require.async(spec).then(
+        (mod) => {
+          if (onLoad) onLoad(mod);
+          record(true);
+        },
+        (error) => record(String(/** @type {any} */ (error)?.message || error).slice(0, 200)),
+      );
+    }
+  } catch (error) {
+    record(String(/** @type {any} */ (error)?.message || error).slice(0, 200));
+  }
+}
+```
+
+<!-- canonical:end client-chunk-loader -->
+
 
 ## 待规范化（已知缺口）
 

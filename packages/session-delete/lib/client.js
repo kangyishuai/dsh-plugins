@@ -10,6 +10,40 @@ window.__ModuleLoader__.load({
     var module = { exports: /** @type {any} */ ({}) };
     var exports = module.exports;
 
+    // >>> canonical:start client-chunk-loader
+    /**
+     * 装载可选 client chunk（ADR 0030）：规格见 cross-cutting.md「client-chunk-loader」。
+     * 成功 → onLoad → 记 `window.__dshClientChunks[key] = true`；失败合并写截断错误。
+     * @param {string} key
+     * @param {string} spec
+     * @param {(mod: any) => void} [onLoad]
+     * @returns {void}
+     */
+    function loadClientChunk(key, spec, onLoad) {
+      /** @param {boolean | string} value */
+      const record = (value) => {
+        /** @type {any} */ (window).__dshClientChunks = Object.assign(
+          /** @type {any} */ (window).__dshClientChunks || {},
+          { [key]: value },
+        );
+      };
+      try {
+        if (typeof require.async === "function") {
+          require.async(spec).then(
+            (mod) => {
+              if (onLoad) onLoad(mod);
+              record(true);
+            },
+            (error) => record(String(/** @type {any} */ (error)?.message || error).slice(0, 200)),
+          );
+        }
+      } catch (error) {
+        record(String(/** @type {any} */ (error)?.message || error).slice(0, 200));
+      }
+    }
+
+    // <<< canonical:end client-chunk-loader
+
     /** @type {any} */
     var React = require("react");
 
@@ -1092,61 +1126,40 @@ window.__ModuleLoader__.load({
     var COMMAND_DELETE = "session.delete";
     var COMMAND_DELETE_WORKSPACE = "session.deleteWorkspace";
 
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.sd-views.js").then(
-          (mod) => {
-            sdViewsModule = mod;
-            sdViews = sdViewsModule({
-              React,
-              h,
-              Dialog,
-              SettingRow,
-              Disclosure,
-              Btn,
-              Check,
-              Toggle,
-              joinList,
-              chunkOf: chunk,
-              impactLine,
-              formatBytes,
-              formatTime,
-              errorText,
-              isPartialFailure,
-              trashFailureText,
-              restoreNotice,
-              restoreFailures,
-              T,
-              MenuItemButton,
-              IconTrash,
-              useStore,
-              createSettingsLoader,
-              createSettingsCache,
-              SETTINGS_SAVE_TIMING,
-              BATCH_CHUNK,
-              PANEL_POLL_MS,
-              runBatch,
-              createPanelLoader,
-            });
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { sdViews: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { sdViews: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { sdViews: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
+    loadClientChunk("sdViews", "./client.sd-views.js", (mod) => {
+      sdViewsModule = mod;
+      sdViews = sdViewsModule({
+        React,
+        h,
+        Dialog,
+        SettingRow,
+        Disclosure,
+        Btn,
+        Check,
+        Toggle,
+        joinList,
+        chunkOf: chunk,
+        impactLine,
+        formatBytes,
+        formatTime,
+        errorText,
+        isPartialFailure,
+        trashFailureText,
+        restoreNotice,
+        restoreFailures,
+        T,
+        MenuItemButton,
+        IconTrash,
+        useStore,
+        createSettingsLoader,
+        createSettingsCache,
+        SETTINGS_SAVE_TIMING,
+        BATCH_CHUNK,
+        PANEL_POLL_MS,
+        runBatch,
+        createPanelLoader,
+      });
+    });
 
     exports.inject = ["slots", "locale", "connection"];
     exports.apply = function apply(/** @type {any} */ ctx) {

@@ -62,64 +62,6 @@ function objectKeys(/** @type {string} */ text, /** @type {number} */ start) {
   return keys;
 }
 
-test("chunk 装载协议单一实现：client.js 只允许一处 require.async（loadClientChunk）", () => {
-  // 事故前科（ADR 0030）：19 片 chunk 各自抄了一份 20 行的 try / catch / 诊断记录，失败语义
-  // 已经漂移（多数合并写、interaction 整份覆盖）。现在协议只在 loadClientChunk 一处：
-  // 新增 chunk 若绕过它自己写 require.async，本用例直接红。
-  const clientSource = readFileSync(join(LIB, "client.js"), "utf8");
-  const chunkFiles = readdirSync(LIB).filter((name) => /^client\.[A-Za-z0-9._-]+\.js$/u.test(name));
-  const asyncCalls = clientSource.match(/require\.async\(/gu) ?? [];
-  assert.equal(
-    asyncCalls.length,
-    1,
-    "client.js 里只许有一处 require.async（在 loadClientChunk 内）",
-  );
-  assert.match(
-    clientSource,
-    /function loadClientChunk\(/u,
-    "装载协议函数 loadClientChunk 必须存在",
-  );
-
-  for (const file of chunkFiles) {
-    assert.ok(clientSource.includes(`"./${file}"`), `chunk ${file} 没有被 loadClientChunk 声明`);
-  }
-});
-
-test("chunk 装载清单：每片 chunk 恰有一条 loadClientChunk 声明，key = 文件名的 camelCase", () => {
-  const clientSource = readFileSync(join(LIB, "client.js"), "utf8");
-  const chunkFiles = readdirSync(LIB).filter((name) => /^client\.[A-Za-z0-9._-]+\.js$/u.test(name));
-  const declarations = [
-    ...clientSource.matchAll(
-      /loadClientChunk\("([A-Za-z0-9]+)", "\.\/(client\.[A-Za-z0-9._-]+\.js)"/gu,
-    ),
-  ].map((match) => ({ key: match[1], file: match[2] }));
-  assert.equal(
-    declarations.length,
-    chunkFiles.length,
-    `声明数 ${declarations.length} != chunk 数 ${chunkFiles.length}`,
-  );
-  const keys = new Set();
-  const files = new Set();
-  /** @type {string[]} */
-  const problems = [];
-  for (const { key, file } of declarations) {
-    if (keys.has(key)) problems.push(`key 重复：${key}`);
-    keys.add(key);
-    if (files.has(file)) problems.push(`chunk 重复声明：${file}`);
-    files.add(file);
-    if (!chunkFiles.includes(file)) problems.push(`声明了不存在的 chunk：${file}`);
-    const camel = file
-      .replace(/^client\./u, "")
-      .replace(/\.js$/u, "")
-      .replace(/-([a-z])/gu, (_, ch) => ch.toUpperCase());
-    if (key !== camel) problems.push(`${file}: key 应为 ${camel}，实际 ${key}`);
-  }
-  for (const file of chunkFiles) {
-    if (!files.has(file)) problems.push(`chunk 没有 loadClientChunk 声明：${file}`);
-  }
-  assert.deepEqual(problems, [], `chunk 装载清单不完整：\n${problems.join("\n")}`);
-});
-
 test("chunk 依赖完整性：每个 chunk 需要的 deps.* 都必须在创建点注入", () => {
   // 创建点可能在 client.js，也可能在**别的 chunk**里（右栏 chunk 就负责创建设置卡与记忆面板：
   // chunk 之间不能 import，只能由宿主 chunk 的 ctx 把工厂传进来再就地创建）。所以这里搜索

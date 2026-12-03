@@ -61,3 +61,104 @@ test("ADR 0030 里提到的 chunk 与各包 lib/ 实际文件一致（多一个/
   }
   assert.deepEqual(problems, []);
 });
+
+/** 每个包的 client 半与它的 chunk 清单。 */
+function clientHalves() {
+  /** @type {{ pkg: string, client: string, chunks: string[] }[]} */
+  const out = [];
+  for (const pkg of readdirSync(join(ROOT, "packages"), { withFileTypes: true })) {
+    if (!pkg.isDirectory()) continue;
+    const lib = join(ROOT, "packages", pkg.name, "lib");
+    if (!existsSync(join(lib, "client.js"))) continue;
+    out.push({
+      pkg: pkg.name,
+      client: readFileSync(join(lib, "client.js"), "utf8"),
+      chunks: readdirSync(lib).filter((name) => CHUNK_NAME.test(name)),
+    });
+  }
+  return out;
+}
+
+/** key 与文件名 camelCase 不一致、但已登记的例外（历史命名，probe / 文档都在用）。 */
+const KEY_EXCEPTIONS = {
+  "packages/artifacts/lib/client.js": { "client.library.js": "artifactsLibrary" },
+};
+
+/** @param {string} file @returns {string} */
+function camelOf(file) {
+  return file
+    .replace(/^client\./u, "")
+    .replace(/\.js$/u, "")
+    .replace(/-([a-z])/gu, (_, ch) => ch.toUpperCase());
+}
+
+/** 从 client.js 里扫出所有 loadClientChunk("<key>", "./<file>" 声明。 */
+function loadDeclarations(client) {
+  /** @type {{ key: string, file: string }[]} */
+  const out = [];
+  const marker = 'loadClientChunk("';
+  let at = client.indexOf(marker);
+  while (at >= 0) {
+    const keyStart = at + marker.length;
+    const keyEnd = client.indexOf('"', keyStart);
+    if (keyEnd < 0) break;
+    const fileStart = client.indexOf('"./', keyEnd);
+    if (fileStart < 0) break;
+    const fileEnd = client.indexOf('"', fileStart + 3);
+    if (fileEnd < 0) break;
+    out.push({ key: client.slice(keyStart, keyEnd), file: client.slice(fileStart + 3, fileEnd) });
+    at = client.indexOf(marker, fileEnd);
+  }
+  return out;
+}
+
+test("chunk 装载协议单一实现：每个 client.js 只有一处 require.async，且每片 chunk 恰有一条 loadClientChunk 声明", () => {
+  // ADR 0030 的装载协议是跨包规范副本（cross-cutting.md「client-chunk-loader」，ARCH008 锁）。
+  // 这条守卫守协议的三件事：唯一 require.async、声明与 chunk 文件一一对应、key 与 probe 判据一致。
+  /** @type {string[]} */
+  const problems = [];
+  for (const { pkg, client, chunks } of clientHalves()) {
+    if (chunks.length === 0) continue;
+    const asyncCalls = client.match(/require\.async\(/gu) ?? [];
+    if (asyncCalls.length !== 1) {
+      problems.push(
+        pkg +
+          ": client.js 里有 " +
+          asyncCalls.length +
+          " 处 require.async（只允许 loadClientChunk 里那一处）",
+      );
+    }
+    const declarations = loadDeclarations(client);
+    if (declarations.length !== chunks.length) {
+      problems.push(
+        pkg +
+          ": loadClientChunk 声明 " +
+          declarations.length +
+          " 条，chunk 文件 " +
+          chunks.length +
+          " 个",
+      );
+    }
+    /** @type {Set<string>} */
+    const seen = new Set();
+    for (const { key, file } of declarations) {
+      if (seen.has(file)) problems.push(pkg + ": chunk " + file + " 被声明多次");
+      seen.add(file);
+      if (!chunks.includes(file)) problems.push(pkg + ": 声明了不存在的 chunk " + file);
+      const exception = KEY_EXCEPTIONS["packages/" + pkg + "/lib/client.js"]?.[file];
+      if (exception === undefined && key !== camelOf(file)) {
+        problems.push(pkg + ": " + file + " 的 key 应为 " + camelOf(file) + "，实际 " + key);
+      }
+      if (exception !== undefined && key !== exception) {
+        problems.push(pkg + ": " + file + " 的历史 key 应为 " + exception + "，实际 " + key);
+      }
+    }
+    for (const file of chunks) {
+      if (!seen.has(file)) problems.push(pkg + ": chunk " + file + " 没有被 loadClientChunk 声明");
+    }
+    if (!client.includes("// >>> canonical:start client-chunk-loader")) {
+      problems.push(pkg + ": client.js 缺少 client-chunk-loader 规范副本标记");
+    }
+  }
+  assert.deepEqual(problems, [], "chunk 装载协议偏离：\n" + problems.join("\n"));
+});

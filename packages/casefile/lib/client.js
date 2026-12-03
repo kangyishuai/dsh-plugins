@@ -9,6 +9,40 @@ window.__ModuleLoader__.load({
     var module = { exports: /** @type {any} */ ({}) };
     var exports = module.exports;
 
+    // >>> canonical:start client-chunk-loader
+    /**
+     * 装载可选 client chunk（ADR 0030）：规格见 cross-cutting.md「client-chunk-loader」。
+     * 成功 → onLoad → 记 `window.__dshClientChunks[key] = true`；失败合并写截断错误。
+     * @param {string} key
+     * @param {string} spec
+     * @param {(mod: any) => void} [onLoad]
+     * @returns {void}
+     */
+    function loadClientChunk(key, spec, onLoad) {
+      /** @param {boolean | string} value */
+      const record = (value) => {
+        /** @type {any} */ (window).__dshClientChunks = Object.assign(
+          /** @type {any} */ (window).__dshClientChunks || {},
+          { [key]: value },
+        );
+      };
+      try {
+        if (typeof require.async === "function") {
+          require.async(spec).then(
+            (mod) => {
+              if (onLoad) onLoad(mod);
+              record(true);
+            },
+            (error) => record(String(/** @type {any} */ (error)?.message || error).slice(0, 200)),
+          );
+        }
+      } catch (error) {
+        record(String(/** @type {any} */ (error)?.message || error).slice(0, 200));
+      }
+    }
+
+    // <<< canonical:end client-chunk-loader
+
     /** @type {any} */
     var React = require("react");
     var h = React.createElement;
@@ -1135,30 +1169,9 @@ window.__ModuleLoader__.load({
 
     /** @type {any} */
     let casefilePanelModule = null;
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.cf-panel.js").then(
-          (mod) => {
-            casefilePanelModule = mod;
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { cfPanel: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { cfPanel: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { cfPanel: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
+    loadClientChunk("cfPanel", "./client.cf-panel.js", (mod) => {
+      casefilePanelModule = mod;
+    });
 
     exports.inject = ["slots", "locale", "connection"];
     /** @param {any} ctx */

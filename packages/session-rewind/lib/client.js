@@ -10,6 +10,40 @@ window.__ModuleLoader__.load({
     let module = { exports: /** @type {any} */ ({}) };
     let exports = module.exports;
 
+    // >>> canonical:start client-chunk-loader
+    /**
+     * 装载可选 client chunk（ADR 0030）：规格见 cross-cutting.md「client-chunk-loader」。
+     * 成功 → onLoad → 记 `window.__dshClientChunks[key] = true`；失败合并写截断错误。
+     * @param {string} key
+     * @param {string} spec
+     * @param {(mod: any) => void} [onLoad]
+     * @returns {void}
+     */
+    function loadClientChunk(key, spec, onLoad) {
+      /** @param {boolean | string} value */
+      const record = (value) => {
+        /** @type {any} */ (window).__dshClientChunks = Object.assign(
+          /** @type {any} */ (window).__dshClientChunks || {},
+          { [key]: value },
+        );
+      };
+      try {
+        if (typeof require.async === "function") {
+          require.async(spec).then(
+            (mod) => {
+              if (onLoad) onLoad(mod);
+              record(true);
+            },
+            (error) => record(String(/** @type {any} */ (error)?.message || error).slice(0, 200)),
+          );
+        }
+      } catch (error) {
+        record(String(/** @type {any} */ (error)?.message || error).slice(0, 200));
+      }
+    }
+
+    // <<< canonical:end client-chunk-loader
+
     /** @type {any} */
     let React = require("react");
     // chunk 就绪版本：惰性包装必须主动重渲染（真机实测：否则设置分节永远停在 null）。
@@ -1525,100 +1559,58 @@ window.__ModuleLoader__.load({
     // 插件主体
     // ------------------------------------------------------------------
 
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.rewind-views.js").then(
-          (mod) => {
-            rewindViewsModule = mod;
-            markChunkReady();
-            rewindViews = rewindViewsModule({
-              React,
-              h,
-              DRAWER_TABS,
-              EMPTY_ASYNC_STATUS,
-              fileModeState,
-              FOCUSABLE_SELECTOR,
-              focusWrapIndex,
-              formatBytes,
-              formatCount,
-              formatDateTime,
-              Fragment,
-              ghostCutKey,
-              healthCheckDetail,
-              healthCheckLabel,
-              modeLabelKey,
-              PAGE_SIZE_MAX,
-              PAGE_SIZE_MIN,
-              pickOverlayFocusTarget,
-              recoverableHintKeys,
-              relativeOf,
-              skippedReasonSummary,
-              Tooltip,
-              useStore,
-            });
-            pushRewindSettingsDeps();
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { rewindViews: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { rewindViews: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { rewindViews: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
+    loadClientChunk("rewindViews", "./client.rewind-views.js", (mod) => {
+      rewindViewsModule = mod;
+      rewindViews = rewindViewsModule({
+        React,
+        h,
+        DRAWER_TABS,
+        EMPTY_ASYNC_STATUS,
+        fileModeState,
+        FOCUSABLE_SELECTOR,
+        focusWrapIndex,
+        formatBytes,
+        formatCount,
+        formatDateTime,
+        Fragment,
+        ghostCutKey,
+        healthCheckDetail,
+        healthCheckLabel,
+        modeLabelKey,
+        PAGE_SIZE_MAX,
+        PAGE_SIZE_MIN,
+        pickOverlayFocusTarget,
+        recoverableHintKeys,
+        relativeOf,
+        skippedReasonSummary,
+        Tooltip,
+        useStore,
+      });
+      pushRewindSettingsDeps();
+      markChunkReady();
+    });
 
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.rewind-model.js").then(
-          (mod) => {
-            rewindModelModule = mod;
-            markChunkReady();
-            rewindModel = rewindModelModule({
-              React,
-              activeSession,
-              CARET_LINE_RATIO,
-              CUT_BROADCAST_KEY,
-              DoubleEscape,
-              DRAWER_TABS,
-              FOCUSABLE_SELECTOR,
-              PAGE_SIZE_MAX,
-              PAGE_SIZE_MIN,
-              PREF_DEFAULTS,
-              PREF_STORAGE_KEY,
-              RECALL_LIMIT,
-              RECALL_TTL_MS,
-              RewindVisibilityBuilder,
-              SETTINGS_SAVE_TIMING,
-            });
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { rewindModel: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { rewindModel: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { rewindModel: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
+    loadClientChunk("rewindModel", "./client.rewind-model.js", (mod) => {
+      rewindModelModule = mod;
+      rewindModel = rewindModelModule({
+        React,
+        activeSession,
+        CARET_LINE_RATIO,
+        CUT_BROADCAST_KEY,
+        DoubleEscape,
+        DRAWER_TABS,
+        FOCUSABLE_SELECTOR,
+        PAGE_SIZE_MAX,
+        PAGE_SIZE_MIN,
+        PREF_DEFAULTS,
+        PREF_STORAGE_KEY,
+        RECALL_LIMIT,
+        RECALL_TTL_MS,
+        RewindVisibilityBuilder,
+        SETTINGS_SAVE_TIMING,
+      });
+      markChunkReady();
+    });
 
     exports.inject = ["slots", "locale", "sessions", "shortcuts", "connection"];
     /** @param {any} ctx */

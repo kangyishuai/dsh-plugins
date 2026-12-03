@@ -19,6 +19,40 @@ window.__ModuleLoader__.load({
     const module = { exports: /** @type {any} */ ({}) };
     const exports = module.exports;
 
+    // >>> canonical:start client-chunk-loader
+    /**
+     * 装载可选 client chunk（ADR 0030）：规格见 cross-cutting.md「client-chunk-loader」。
+     * 成功 → onLoad → 记 `window.__dshClientChunks[key] = true`；失败合并写截断错误。
+     * @param {string} key
+     * @param {string} spec
+     * @param {(mod: any) => void} [onLoad]
+     * @returns {void}
+     */
+    function loadClientChunk(key, spec, onLoad) {
+      /** @param {boolean | string} value */
+      const record = (value) => {
+        /** @type {any} */ (window).__dshClientChunks = Object.assign(
+          /** @type {any} */ (window).__dshClientChunks || {},
+          { [key]: value },
+        );
+      };
+      try {
+        if (typeof require.async === "function") {
+          require.async(spec).then(
+            (mod) => {
+              if (onLoad) onLoad(mod);
+              record(true);
+            },
+            (error) => record(String(/** @type {any} */ (error)?.message || error).slice(0, 200)),
+          );
+        }
+      } catch (error) {
+        record(String(/** @type {any} */ (error)?.message || error).slice(0, 200));
+      }
+    }
+
+    // <<< canonical:end client-chunk-loader
+
     /** @type {any} */
     const React = require("react");
 
@@ -715,30 +749,9 @@ window.__ModuleLoader__.load({
     /** 一次 RPC 失败原因（诊断用，渲染进 data-btw-error）。 */
     let lastRpcError = "";
 
-    try {
-      if (typeof require.async === "function") {
-        require.async("./client.btw-body.js").then(
-          (mod) => {
-            btwBodyModule = mod;
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { btwBody: true },
-            );
-          },
-          (error) => {
-            /** @type {any} */ (window).__dshClientChunks = Object.assign(
-              /** @type {any} */ (window).__dshClientChunks || {},
-              { btwBody: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-            );
-          },
-        );
-      }
-    } catch (error) {
-      /** @type {any} */ (window).__dshClientChunks = Object.assign(
-        /** @type {any} */ (window).__dshClientChunks || {},
-        { btwBody: String(/** @type {any} */ (error)?.message || error).slice(0, 200) },
-      );
-    }
+    loadClientChunk("btwBody", "./client.btw-body.js", (mod) => {
+      btwBodyModule = mod;
+    });
 
     exports.inject = ["slots", "locale", "connection", "sessions"];
     /** @param {any} ctx */

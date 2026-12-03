@@ -226,6 +226,22 @@ export function canonicalFromFile(text, id) {
 }
 
 /**
+ * 按登记值剥掉 client 半规范块的嵌套缩进（Markdown 代码块会被格式化到 0 缩进）
+ * @param {string} text
+ * @param {number} spaces
+ * @returns {string | null} 任一行缺缩进时返回 null（让调用方明确报错）
+ */
+export function stripNesting(text, spaces) {
+  if (spaces <= 0) return text;
+  const prefix = " ".repeat(spaces);
+  const lines = text.split("\n");
+  for (const line of lines) {
+    if (line !== "" && !line.startsWith(prefix)) return null;
+  }
+  return lines.map((line) => (line === "" ? line : line.slice(spaces))).join("\n");
+}
+
+/**
  * 比对用的规范化：去掉每行行尾空白与首尾空行。保留缩进与空行——缩进也是内容。
  * @param {string} text
  * @returns {string}
@@ -576,7 +592,15 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
       "atomic-write": plugins.map((plugin) =>
         posix.join("packages", plugin, "lib", "fs-atomic.js"),
       ),
+      "client-chunk-loader": plugins
+        .map((plugin) => posix.join("packages", plugin, "lib", "client.js"))
+        .filter((rel) => sources.has(rel)),
     });
+    /**
+     * client 半的规范块写在 factory 里（4 空格缩进），Markdown 代码块格式化后是 0 缩进。
+     * 比对前按这里的登记值剥掉嵌套缩进；副本乱重缩进会被 stripNesting 判为 null 并报错。
+     */
+    const canonicalNesting = /** @type {Record<string, number>} */ ({ "client-chunk-loader": 4 });
     /**
      * 需要「发现式」检查的概念：不是每个包都有副本，硬编码文件清单会让 fixture 里的
      * 最小仓库误报。做法是**扫描所有包内文件**里带同名标记的副本并逐个比对文档
@@ -590,6 +614,7 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
       .map((match) => String(match[1]))
       .filter((id) => !(id in canonicalTargets));
     for (const [id, files] of Object.entries(canonicalTargets)) {
+      if (files.length === 0) continue; // 最小 fixture 仓库没有 client 半，该概念不存在
       const expected = canonicalFromDoc(doc, id);
       if (expected === null) {
         report("error", "ARCH008", `${conceptsRel} 里找不到 canonical:${id} 代码块`);
@@ -610,7 +635,17 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
           );
           continue;
         }
-        if (normalizeBlock(block) !== normalizeBlock(expected)) {
+        const nesting = canonicalNesting[id] ?? 0;
+        const unnested = stripNesting(block, nesting);
+        if (unnested === null) {
+          report(
+            "error",
+            "ARCH008",
+            `${rel} 的 canonical:${id} 副本缩进不符合登记（应为 ${nesting} 空格嵌套）`,
+          );
+          continue;
+        }
+        if (normalizeBlock(unnested) !== normalizeBlock(expected)) {
           report(
             "error",
             "ARCH008",
