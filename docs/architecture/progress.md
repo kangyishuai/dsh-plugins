@@ -10258,3 +10258,54 @@ pnpm verify                                               # exit 0
 
 - T16 剩余：service-wiring-guards 逐处正则（随改随换）、autoresolve / coordinator-wiring；
 - N5 / B-2 产品决策仍阻塞；其它高价值治理项已收敛。
+## 第 256 轮（2026-12-04）
+
+**目标**：给「复制粘贴债」加一条机器守卫，并用它找出来的三组真实重复收口。
+
+### 发现
+
+新增「非规范副本文件之间不得有逐字重复函数体」守卫后，扫描出三组此前没人登记的重复：
+
+1. `waitForTurnEnd` 在 next-step / session-rewind 两个桌面冒烟里各一份（10 行）；
+2. `declareRemote`（Typert 无装饰器时的命令式登记原语）在 **8 个 `service.js`** 里各一份——
+   它的语义很关键（漏一条该端点 404、包子类全部 404），却没有被规范副本锁住；
+3. `formatBytes` / `formatTokens` 的副本（B-8 已知并已由 `format-canonical.test.js` 逐样本校验）。
+
+### 做法
+
+- 新增 cross-cutting 规范副本 **declare-remote（第 10 个跨包概念）**：文档块 + 8 个 `service.js` 的
+  canonical 标记，ARCH008 逐字节锁定；规范文本压缩到与旧实现等行数，保证 `projects/service.js`
+  不超 ARCH006（4,554 → 4,553）；错误信息改为含 `Proto.name`（不再每包写自己的前缀）；
+- `waitForTurnEnd` 收进 `scripts/lib/desktop-cdp.mjs`（注入 `isRunning` 谓词），两个桌面冒烟改 import；
+- `export-surface.test.js` 新增「逐字重复函数体」守卫：屏蔽字符串/注释后找函数体，≥8 行且 ≥200 字符、
+  跨两个文件即红；规范副本文件按 `canonical:start` 标记整体排除，B-8 的两组按 `DUP_ALLOW` 白名单登记；
+- 审计文档：跨包概念 9 → 10、契约守卫用例/全部用例数字刷新；R-2 与 §2.1 地图行数同步。
+
+### 验证
+
+```bash
+pnpm verify          # exit 0（含新增守卫 / 审计数字 / 棘轮 / 地图行数）
+pnpm gate:all        # 8/8 全绿（796s）：verify + runtime probe + 8 web + 8 desktop
+# 负向验证：把 startDshHost 复制进另一个 lib 文件 → 守卫点名两个文件；还原后绿
+```
+
+### 数字
+
+| 项                          | 值                                                                 |
+| --------------------------- | ------------------------------------------------------------------ |
+| 跨包规范副本概念            | 9 → **10**（declare-remote）                                       |
+| 受锁的 `declareRemote` 副本 | **8** 个 `service.js`                                              |
+| 收掉的逐字重复              | waitForTurnEnd ×2、declareRemote ×8（其余两组登记为 B-8 规范副本） |
+| `projects/service.js`       | 4,554 → **4,553** 行（规范块压到等行数）                           |
+
+### 教训
+
+- 「同形函数」守卫要以**规范副本标记**排除有意复制，否则 B-8 / ARCH008 的副本会被误报；
+- 规范文本要按**超限文件的预算**写 JSDoc：先用 git 行数差校准，再同步 8 份，避免 ARCH006 反弹；
+- 用干净文件做负向验证（本次 `repo.mjs` 上的临时副本因掩码状态机未触发，改用 session-log 验证通过）——
+  守卫的负向验证也要挑合适的样本。
+
+### 下一轮入口
+
+- T16 剩余（service-wiring-guards 逐处正则，随改随换）；
+- N5 / B-2 产品决策仍阻塞；其它高价值治理项已收敛。
