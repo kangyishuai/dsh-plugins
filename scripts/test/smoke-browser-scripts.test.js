@@ -162,3 +162,15 @@ test("宿主启动公共件只允许共享实现（scripts/lib/smoke-harness.mjs
     `这些脚本还内联了宿主启动公共件：\n${offenders.join("\n")}（用 scripts/lib/smoke-harness.mjs）`,
   );
 });
+
+// ego-browser 的启动/超时/TaskSpace 回收已统一到 scripts/lib/smoke-harness.mjs 的 runEgoBrowser；
+// 禁止脚本再自己 spawn（否则超时、回收、调试输出又会各写一份）。
+test("ego-browser 只能经 runEgoBrowser 启动", () => {
+  /** @type {string[]} */
+  const offenders = [];
+  for (const name of readdirSync(SCRIPTS_DIR).filter((file) => /^smoke-.*\.mjs$/u.test(file))) {
+    const source = readFileSync(join(SCRIPTS_DIR, name), "utf8");
+    if (source.includes('spawn("ego-browser"')) offenders.push(name);
+  }
+  assert.deepEqual(offenders, [], "这些脚本还在自己 spawn ego-browser：" + offenders.join(", "));
+});

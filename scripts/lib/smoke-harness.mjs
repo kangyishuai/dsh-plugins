@@ -7,11 +7,12 @@
 //   - 只认 /json/list 式的启动日志（parseBootUrl）；
 //   - 日志出现 `error:` 或超时 → 抛错并带日志尾部（失败现场必须可诊断）；
 //   - 返回 `{ port, token, text, activationFailures }`，`activationFailures` 数 `did not activate` 次数。
-import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { execFile, spawn } from "node:child_process";
+import { readFile, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { sleep } from "./async-utils.mjs";
 import { parseBootUrl } from "./host-boot.mjs";
+import { reclaimTimedOutTaskSpace } from "./smoke-failure.mjs";
 
 const exec = promisify(execFile);
 
@@ -63,4 +64,55 @@ export async function waitForBoot(logPath, timeoutMs) {
   throw new Error(
     `宿主没有在超时时间内打印访问地址：\n${(await readIfExists(logPath)).slice(-2000)}`,
   );
+}
+
+/**
+ * 在 `ego-browser nodejs` 里跑一份浏览器脚本，带外部超时与 TaskSpace 兜底回收。
+ *
+ * 为什么需要它：ego-browser 被 SIGTERM 时浏览器脚本没机会跑 finally，TaskSpace 会漏；
+ * 所以 Node 侧必须自己记超时、杀进程、回收。8 个 web 冒烟原先各写一份（约 25–35 行/份）。
+ * @param {{
+ *   script: string,
+ *   scriptPath: string,
+ *   timeoutMs?: number,
+ *   spaceHint?: string,
+ *   marker?: RegExp,
+ *   debugTail?: number,
+ * }} options
+ * @returns {Promise<{ raw: string, timedOut: boolean, resultJson: string | null }>}
+ */
+export async function runEgoBrowser(options) {
+  const {
+    script,
+    scriptPath,
+    timeoutMs = 300_000,
+    spaceHint = "",
+    marker = /SMOKE_RESULT (\{.*\})/u,
+    debugTail = 12_000,
+  } = options;
+  await writeFile(scriptPath, script);
+  let timedOut = false;
+  const raw = await new Promise((resolve) => {
+    const child = spawn("ego-browser", ["nodejs"], { stdio: ["pipe", "pipe", "pipe"] });
+    let out = "";
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGTERM");
+    }, timeoutMs);
+    child.stdout.on("data", (chunk) => {
+      out += String(chunk);
+    });
+    child.stderr.on("data", (chunk) => {
+      out += String(chunk);
+    });
+    child.on("close", () => {
+      clearTimeout(timer);
+      resolve(out);
+    });
+    void readFile(scriptPath).then((buffer) => child.stdin.end(buffer));
+  });
+  if (timedOut) await reclaimTimedOutTaskSpace(spaceHint);
+  if (process.env.SMOKE_DEBUG) console.log(String(raw).slice(-debugTail));
+  const match = String(raw).match(marker);
+  return { raw, timedOut, resultJson: match ? String(match[1]).trim() : null };
 }

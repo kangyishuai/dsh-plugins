@@ -33,12 +33,8 @@ import { promisify } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
 import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
 import { parseBootUrl } from "./lib/host-boot.mjs";
-import {
-  reclaimTimedOutTaskSpace,
-  reportBrowserFailureHint,
-  reportFailureScene,
-} from "./lib/smoke-failure.mjs";
-import { hasCommand } from "./lib/smoke-harness.mjs";
+import { reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
+import { hasCommand, runEgoBrowser } from "./lib/smoke-harness.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 import { seedTestWorkspace } from "./lib/workspace-register.mjs";
@@ -653,40 +649,20 @@ const main = async () => {
     console.log(`宿主已启动：127.0.0.1:${boot.port}`);
 
     const script = browserScript(`http://127.0.0.1:${boot.port}/?token=${boot.token}`, DEEP);
-    const child = spawn("ego-browser", ["nodejs"], { stdio: ["pipe", "pipe", "pipe"] });
-    let out = "";
-    let err = "";
-    let timedOut = false;
-    // 以前这里没有浏览器脚本超时：ego 卡住时冒烟会一直挂着；补上与其它 web 冒烟一致的预算。
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill("SIGTERM");
-    }, 300_000);
-    child.stdout.on("data", (chunk) => {
-      out += String(chunk);
+    const { raw: out, resultJson } = await runEgoBrowser({
+      script,
+      scriptPath: join(work, "browser.mjs"),
+      timeoutMs: 300_000,
+      spaceHint: "dsh btw smoke",
+      marker: /SMOKE_RESULTS:\s*(.+)/u,
     });
-    child.stderr.on("data", (chunk) => {
-      err += String(chunk);
-    });
-    child.stdin.write(script);
-    child.stdin.end();
-    await new Promise((resolveDone) => child.on("close", resolveDone));
-    clearTimeout(timer);
-    if (timedOut) await reclaimTimedOutTaskSpace("dsh btw smoke");
-    if (process.env.SMOKE_DEBUG === "1") console.log(out, err);
 
-    const marker = "SMOKE_RESULTS:";
-    const at = (out + err).indexOf(marker);
-    if (at < 0) {
+    if (resultJson === null) {
       reportBrowserFailureHint();
-      throw new Error(`浏览器脚本没有返回结果：${(out + err).slice(-600)}`);
+      throw new Error(`浏览器脚本没有返回结果：${String(out).slice(-600)}`);
     }
-    const jsonText = (out + err)
-      .slice(at + marker.length)
-      .split("\n")[0]
-      .trim();
     /** @type {{ name: string, ok?: boolean, skip?: boolean, detail: string }[]} */
-    const results = JSON.parse(jsonText);
+    const results = JSON.parse(resultJson);
     let passed = 0;
     let skipped = 0;
     let failed = 0;

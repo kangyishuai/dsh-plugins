@@ -9844,3 +9844,50 @@ pnpm smoke:index # 13 PASS / 0 SKIP / 0 FAIL（index 冒烟的启动路径也走
 - 「启动等待」这种基础设施的语义漂移最隐蔽：三种失败行为都能让正常路径通过，只有异常路径才分叉；
   统一到「抛错 + 带日志尾部」后，失败现场反而更完整。
 - T3（web 冒烟 boot 编排）还剩 pack→install→spawn→ego→verdict 的编排段，可继续按本方式拆分。
+## 第 246 轮（2026-12-04）
+
+**目标**：把 web 冒烟里「启动 ego-browser + 超时 + TaskSpace 回收」的整段编排收敛成共享实现。
+
+### 发现
+
+8 个 web 冒烟脚本各自内联一段 ego-browser 启动编排（约 25–35 行/份）：spawn、计时器、SIGTERM、
+stdout/stderr 合并、超时后 `reclaimTimedOutTaskSpace`、SMOKE_DEBUG 输出、结果标记解析。
+变量名与细节已漂移（`result`/`raw`/`out`、超时 180s–600s、marker 三种写法）。
+
+### 做法
+
+- `scripts/lib/smoke-harness.mjs` 新增 `runEgoBrowser({ script, scriptPath, timeoutMs, spaceHint, marker, debugTail })`：
+  写脚本 → spawn → 计时 → 超时回收 → 调试输出 → 返回 `{ raw, timedOut, resultJson }`；
+- 迁移 8 个脚本（advisor / artifacts / btw / index / next-step / projects / session-delete / session-rewind）：
+  删本地编排、改 import、解析改 `resultJson`；
+- 守卫：`smoke-browser-scripts.test.js` 新增用例——脚本里再出现 `spawn("ego-browser"` 即红；
+- **首轮 gate 抓到一处真实回归**：btw 的 marker 是 `SMOKE_RESULTS:[...]`（冒号后**没有空格**），
+  而统一后的正则要求空格 → resultJson=null → btw web 冒烟红；改成 `\s*` 后复跑绿。
+
+### 验证（完整门禁 + index 冒烟）
+
+```bash
+pnpm verify      # exit 0
+pnpm gate:all    # 8/8 全绿（782s）：verify + runtime probe + 8 个 web 冒烟 + 8 个桌面回归
+pnpm smoke:index # 13 PASS / 0 SKIP / 0 FAIL
+pnpm smoke:btw   # 24 PASS / 3 SKIP / 0 FAIL（marker 修复后单独复跑）
+```
+
+### 数字
+
+| 项                       | 值                                                                   |
+| ------------------------ | -------------------------------------------------------------------- |
+| ego-browser 启动编排副本 | 8 → **0**                                                            |
+| 脚本源码净变化           | **−276 行**（+152 / −276），helper +56 / 守卫 +12 → 净约 **−124 行** |
+
+### 教训
+
+- 抽取「spawn + 计时 + 回收」这类编排时，**marker/协议细节必须按真实输出验证**：
+  首轮 gate 正是靠 btw 的 `SMOKE_RESULTS:` 抓到「正则要求空格」的隐性差异。
+- 三个 marker 写法（`SMOKE_RESULT {...}` / `SMOKE_RESULTS:[...]` / `SMOKE_RESULT {...} END`）现在由
+  调用方显式传 `marker`，不再各自 split。
+
+### 下一轮入口
+
+- T3 剩余：pack→install→spawn 宿主→waitForBoot 的启动编排（约 20–25 行/脚本）与收尾报告；
+- T16 / N5 状态不变。

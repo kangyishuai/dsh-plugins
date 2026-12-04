@@ -27,12 +27,8 @@ import { parseArgs } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
 import { AUTH_BOOTSTRAP_SOURCE } from "./lib/browser-helpers.mjs";
 import { parseBootUrl } from "./lib/host-boot.mjs";
-import {
-  reclaimTimedOutTaskSpace,
-  reportBrowserFailureHint,
-  reportFailureScene,
-} from "./lib/smoke-failure.mjs";
-import { hasCommand } from "./lib/smoke-harness.mjs";
+import { reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
+import { hasCommand, runEgoBrowser } from "./lib/smoke-harness.mjs";
 
 const REPO = resolve(import.meta.dirname, "..");
 const PKG_DIR = join(REPO, "packages", "artifacts");
@@ -172,35 +168,17 @@ async function main() {
     );
     const scriptPath = join(work, "browser.mjs");
     await writeFile(scriptPath, script);
-    // 外部超时标记：ego-browser 被 kill 时浏览器脚本没机会跑 finally，需要 Node 侧兜底回收。
-    let timedOut = false;
-    const out = await new Promise((resolvePromise) => {
-      const child = spawn("ego-browser", ["nodejs"], { stdio: ["pipe", "pipe", "pipe"] });
-      let text = "";
-      const timer = setTimeout(() => {
-        timedOut = true;
-        child.kill("SIGTERM");
-      }, 240_000);
-      child.stdout.on("data", (chunk) => {
-        text += String(chunk);
-      });
-      child.stderr.on("data", (chunk) => {
-        text += String(chunk);
-      });
-      child.on("close", () => {
-        clearTimeout(timer);
-        resolvePromise(text);
-      });
-      void readFile(scriptPath).then((buffer) => child.stdin.end(buffer));
+    const { raw: out, resultJson } = await runEgoBrowser({
+      script,
+      scriptPath,
+      timeoutMs: 240_000,
+      spaceHint: space,
     });
-    if (timedOut) await reclaimTimedOutTaskSpace(space);
-    if (process.env.SMOKE_DEBUG) console.log(String(out).slice(-6000));
-    const match = String(out).match(/SMOKE_RESULT (\{.*\})/u);
-    if (!match) {
+    if (resultJson === null) {
       reportBrowserFailureHint();
       throw new Error(`浏览器脚本没有返回结果：\n${String(out).slice(-2500)}`);
     }
-    const parsedBrowser = JSON.parse(match[1]);
+    const parsedBrowser = JSON.parse(resultJson);
     const checks = parsedBrowser.checks ?? [];
     // fatal 不能只 throw 一句：把它记成一条失败断言，输出里保留现场原因。
     if (parsedBrowser.fatal) {

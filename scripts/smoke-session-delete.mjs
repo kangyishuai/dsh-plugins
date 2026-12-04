@@ -11,13 +11,8 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
 import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
-import {
-  isFailedRun,
-  reclaimTimedOutTaskSpace,
-  reportBrowserFailureHint,
-  reportFailureScene,
-} from "./lib/smoke-failure.mjs";
-import { hasCommand, readIfExists, waitForBoot } from "./lib/smoke-harness.mjs";
+import { isFailedRun, reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
+import { hasCommand, readIfExists, runEgoBrowser, waitForBoot } from "./lib/smoke-harness.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 
 const exec = promisify(execFile);
@@ -988,39 +983,20 @@ const main = async () => {
     await writeFile(browserFile, browserSource);
     await writeFile(join(shotsDir, "browser.mjs"), browserSource);
 
-    // 外部超时标记：ego-browser 被 kill 时浏览器脚本没机会跑 finally，需要 Node 侧兜底回收。
-    let timedOut = false;
-    const result = await new Promise((resolvePromise) => {
-      const child = spawn("ego-browser", ["nodejs"], { stdio: ["pipe", "pipe", "pipe"] });
-      let out = "";
-      const timer = setTimeout(() => {
-        timedOut = true;
-        child.kill("SIGTERM");
-      }, 180_000);
-      child.stdout.on("data", (c) => {
-        out += String(c);
-      });
-      child.stderr.on("data", (c) => {
-        out += String(c);
-      });
-      child.on("close", () => {
-        clearTimeout(timer);
-        resolvePromise(out);
-      });
-      void readFile(browserFile).then((buffer) => child.stdin.end(buffer));
+    const { raw, resultJson } = await runEgoBrowser({
+      script: browserSource,
+      scriptPath: browserFile,
+      timeoutMs: 180_000,
+      spaceHint: "dsh smoke: session-delete",
     });
-    if (timedOut) await reclaimTimedOutTaskSpace("dsh smoke: session-delete");
-
-    if (process.env.SMOKE_DEBUG) console.log(String(result).slice(-5000));
-    const match = String(result).match(/SMOKE_RESULT (\{.*\})/u);
-    if (!match) {
+    if (resultJson === null) {
       fail("浏览器脚本没有返回结果（页面/浏览器层没就绪）");
-      console.error(String(result).slice(-4000));
+      console.error(String(raw).slice(-4000));
       reportBrowserFailureHint();
       return;
     }
     /** @type {{ checks: { name: string, ok: boolean, detail: string }[], fatal?: string }} */
-    const parsed = JSON.parse(match[1]);
+    const parsed = JSON.parse(resultJson);
     // fatal 不能只设 exitCode 就继续算 PASS：把它记成一条失败断言，计数行才诚实。
     if (parsed.fatal) {
       reportBrowserFailureHint();

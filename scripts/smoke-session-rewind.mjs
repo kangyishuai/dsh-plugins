@@ -16,12 +16,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, zstdDecompressSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
-import {
-  isFailedRun,
-  reclaimTimedOutTaskSpace,
-  reportBrowserFailureHint,
-  reportFailureScene,
-} from "./lib/smoke-failure.mjs";
+import { isFailedRun, reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 
 const exec = promisify(execFile);
@@ -37,7 +32,7 @@ async function run(cmd, args, opts = {}) {
   return { stdout: String(stdout), stderr: String(stderr) };
 }
 
-import { hasCommand, waitForBoot } from "./lib/smoke-harness.mjs";
+import { hasCommand, runEgoBrowser, waitForBoot } from "./lib/smoke-harness.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { renderSessionRewindBrowserScript } from "./lib/smoke-session-rewind-browser-script.mjs";
 
@@ -456,39 +451,20 @@ const main = async () => {
     await writeFile(browserFile, browserSource);
     await writeFile(join(shotsDir, "browser.mjs"), browserSource);
 
-    // 外部超时标记：ego-browser 被 kill 时浏览器脚本没机会跑 finally，需要 Node 侧兜底回收。
-    let timedOut = false;
-    const result = await new Promise((resolvePromise) => {
-      const child = spawn("ego-browser", ["nodejs"], { stdio: ["pipe", "pipe", "pipe"] });
-      let out = "";
-      const timer = setTimeout(() => {
-        timedOut = true;
-        child.kill("SIGTERM");
-      }, 240_000);
-      child.stdout.on("data", (c) => {
-        out += String(c);
-      });
-      child.stderr.on("data", (c) => {
-        out += String(c);
-      });
-      child.on("close", () => {
-        clearTimeout(timer);
-        resolvePromise(out);
-      });
-      void readFile(browserFile).then((buffer) => child.stdin.end(buffer));
+    const { raw, resultJson } = await runEgoBrowser({
+      script: browserSource,
+      scriptPath: browserFile,
+      timeoutMs: 240_000,
+      spaceHint: "dsh smoke: session-rewind",
     });
-    if (timedOut) await reclaimTimedOutTaskSpace("dsh smoke: session-rewind");
-
-    if (process.env.SMOKE_DEBUG) console.log(String(result).slice(-8000));
-    const match = String(result).match(/SMOKE_RESULT (\{.*\})/u);
-    if (!match) {
+    if (resultJson === null) {
       fail("浏览器脚本没有返回结果（页面/浏览器层没就绪）");
-      console.error(String(result).slice(-4000));
+      console.error(String(raw).slice(-4000));
       reportBrowserFailureHint();
       return;
     }
     /** @type {{ checks: { name: string, ok: boolean, detail: string }[], fatal?: string }} */
-    const parsed = JSON.parse(match[1]);
+    const parsed = JSON.parse(resultJson);
     // fatal 不能只设 exitCode 就继续算 PASS：把它记成一条失败断言，计数行才诚实。
     if (parsed.fatal) {
       reportBrowserFailureHint();
@@ -509,7 +485,7 @@ const main = async () => {
     host.kill("SIGTERM");
     await sleep(1200);
     host = undefined;
-    const stateMatch = String(result).match(/SMOKE_STATE (\{.*\})/u);
+    const stateMatch = String(raw).match(/SMOKE_STATE (\{.*\})/u);
     const state = stateMatch ? JSON.parse(stateMatch[1]) : {};
     const logChecks = await verifySessionLog(home, state);
     for (const item of logChecks) {
