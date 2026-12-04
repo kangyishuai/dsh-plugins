@@ -47,10 +47,13 @@ test("recoveryFor：空输出升级预算重试；非空格式错误仍走修格
     budget: 500,
     escalated: false,
   });
-  assert.equal(recoveryFor({ raw: "", baseMaxTokens: undefined }).budget, 3000);
+  // 兜底已是 2000（与设置默认同源），升级后落在上限 4000
+  assert.equal(recoveryFor({ raw: "", baseMaxTokens: undefined }).budget, 4000);
   // 兜底预算只有一个来源（DEFAULT_BASE_TOKENS），generation-recovery 也用它
   assert.equal(recoveryFor({ raw: "x", baseMaxTokens: undefined }).budget, DEFAULT_BASE_TOKENS);
-  assert.equal(DEFAULT_BASE_TOKENS, 500);
+  // 兜底与设置默认同源（N5 收口）：不再有第二个 500 字面量
+  assert.equal(DEFAULT_BASE_TOKENS, DEFAULT_SETTINGS.maxTokens);
+  assert.equal(DEFAULT_BASE_TOKENS, 2000);
 });
 
 test("emptyOutputSummary：给出 finish / outputTokens / 预算，便于日志定位", () => {
