@@ -20,15 +20,13 @@
 //
 // 前置：本机有 `dsh` 与 `ego-browser`；缺任意一个打印 SKIP（退出码 0）。
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { sleep } from "./lib/async-utils.mjs";
 import { AUTH_BOOTSTRAP_SOURCE } from "./lib/browser-helpers.mjs";
-import { parseBootUrl } from "./lib/host-boot.mjs";
 import { reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
-import { hasCommand, runEgoBrowser } from "./lib/smoke-harness.mjs";
+import { hasCommand, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
 
 const REPO = resolve(import.meta.dirname, "..");
 const PKG_DIR = join(REPO, "packages", "artifacts");
@@ -56,23 +54,6 @@ async function run(cmd, args, options = {}) {
       else reject(new Error(`${cmd} exited ${code}\n${out.slice(-2000)}`));
     });
   });
-}
-
-/** 等宿主打印带 token 的 URL。 */
-/** @param {string} logPath @param {number} timeoutMs */
-async function waitForUrl(logPath, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const text = await readFile(logPath, "utf8");
-      const boot = parseBootUrl(text);
-      if (boot) return { port: String(boot.port), token: boot.token, log: text };
-      if (process.env.SMOKE_DEBUG && text.length > 0 && /error:/u.test(text))
-        return { port: undefined, token: undefined, log: text };
-    } catch {}
-    await sleep(500);
-  }
-  return { port: undefined, token: undefined, log: "" };
 }
 
 async function main() {
@@ -135,16 +116,9 @@ async function main() {
     });
 
     console.log("# 启动宿主");
-    const stream = (await import("node:fs")).createWriteStream(logPath);
-    host = spawn("dsh", ["--profile", PROFILE, "--port", "0", "--no-open"], {
-      env: { ...process.env, DSH_HOME: home },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    host.stdout?.pipe(stream);
-    host.stderr?.pipe(stream);
-    const boot = await waitForUrl(logPath, 120_000);
-    if (boot.port === undefined)
-      throw new Error(`宿主没有打印访问地址：\n${boot.log.slice(-1500)}`);
+    const started = await startDshHost({ home, profile: PROFILE, logPath, timeoutMs: 120_000 });
+    host = started.host;
+    const boot = started.boot;
     console.log(`# 宿主就绪 http://127.0.0.1:${boot.port}`);
 
     // 追加两版（v2/v3）：既供路由断言检查"内容随版本变化"，也让 v0.3 的版本比较有真实增删。

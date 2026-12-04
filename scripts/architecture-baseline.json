@@ -114,10 +114,10 @@
     "scripts/smoke-btw.mjs::browserScript": 475,
     "scripts/smoke-casefile-desktop.mjs::main": 330,
     "scripts/smoke-casefile.mjs::main": 1042,
-    "scripts/smoke-index.mjs::main": 307,
+    "scripts/smoke-index.mjs::main": 278,
     "scripts/smoke-next-step-desktop.mjs::main": 920,
     "scripts/smoke-projects-desktop.mjs::main": 941,
-    "scripts/smoke-projects.mjs::main": 1372,
+    "scripts/smoke-projects.mjs::main": 1344,
     "scripts/smoke-session-delete-desktop.mjs::main": 511,
     "scripts/smoke-session-delete.mjs::browserScript": 831,
     "scripts/smoke-session-rewind-desktop.mjs::main": 1202

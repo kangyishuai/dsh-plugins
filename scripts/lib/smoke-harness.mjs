@@ -8,6 +8,7 @@
 //   - 日志出现 `error:` 或超时 → 抛错并带日志尾部（失败现场必须可诊断）；
 //   - 返回 `{ port, token, text, activationFailures }`，`activationFailures` 数 `did not activate` 次数。
 import { execFile, spawn } from "node:child_process";
+import { appendFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { sleep } from "./async-utils.mjs";
@@ -115,4 +116,39 @@ export async function runEgoBrowser(options) {
   if (process.env.SMOKE_DEBUG) console.log(String(raw).slice(-debugTail));
   const match = String(raw).match(marker);
   return { raw, timedOut, resultJson: match ? String(match[1]).trim() : null };
+}
+
+/**
+ * 启动一个临时 DSH 宿主，并把日志逐块 append 到 logPath（waitForBoot 立刻能读到）。
+ * 统一 9 个 web 冒烟的「spawn + 日志 + 等启动」三段：此前有 WriteStream / chunks+flush /
+ * stdout 内存累积三种写法，失败现场（host.log）因此不一致。
+ * @param {{
+ *   home: string,
+ *   logPath: string,
+ *   profile?: string,
+ *   args?: string[],
+ *   cwd?: string,
+ *   extraEnv?: Record<string, string | undefined>,
+ *   timeoutMs?: number,
+ * }} options
+ * @returns {Promise<{
+ *   host: import("node:child_process").ChildProcess,
+ *   boot: { port: number, token: string, text: string, activationFailures: number },
+ * }>}
+ */
+export async function startDshHost(options) {
+  const { home, logPath, profile, args, cwd, extraEnv = {}, timeoutMs = 120_000 } = options;
+  const env = { ...process.env, DSH_HOME: home, ...extraEnv };
+  /** @type {any} */
+  const argv = args ?? ["--profile", profile ?? "", "--port", "0", "--no-open"];
+  const host = spawn("dsh", argv, {
+    env,
+    cwd,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  appendFileSync(logPath, "");
+  host.stdout?.on("data", (/** @type {any} */ chunk) => appendFileSync(logPath, String(chunk)));
+  host.stderr?.on("data", (/** @type {any} */ chunk) => appendFileSync(logPath, String(chunk)));
+  const boot = await waitForBoot(logPath, timeoutMs);
+  return { host, boot };
 }

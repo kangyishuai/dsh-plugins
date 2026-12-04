@@ -8,7 +8,7 @@
 //   2. Esc Esc → 候选对话框 → 选一条 → 同样的效果；
 //   3. 页面重载后，被撤回的行仍然隐藏（cuts 兜底路径）。
 // 需要本机有 dsh 与 ego-browser；缺任意一个就跳过（退出码 0，打印 SKIP）。
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,7 +17,10 @@ import { promisify } from "node:util";
 import { gunzipSync, zstdDecompressSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
 import { isFailedRun, reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
+import { hasCommand, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
+import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { fail } from "./lib/smoke-report.mjs";
+import { renderSessionRewindBrowserScript } from "./lib/smoke-session-rewind-browser-script.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -25,16 +28,11 @@ const SHOTS_OUT = join(tmpdir(), "dsh-smoke-rewind-shots");
 const PKG_DIR = join(REPO, "packages", "session-rewind");
 const PACKAGE = "@kangyishuai/dsh-session-rewind";
 
-/** @param {string} message */
 /** @param {string} cmd @param {string[]} args @param {import("node:child_process").SpawnOptions} [opts] */
 async function run(cmd, args, opts = {}) {
   const { stdout, stderr } = await exec(cmd, args, { maxBuffer: 8 * 1024 * 1024, ...opts });
   return { stdout: String(stdout), stderr: String(stderr) };
 }
-
-import { hasCommand, runEgoBrowser, waitForBoot } from "./lib/smoke-harness.mjs";
-import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
-import { renderSessionRewindBrowserScript } from "./lib/smoke-session-rewind-browser-script.mjs";
 
 /**
  * 生成 session-rewind 冒烟的 browser.mjs（模板本体在
@@ -370,7 +368,6 @@ const main = async () => {
   let host;
   // host 输出累积：失败时要把它落盘当现场（poll 在启动后会被清掉，末尾再写一次）。
   /** @type {string[]} */
-  const chunks = [];
   try {
     const realHome = process.env.HOME ?? "";
     const home = join(work, "home");
@@ -418,25 +415,9 @@ const main = async () => {
     await run("dsh", ["plugin", "--profile", "srw", "add", join(work, tgz)], { env });
 
     const logPath = join(work, "host.log");
-    host = spawn("dsh", ["--profile", "srw", "--port", "0", "--no-open"], {
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    /** @type {string[]} */
-    host.stdout?.on("data", (/** @type {any} */ c) => chunks.push(String(c)));
-    host.stderr?.on("data", (/** @type {any} */ c) => chunks.push(String(c)));
-    void writeFile(logPath, "");
-    const flush = async () => writeFile(logPath, chunks.join(""));
-    const poll = setInterval(flush, 300);
-
-    /** @type {{ port: number, token: string, activationFailures: number, text: string }} */
-    let boot;
-    try {
-      boot = await waitForBoot(logPath, 60_000);
-    } finally {
-      clearInterval(poll);
-      await flush();
-    }
+    const started = await startDshHost({ home, profile: "srw", logPath, timeoutMs: 60_000 });
+    host = started.host;
+    const boot = started.boot;
     if (boot.activationFailures > 0) {
       fail(`宿主报告 ${boot.activationFailures} 个插件未激活`);
       console.error(boot.text.slice(-3000));
@@ -514,8 +495,6 @@ const main = async () => {
     console.log(`截图目录：${SHOTS_OUT}`);
     const failedRun = isFailedRun();
     if (failedRun) {
-      // 启动后 poll 被清掉了，这里补最后一次落盘，host.log 尾部才有后续日志。
-      await writeFile(join(work, "host.log"), chunks.join("")).catch(() => {});
       // §6.4：失败必须留现场——先打宿主日志尾部，再保留临时 home（host.log/profile 在里面）。
       await reportFailureScene(join(work, "host.log"));
     }

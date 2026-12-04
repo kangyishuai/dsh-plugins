@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { execFile, spawn } from "node:child_process";
-import { createWriteStream, existsSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -17,7 +17,9 @@ import {
 import { ProjectStore } from "../packages/projects/lib/store.js";
 import { sleep } from "./lib/async-utils.mjs";
 import { isFailedRun, reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
+import { hasCommand, readIfExists, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
+import { browserScript as renderProjectsBrowserScript } from "./lib/smoke-projects-browser-script.mjs";
 // @ts-check
 // 用法：pnpm smoke:projects
 //       SMOKE_DEBUG=1 pnpm smoke:projects   —— 打印浏览器脚本完整输出
@@ -180,13 +182,11 @@ async function run(cmd, args, opts = {}) {
   }
 }
 
-import { hasCommand, readIfExists, runEgoBrowser, waitForBoot } from "./lib/smoke-harness.mjs";
 /**
  * 浏览器脚本：以字符串拼出，避免内层模板插值。
  * @param {string} url @param {string} shotsDir @param {string} workspaceDir
  * @param {string} secondDir
  */
-import { browserScript as renderProjectsBrowserScript } from "./lib/smoke-projects-browser-script.mjs";
 
 /**
  * 生成 projects 冒烟的 browser.mjs（模板本体在 `scripts/lib/smoke-projects-browser-script.mjs`；
@@ -225,7 +225,6 @@ const main = async () => {
   /** @type {import("node:child_process").ChildProcess | undefined} */
   let host;
   /** @type {import("node:fs").WriteStream | undefined} */
-  let hostLog;
   try {
     const home = join(work, "home");
     const profile = join(home, "profiles", PROFILE);
@@ -317,15 +316,9 @@ const main = async () => {
     await writeFile(join(secondDirRaw, "seed.txt"), "seed2\n", "utf8");
     const SMOKE_SECOND_DIR = await realpath(secondDirRaw);
     const logPath = join(work, "host.log");
-    activeHost = host = spawn("dsh", ["--profile", PROFILE, "--port", "0", "--no-open"], {
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    hostLog = createWriteStream(logPath, { flags: "w" });
-    host.stdout?.on("data", (/** @type {any} */ c) => hostLog?.write(String(c)));
-    host.stderr?.on("data", (/** @type {any} */ c) => hostLog?.write(String(c)));
-
-    const boot = await waitForBoot(logPath, 120_000);
+    const started = await startDshHost({ home, profile: PROFILE, logPath, timeoutMs: 120_000 });
+    activeHost = host = started.host;
+    const boot = started.boot;
     if (boot.port === 0) {
       fail("宿主启动失败或有插件未激活");
       console.error(boot.text.slice(-3000));
@@ -1542,7 +1535,6 @@ const main = async () => {
     fail(error instanceof Error ? error.message : String(error));
   } finally {
     host?.kill("SIGTERM");
-    hostLog?.end();
     await sleep(500);
     const failedRun = isFailedRun();
     // §6.4：失败必须留现场——先把宿主日志尾部打出来，再报保留路径。

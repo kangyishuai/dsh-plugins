@@ -12,8 +12,7 @@
 //   命令输出以会话日志的 `command/done.data.text` 为准（宿主的命令卡片在 DOM 里是折叠的）。
 // - 无模型凭据也能跑：只验证插件接线与设置面。
 // - 临时 home 里只放一个临时工作区；跑完删除（SMOKE_KEEP=1 除外）。
-import { execFile, spawn } from "node:child_process";
-import { createWriteStream } from "node:fs";
+import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -22,7 +21,7 @@ import { zstdDecompressSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
 import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
 import { isFailedRun, reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
-import { hasCommand, readIfExists, runEgoBrowser, waitForBoot } from "./lib/smoke-harness.mjs";
+import { hasCommand, readIfExists, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 import { seedTestWorkspace } from "./lib/workspace-register.mjs";
@@ -518,7 +517,6 @@ const main = async () => {
   /** @type {import("node:child_process").ChildProcess | undefined} */
   let host;
   /** @type {import("node:fs").WriteStream | undefined} */
-  let hostLog;
   try {
     const home = join(work, "home");
     const profile = join(home, "profiles", PROFILE);
@@ -549,19 +547,9 @@ const main = async () => {
     await run("dsh", ["plugin", "--profile", PROFILE, "add", join(work, tgz)], { env });
 
     const logPath = join(work, "host.log");
-    host = spawn("dsh", ["--profile", PROFILE, "--port", "0", "--no-open"], {
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    hostLog = createWriteStream(logPath, { flags: "w" });
-    host.stdout?.on("data", (/** @type {any} */ c) => {
-      hostLog?.write(String(c));
-    });
-    host.stderr?.on("data", (/** @type {any} */ c) => {
-      hostLog?.write(String(c));
-    });
-
-    const boot = await waitForBoot(logPath, 120_000);
+    const started = await startDshHost({ home, profile: PROFILE, logPath, timeoutMs: 120_000 });
+    host = started.host;
+    const boot = started.boot;
     if (boot.activationFailures > 0) {
       fail("宿主启动失败或有插件未激活");
       console.error(boot.text.slice(-3000));
@@ -699,7 +687,6 @@ const main = async () => {
     fail(error instanceof Error ? error.message : String(error));
   } finally {
     host?.kill("SIGTERM");
-    hostLog?.end();
     await sleep(500);
     const failedRun = isFailedRun();
     if (process.env.SMOKE_KEEP === "1" || failedRun) {

@@ -4,7 +4,7 @@
 //       SMOKE_DEMO=1 pnpm smoke:session-delete  —— 截图里的工作区名、会话标题、UUID 换成演示数据，可用于 README
 // 端到端冒烟：临时 DSH_HOME 启动真实宿主 → 浏览器点一遍主链路 → 断言。
 // 需要本机有 dsh 与 ego-browser；缺任意一个就跳过（退出码 0，打印 SKIP），方便在没有浏览器的 CI 上跑。
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -12,7 +12,7 @@ import { promisify } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
 import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
 import { isFailedRun, reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
-import { hasCommand, readIfExists, runEgoBrowser, waitForBoot } from "./lib/smoke-harness.mjs";
+import { hasCommand, readIfExists, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 
 const exec = promisify(execFile);
@@ -20,7 +20,6 @@ const REPO = resolve(import.meta.dirname, "..");
 const SHOTS_OUT = join(tmpdir(), "dsh-smoke-shots");
 const PKG_DIR = join(REPO, "packages", "session-delete");
 
-/** @param {string} message */
 /** @param {string} cmd @param {string[]} args @param {import("node:child_process").SpawnOptions} [opts] */
 async function run(cmd, args, opts = {}) {
   const { stdout, stderr } = await exec(cmd, args, { maxBuffer: 8 * 1024 * 1024, ...opts });
@@ -886,7 +885,6 @@ const main = async () => {
   let host;
   // host 输出累积：失败时要把它落盘当现场（poll 在启动后会被清掉，末尾再写一次）。
   /** @type {string[]} */
-  const chunks = [];
   try {
     const home = join(work, "home");
     const profile = join(home, "profiles", "sdel");
@@ -949,25 +947,9 @@ const main = async () => {
     await run("dsh", ["plugin", "--profile", "sdel", "add", join(work, tgz)], { env });
 
     const logPath = join(work, "host.log");
-    host = spawn("dsh", ["--profile", "sdel", "--port", "0", "--no-open"], {
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    /** @type {string[]} */
-    host.stdout?.on("data", (/** @type {any} */ c) => chunks.push(String(c)));
-    host.stderr?.on("data", (/** @type {any} */ c) => chunks.push(String(c)));
-    void writeFile(logPath, "");
-    const flush = async () => writeFile(logPath, chunks.join(""));
-    const poll = setInterval(flush, 300);
-
-    /** @type {{ port: number, token: string, activationFailures: number, text: string }} */
-    let boot;
-    try {
-      boot = await waitForBoot(logPath, 60_000);
-    } finally {
-      clearInterval(poll);
-      await flush();
-    }
+    const started = await startDshHost({ home, profile: "sdel", logPath, timeoutMs: 60_000 });
+    host = started.host;
+    const boot = started.boot;
     await run("dsh", ["--version"], { env }).catch(() => {});
     if (boot.activationFailures > 0) {
       fail(`宿主报告 ${boot.activationFailures} 个插件未激活`);
@@ -1063,8 +1045,6 @@ const main = async () => {
     console.log(`截图目录：${SHOTS_OUT}`);
     const failedRun = isFailedRun();
     if (failedRun) {
-      // 启动后 poll 被清掉了，这里补最后一次落盘，host.log 尾部才有后续日志。
-      await writeFile(join(work, "host.log"), chunks.join("")).catch(() => {});
       // §6.4：失败必须留现场——先打宿主日志尾部，再保留临时 home（host.log/profile 在里面）。
       await reportFailureScene(join(work, "host.log"));
     }
