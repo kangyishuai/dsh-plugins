@@ -70,3 +70,68 @@ test("测试里不许再自带 findElement / waitUntil（用 shared 运行时的
   }
   assert.deepEqual(offenders, [], `这些测试自带遍历/轮询助手：${offenders.join(", ")}`);
 });
+
+/** 递归列出一个测试目录下的 .js / .mjs 文件。 @param {string} dir @returns {string[]} */
+function testFiles(dir) {
+  /** @type {string[]} */
+  const out = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...testFiles(full));
+    else if (entry.name.endsWith(".js") || entry.name.endsWith(".mjs")) out.push(full);
+  }
+  return out;
+}
+
+// 例外清单：确实要模拟「chunk 装载失败」等异常语义的桩（当前为空）。
+const CHUNK_STUB_ALLOW = new Set();
+
+/** 抓 `require.async = <右侧>` 的右侧首行（共享 helper 必须是 makeChunkAsyncRequire(...)）。 */
+const CHUNK_STUB_ASSIGN = /require\.async\s*=\s*(.*)$/gmu;
+
+/** 这一行右侧是不是共享 helper？ @param {string} rhs @returns {boolean} */
+function isSharedChunkStub(rhs) {
+  return /^makeChunkAsyncRequire\(/u.test(rhs.trim());
+}
+
+/** 文件里是否还有手写桩。 @param {string} source @returns {boolean} */
+function hasHandwrittenStub(source) {
+  return [...source.matchAll(CHUNK_STUB_ASSIGN)].some((match) => !isSharedChunkStub(match[1]));
+}
+
+/** 扫描所有包的测试文件，返回仍在手写 require.async 桩的文件。 @returns {string[]} */
+function handwrittenChunkStubs() {
+  /** @type {string[]} */
+  const offenders = [];
+  for (const pkg of readdirSync(join(root, "packages"), { withFileTypes: true })) {
+    if (!pkg.isDirectory()) continue;
+    const testDir = join(root, "packages", pkg.name, "test");
+    let files;
+    try {
+      files = testFiles(testDir);
+    } catch {
+      continue;
+    }
+    for (const file of files) {
+      const rel = `${pkg.name}/test/${file.slice(testDir.length + 1)}`;
+      if (CHUNK_STUB_ALLOW.has(rel)) continue;
+      if (hasHandwrittenStub(readFileSync(file, "utf8"))) offenders.push(rel);
+    }
+  }
+  return offenders;
+}
+
+// ADR 0030 铁律 5 的机器化：chunk 装载桩只能有一份实现（scripts/lib/client-test-runtime.mjs）。
+// 为什么：历史上 6 个手搓 vm 沙箱各漏过一次 require.async，直到真机冒烟才暴露；
+// 迁移到 makeChunkAsyncRequire + makeVmChunkDefinitionOf 之后，新沙箱不再有第二套写法。
+test("chunk 装载桩只允许共享实现（makeChunkAsyncRequire），不许再手写 require.async", () => {
+  const offenders = handwrittenChunkStubs();
+  const staleAllow = [...CHUNK_STUB_ALLOW].filter(
+    (rel) => !hasHandwrittenStub(readFileSync(join(root, "packages", rel), "utf8")),
+  );
+  assert.deepEqual(
+    { offenders, staleAllow },
+    { offenders: [], staleAllow: [] },
+    `这些测试还在手写 chunk 装载桩：${offenders.join(", ")}（用 makeChunkAsyncRequire / makeVmChunkDefinitionOf）`,
+  );
+});
