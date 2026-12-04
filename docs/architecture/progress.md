@@ -9891,3 +9891,53 @@ pnpm smoke:btw   # 24 PASS / 3 SKIP / 0 FAIL（marker 修复后单独复跑）
 
 - T3 剩余：pack→install→spawn 宿主→waitForBoot 的启动编排（约 20–25 行/脚本）与收尾报告；
 - T16 / N5 状态不变。
+## 第 247 轮（2026-12-04）
+
+**目标**：堵住脚手架模板这条「熵的第二入口」——`pnpm new` 生成的桌面冒烟骨架。
+
+### 发现
+
+`templates/plugin-desktop-smoke/smoke.js`（`pnpm new` 的桌面冒烟骨架）仍在**内联一份 50 行的 CDP connect**
+和 15 行「等页面可交互」循环——正是第 243 轮从 8 个桌面冒烟里删掉的那份重复。
+更关键的是：repo 级守卫只扫生成的 `scripts/smoke-*-desktop.mjs`（成品），**模板本身不在扫描范围**，
+所以每个新插件一生成就会重新引入这份重复，而且守卫抓不到模板。
+
+### 做法
+
+- 模板改为 `import { connectDesktopCdp, ensureReady } from "./lib/desktop-cdp.mjs"`：
+  删掉内联 connect（约 50 行）与 ready 循环（15 行），改用共享实现（生成物落在仓库根 `scripts/`，路径正确）；
+- `scaffold-and-check.test.js` 增加断言：**模板**与**生成产物**都必须 import `./lib/desktop-cdp.mjs`、
+  不许出现 `async function connect(`、必须调用 `connectDesktopCdp(port)`；
+- `tsconfig.json` 把 `templates/plugin-desktop-smoke` 排除出 typecheck：模板里的 `./lib/...` 只有生成后
+  才可解析（模板自身路径下不存在该文件）；模板仍由 biome 与生成器测试覆盖。
+
+### 验证
+
+```bash
+pnpm verify                    # exit 0
+# E2E：真实生成一个插件并检查产物
+node scripts/new-plugin.mjs tmp-smoke-check "temporary check"
+node --check scripts/smoke-tmp-smoke-check-desktop.mjs   # OK，第 21 行 import ./lib/desktop-cdp.mjs
+pnpm check                     # 仅报预期内的「根 README 插件清单缺少本插件」（人工步骤），无模板错误
+# 已清理临时插件与登记改动
+```
+
+### 数字
+
+| 项              | 值                                                     |
+| --------------- | ------------------------------------------------------ |
+| 模板内联 CDP 桩 | 删除（−50 行 connect + 15 行 ready 循环）              |
+| 模板总行数      | 178 → **约 108**                                       |
+| 新增生成器断言  | 模板 + 生成产物各 3 条（`scaffold-and-check.test.js`） |
+
+### 教训
+
+- **脚手架模板是熵的第二入口**：成品有守卫 ≠ 模板有守卫。模板不进入成品扫描范围时，
+  必须对模板本身直接断言，否则治理成果会在「下一个新插件」上被静默回滚。
+- 生成物路径决定了 import 写法：桌面冒烟生成在仓库根 `scripts/`，不是 `packages/<name>/scripts/`；
+  E2E 生成一次比读代码更能确认相对路径。
+
+### 下一轮入口
+
+- T3 剩余：pack→install→spawn 宿主的启动编排（约 20–25 行/脚本）与收尾报告；
+- T16 / N5 状态不变。
