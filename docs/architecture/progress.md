@@ -9988,3 +9988,45 @@ pnpm smoke:index # 13 PASS / 0 SKIP / 0 FAIL（index 的宿主启动也走新 he
 
 - T3 剩余：pack→install 插件（约 10 行/脚本）与收尾报告/清理段；
 - T16 / N5 状态不变。
+## 第 250 轮（2026-12-04）
+
+**目标**：T16 的一部分——把 projects「接线守卫」测试里 6 份重复的源码区域截取 helper 收敛成共享实现。
+
+### 发现
+
+`packages/projects/test/service-wiring-guards.test.js`（882 行）里有 6 个几乎相同的局部函数：
+`deletionRegion` / `wakeRegion` / `provisioningRegion` / `routineRegion` / `methodRegion` / `prFlowRegion`——
+每个都绑定一个源码常量，做「找函数起点 → 切到下一个边界」；新增一个被守卫的模块就要再抄一份。
+守卫脚本本身也有 200+ 条文本断言（T16 的剩余部分），但 helper 复制是其中可立刻消除的熵。
+
+### 做法
+
+- 新增 `packages/projects/test/lib-source-region.js`：`functionRegion(source, name, label?)` 与
+  `methodRegion(source, name)`（async/同步、函数/方法、自定义边界都覆盖）；
+- 测试文件删除 6 个局部 helper 与它们的 JSDoc，改 import + 调用点补源码参数；
+- 审计源文件数 694 → 695（新 helper 计入架构检查覆盖）。
+
+### 验证
+
+```bash
+node --test packages/projects/test/service-wiring-guards.test.js   # 69 pass / 0 fail
+pnpm verify                                                        # exit 0
+```
+
+### 数字
+
+| 项              | 值                    |
+| --------------- | --------------------- |
+| 区域截取 helper | 6 → **2**（通用实现） |
+| 测试源码净变化  | 约 **−90 行**         |
+
+### 教训
+
+- 守卫测试自己也会长成「重复实现」：断言表 + 区域 helper 都该单源；区域截取现在与具体模块解耦，
+  新增受守卫模块只加调用、不加 helper。
+
+### 下一轮入口
+
+- T3 剩余：pack→install 插件（约 10 行/脚本）与收尾报告/清理段；
+- T16 剩余：service-wiring-guards 的逐处正则（随改随换）、autoresolve / coordinator-wiring；
+- N5 产品决策仍阻塞。
