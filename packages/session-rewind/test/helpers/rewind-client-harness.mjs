@@ -5,9 +5,12 @@
 // deepStrictEqual 会因为原型不同而误报；deepEqual 只做结构化比较。
 import assert from "node:assert";
 import fs from "node:fs";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import {
+  makeChunkAsyncRequire,
+  makeVmChunkDefinitionOf,
+} from "../../../../scripts/lib/client-test-runtime.mjs";
 import { remoteFailureOf } from "../../lib/operations.js";
 
 /** @typedef {{ name: string, request: any }} RpcCall */
@@ -87,34 +90,12 @@ function loadClient() {
   // 这里按宿主语义实现：读文件 → 在该 sandbox 里执行 → 取 `__ModuleLoader__.load` 的 factory 结果，
   // 并返回**同步 thenable**（测试是同步断言，等不了真 Promise）。
   /** @param {string} spec @returns {any} */
-  sandbox.require.async = (spec) => {
-    const rel = String(spec).replace(/^\.\//u, "");
-    const file = path.join(path.dirname(clientPath), rel);
-    const chunkCode = fs.readFileSync(file, "utf8");
-    /** @type {any} */
-    let capturedChunk = null;
-    const previousLoad = sandbox.window.__ModuleLoader__.load;
-    sandbox.window.__ModuleLoader__.load = (/** @type {any} */ options) => {
-      capturedChunk = options;
-    };
-    try {
-      vm.runInContext(chunkCode, sandbox, { filename: file });
-    } finally {
-      sandbox.window.__ModuleLoader__.load = previousLoad;
-    }
-    if (!capturedChunk) throw new Error(`chunk 未注册：${rel}`);
-    const moduleExports = capturedChunk.factory();
-    /** @type {any} */
-    const thenable = {
-      // biome-ignore lint/suspicious/noThenProperty: 测试桩，模拟同步 thenable（见上）
-      then: (/** @type {any} */ onFulfilled) => {
-        if (typeof onFulfilled === "function") onFulfilled(moduleExports);
-        return thenable;
-      },
-      catch: () => thenable,
-    };
-    return thenable;
-  };
+  // chunk 加载（ADR 0030）：共享的同步 thenable 实现（scripts/lib/client-test-runtime.mjs）。
+  sandbox.require.async = makeChunkAsyncRequire({
+    clientPath: clientPath,
+    requireFn: sandbox.require,
+    definitionOf: makeVmChunkDefinitionOf({ context: sandbox, windowObject: sandbox.window }),
+  });
   sandbox.globalThis = sandbox;
 
   vm.createContext(sandbox);
@@ -277,35 +258,11 @@ function applyHarness(fixtures, options = {}) {
 
   // chunk 加载（ADR 0030）：apply 路径也要能取 chunk，否则模型层的转发包装全是 undefined。
   /** @param {string} spec @returns {any} */
-  sandbox.require.async = (spec) => {
-    const rel = String(spec).replace(/^\.\//u, "");
-    const file = path.join(path.dirname(clientPath), rel);
-    const chunkCode = fs.readFileSync(file, "utf8");
-    /** @type {any} */
-    let capturedChunk = null;
-    const previousLoad = sandbox.window.__ModuleLoader__.load;
-    /** @param {any} options */
-    sandbox.window.__ModuleLoader__.load = (options) => {
-      capturedChunk = options;
-    };
-    try {
-      vm.runInContext(chunkCode, sandbox, { filename: file });
-    } finally {
-      sandbox.window.__ModuleLoader__.load = previousLoad;
-    }
-    if (capturedChunk === null) throw new Error(`chunk 未注册：${rel}`);
-    const moduleExports = capturedChunk.factory(sandbox.require);
-    /** @type {any} */
-    const thenable = {
-      // biome-ignore lint/suspicious/noThenProperty: 测试桩，模拟同步 thenable（见上）
-      then: (/** @type {any} */ onFulfilled) => {
-        if (typeof onFulfilled === "function") onFulfilled(moduleExports);
-        return thenable;
-      },
-      catch: () => thenable,
-    };
-    return thenable;
-  };
+  // chunk 加载（ADR 0030）：共享的同步 thenable 实现（scripts/lib/client-test-runtime.mjs）。
+  sandbox.require.async = makeChunkAsyncRequire({
+    clientPath: clientPath,
+    definitionOf: makeVmChunkDefinitionOf({ context: sandbox, windowObject: sandbox.window }),
+  });
 
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(clientPath, "utf8"), sandbox, { filename: clientPath });
