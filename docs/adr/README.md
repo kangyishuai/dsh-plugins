@@ -20,7 +20,6 @@
 | [0014](0014-automerge-tiers.md)                           | 自动合并分级：release / 文档 / 证据齐全的单插件改动   | 已接受 |
 | [0016](0016-btw-fork-subagent.md)                         | btw：建在 fork 子代理上，而不是直接调用 llm           | 已接受 |
 | [0015](0015-plugin-index-source.md)                       | 自建插件索引源：发版后用 npm 数据包 + jsDelivr 发布   | 已接受 |
-| [0016](0016-artifacts-local-first.md)                     | artifacts：本地优先，发布目标可插拔                   | 已接受 |
 | [0017](0017-artifacts-update-mechanism.md)                | artifacts：摘要行 + 右栏面板 + 元数据封面             | 已接受 |
 | [0018](0018-projects-defer-liveshare-sharing.md)          | projects：项目共享推迟到宿主提供稳定 LiveShare 接口   | 已接受 |
 | [0019](0019-projects-authorization-model.md)              | projects：危险动作可配置，授权来源不可伪造            | 已接受 |
@@ -41,3 +40,4 @@
 | [0032](0032-display-format-unification.md) | 显示格式统一：字节数与 token 数只有一份规格，各包副本逐样本对齐 | 已接受 |
 | [0033](0033-projects-assembly-layer-freeze.md) | `projects` 详情页装配层冻结：量化「再拆是负收益」，给出复核条件 | 已接受 |
 | [0034](0034-data-root-and-plugin-dir.md) | dataRoot 与插件目录：统一为数据根 + 新增 `pluginDataDir`（提议中） | 提议中 |
+| [0035](0035-artifacts-local-first.md) | artifacts：本地优先，发布目标可插拔 | 已接受 |

@@ -3,7 +3,7 @@
 > 目的：证明「工件确实落盘、面板确实原地刷新、旧行确实指向最新版、刷新后确实恢复、路由确实鉴权」，
 > 以及 0.2 新增的「归属/来源可追溯、按项目查询、多类型、体积汇总、搜索过滤、删除/归档级联、跨插件契约」。
 > 三层：**纯函数/单元测试 → 端到端冒烟 → 界面手测**。前两层每次提交跑；第三层发版与 DSH 升级后必跑。
-> 取舍依据：[ADR 0016](../adr/0016-artifacts-local-first.md)、[ADR 0017](../adr/0017-artifacts-update-mechanism.md)、[ADR 0002](../adr/0002-destructive-operations.md)。
+> 取舍依据：[ADR 0035](../adr/0035-artifacts-local-first.md)、[ADR 0017](../adr/0017-artifacts-update-mechanism.md)、[ADR 0002](../adr/0002-destructive-operations.md)。
 
 ## 0. 测试环境（一律临时 `DSH_HOME`）
 
