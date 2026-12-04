@@ -10440,3 +10440,45 @@ pnpm verify                                                                     
 
 - T16 剩余（service-wiring-guards 逐处正则，随改随换）；
 - N5 / B-2 产品决策仍阻塞；高价值治理项已收敛。
+## 第 260 轮（2026-12-04）
+
+**目标**：把 CI 的第三方 action 版本变成「登记过的决策」，并锁住全仓单一版本。
+
+### 发现
+
+7 个工作流里第三方 action 以 `uses: org/action@vN` 出现 28 次（checkout@v7 ×9、setup-node@v7 ×8、
+pnpm@v6 ×6、cache@v6 ×2、gitleaks@v3、changesets@v2、labeler@v7）。现状版本一致，但没有任何守卫：
+一次安全升级很容易漏掉一两处，留下「一半 v7 一半 v6」的漂移；action 本身是供应链入口。
+
+### 做法
+
+- 新增 `scripts/test/ci-action-pins.test.js`：
+  - `ALLOWED_PINS` 表登记允许的 action 版本（新增/升级必须显式改这张表，一处决策）；
+  - 用例 1：所有 `org/action@ref` 必须在表内且 ref 一致；
+  - 用例 2：全仓同一个 action 只能出现一个版本（防止升级漏改）；
+- README §3.1 契约守卫清单补一行；审计数字刷新（源文件 697、契约守卫 58 文件 / 310 用例、全部 2,889）；
+- 负向验证：把 `actions/checkout@v7` 改成 `@v6` → 两个用例都红；还原后绿。
+
+### 验证
+
+```bash
+node --test scripts/test/ci-action-pins.test.js   # 2 pass / 0 fail
+pnpm verify                                       # exit 0
+```
+
+### 数字
+
+| 项                  | 值                               |
+| ------------------- | -------------------------------- |
+| 受锁的第三方 action | **7 个**（28 处引用）            |
+| 版本漂移            | 当前 **0**（守卫保证后续也为 0） |
+
+### 教训
+
+配置类重复（CI 里的 action 版本）不会让测试红，适合用「登记表 + 单一版本」守卫；
+供应链升级应从一处决策出发，而不是逐文件 sed。
+
+### 下一轮入口
+
+- T16 剩余（service-wiring-guards 逐处正则，随改随换）；
+- N5 / B-2 产品决策仍阻塞；高价值治理项已收敛。
