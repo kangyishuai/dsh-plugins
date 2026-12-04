@@ -178,7 +178,7 @@ casefile/
 
 配置写在 `cordis.patch.yml` 里 `casefile` 那一行的 `config:`，不要手改 profile。
 
-**从「`dataRoot` = 插件目录」迁移：** 按 [ADR 0034](https://github.com/kangyishuai/dsh-plugins/blob/main/docs/adr/0034-data-root-and-plugin-dir.md)，之后一个发布版本内，指向已有 casefile 布局（含 `projects/`、`trash/` 等）的 `dataRoot` 仍按旧语义使用并打启动告警；把值挪到 `pluginDataDir` 即可消除告警并进入新语义。
+**破坏性变更（pre-1.0）：** `dataRoot` 以前表示插件目录本身，现在表示 DSH 数据根。如果你依赖旧行为，把值挪到 `pluginDataDir`（或把数据移到 `<dataRoot>/casefile` 下）。见 [ADR 0034](https://github.com/kangyishuai/dsh-plugins/blob/main/docs/adr/0034-data-root-and-plugin-dir.md)。
 
 ## 兼容性
 

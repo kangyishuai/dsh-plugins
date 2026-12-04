@@ -178,7 +178,7 @@ Rules: JSON files carry a `version`; a file written by a newer casefile is repor
 
 Config is read from the `casefile` row in `cordis.patch.yml`. Do not edit the profile by hand — change the row's `config:`.
 
-**Migrating from `dataRoot` as plugin directory:** for one release after [ADR 0034](https://github.com/kangyishuai/dsh-plugins/blob/main/docs/adr/0034-data-root-and-plugin-dir.md), a `dataRoot` that already points at an existing casefile layout (`projects/`, `trash/`, …) is still honored as the plugin directory, with a startup warning. Move the value to `pluginDataDir` to silence the warning and stay on the new semantics.
+**Breaking (pre-1.0):** `dataRoot` used to mean the plugin directory itself. It is now the DSH data root; if you relied on the old behavior, move the value to `pluginDataDir` (or move your data under `<dataRoot>/casefile`). See [ADR 0034](https://github.com/kangyishuai/dsh-plugins/blob/main/docs/adr/0034-data-root-and-plugin-dir.md).
 
 ## Compatibility
 
