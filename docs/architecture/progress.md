@@ -9611,3 +9611,49 @@ pnpm report:tests                             # 334 文件 / 2,874 用例
 
 - `scripts/lib` 还有 15 个「只在本文件用」的导出（`BOOT_URL_PATTERN` / `INDEX_URL` / `SCOPE` …）：
   收窄公共面并把 `export-surface` 守卫扩展到工具链（本轮已确认它们没有外部调用方）。
+## 第 241 轮（2026-12-04）
+
+**目标**：收窄工具链（`scripts/lib`）的公共面，并把 `export-surface` 守卫扩展到工具链。
+
+### 发现
+
+重新扫描 `scripts/lib` 的导出：**14 个符号没有任何外部调用方**。其中 12 个只在各自文件内部使用
+（`pngFromPaint` / `expandTree` / `BOOT_URL_PATTERN` / `INDEX_URL` / `PACKAGE_NAME_RE` / `SEMVER_RE` /
+`INDEX_ICON_DATA_URL_RE` / `SCOPE` / `TASK_SPACE_HINT` / `readHostLogTail` / `backupWorkspaceFile` /
+`writeWorkspaceStoreAtomic`）——`export` 是多余面；另外 2 个是真死代码（`solidPng`、`INDEX_PACKAGE`）。
+与此同时 `export-surface.test.js` 只覆盖 `packages/*/lib`，工具链的导出面没有守卫。
+
+### 做法
+
+- 12 个内部符号去掉 `export`（调用点全在文件内，行为不变）；
+- 删除 `solidPng`（零引用的 PNG 生成便捷函数）与 `INDEX_PACKAGE`（零引用的数据包名常量）；
+- `scripts/test/export-surface.test.js` 增加第二条用例：「`scripts/lib` 的导出也必须真的有人用」——
+  参考面 = `scripts/` / `packages/` / `templates/` 下全部 JS/MJS（含测试），口径与 lib 守卫一致。
+  **负向验证**：往 `host-boot.mjs` 追加一个无人引用的 export → 用例红；还原后绿。
+
+### 验证
+
+```bash
+pnpm verify                              # exit 0（含工具链导出面守卫）
+pnpm report:tests                        # 334 文件 / 2,875 用例
+```
+
+### 数字
+
+| 项                              | 值                          |
+| ------------------------------- | --------------------------- |
+| `scripts/lib` 无外部引用的导出  | 14 → **0**                  |
+| 其中收回 `export`（仍内部使用） | 12                          |
+| 其中删除（真死代码）            | 2                           |
+| 工具链源码净变化                | **−13 行**（守卫另 +51 行） |
+
+### 教训
+
+- 守卫的「参考面」要显式包含测试目录：上一轮 `chunkRequire` 正是**被测试代码判活、实际没人用**；
+  这条新用例把「导出」与「真实调用方」对齐。
+- 工具链的公共面同样是被并行 agent 读取的接口：收窄之后，下一个写脚本的人只会看到真正在用的 API。
+
+### 下一轮入口
+
+- 剩余候选：T16（源码文本断言随改随换）、T3（web 冒烟 boot 编排仍有 ~100 行/脚本可合并）；
+  以及 doc/任务池中仍标注「阻塞」的 N5（产品决策）。
