@@ -40,6 +40,9 @@ export function homeDir(env = process.env, home = homedir()) {
   return fromWin !== "" ? fromWin : home;
 }
 
+/** 本插件在数据根下的目录名（唯一权威）。 */
+export const PLUGIN_DIR = "casefile";
+
 /**
  * 本包自己的数据目录。`config.dataRoot` 在本包里历史上就是插件目录本身（README 契约：
  * "Everything lives under the plugin's data root (default `<DSH_HOME>/casefile`, override with
@@ -53,5 +56,5 @@ export function homeDir(env = process.env, home = homedir()) {
 export function casefileRoot(config, env = process.env, home = homedir()) {
   const configured = config?.dataRoot;
   if (typeof configured === "string" && configured.trim() !== "") return resolve(configured.trim());
-  return resolve(resolveDataRoot(config, env, home), "casefile");
+  return resolve(resolveDataRoot(config, env, home), PLUGIN_DIR);
 }
