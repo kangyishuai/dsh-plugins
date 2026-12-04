@@ -115,6 +115,8 @@
 | C-5  | 插件设置持久化：**已完成** —— advisor 补 `SETTINGS_SCHEMA_VERSION` + `DEFAULT_SETTINGS.schemaVersion`；`scripts/test/settings-schema.test.js` 要求每个设置文件模块都声明版本（负向验证过）；写串行化已并入 `atomic-write` 规范块                                                                                                                                                                                      | 已完成                                                                                                                                                            |
 | C-6  | 目录布局：**本地日键已锁**（`local-date-key`）；**目录名单源** advisor（59 轮）、btw（81 轮）、artifacts（82 轮，`artifactsDir`/`artifactsTrashDir`）已做；其余包本就没有手拼。全仓通用契约 `scripts/test/data-layout-single-source.test.js` 守住「其它 host 文件不许手拼 paths.js 已有的目录名」（负向验证过）                                                                                                       | 已完成                                                                                                                                                            |
 
+| C-9 | **client 半 chunk 协议**：装载（\`client-chunk-loader\`，第 238 轮）与就绪通知（\`client-chunk-ready\`，第 239 轮）两个规范副本 | ARCH008 显式映射 + \`canonicalNesting\` 4；\`chunk-inventory.test.js\` 守「唯一实现 + 每片 chunk 一条声明」 | 完成 | 已完成 |
+
 ## 2. 复杂度棘轮（ARCH006 基线里的文件）
 
 超限文件只能变小。**先看能不能删，再看能不能搬**，最后才考虑拆。
@@ -128,7 +130,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | ---- | --------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
 | R-1  | `packages/projects/lib/client.js`       | 5402                  | 已完成（19 片 chunk；18,765 → 5,402，−71%。第 237 轮把 19 份装载块合成一处（−393 行）；第 238 轮换成跨包规范副本 + 19 处就绪通知（+21 行，已登记 `oversizeAdjustments`）。余下是装配层，再拆是负收益） | 已完成 |
 | R-2  | `packages/projects/lib/service.js`      | 4,554                 | 已完成（§3-P3：7,404 → 4,616，抽出 13 个领域模块；第 106 轮删死方法后再降 33 行）                                                                                                                      | 已完成 |
-| R-3  | `packages/session-rewind/lib/client.js` | 3966                  | 已完成（到此为止：两片 chunk，6,394 → 3,955，−38%。余下是 apply 内层 + 可变外层状态，见 ADR 0030 收尾节）                                                                                              | 已完成 |
+| R-3  | `packages/session-rewind/lib/client.js` | 3967                  | 已完成（到此为止：两片 chunk，6,394 → 3,955，−38%。余下是 apply 内层 + 可变外层状态，见 ADR 0030 收尾节）                                                                                              | 已完成 |
 | R-4  | `packages/session-rewind/lib/files.js`  | 355                   | 已完成（§3-W1：2,731 → 355，拆成 9 个层模块）                                                                                                                                                          | 已完成 |
 | R-5  | `packages/advisor/lib/client.js`        | 2464                  | 已完成（三片 chunk：设置分节 / 字段原语 / 数据模型；5,267 → 2,455，−53%。余下是 apply 装配与装载器）                                                                                                   | 已完成 |
 | R-6  | `packages/session-delete/lib/client.js` | 1931                  | 已完成（sd-views 一片；3,443 → 1,912）                                                                                                                                                                 | 已完成 |
@@ -265,7 +267,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 
 | T43 | 版本承诺 ↔ 勘察记录双向守卫（第 128 轮）：`scripts/test/runtime-versions-evidenced.test.js` —— README 提到的每个 DSH 版本都要有 `docs/runtime/<版本>.md`，且每份勘察记录都要被别处链接（双向负向验证过）。当前 5 份记录、8 个包 README 全部一致 | 已完成 |
 | T44 | 守卫清单（第 129 轮）：`README §3.1` 列出 `scripts/test/` 全部 47 个守卫「防什么」，并由 `scripts/test/guards-inventory.test.js` 双向同步清单与目录（负向验证过）。此前这些守卫只存在于各轮进度记录里，没有可查清单 | 已完成 |
-| T45 | 冒烟临时 profile 准备单一实现（第 131 轮，T3 剩余块）：`scripts/lib/smoke-profile.mjs` 的 `prepareSmokeProfile()` 承接 5 个 web 冒烟脚本各抄一遍的 8 步（含两个静默失败点：pnpm store 不匹配、第三方 bundle 继承）；`smoke-browser-scripts.test.js` 守「不许再抄回去」（负向验证过）。5 脚本 −40 行 / 共享模块 +45 行 | 已完成 |
+| T45 | 冒烟临时 profile 准备单一实现（第 131 轮，T3 剩余块）：`scripts/lib/smoke-profile.mjs` 的 `prepareSmokeProfile()` 承接 5 个 web 冒烟脚本各抄一遍的 8 步（含两个静默失败点：pnpm store 不匹配、第三方 bundle 继承）；`smoke-browser-scripts.test.js` 守「不许再抄回去」（负向验证过）。5 脚本 −40 行 / 共享模块 +45 行 ；第 239 轮补上最后一个手抄脚本（session-rewind）；现在所有复制 desktop profile 的 web 冒烟都走同一份准备 | 已完成 |
 | T25 | 内存侧只增不减（第 103–106 轮）：**已完成 8 张表** —— `advisor.turnOf`（512）、`next-step.impressionsSeen`（4096）、`projects` 的 stats/views/lastMessages/currentTools/pendingArtifactCalls/diffCache（512）。额度来自删除死方法 `threadStats`（31 行，零调用且已非 Remote）——`service.js` 4,623 → **4,617**（基线收紧）。`memory-tracking-bounded.test.js` 要求**淘汰调用点**存在。**剩余**：`sessionHandles`（宿主活句柄，需生命周期 seam 而非淘汰，PENDING 里附原因） | 已完成（1 张按设计保留） |
 | T24 | 只增不减资源的边界（第 102 轮）：`casefile` 的 `builder-sessions.jsonl` 改为**去重 + 256 KiB 上限压缩**（保留最新 5000 条唯一 id），`log-writers-bounded.test.js` 增加「按性质」的第三条用例盯住这类文件 | 已完成 |
 | T23 | 日志上限的机器守卫（第 101 轮）：`scripts/test/log-writers-bounded.test.js` —— 「模块名像日志 + 源码真的写盘」就必须有 `*MAX_BYTES*` 与滚动；另有一条用例盯住纯函数模块（一旦开始写盘就得补上限）。当前 5 个落盘模块全部达标（负向验证过） | 已完成 |
@@ -278,7 +280,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | T15 | Remote 声明与实现的一致性：ARCH017 要求每个 `declareRemote(类,"名")` 有同名方法 | 已完成 |
 | T1 | 架构检查脚本 + 基线棘轮（ARCH001–011）+ 14 个单测 | 已完成 |
 | T2 | `scripts/lib/` 共享逻辑：**冒烟失败报告**抽成 `lib/smoke-report.mjs`（8 份 → 1），并由 `test-conventions.test.js` 禁止再定义本地 `fail`。其余同名函数（`browserScript` 7 份、`run` 3 份、`check`/`decodeZstdFrames`/`commandLogDiagnostics` 各 2 份）判定**不抽**（理由见进度第 40 轮） | 已完成 |
-| T3 | `lib/web-smoke.mjs`：临时宿主 boot（mkdtemp→profile→workspace→pack/install→spawn→waitForBoot→ego→解析）8 份 1,156 行 + 收尾 8 份 200 行 → 一份。预计 −1,100 行 | 部分完成（第 132 轮复核） |
+| T3 | `lib/web-smoke.mjs`：临时宿主 boot（mkdtemp→profile→workspace→pack/install→spawn→waitForBoot→ego→解析）8 份 1,156 行 + 收尾 8 份 200 行 → 一份。预计 −1,100 行 | 部分完成（第 132 轮复核；profile 准备已在第 239 轮完全统一，只剩 boot 主体未合并） |
 | T4 | 7 份 settings-save-status 的对照表：已完成 —— `docs/testing/settings-save-status.md`（状态机 + 断言清单 + 各包差异），并由 `scripts/test/test-conventions.test.js` 保证「7 份都在」且「无 ≥100ms 固定 sleep」 | 已完成 |
 | T5 | 扩 `lib/browser-helpers.mjs`：`purgeLoopbackCookies` 3 份、composer 输入、clickByText、dialog 文本、截图 → 一份（§6.3 三条硬约定集中） | 已完成（第 132 轮复核） |
 | T6 | `workspace-register.mjs` 增 `seedTestWorkspace()`，替掉 6 处手写 `workspace.json`（现存 realpath/symlink/原子写保护只有 CLI 用到） | 已完成（第 132 轮复核） |

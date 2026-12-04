@@ -9516,3 +9516,48 @@ pnpm report:tests                       # 334 文件 / 2,872 用例
   「唯一入口 + 诊断键 + 失败语义」扫才会命中。
 - 规范副本的比对语义必须写进文档：Markdown 格式化会把代码块拍平，嵌套缩进要由检查器按**登记值**
   处理；否则「锁」会在第一次 pnpm format 后假红。
+## 第 239 轮（2026-12-04）
+
+**目标**：补完 client 半 chunk 协议的另一半 —— 就绪通知（第 9 个跨包概念）；并用完整 web 冒烟验收第 237–238 轮的 client 改动。
+
+### 发现与治理
+
+1. **client-chunk-ready 规范副本**：`markChunkReady` / `useChunkReady` / 版本号 + 订阅者集合在
+   advisor / projects / session-rewind 各有一份（语义相同、注释漂移）。这是 ADR 0030 的真机教训
+   （chunk 异步到货，惰性包装必须主动重渲染，见 #453 / #469）。锁成第 9 个跨包概念：
+   cross-cutting.md 增加规格块，三个副本逐字节一致（ARCH008 显式映射 + `canonicalNesting` 4）；
+   `chunk-inventory.test.js` 新增守卫「就绪机制只许规范副本实现，不用它的包不复制」。
+   代码行数净变化：advisor 0 / projects 0 / session-rewind +1（标记行）。
+2. **验证时抓到真实工具链缺陷**：`smoke:session-rewind` 连续两次失败，根因是它仍在**手抄**
+   临时 profile 准备（复制 desktop profile 但不清 node_modules / pnpm-lock）——宿主的 pnpm 在
+   /var 卷临时 DSH_HOME 里会换 store，`plugin add` 直接 `ERR_PNPM_UNEXPECTED_STORE`。
+   改成共享的 `prepareSmokeProfile()`（第 131 轮建立的单一实现）后 **63 PASS / 0 SKIP / 0 FAIL**。
+   至此所有「复制 desktop profile」的 web 冒烟都走同一份准备逻辑。
+
+### 验证（全量验收第 237–239 轮 client 改动）
+
+```bash
+pnpm verify                          # exit 0（含 ARCH008 第 9 个概念 / 守卫 / 棘轮新鲜度）
+pnpm probe:client-chunk --plugin <包> # advisor / projects / session-rewind 3/3 PASS（真宿主）
+pnpm smoke:<包>                      # 8/8 全绿：
+#  advisor 16/0 · artifacts 18/0 · btw 24/3skip · casefile 69/0 · next-step 74/0
+#  projects 273/1skip · session-delete 32/1skip · session-rewind 63/0
+```
+
+负向验证：改一份就绪副本一行 → ARCH008 红；在不用该机制的包里塞第二份 markChunkReady → 协议守卫红；
+还原后都绿。
+
+### 数字
+
+| 项                  | 值                                             |
+| ------------------- | ---------------------------------------------- |
+| 跨包规范副本概念    | 7 → **9**（第 238 轮 loader、第 239 轮 ready） |
+| 8 包 client.js 合计 | 19,854 → **19,855**（+1）                      |
+| 单元测试            | 334 文件 / 2,873 用例                          |
+
+### 教训
+
+- 「共享准备逻辑」的价值在环境变化时才显形：最后一个手抄副本会在 store / profile 迁移时单独炸，
+  而单测与 probe 都看不见它。
+- client chunk 协议现在是完整规格：装载（唯一 require.async + 诊断）＋就绪（版本号 + 重渲染），
+  两节都写了不变量，下一个 agent 不需要再从真机事故里反推。
