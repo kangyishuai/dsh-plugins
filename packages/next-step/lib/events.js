@@ -15,26 +15,15 @@
 import { createHash } from "node:crypto";
 import { appendFile, mkdir, readFile, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
-
+import { eventsDirOf } from "./paths.js";
 import { PROMPT_VERSION, SCHEME } from "./scheme.js";
 
-/** 事件目录名（位于数据根下）。 */
-const EVENTS_DIR = "next-step";
 /** 事件文件名。 */
 export const EVENTS_FILE = "events.jsonl";
 /** 滚动阈值：超过就改名 `.1`（旧的 `.1` 丢弃）。 */
 export const EVENTS_MAX_BYTES = 2 * 1024 * 1024;
 /** 事件结构版本。 */
 const EVENTS_VERSION = 1;
-
-/**
- * 事件目录。
- * @param {string} home 数据根
- * @returns {string}
- */
-export function eventsDirOf(home) {
-  return join(home, EVENTS_DIR);
-}
 
 /**
  * 事件文件路径。

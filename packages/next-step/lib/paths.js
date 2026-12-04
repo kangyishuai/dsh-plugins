@@ -3,7 +3,7 @@
 // 由 scripts/check-architecture.mjs 逐字节校验，不要在这里单独改（要改先改文档，再同步所有副本）。
 // 其余函数是本包自己的目录布局，可以按需增删。
 import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 // >>> canonical:start data-root
 /**
@@ -22,3 +22,13 @@ export function resolveDataRoot(config, env = process.env, home = homedir()) {
   return resolve(home, ".dsh");
 }
 // <<< canonical:end data-root
+
+/** 本插件在数据根下的目录名（唯一权威）。 */
+export const PLUGIN_DIR = "next-step";
+
+/** 本地事件日志目录（数据根下的插件目录）。
+ * @param {string} dataRoot
+ * @returns {string} */
+export function eventsDirOf(dataRoot) {
+  return join(dataRoot, PLUGIN_DIR);
+}
