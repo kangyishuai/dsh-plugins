@@ -139,7 +139,7 @@ The suite includes **near-miss injection** tests: an obligation is closed agains
 
 ## Data layout
 
-Everything lives under the plugin's data root (default `<DSH_HOME>/casefile`, override with `dataRoot`):
+Everything lives under the plugin's data directory (default `<DSH_HOME>/casefile`). `dataRoot` is the DSH data root — the plugin directory becomes `<dataRoot>/casefile`; use `pluginDataDir` to point the plugin directory somewhere else directly:
 
 ```
 casefile/
@@ -168,7 +168,8 @@ Rules: JSON files carry a `version`; a file written by a newer casefile is repor
 
 | Key                | Default               | Meaning                                                               |
 | ------------------ | --------------------- | --------------------------------------------------------------------- |
-| `dataRoot`         | `<DSH_HOME>/casefile` | Where project data lives; injectable for tests                        |
+| `dataRoot`         | `<DSH_HOME>`          | DSH data root; the plugin directory is `<dataRoot>/casefile`          |
+| `pluginDataDir`    | `<dataRoot>/casefile` | Plugin data directory override (the old `dataRoot` behavior)          |
 | `defaultAuthTier`  | `research`            | Default authorization tier for new projects                           |
 | `cleanRoomDefault` | `true`                | Reserved for the builder milestone: builder cannot see the original   |
 | `checkers`         | `["cli","web"]`       | Reserved for the verification milestone                               |
@@ -176,6 +177,8 @@ Rules: JSON files carry a `version`; a file written by a newer casefile is repor
 | `maxArtifactBytes` | `67108864` (64 MiB)   | Reject archiving artifacts larger than this (stat pre-check, no read) |
 
 Config is read from the `casefile` row in `cordis.patch.yml`. Do not edit the profile by hand — change the row's `config:`.
+
+**Migrating from `dataRoot` as plugin directory:** for one release after [ADR 0034](https://github.com/kangyishuai/dsh-plugins/blob/main/docs/adr/0034-data-root-and-plugin-dir.md), a `dataRoot` that already points at an existing casefile layout (`projects/`, `trash/`, …) is still honored as the plugin directory, with a startup warning. Move the value to `pluginDataDir` to silence the warning and stay on the new semantics.
 
 ## Compatibility
 
@@ -212,7 +215,7 @@ Nothing is uploaded, and nothing is cleaned up on uninstall — deliberately, so
 
 ```bash
 du -sh "$DSH_HOME/casefile"   # see the size first
-rm -rf "$DSH_HOME/casefile"   # use your configured dataRoot if you overrode it
+rm -rf "$DSH_HOME/casefile"   # use your configured pluginDataDir if you overrode it
 ```
 
 Exported spec packs, reports and bundles live **inside** the project directories (`spec/`, `reports/`, `bundles/`), so they are removed with the tree; copy them out first if they matter.

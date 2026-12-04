@@ -139,7 +139,7 @@ casefile 自己不去抓任何内容。每条证据带一份 **`producer`** 记�
 
 ## 数据布局
 
-全部在插件数据根下（默认 `<DSH_HOME>/casefile`，可用 `dataRoot` 覆盖）：
+全部在插件数据目录下（默认 `<DSH_HOME>/casefile`）。`dataRoot` 是 DSH 数据根——插件目录是 `<dataRoot>/casefile`；要直接指定插件目录，用 `pluginDataDir`：
 
 ```
 casefile/
@@ -168,7 +168,8 @@ casefile/
 
 | 键                 | 默认                  | 含义                                                     |
 | ------------------ | --------------------- | -------------------------------------------------------- |
-| `dataRoot`         | `<DSH_HOME>/casefile` | 项目数据位置；测试可注入                                 |
+| `dataRoot`         | `<DSH_HOME>`          | DSH 数据根；插件目录是 `<dataRoot>/casefile`             |
+| `pluginDataDir`    | `<dataRoot>/casefile` | 插件数据目录覆盖（等价旧 `dataRoot` 行为）               |
 | `defaultAuthTier`  | `research`            | 新项目默认授权档                                         |
 | `cleanRoomDefault` | `true`                | 预留给 builder 里程碑：builder 看不到原件                |
 | `checkers`         | `["cli","web"]`       | 预留给验收里程碑                                         |
@@ -176,6 +177,8 @@ casefile/
 | `maxArtifactBytes` | `67108864`（64 MiB）  | 归档产物体积上限；超限直接拒绝（先 stat 预检，不读正文） |
 
 配置写在 `cordis.patch.yml` 里 `casefile` 那一行的 `config:`，不要手改 profile。
+
+**从「`dataRoot` = 插件目录」迁移：** 按 [ADR 0034](https://github.com/kangyishuai/dsh-plugins/blob/main/docs/adr/0034-data-root-and-plugin-dir.md)，之后一个发布版本内，指向已有 casefile 布局（含 `projects/`、`trash/` 等）的 `dataRoot` 仍按旧语义使用并打启动告警；把值挪到 `pluginDataDir` 即可消除告警并进入新语义。
 
 ## 兼容性
 
@@ -212,7 +215,7 @@ casefile/
 
 ```bash
 du -sh "$DSH_HOME/casefile"   # 先看体积
-rm -rf "$DSH_HOME/casefile"   # 改过 dataRoot 的话换成你自己的路径
+rm -rf "$DSH_HOME/casefile"   # 设置过 pluginDataDir 的话换成那个路径
 ```
 
 导出的规格包、报告和 bundle 都在项目目录**里面**（`spec/`、`reports/`、`bundles/`），会随目录一起删掉；需要的话先拷出来。

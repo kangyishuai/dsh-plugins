@@ -12,7 +12,7 @@ import { createActions } from "./actions.js";
 import { diffCapabilities, gradeCapabilities } from "./core/manifest.js";
 import { buildProvenance, parsePackageVersion, parseReaVersion } from "./core/provenance.js";
 import { CaseStore } from "./core/store.js";
-import { casefileRoot, resolveDataRoot } from "./paths.js";
+import { casefileRootInfo, resolveDataRoot } from "./paths.js";
 import { buildToolHandlers } from "./tool-handlers.js";
 import { buildToolDefinitions } from "./tools.js";
 
@@ -91,7 +91,13 @@ export class CasefileService extends TypertRemoteService {
     super(ctx, "casefile");
     this.config = config ?? {};
     this.logger = ctx?.logger ?? console;
-    this.dataRoot = casefileRoot(this.config);
+    const rootInfo = casefileRootInfo(this.config);
+    this.dataRoot = rootInfo.root;
+    if (rootInfo.legacy) {
+      this.logger.warn(
+        "casefile: dataRoot 按旧语义（插件目录）使用；请改用 pluginDataDir。旧语义只保留一个发布版本（ADR 0034）。",
+      );
+    }
     this.store = new CaseStore({
       dataRoot: this.dataRoot,
       logger: this.logger,
