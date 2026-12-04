@@ -22,6 +22,10 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import {
+  makeChunkAsyncRequire,
+  makeVmChunkDefinitionOf,
+} from "../../../scripts/lib/client-test-runtime.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientPath = path.join(here, "..", "lib", "client.js");
@@ -430,34 +434,11 @@ function loadClient(/** @type {any} */ doc) {
   // chunk 加载（ADR 0030）：client 用 `require.async("./client.x.js")` 取 chunk。
   // 按宿主语义实现：读文件 → 本 sandbox 执行 → 返回 factory 结果，并做成**同步 thenable**。
   /** @param {string} spec @returns {any} */
-  sandbox.require.async = (spec) => {
-    const rel = String(spec).replace(/^\.\//u, "");
-    const file = path.join(path.dirname(clientPath), rel);
-    const chunkCode = fs.readFileSync(file, "utf8");
-    /** @type {any} */
-    let capturedChunk = null;
-    const previousLoad = sandbox.window.__ModuleLoader__.load;
-    sandbox.window.__ModuleLoader__.load = (/** @type {any} */ options) => {
-      capturedChunk = options;
-    };
-    try {
-      vm.runInContext(chunkCode, sandbox, { filename: file });
-    } finally {
-      sandbox.window.__ModuleLoader__.load = previousLoad;
-    }
-    if (!capturedChunk) throw new Error(`chunk 未注册：${rel}`);
-    const moduleExports = capturedChunk.factory();
-    /** @type {any} */
-    const thenable = {
-      // biome-ignore lint/suspicious/noThenProperty: 测试桩，模拟同步 thenable（见上）
-      then: (/** @type {any} */ onFulfilled) => {
-        if (typeof onFulfilled === "function") onFulfilled(moduleExports);
-        return thenable;
-      },
-      catch: () => thenable,
-    };
-    return thenable;
-  };
+  // chunk 加载（ADR 0030）：共享的同步 thenable 实现（scripts/lib/client-test-runtime.mjs）。
+  sandbox.require.async = makeChunkAsyncRequire({
+    clientPath: clientPath,
+    definitionOf: makeVmChunkDefinitionOf({ context: sandbox, windowObject: sandbox.window }),
+  });
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(code, sandbox, { filename: clientPath });

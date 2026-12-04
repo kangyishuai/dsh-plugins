@@ -102,7 +102,6 @@
     "packages/session-rewind/lib/rescue.js::createRescue": 298,
     "packages/session-rewind/lib/restore-plan.js::createRestorePlan": 388,
     "packages/session-rewind/lib/store-io.js::createStoreIo": 478,
-    "packages/session-rewind/test/helpers/rewind-client-harness.mjs::applyHarness": 251,
     "scripts/gate-all.mjs::main": 289,
     "scripts/lib/smoke-next-step-browser-script.mjs::renderNextStepBrowserScript": 1209,
     "scripts/lib/smoke-projects-browser-script.mjs::browserScript": 4981,

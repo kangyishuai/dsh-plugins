@@ -654,8 +654,7 @@ session-rewind 的两个 vm 测试桩原本只有假 `require`，没有 `require
 
 next-step 有 **3 个测试文件**自己手搓 vm 沙箱（不走 `loadClientModule`），它们的 require 桩没有
 `require.async` → chunk 加载被 try/catch 吞掉 → 卡片渲染 null → **9 条用例假红**（都是「⌘↵ 接管」类）。
-这轮给 `scripts/lib/client-test-runtime.mjs` 加了 `chunkRequire({ clientPath, ownerId, browser })`
-公共辅助（读文件 → 当前/指定沙箱执行 → 按 id 取 factory → 同步 thenable），并在各测试里按需接上。
+这轮建立公共辅助（后于 2026-12 拆成 `makeChunkAsyncRequire` + `makeVmChunkDefinitionOf`：前者负责同步 thenable，后者负责在 vm 沙箱里执行 chunk 并捕获注册定义），并在各测试里按需接上。
 
 **观察**：这套「测试桩跟不上 chunk」的问题在 advisor（0 次）、session-rewind（2 个桩）、
 session-delete（2 个桩）、next-step（3 个桩）反复出现 —— 说明**手搓 vm 沙箱本身就是熵**。
@@ -911,7 +910,8 @@ ADR 0030 的分阶段路线（Stage 1 → 6g）全部落地，中途两次越界
 3. **提取函数区段时要确认区间内没混入语句块**（advisor 把一个早返回守卫一起搬走，首帧崩溃）。
 4. **源码断言一律读「client 半全部」**（`readClientHalfSource()` / 各包等价实现）—— 全程修了 **15 次**。
 5. **手搓 vm 沙箱要补 `require.async`**（同步 thenable）—— 累计修了 **6 个桩**。
-   这是重复度最高的基建债：新写沙箱时直接抄 `client-test-runtime.mjs` 的 `chunkRequire()`。
+   这是重复度最高的基建债：新写沙箱时直接用 `makeChunkAsyncRequire` + `makeVmChunkDefinitionOf`
+   （`client-hook-runtime-single-source.test.js` 禁止再手写 `require.async` 桩）。
 6. **`ctx` 组装块必须在它引用的所有声明之后**（TS2448 TDZ 真实咬过一次）。
 7. **`deps` 稳定、`ctx` 每帧**；hooks 走门禁（顺序固定）；chunk 只做渲染或状态，不持有外部句柄。
 8. **新文件 ≤ 2,000 行**；中间态（如 advisor 2,134）必须在 `oversizeAdjustments` 登记理由，

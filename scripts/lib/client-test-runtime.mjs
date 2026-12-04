@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import vm from "node:vm";
 
 // client 半的**迷你 React 运行时**（仅测试用，不进任何发布包）。
 //
@@ -369,26 +370,16 @@ export function loadClientModule(clientPath, hooks, options = {}) {
      * 测试里等价于「chunk 已在首帧前就绪」，与真机行为一致（页面加载期间即可用）。
      * @param {string} spec
      */
-    const asyncRequire = (spec) => {
-      const rel = String(spec).replace(/^\.\//u, "");
-      const chunkPath = join(dirname(clientPath), rel);
-      const chunkId = `${ownerId}/${rel}`;
-      // eslint-disable-next-line no-new-func -- 与 loadClientModule 同口径：真执行 classic script
-      new Function(readFileSync(chunkPath, "utf8"))();
-      const chunkDefinition = /** @type {any} */ (browser.definitionOf(chunkId));
-      if (chunkDefinition === undefined) {
-        throw new Error(`chunk ${chunkId} 没有向 window.__ModuleLoader__ 注册`);
-      }
-      const chunkExports = chunkDefinition.factory(baseRequire);
-      return {
-        // biome-ignore lint/suspicious/noThenProperty: 故意做成同步 thenable（见上）
-        then(/** @type {(value: any) => void} */ onOk) {
-          const value = onOk(chunkExports);
-          // biome-ignore lint/suspicious/noThenProperty: 同上
-          return { catch: () => value, then: (/** @type {any} */ next) => next?.(value) };
-        },
-      };
-    };
+    const asyncRequire = makeChunkAsyncRequire({
+      clientPath,
+      requireFn: baseRequire,
+      // loadClientModule 的浏览器桩按 <ownerId>/<rel> 登记 chunk 定义。
+      definitionOf: (chunkPath, rel) => {
+        // 真执行 chunk 源码（classic script），再由全局桩按 id 取注册定义。
+        new Function(readFileSync(chunkPath, "utf8"))();
+        return browser.definitionOf(`${ownerId}/${rel}`);
+      },
+    });
     Object.assign(baseRequire, { async: asyncRequire });
     const module = definition.factory(/** @type {any} */ (baseRequire));
     return { api: module.__test, module, browser };
@@ -489,25 +480,31 @@ export async function waitUntilForTest(predicate, options = {}) {
 }
 
 /**
- * 给「自己手搓 require」的 vm 测试桩补上 `require.async`（ADR 0030）。
+ * 构造同步版 `require.async`（ADR 0030）：读同包 chunk → 交给 `definitionOf` 取注册定义 →
+ * `factory(requireFn)` → 返回**同步 thenable**（`then` 立刻回调）。
  *
- * 有些测试不走 `loadClientModule`，而是自己 `new Function(clientCode)` + 自建 require。
- * chunk 拆分后它们需要同样的能力：读同包 chunk 文件 → 在当前全局执行 → 取 factory 结果，
- * 并返回**同步 thenable**（测试同步断言等不了真 Promise）。
+ * 为什么必须是 thenable 而不是真 Promise：client 半在工厂顶部就 `require.async(...)` 并立刻
+ * 使用结果；测试里若返回真 Promise，所有 vm 测试都会看到「chunk 还没到」的降级分支。
+ * 同步 thenable 等价于「chunk 已在首帧前就绪」，与真机一致（页面加载期间即可用）。
  *
- * @param {{ clientPath: string, ownerId: string, browser: { definitionOf: (id: string) => any } }} options
- *   `clientPath` 用于定位同目录 chunk；`ownerId` 是主 client 半的注册 id（chunk id 以它开头）。
+ * @param {{
+ *   clientPath: string,
+ *   requireFn?: (name: string) => any,
+ *   definitionOf: (chunkPath: string, rel: string) => any,
+ * }} options
+ *   `clientPath` 用于定位同目录 chunk；`definitionOf` 负责执行 chunk 并返回它注册的定义
+ *   （vm 沙箱用 `makeVmChunkDefinitionOf`，`loadClientModule` 用浏览器全局桩的 id 表）。
  * @returns {(spec: string) => any}
  */
-export function chunkRequire({ clientPath, ownerId, browser }) {
+export function makeChunkAsyncRequire({ clientPath, requireFn, definitionOf }) {
   return (spec) => {
     const rel = String(spec).replace(/^\.\//u, "");
     const chunkPath = join(dirname(clientPath), rel);
-    const chunkId = `${ownerId}/${rel}`;
-    new Function(readFileSync(chunkPath, "utf8"))();
-    const definition = browser.definitionOf(chunkId);
-    if (definition === undefined) throw new Error(`chunk ${chunkId} 没有注册`);
-    const chunkExports = definition.factory();
+    const definition = definitionOf(chunkPath, rel);
+    if (definition === undefined || definition === null) {
+      throw new Error(`chunk ${rel} 没有向 window.__ModuleLoader__ 注册`);
+    }
+    const chunkExports = definition.factory(requireFn);
     /** @type {any} */
     const thenable = {
       // biome-ignore lint/suspicious/noThenProperty: 故意做成同步 thenable（见上）
@@ -518,5 +515,34 @@ export function chunkRequire({ clientPath, ownerId, browser }) {
       },
     };
     return thenable;
+  };
+}
+
+/**
+ * 给「自己手搓 vm 沙箱」的测试桩提供 `definitionOf`：在给定 vm context 里执行 chunk 源码，
+ * 临时替换 `window.__ModuleLoader__.load` 捕获它注册的 `{ id, factory }`。
+ *
+ * @param {{ context: any, windowObject: any }} options
+ *   `context` 是 `vm.createContext()` 的沙箱；`windowObject` 上有 `__ModuleLoader__.load`。
+ * @returns {(chunkPath: string, rel: string) => any}
+ */
+export function makeVmChunkDefinitionOf({ context, windowObject }) {
+  return (chunkPath) => {
+    const loader = windowObject?.__ModuleLoader__;
+    if (!loader || typeof loader.load !== "function") {
+      throw new Error("vm 沙箱缺少 window.__ModuleLoader__.load");
+    }
+    /** @type {any} */
+    let captured = null;
+    const previous = loader.load;
+    loader.load = (/** @type {any} */ definition) => {
+      captured = definition;
+    };
+    try {
+      vm.runInContext(readFileSync(chunkPath, "utf8"), context, { filename: chunkPath });
+    } finally {
+      loader.load = previous;
+    }
+    return captured ?? undefined;
   };
 }

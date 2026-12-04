@@ -9561,3 +9561,53 @@ pnpm smoke:<包>                      # 8/8 全绿：
   而单测与 probe 都看不见它。
 - client chunk 协议现在是完整规格：装载（唯一 require.async + 诊断）＋就绪（版本号 + 重渲染），
   两节都写了不变量，下一个 agent 不需要再从真机事故里反推。
+## 第 240 轮（2026-12-04）
+
+**目标**：把「手搓 vm 沙箱的 chunk 装载桩」收敛成一份实现（ADR 0030 铁律 5 的机器化）。
+
+### 发现
+
+扫描 `scripts/lib` 的死导出时发现一个反直觉事实：第 222 轮为测试加的公共辅助
+`chunkRequire()` **零调用方**，而与此同时 6 个测试文件里仍有 **8 处手写** `require.async` 桩
+（advisor 2 / artifacts 1 / session-delete 2 / session-rewind 3）。ADR 0030 的铁律 5 明说
+「手搓沙箱要补 require.async」，历史上一共修过 6 次同一个坑——公共实现写了却没人用。
+
+### 做法
+
+- `scripts/lib/client-test-runtime.mjs`：抽出两个共享原语——
+  `makeChunkAsyncRequire({ clientPath, requireFn?, definitionOf })`（同步 thenable 的可配置实现）
+  与 `makeVmChunkDefinitionOf({ context, windowObject })`（在 vm 沙箱执行 chunk、捕获注册定义）；
+  `loadClientModule` 内部那份 asyncRequire 改为调用同一个 helper（消掉「模块内 + 公共辅助」两份实现）。
+- 删除零调用的 `chunkRequire()`；8 处手写桩全部迁到两个 helper（每个只剩 4–6 行调用）。
+- 守卫：`scripts/client-hook-runtime-single-source.test.js` 新增用例——测试里出现
+  `require.async =` 且右侧不是 `makeChunkAsyncRequire(...)` 即红（带例外清单机制，当前为空）。
+  **负向验证**：往测试里塞一个手写桩 → 用例红，还原后绿。
+
+### 验证
+
+```bash
+pnpm verify                                   # exit 0（含 4 条单源守卫）
+node --test <6 个受影响测试文件>               # 96 pass / 0 fail
+pnpm report:tests                             # 334 文件 / 2,874 用例
+```
+
+### 数字
+
+| 项                      | 值                                                          |
+| ----------------------- | ----------------------------------------------------------- |
+| 手写 `require.async` 桩 | 8 → **0**                                                   |
+| 死代码 `chunkRequire`   | 1 → **0**（并入共享 helper）                                |
+| 测试基础设施净变化      | **−131 行**（8 个测试文件 + 共享运行时；另有新守卫 +65 行） |
+| `applyHarness`          | 251 → **227 行**（低于 250 上限，ARCH018 基线条目已删除）   |
+
+### 教训
+
+- 「写了公共 helper」不等于「有人用」：死导出扫描必须把 **测试目录** 算进引用面，
+  否则公共辅助会被判活、而真正的重复实现留在测试里。
+- 手搓沙箱的 `require.async` 是**语义敏感**的桩（同步 thenable、id 命名、factory 参数都容易错）：
+  把它做成带 adapter 的两个小原语，比让每个沙箱各抄一份 20 行更可靠。
+
+### 下一轮入口
+
+- `scripts/lib` 还有 15 个「只在本文件用」的导出（`BOOT_URL_PATTERN` / `INDEX_URL` / `SCOPE` …）：
+  收窄公共面并把 `export-surface` 守卫扩展到工具链（本轮已确认它们没有外部调用方）。
