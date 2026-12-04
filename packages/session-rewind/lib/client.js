@@ -46,17 +46,17 @@ window.__ModuleLoader__.load({
 
     /** @type {any} */
     let React = require("react");
-    // chunk 就绪版本：惰性包装必须主动重渲染（真机实测：否则设置分节永远停在 null）。
+    // >>> canonical:start client-chunk-ready
+    // chunk 就绪通知（规格见 cross-cutting.md「client-chunk-ready」）：chunk 到达后必须主动重渲染。
     let chunkReadyVersion = 0;
-    /** @type {Set<() => void>} */
-    const chunkReadyListeners = new Set();
+    const chunkReadyListeners = /** @type {Set<() => void>} */ (new Set());
 
     function markChunkReady() {
       chunkReadyVersion += 1;
       for (const listener of chunkReadyListeners) listener();
     }
 
-    /** 包装组件订阅「chunk 已就绪」，到达后重渲染一次。 */
+    /** 包装组件第一行调用：订阅「chunk 已就绪」，到达后触发重渲染。 */
     function useChunkReady() {
       React.useSyncExternalStore(
         (/** @type {() => void} */ onChange) => {
@@ -66,6 +66,7 @@ window.__ModuleLoader__.load({
         () => chunkReadyVersion,
       );
     }
+    // <<< canonical:end client-chunk-ready
 
     // ADR 0030 Stage 5c：回溯 UI 组件住在 chunk 里（`lib/client.rewind-views.js`）。
     /** @type {any} */
