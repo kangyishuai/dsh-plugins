@@ -383,6 +383,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `check-architecture.test.js`                | 16 条 ARCH 规则各自的单测                                                                                                           |
 | `format-canonical.test.js`                  | 字节/ token 格式的每份副本与参考规格逐样本一致（B-8 / ADR 0032）                                                                    |
 | `check-docs.test.js`                        | 文档链接/锚点/版本引用/行内脚本路径一致性                                                                                           |
+| `ci-action-pins.test.js`                    | 第三方 action 钉在登记版本上，且全仓同一 action 只有一个版本                                                                        |
 | `check-plugins.test.js`                     | 包构成、exports、locale、files、README 清单                                                                                         |
 | `check-public.test.js`                      | 公开边界：notes 不入库、绝对路径、token 形态                                                                                        |
 | `ci-covers-verify.test.js`                  | verify 每步都有 CI 对应 + workflow 引用的脚本/任务存在（双向）                                                                      |
