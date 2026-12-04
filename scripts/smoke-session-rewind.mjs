@@ -16,6 +16,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, zstdDecompressSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
+import { decodeZstdFrames, hasAnySession } from "./lib/session-log.mjs";
 import { isFailedRun, reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
 import { hasCommand, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
@@ -50,37 +51,6 @@ function browserScript(url, shots, home) {
     decodeZstdFrames,
     readSessionDigest,
   });
-}
-
-/**
- * Node 的 zstdDecompressSync 只解第一帧；DSH 的 JSONL 日志是「一帧头 + 每批事件一帧」。
- * 按 zstd 魔数切帧后逐帧解压（真实日志实测 482/482 帧可解）。
- * @param {Buffer} buffer
- * @returns {string}
- */
-function decodeZstdFrames(buffer) {
-  const magic = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
-  /** @type {number[]} */
-  const starts = [];
-  let cursor = 0;
-  while (cursor < buffer.length) {
-    const index = buffer.indexOf(magic, cursor);
-    if (index < 0) break;
-    starts.push(index);
-    cursor = index + magic.length;
-  }
-  if (starts.length === 0) return zstdDecompressSync(buffer).toString("utf8");
-  let text = "";
-  for (let k = 0; k < starts.length; k += 1) {
-    const start = starts[k];
-    const end = k + 1 < starts.length ? starts[k + 1] : buffer.length;
-    try {
-      text += zstdDecompressSync(buffer.subarray(start, end)).toString("utf8");
-    } catch (_error) {
-      /* 撕裂的尾帧忽略 */
-    }
-  }
-  return text;
 }
 
 /**
@@ -385,21 +355,7 @@ const main = async () => {
     }
 
     // 没有会话就没东西可回溯，直接跳过而不是误报失败
-    const sessionRoots = await readdir(join(home, "sessions"), { withFileTypes: true }).catch(
-      () => [],
-    );
-    let hasSession = false;
-    for (const entry of sessionRoots) {
-      if (!entry.isDirectory()) continue;
-      const inner = await readdir(join(home, "sessions", entry.name), {
-        withFileTypes: true,
-      }).catch(() => []);
-      if (inner.some((item) => item.isDirectory())) {
-        hasSession = true;
-        break;
-      }
-    }
-    if (!hasSession) {
+    if (!(await hasAnySession(home))) {
       console.log("SKIP 临时 profile 里没有会话，先随便开一个会话再跑");
       return;
     }

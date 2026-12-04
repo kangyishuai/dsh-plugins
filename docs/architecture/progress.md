@@ -10030,3 +10030,53 @@ pnpm verify                                                        # exit 0
 - T3 剩余：pack→install 插件（约 10 行/脚本）与收尾报告/清理段；
 - T16 剩余：service-wiring-guards 的逐处正则（随改随换）、autoresolve / coordinator-wiring；
 - N5 产品决策仍阻塞。
+## 第 251 轮（2026-12-04）
+
+**目标**：会话日志读取的公共件（zstd 切帧 + 会话探测）收敛成共享实现。
+
+### 发现
+
+`decodeZstdFrames`（宿主 JSONL 日志是「一帧头 + 每批事件一帧」）在 **4 处**各有一份：
+advisor / advisor-desktop 内联切帧循环、next-step / session-rewind 各一个函数副本；
+「临时 home 里有没有会话」的探测在 session-delete / session-rewind 各一份。
+
+### 做法
+
+- 新增 `scripts/lib/session-log.mjs`：`decodeZstdFrames(buffer)`（按 zstd 魔数切帧，无魔数回退单帧）
+  与 `hasAnySession(home)`；
+- 迁移 6 个脚本：advisor / advisor-desktop 改调用、next-step / session-rewind 删本地函数、
+  session-delete / session-rewind 用 `hasAnySession` 做前置 SKIP；
+- 守卫：`smoke-browser-scripts.test.js` 新增「zstd 切帧只允许共享实现」（禁魔数常量与本地函数名）；
+- 审计源文件数 695 → 696、R-11 646 → 616。
+
+### 关键约束（本轮踩到的点）
+
+session-rewind 的 `decodeZstdFrames` 会被 `toString()` 内联进渲染出的 browser.mjs，
+所以共享实现必须保持**自包含**：只能引用 browser 模板里已经声明的名字（`zstdDecompressSync`/`Buffer`），
+不能引用模块级变量。迁移后 gate 真机全绿，说明约束成立。
+
+### 验证
+
+```bash
+pnpm verify      # exit 0
+pnpm gate:all    # 8/8 全绿（801s）：verify + runtime probe + 8 个 web 冒烟 + 8 个桌面回归
+```
+
+### 数字
+
+| 项            | 值                                                            |
+| ------------- | ------------------------------------------------------------- |
+| zstd 切帧实现 | 4 → **1**                                                     |
+| 会话探测实现  | 2 → **1**                                                     |
+| 脚本净变化    | **−96 行**（+28 / −124），新增 helper 57 行 → 净约 **−39 行** |
+
+### 教训
+
+- 会被 `toString()` 内联的函数是「隐式契约」：抽取时先确认它依赖的运行期名字在目标环境里存在；
+- 这种公共件的价值不只在行数，更在**同一份切帧语义**（坏帧处理、无魔数回退）只有一处可改。
+
+### 下一轮入口
+
+- T3 剩余：pack→install 插件（约 10 行/脚本）与收尾报告/清理段；
+- T16 剩余：service-wiring-guards 逐处正则（随改随换）、autoresolve / coordinator-wiring；
+- N5 产品决策仍阻塞。
