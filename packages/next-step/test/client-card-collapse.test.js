@@ -15,6 +15,7 @@ import {
   createHooks,
   findElement,
   loadClientModule,
+  textOf,
 } from "../../../scripts/lib/client-test-runtime.mjs";
 
 const CLIENT = join(dirname(fileURLToPath(import.meta.url)), "..", "lib", "client.js");
@@ -148,21 +149,6 @@ function collectElements(element, predicate) {
   const children = element.props?.children;
   found.push(...collectElements(Array.isArray(children) ? children : [children], predicate));
   return found;
-}
-
-/**
- * 元素树里的纯文本（组件里嵌套的字符串与数字）。
- * @param {any} element
- * @returns {string}
- */
-function textOf(element) {
-  if (element === null || element === undefined) return "";
-  if (typeof element === "string") return element;
-  if (typeof element === "number") return String(element);
-  if (Array.isArray(element)) return element.map(textOf).join("");
-  if (typeof element !== "object") return "";
-  const children = element.props?.children;
-  return textOf(Array.isArray(children) ? children : [children]);
 }
 
 test("更早轮次的卡默认折叠成一行：只有摘要首句，没有提问 / 胶囊 / ✕（AUD-NS-02）", () => {
