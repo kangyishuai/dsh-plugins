@@ -133,3 +133,24 @@ export const pressEnter = (cdp) => pressKey(cdp, "Enter", "Enter", 13, 36);
 
 /** @param {any} cdp */
 export const pressEscape = (cdp) => pressKey(cdp, "Escape", "Escape", 27, 53);
+
+/**
+ * 等一轮模型回合结束：`isRunning` 为假后再等一拍复核，避免「还没开始渲染」被当成结束。
+ * @param {any} cdp
+ * @param {{ timeoutMs?: number, isRunning: (cdp: any) => Promise<boolean> }} options
+ * @returns {Promise<boolean>}
+ */
+export async function waitForTurnEnd(cdp, options) {
+  const timeoutMs = options.timeoutMs ?? 0;
+  const isRunning = options.isRunning;
+  const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!(await isRunning(cdp))) {
+      await sleep(1200);
+      if (!(await isRunning(cdp))) return true;
+    }
+    await sleep(1000);
+  }
+  return false;
+}

@@ -53,7 +53,7 @@ import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
 import { deepDeleteVerdict } from "./lib/deep-delete-gate.mjs";
-import { connectDesktopCdp, ensureReady, pressEscape } from "./lib/desktop-cdp.mjs";
+import { connectDesktopCdp, ensureReady, pressEscape, waitForTurnEnd } from "./lib/desktop-cdp.mjs";
 import { unregisteredWorkspaceHint } from "./lib/workspace-register.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-session-rewind-desktop-shots");
@@ -303,7 +303,7 @@ const runPrompt = async (
   const cleared = await clearComposer(cdp);
   const typed = cleared && (await typeIntoComposerStrict(cdp, text));
   const send = await sendComposer(cdp);
-  const finished = send.delivered ? await waitForTurnEnd(cdp, timeoutMs) : false;
+  const finished = send.delivered ? await waitForTurnEnd(cdp, { timeoutMs, isRunning }) : false;
   return { cleared, typed, sent: send.delivered, finished, tools: await toolCards(cdp) };
 };
 
@@ -542,20 +542,6 @@ const isRunning = (/** @type {any} */ cdp) =>
     const ttl = (b.getAttribute("title") || "").trim();
     return /停止|Stop/i.test(aria + " " + ttl);
   }))()`);
-
-/** @param {any} cdp @param {number} timeoutMs */
-async function waitForTurnEnd(cdp, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (!(await isRunning(cdp))) {
-      // 再等一拍，避免「还没开始渲染」被当成结束
-      await sleep(1200);
-      if (!(await isRunning(cdp))) return true;
-    }
-    await sleep(1000);
-  }
-  return false;
-}
 
 const composerText = (/** @type {any} */ cdp) =>
   cdp.evaluate(
