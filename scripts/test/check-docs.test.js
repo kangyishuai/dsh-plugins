@@ -11,6 +11,7 @@ import { test } from "node:test";
 import {
   anchorSetOf,
   headingSlug,
+  inlinePathErrors,
   linkErrors,
   runtimeVersionCoverageErrors,
 } from "../check-docs.mjs";
@@ -146,4 +147,15 @@ test("linkErrors：仓库真实文档零错误（回归哨兵）", async () => {
   for (const rel of files) docs.set(rel, await readFile(join(REPO, rel), "utf8"));
   const { errors } = linkErrors(docs, (rel) => existsSync(join(REPO, rel)));
   assert.deepEqual(errors, [], "仓库里的相对链接/锚点应全部可达");
+});
+
+test("inlinePathErrors：行内代码里的 scripts/ 路径必须存在（progress.md 除外）", () => {
+  const docs = new Map([
+    ["docs/a.md", "见 `scripts/exists.mjs` 与 `scripts/missing.mjs`。"],
+    ["docs/architecture/progress.md", "旧路径 `scripts/old.mjs`"],
+  ]);
+  const exists = (rel) => rel === "scripts/exists.mjs";
+  const { errors, pathCount } = inlinePathErrors(docs, exists);
+  assert.equal(pathCount, 2);
+  assert.deepEqual(errors, ["docs/a.md: 引用的 scripts/missing.mjs 不存在"]);
 });
