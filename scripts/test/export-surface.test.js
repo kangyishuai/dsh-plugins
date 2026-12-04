@@ -269,3 +269,67 @@ test("没有只声明不调用的本地函数（scripts + packages/*/lib，clien
   }
   assert.deepEqual(offenders, [], `这些本地函数只声明没调用，删掉：\n${offenders.join("\n")}`);
 });
+
+// 同一函数体在多个文件里逐字重复 = 复制粘贴债：改了 A 忘了 B 就会漂移。
+// 规范副本（fs-atomic / paths / client 装载块等）由 ARCH008 逐字节锁定，这里排除它们；
+// 其余文件之间出现 ≥8 行逐字相同的函数体即红（负向验证过）。
+const CANONICAL_MARKER = "canonical:start";
+
+test("非规范副本文件之间没有逐字重复的函数体", () => {
+  const files = [
+    ...sourceFiles(join(root, "scripts")),
+    ...sourceFiles(join(root, "packages")).filter((file) => file.includes("/lib/")),
+  ];
+  /** @type {Map<string, string[]>} */
+  const groups = new Map();
+  for (const file of files) {
+    const text = readFileSync(file, "utf8");
+    if (text.includes(CANONICAL_MARKER)) continue;
+    const masked = maskCode(text);
+    const declRe = /(?:export\s+)?(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(/gu;
+    for (const match of masked.matchAll(declRe)) {
+      const start = match.index;
+      const brace = masked.indexOf("{", start);
+      if (brace < 0) continue;
+      let depth = 0;
+      let end = -1;
+      for (let i = brace; i < masked.length; i += 1) {
+        if (masked[i] === "{") depth += 1;
+        else if (masked[i] === "}") {
+          depth -= 1;
+          if (depth === 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      if (end < 0) continue;
+      const body = masked.slice(start, end);
+      if (body.split("\n").length < 9) continue;
+      const normalized = body.replace(/\s+/gu, " ").trim();
+      if (normalized.length < 200) continue;
+      const entry = groups.get(normalized) ?? [];
+      entry.push(`${relOf(file)}: ${String(match[1])}`);
+      groups.set(normalized, entry);
+    }
+  }
+  // B-8 显示格式：副本行为由 scripts/test/format-canonical.test.js 的 COPIES 表逐样本校验，
+  // 这里允许它与参考实现同形（不是未登记的复制粘贴）。
+  const DUP_ALLOW = new Set([
+    "packages/advisor/lib/format.js: formatTokens",
+    "packages/btw/lib/format.js: formatTokens",
+    "packages/projects/lib/trash.js: formatBytes",
+    "packages/session-delete/lib/plan.js: formatBytes",
+  ]);
+  const offenders = [...groups.values()].filter(
+    (entries) =>
+      new Set(entries.map((entry) => entry.split(":")[0])).size >= 2 &&
+      !entries.every((entry) => DUP_ALLOW.has(entry)),
+  );
+  assert.deepEqual(
+    offenders,
+    [],
+    "这些函数体在多个文件里逐字重复（抽到 scripts/lib/，或写进 allow 并说明理由）：\n" +
+      offenders.map((group) => group.join(" / ")).join("\n"),
+  );
+});
