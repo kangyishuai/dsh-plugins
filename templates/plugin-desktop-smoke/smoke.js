@@ -14,70 +14,14 @@
 // 待办（删掉本段前请把两处 TODO 换成真实断言）：
 //   - TODO: 断言插件的入口在真实 UI 里可见（按钮/菜单/页脚，取决于你的 client 半）
 //   - TODO: 断言核心交互（打开面板、切换页签、Esc 关闭）不会崩
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { connectDesktopCdp, ensureReady } from "./lib/desktop-cdp.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-__NAME__-desktop-shots");
 const PLUGIN = "@kangyishuai/dsh-__NAME__";
-const sleep = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/**
- * @param {number} port
- */
-async function connect(port) {
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  const page = list.find((/** @type {any} */ item) => item.type === "page");
-  if (!page) throw new Error(`no page target on 127.0.0.1:${port}`);
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.onopen = resolve;
-    ws.onerror = reject;
-  });
-  let seq = 0;
-  /** @type {Map<number, {resolve: (value: any) => void, reject: (error: Error) => void}>} */
-  const pending = new Map();
-  ws.onmessage = (/** @type {any} */ event) => {
-    const msg = JSON.parse(String(event.data));
-    if (msg.id && pending.has(msg.id)) {
-      const record = pending.get(msg.id);
-      if (record === undefined) return;
-      pending.delete(msg.id);
-      if (msg.error) record.reject(new Error(JSON.stringify(msg.error)));
-      else record.resolve(msg.result);
-    }
-  };
-  /** @param {string} method @param {any} [params] */
-  const send = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const id = ++seq;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-  /** @param {string} expression */
-  const evaluate = async (expression) => {
-    const result = await send("Runtime.evaluate", {
-      expression,
-      returnByValue: true,
-      awaitPromise: true,
-    });
-    if (result.exceptionDetails) {
-      throw new Error(
-        result.exceptionDetails.exception?.description ||
-          result.exceptionDetails.text ||
-          "evaluate failed",
-      );
-    }
-    return result.result?.value;
-  };
-  /** @param {string} file */
-  const screenshot = async (file) => {
-    const { data } = await send("Page.captureScreenshot", { format: "png" });
-    await writeFile(file, Buffer.from(data, "base64"));
-  };
-  return { ws, evaluate, screenshot };
-}
 
 const main = async () => {
   const { values } = parseArgs({
@@ -93,10 +37,10 @@ const main = async () => {
     /** @type {string} */ detail = "",
   ) => checks.push({ name, ok, detail });
 
-  /** @type {Awaited<ReturnType<typeof connect>> | undefined} */
+  /** @type {Awaited<ReturnType<typeof connectDesktopCdp>> | undefined} */
   let cdp;
   try {
-    cdp = await connect(port);
+    cdp = await connectDesktopCdp(port);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (values.require === true) {
@@ -114,18 +58,7 @@ const main = async () => {
 
   await mkdir(SHOTS, { recursive: true }).catch(() => {});
   try {
-    // 等页面可交互（紧接着别的 GUI 冒烟跑时渲染线程可能还在忙）
-    const deadline = Date.now() + 15_000;
-    while (Date.now() < deadline) {
-      const ready = await cdp
-        .evaluate(
-          `(() => document.readyState === "complete" && document.body && document.body.innerText.trim().length > 20)()`,
-        )
-        .catch(() => false);
-      if (ready === true) break;
-      await sleep(400);
-    }
-    await sleep(600);
+    await ensureReady(cdp);
 
     const info = await cdp.evaluate(`(() => ({
       title: document.title,

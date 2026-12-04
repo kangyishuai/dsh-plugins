@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { checkRepo } from "../check-plugins.mjs";
 import { scaffold } from "../new-plugin.mjs";
 
@@ -36,6 +37,32 @@ test("模板生成的插件能通过全部检查", () => {
     );
     assert.match(text, /^# @kangyishuai\/dsh-hello-world$/mu, `${readme} 的 H1 应是生成后的包名`);
     assert.match(text, /^> Hello$/mu, `${readme} 的引用行应是生成后的描述`);
+  }
+  // 桌面冒烟骨架必须复用共享 CDP helper（第 243 轮把 8 份 connect/ensureReady 收敛到
+  // scripts/lib/desktop-cdp.mjs）。模板若还内联一份，新插件一生成就重新引入重复，
+  // 而 repo 级守卫只扫生成的 scripts/ 下的成品，模板本身扫不到。
+  const templateSource = readFileSync(
+    join(
+      dirname(fileURLToPath(import.meta.url)),
+      "..",
+      "..",
+      "templates",
+      "plugin-desktop-smoke",
+      "smoke.js",
+    ),
+    "utf8",
+  );
+  for (const [source, label] of [
+    [templateSource, "模板"],
+    [readFileSync(join(root, "scripts", "smoke-hello-world-desktop.mjs"), "utf8"), "生成产物"],
+  ]) {
+    assert.match(
+      source,
+      /from ".\/lib\/desktop-cdp\.mjs"/u,
+      `${label}必须 import ./lib/desktop-cdp.mjs`,
+    );
+    assert.doesNotMatch(source, /async function connect\(/u, `${label}不许内联 CDP connect`);
+    assert.match(source, /connectDesktopCdp\(port\)/u, `${label}必须用 connectDesktopCdp(port)`);
   }
   assert.deepEqual(checkRepo(root), []);
 });
