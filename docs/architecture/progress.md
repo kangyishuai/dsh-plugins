@@ -10353,3 +10353,46 @@ pnpm verify                                # exit 0
 
 - T16 剩余（service-wiring-guards 逐处正则，随改随换）；
 - N5 / B-2 产品决策仍阻塞；高价值治理项已收敛。
+## 第 258 轮（2026-12-04）
+
+**目标**：让「复制粘贴债守卫」覆盖规范副本文件里的**非规范代码**。
+
+### 发现
+
+上一轮的重复守卫为了不误报 ARCH008 的规范副本，把含 `canonical:start` 的**整个文件**跳过（33 个文件）——
+但 `service.js` / `client.js` 里除了规范块，还有大量普通代码，这些代码的重复完全不在守卫视野里。
+改成只屏蔽 canonical 块后立刻发现两组此前被藏住的 B-8 副本：
+`formatBytes` 同时存在于 `projects/client.js` 与 `session-delete/client.js`。
+
+### 做法
+
+- `export-surface.test.js` 的重复守卫改为 `stripCanonicalBlocks()`：只把 `// >>> canonical:start …
+  // <<< canonical:end` 之间的内容抹成空格（保留行结构），同一文件的其它函数照常参与重复检测；
+- `DUP_ALLOW` 补上两组 client 侧 B-8 副本（`format-canonical.test.js` 的 COPIES 表已登记）；
+- 守卫覆盖从「排除 33 个文件」变为「只排除 10 个规范块」。
+
+### 验证
+
+```bash
+node --test --test-name-pattern='逐字重复' scripts/test/export-surface.test.js   # pass
+pnpm verify                                                                       # exit 0
+# 负向验证：临时删掉 DUP_ALLOW 里的一条 → 守卫点名 formatBytes 报红；还原后绿
+```
+
+### 数字
+
+| 项           | 值                                         |
+| ------------ | ------------------------------------------ |
+| 守卫覆盖率   | 33 个文件整体豁免 → **只豁免 10 个规范块** |
+| 新发现的重复 | 2 组 B-8 client 副本（登记进 allowlist）   |
+
+### 教训
+
+- 「整文件豁免」会顺手豁免掉文件里真正的重复：豁免粒度要与**锁的范围**一致（块级，而不是文件级）；
+- 负向验证可以针对**allowlist 生效性**（删一条 → 必须红），比构造跨文件重复更稳定——
+  在含模板大字符串的 client.js/paths.js 上追加函数时，掩码状态机可能吞掉尾部内容，导致假绿。
+
+### 下一轮入口
+
+- T16 剩余（service-wiring-guards 逐处正则，随改随换）；
+- N5 / B-2 产品决策仍阻塞；高价值治理项已收敛。
