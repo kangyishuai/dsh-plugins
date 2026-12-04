@@ -9657,3 +9657,53 @@ pnpm report:tests                        # 334 文件 / 2,875 用例
 
 - 剩余候选：T16（源码文本断言随改随换）、T3（web 冒烟 boot 编排仍有 ~100 行/脚本可合并）；
   以及 doc/任务池中仍标注「阻塞」的 N5（产品决策）。
+## 第 242 轮（2026-12-04）
+
+**目标**：把测试侧重复的公共助手收敛到共享实现（元素树取文本 + Remote 契约扫描）。
+
+### 发现
+
+对 `packages/*/test` 与 `scripts/test` 做函数体重合扫描，命中两组：
+
+1. `textOf`（9 行）在 **9 个测试文件** 里逐字节重复（settings-save-status ×7 + next-step 卡片测试 ×2）；
+2. `classBodyOf`（18 行）+ `declaredRemotes`（7 行）在 **6 个 `remote-declarations.test.js`** 里逐字节重复。
+
+顺带发现：上一轮的简单花括号配平扫描**漏掉了 `classBodyOf`**——它的函数体里有正则字符串含 `{`，
+朴素配平会被字符串里的花括号带偏。这也解释了为什么「重复函数扫描」只报了 `declaredRemotes`。
+
+### 做法
+
+- `scripts/lib/client-test-runtime.mjs` 新增导出 `textOf(element)`（元素树取纯文本，与 `serializeElement` 同域）；
+- 新增 `scripts/lib/remote-contracts.mjs`：`classBodyOf(serviceSource, className)` 与
+  `declaredRemotes(serviceSource, className)`（参数显式传入，6 个包各持自己的 service 源码）；
+- 迁移：10 个文件用共享 `textOf`，6 个 `remote-declarations.test.js` 用共享契约助手（调用点补 `serviceSource`）；
+- 守卫：`client-hook-runtime-single-source.test.js` 新增用例——测试里再出现本地 `function textOf(` /
+  `classBodyOf(` / `declaredRemotes(` 即红（例外清单为空）；**负向验证**过；
+- 顺带：新文件让架构检查源文件数 691 → 692，同步刷新审计文档的数字守卫。
+
+### 验证
+
+```bash
+pnpm verify                                  # exit 0（含新守卫 / 审计数字守卫）
+node --test <受影响 16 个测试文件>            # 72 pass / 0 fail
+pnpm report:tests                            # 334 文件 / 2,876 用例
+```
+
+### 数字
+
+| 项                                     | 值                                                              |
+| -------------------------------------- | --------------------------------------------------------------- |
+| `textOf` 副本                          | 9 → **1**                                                       |
+| `classBodyOf` / `declaredRemotes` 副本 | 6 / 6 → **1 / 1**                                               |
+| 测试源码净变化                         | **−216 行**（另新增共享 `remote-contracts` 35 行 + 守卫 39 行） |
+| 架构检查源文件数                       | 691 → **692**（审计数字已刷新）                                 |
+
+### 教训
+
+- 跨包重复扫描不能只靠朴素花括号配平：函数体里的正则/字符串也会含 `{`，会漏报（本轮 `classBodyOf`）；
+  扫出来的候选必须用「同体比对」再确认一次。
+- 测试侧助手同样是公共面：抽到 `scripts/lib` 后要配一条守卫，否则下一次「手搓沙箱」又会各抄一份。
+
+### 下一轮入口
+
+- T3（web 冒烟 boot 编排合并）仍未动；T16（源码文本断言）随改随换；N5 产品决策阻塞。
