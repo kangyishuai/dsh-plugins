@@ -10544,3 +10544,39 @@ pnpm verify                                                    # exit 0（全仓
 
 - B-2：若兼容窗口确认为「一个发布版本」，按 ADR 0034 实施（casefile paths + README + 测试 + changeset）；
 - T16 仍随改随换。
+
+## 第 263 轮（2026-12-04）
+
+**目标**：按拍板结果实施 B-2（dataRoot 语义统一，兼容窗口 = 一个发布版本），并顺手修掉 ADR 编号重复。
+
+### B-2：ADR 0034 已接受 + casefile 落地
+
+- `ADR 0034` 状态改「已接受」，兼容窗口写死为**一个发布版本**；
+- `packages/casefile/lib/paths.js`：
+  - 新增 `pluginDataDir`（直接指定插件目录，优先级最高）；
+  - `dataRoot` 统一为**全局数据根**，插件目录落 `<dataRoot>/casefile`；
+  - 兼容窗口内，旧 `dataRoot` 指向已有 casefile 布局（`projects/`、`trash/`、`audit.jsonl` 等）时仍按旧语义使用，
+    并返回 `legacy` 标记；`service.js` 启动时打一次告警；
+- 测试：casefile `paths.test.js` 覆盖 pluginDataDir / 新语义 / 旧布局 / 默认四组（6 pass）；
+- 文档：casefile 中英文 README 的数据布局、配置表、迁移说明、卸载提示同步；cross-cutting 的 data-root 块后补「配置契约」说明；
+- 发版：`casefile` **minor** changeset（新字段 + 语义澄清，旧配置有兼容窗口）。
+
+### ADR 0016 编号重复（顺手修）
+
+- `docs/adr/0016-artifacts-local-first.md` → `0035-artifacts-local-first.md`（标题/索引/`docs/testing/artifacts.md` 引用同步）；
+- `adr-index.test.js` 新增「ADR 编号唯一」守卫（文件名与索引），负向场景由重复号自然触发；
+- ADR 总数不变（重命名），索引现在按编号唯一且 0034/0035 在末尾。
+
+### 验证
+
+```bash
+node --test packages/casefile/test/paths.test.js          # 6 pass
+node --test scripts/test/adr-index.test.js               # 2 pass
+pnpm verify                                              # exit 0
+pnpm gate:casefile                                       # 见下
+```
+
+### 下一轮入口
+
+- T16 仍随改随换；兼容窗口结束（下一个 minor 之后）时删除 casefile 旧语义并更新 ADR 0034 状态；
+- 若你希望更早移除旧语义，改 ADR 0034 的窗口即可（代码集中在一个分支上）。

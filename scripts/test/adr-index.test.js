@@ -31,3 +31,20 @@ test("每个 ADR 文件都在索引里有一行，且索引没有死条目", () 
     `索引缺：${missing.join(", ") || "(无)"}；索引指向不存在：${dangling.join(", ") || "(无)"}`,
   );
 });
+
+test("ADR 编号唯一（文件名与索引都不能重复占用同一个号）", () => {
+  const numbered = readdirSync(adrDir)
+    .filter((name) => name.endsWith(".md") && name[4] === "-" && !name.startsWith("0000"))
+    .map((name) => name.slice(0, 4))
+    .filter((n) => Number.isInteger(Number(n)));
+  const duplicatedFiles = numbered.filter((n, i) => numbered.indexOf(n) !== i);
+  const index = readFileSync(join(adrDir, "README.md"), "utf8");
+  const indexed = index
+    .split("\n")
+    .filter((line) => line.startsWith("| ["))
+    .map((line) => line.slice(3, 7))
+    .filter((n) => Number.isInteger(Number(n)));
+  const duplicatedIndex = indexed.filter((n, i) => indexed.indexOf(n) !== i);
+  assert.deepEqual(duplicatedFiles, [], "ADR 文件名编号重复：" + duplicatedFiles.join(" / "));
+  assert.deepEqual(duplicatedIndex, [], "ADR 索引编号重复：" + duplicatedIndex.join(" / "));
+});
