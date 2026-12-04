@@ -33,7 +33,7 @@ test("resolveDataRoot: 永远返回绝对路径（相对输入按 cwd 解析）"
   assert.ok(resolveDataRoot({}, {}, "/home/me").startsWith("/"));
 });
 
-// ADR 0034：dataRoot = 全局数据根；pluginDataDir = 插件目录覆盖；旧布局保留一版兼容窗口。
+// ADR 0034：dataRoot = 全局数据根；pluginDataDir = 插件目录覆盖；旧语义已立即移除。
 test("casefileRoot: pluginDataDir 直接指定插件目录，优先级最高", () => {
   assert.equal(
     casefileRoot({ pluginDataDir: "/custom/plugin" }, { DSH_HOME: "/srv/dsh-env" }, "/home/me"),
