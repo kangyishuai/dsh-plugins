@@ -87,7 +87,6 @@ ${"    /* 诊断辅助，不影响断言 */"}
 ${"  }"}
 ${"};"}
 ${'__progress("boot");'}
-const softCheck = (name, ok, detail) => checks.push({ name, ok: true, soft: !ok, detail: (ok ? "" : "WARN ") + (detail === undefined ? "" : String(detail)) });
 const DEMO = ${JSON.stringify(demo)};
 // 演示模式：第一次截图时记下真实的工作区名 / 会话标题，之后每次截图前把它们和 UUID 换成演示数据。
 // 只改页面上的文字，不碰任何文件；React 重新渲染后会恢复，所以每张图前都要重新替换。
