@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { serializeByPath, writeJsonAtomic } from "./fs-atomic.js";
+import { DEFAULT_BASE_TOKENS } from "./generation-budget.js";
 import { isCardTier } from "./scheme.js";
 
 /** 设置文件名（位于数据根下，与 dsh-input-prediction 的落盘方式一致）。 */
@@ -44,7 +45,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   timeoutMs: 45000,
   // 500 在被推理块吃光时会稳定产出空文本（2026-11-28 zhinao/deepseek-v4.1-flash 实测）；
   // 2000 足够「推理 + 卡片 JSON」，且只是上限、不会让卡片本身变长。
-  maxTokens: 2000,
+  // 与兜底预算同源：见 generation-budget.js 的 DEFAULT_BASE_TOKENS。
+  maxTokens: DEFAULT_BASE_TOKENS,
   provider: "",
   model: "",
   contextMessages: 12,

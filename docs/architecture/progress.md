@@ -10511,3 +10511,36 @@ pnpm verify                                       # exit 0
 - N5：兜底 500 与设置默认 2000 是否对齐（产品拍板后一次改完）；
 - B-2：`config.dataRoot` 语义（数据根 vs 插件目录）统一，需要对外配置契约决策；
 - T16：`service-wiring-guards` 的逐处正则，随代码改动同步替换。
+
+## 第 262 轮（2026-12-04）
+
+**目标**：按收敛复审后的建议推进两项——N5（兜底预算收口，可直接做）+ B-2（写 ADR 决策草案，等兼容窗口确认）。
+
+### N5：兜底预算与设置默认同源（已完成）
+
+- `generation-budget.js`：`DEFAULT_BASE_TOKENS` 500 → **2000**，并成为唯一来源；
+  `settings.js` 的 `DEFAULT_SETTINGS.maxTokens` 改为从它派生（不再有第二个字面量）；
+- 理由：500 在推理模型上会被推理块吃光（代码里已有 2026-11-28 实测记录）；兜底与用户默认不一致会让
+  「设置不可用」时的行为悄悄变差；2000 只是上限，不会让卡片变长；
+- 测试：`generation-budget.test.js` 的兜底基线改为从 `DEFAULT_SETTINGS.maxTokens` 派生，
+  空输出兜底升级预算 3000 → 4000（2000×4 封顶）；
+- 验证：`pnpm verify` exit 0；`pnpm gate:next-step`（web + 桌面）见下。
+
+### B-2：决策草案（ADR 0034，提议中）
+
+- 记录三种方案与取舍：维持现状 / 直接改 casefile / **统一为数据根 + 新增 `pluginDataDir` + 旧布局兼容窗口**；
+- 建议采纳方案 C：默认行为不变，显式配置的用户靠「旧布局检测」无感迁移；兼容窗口结束后只留 `pluginDataDir`；
+- tasks §0 的 B-2 行与 §5 段落、`docs/adr/README.md` 索引、审计「ADR 篇数」同步；
+- **代码未动**：等产品确认兼容窗口（一个发布版本 vs 立即移除）后再实施。
+
+### 验证
+
+```bash
+node --test packages/next-step/test/generation-budget.test.js   # 4 pass
+pnpm verify                                                    # exit 0（全仓 lint/typecheck/规范/测试）
+```
+
+### 下一轮入口
+
+- B-2：若兼容窗口确认为「一个发布版本」，按 ADR 0034 实施（casefile paths + README + 测试 + changeset）；
+- T16 仍随改随换。

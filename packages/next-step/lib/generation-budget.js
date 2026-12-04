@@ -6,8 +6,14 @@
 // `json:empty`；重试原样再发一次仍是空。把预算升到 3000 后同一请求 finish=stop、
 // outputTokens=735，卡片正常生成。这里的策略就是「空输出 → 一次预算升级重试」。
 
-/** 设置不可用时的兜底预算（`recoveryFor` 与 `generation-recovery` 共用这一个值）。 */
-export const DEFAULT_BASE_TOKENS = 500;
+/**
+ * 基础生成预算：**唯一来源**。设置不可用/非法时的兜底（`recoveryFor`、`generation-recovery`）
+ * 与设置默认值（`DEFAULT_SETTINGS.maxTokens`）都从这里取，不再各写一个字面量。
+ *
+ * 为什么是 2000 而不是 500：500 在推理模型上会被推理块吃光（2026-11-28 实测空输出），
+ * 2000 是「推理 + 卡片 JSON」够用的上限，且只是上限、不会让卡片变长。
+ */
+export const DEFAULT_BASE_TOKENS = 2000;
 
 /** 升级后的预算上限（与设置项上限一致：settings.maxTokens 最大 4000）。 */
 const ESCALATED_TOKENS_CAP = 4000;
