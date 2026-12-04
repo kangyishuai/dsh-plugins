@@ -23,6 +23,9 @@ export function resolveDataRoot(config, env = process.env, home = homedir()) {
 }
 // <<< canonical:end data-root
 
+/** 本插件在数据根下的目录名（唯一权威）。 */
+export const PLUGIN_DIR = "session-rewind";
+
 /**
  * 本包的私有目录（entries / blobs / trash / rescues 都在它下面）。
  * 传入的是**已解析**的数据根：布局是包自己的事，解析规则只在上面那一块。
@@ -30,5 +33,5 @@ export function resolveDataRoot(config, env = process.env, home = homedir()) {
  * @returns {string}
  */
 export function pluginDataDir(dataRoot) {
-  return resolve(dataRoot, "session-rewind");
+  return resolve(dataRoot, PLUGIN_DIR);
 }

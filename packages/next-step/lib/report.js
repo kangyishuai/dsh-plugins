@@ -13,7 +13,7 @@
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { eventsDirOf } from "./events.js";
+import { eventsDirOf } from "./paths.js";
 
 /** 判读的最小样本：少于这个数只列计数。 */
 export const MIN_TURNS = 80;

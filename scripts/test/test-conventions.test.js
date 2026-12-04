@@ -210,3 +210,37 @@ test("架构检查里每条规则都有单测（新规则要带用例）", () =>
     `这些规则没有单测：${untested.join(", ")}（新规则要同时加正反用例，否则等于没锁）`,
   );
 });
+
+// C-6（cross-cutting）：插件数据目录名的唯一权威是各自 `paths.js` 的 `PLUGIN_DIR`。
+// 目录名是数据布局的一部分：改一次要在所有手拼处同步，漏一处就会「设置写进 A、历史读 B」。
+/** 有插件私有数据目录的包（projects / session-delete 直接操作宿主数据根，没有这一层）。 */
+const PLUGIN_DIR_PACKAGES = [
+  "advisor",
+  "artifacts",
+  "btw",
+  "casefile",
+  "next-step",
+  "session-rewind",
+];
+
+test("插件数据目录名只住在 paths.js（PLUGIN_DIR）", () => {
+  const problems = [];
+  for (const pkg of PLUGIN_DIR_PACKAGES) {
+    const libDir = join(root, "packages", pkg, "lib");
+    const paths = readFileSync(join(libDir, "paths.js"), "utf8");
+    if (!new RegExp(`export const PLUGIN_DIR = "${pkg}"`).test(paths)) {
+      problems.push(`${pkg}: paths.js 必须导出 PLUGIN_DIR = ${pkg}`);
+    }
+    for (const name of readdirSync(libDir)) {
+      if (!name.endsWith(".js") || name === "paths.js") continue;
+      const source = readFileSync(join(libDir, name), "utf8");
+      if (new RegExp(`(?:const|let|var)\\s+\\w*DIR\\w*\\s*=\\s*"${pkg}"`).test(source)) {
+        problems.push(`${pkg}/${name}: 目录名常量应住 paths.js`);
+      }
+      if (new RegExp(`(?:join|resolve)\\([^)\\n]*"${pkg}"`).test(source)) {
+        problems.push(`${pkg}/${name}: 不要在 path 调用里手写插件目录名`);
+      }
+    }
+  }
+  assert.deepEqual(problems, [], problems.join("\n"));
+});
