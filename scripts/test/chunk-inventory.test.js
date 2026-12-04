@@ -162,3 +162,31 @@ test("chunk 装载协议单一实现：每个 client.js 只有一处 require.asy
   }
   assert.deepEqual(problems, [], "chunk 装载协议偏离：\n" + problems.join("\n"));
 });
+
+test("chunk 就绪机制只在规范副本里实现（不用它的包不复制）", () => {
+  // ADR 0030 的真机教训（#453 / #469）：chunk 异步到货，惰性包装必须主动重渲染一次。
+  // 机制锁在 cross-cutting.md「client-chunk-ready」；这条守卫只允许「规范副本 + 调用」，
+  // 不允许任何包再写第二份 markChunkReady / useChunkReady。
+  /** @type {string[]} */
+  const problems = [];
+  for (const { pkg, client } of clientHalves()) {
+    const definitions = (client.match(/function markChunkReady\(/gu) ?? []).length;
+    const hooks = (client.match(/function useChunkReady\(/gu) ?? []).length;
+    if (definitions === 0 && hooks === 0) continue;
+    if (definitions !== 1 || hooks !== 1) {
+      problems.push(
+        pkg +
+          ": 就绪机制只能有一份实现（markChunkReady " +
+          definitions +
+          " / useChunkReady " +
+          hooks +
+          "）",
+      );
+      continue;
+    }
+    if (!client.includes("// >>> canonical:start client-chunk-ready")) {
+      problems.push(pkg + ": 用了就绪机制但缺少 client-chunk-ready 规范副本标记");
+    }
+  }
+  assert.deepEqual(problems, [], "chunk 就绪机制偏离：\n" + problems.join("\n"));
+});

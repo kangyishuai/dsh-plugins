@@ -595,12 +595,20 @@ export function findArchitectureIssues({ root, baseline = DEFAULT_BASELINE }) {
       "client-chunk-loader": plugins
         .map((plugin) => posix.join("packages", plugin, "lib", "client.js"))
         .filter((rel) => sources.has(rel)),
+      "client-chunk-ready": [
+        "packages/advisor/lib/client.js",
+        "packages/projects/lib/client.js",
+        "packages/session-rewind/lib/client.js",
+      ].filter((rel) => sources.has(rel)),
     });
     /**
      * client 半的规范块写在 factory 里（4 空格缩进），Markdown 代码块格式化后是 0 缩进。
      * 比对前按这里的登记值剥掉嵌套缩进；副本乱重缩进会被 stripNesting 判为 null 并报错。
      */
-    const canonicalNesting = /** @type {Record<string, number>} */ ({ "client-chunk-loader": 4 });
+    const canonicalNesting = /** @type {Record<string, number>} */ ({
+      "client-chunk-loader": 4,
+      "client-chunk-ready": 4,
+    });
     /**
      * 需要「发现式」检查的概念：不是每个包都有副本，硬编码文件清单会让 fixture 里的
      * 最小仓库误报。做法是**扫描所有包内文件**里带同名标记的副本并逐个比对文档
