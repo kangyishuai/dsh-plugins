@@ -16,7 +16,6 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, zstdDecompressSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
-import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   isFailedRun,
   reclaimTimedOutTaskSpace,
@@ -38,49 +37,7 @@ async function run(cmd, args, opts = {}) {
   return { stdout: String(stdout), stderr: String(stderr) };
 }
 
-/** @param {string} cmd */
-async function hasCommand(cmd) {
-  try {
-    await run("which", [cmd]);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** @param {number} ms */
-
-/** @param {string} file @returns {Promise<string>} */
-async function readIfExists(file) {
-  try {
-    return await readFile(file, "utf8");
-  } catch {
-    return "";
-  }
-}
-
-/**
- * 轮询启动日志，等 URL 与「是否激活失败」。
- * @param {string} logPath
- * @param {number} timeoutMs
- */
-async function waitForBoot(logPath, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const text = await readIfExists(logPath);
-    const boot = parseBootUrl(text);
-    if (boot) {
-      const activationFailures = (text.match(/did not activate/gu) ?? []).length;
-      return { port: boot.port, token: boot.token, activationFailures, text };
-    }
-    if (/error:/u.test(text)) break;
-    await sleep(500);
-  }
-  throw new Error(
-    `宿主没有在超时时间内打印访问地址：\n${(await readIfExists(logPath)).slice(-2000)}`,
-  );
-}
-
+import { hasCommand, waitForBoot } from "./lib/smoke-harness.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { renderSessionRewindBrowserScript } from "./lib/smoke-session-rewind-browser-script.mjs";
 

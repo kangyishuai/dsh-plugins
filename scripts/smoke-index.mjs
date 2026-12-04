@@ -25,16 +25,14 @@
 // - **不点「安装」**：本冒烟只读，不会往临时 profile 里装任何东西，也不会发起模型调用。
 // - 需要联网：要读 npm registry 的 packument 与 jsDelivr 上的 README。
 // - 前置：本机有 `dsh` 与 `ego-browser`；缺任意一个打印 SKIP（退出码 0）。
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
 import { AUTH_BOOTSTRAP_SOURCE } from "./lib/browser-helpers.mjs";
-import { parseBootUrl } from "./lib/host-boot.mjs";
 import { buildIndex, collectPackages, fetchPackument } from "./lib/index-build.mjs";
 import { REPO_ROOT } from "./lib/repo.mjs";
 import {
@@ -43,61 +41,14 @@ import {
   reportBrowserFailureHint,
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
+import { hasCommand, waitForBoot } from "./lib/smoke-harness.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 import { seedTestWorkspace } from "./lib/workspace-register.mjs";
 
-const exec = promisify(execFile);
 const PROFILE = "idx";
 const WORKSPACE_TITLE = "index-smoke";
 const WORKSPACE_ID = "11111111-2222-4333-8444-555555555555";
-
-/** @param {string} message */
-/**
- * @param {string} cmd @param {string[]} args
- * @param {import("node:child_process").SpawnOptions} [opts]
- */
-async function run(cmd, args, opts = {}) {
-  try {
-    return await exec(cmd, args, { maxBuffer: 32 * 1024 * 1024, ...opts });
-  } catch (error) {
-    const anyError = /** @type {any} */ (error);
-    return { stdout: String(anyError?.stdout ?? ""), stderr: String(anyError?.stderr ?? "") };
-  }
-}
-
-/** @param {string} name */
-async function hasCommand(name) {
-  const probe = await run("which", [name]);
-  return probe.stdout.trim() !== "";
-}
-
-/** @param {string} path */
-async function readIfExists(path) {
-  try {
-    return await readFile(path, "utf8");
-  } catch {
-    return "";
-  }
-}
-
-/**
- * 等宿主打印访问地址。
- * @param {string} logPath @param {number} timeoutMs
- */
-async function waitForBoot(logPath, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const text = await readIfExists(logPath);
-    const boot = parseBootUrl(text);
-    if (boot) return { port: boot.port, token: boot.token, text };
-    if (/error:/u.test(text)) return { port: 0, token: "", text };
-    await sleep(500);
-  }
-  throw new Error(
-    `宿主没有在超时时间内打印访问地址：${(await readIfExists(logPath)).slice(-2000)}`,
-  );
-}
 
 /**
  * 浏览器脚本（ego-browser nodejs 里执行）。注意内层不能出现 `${}`，一律用字符串拼接。
@@ -554,11 +505,6 @@ const main = async () => {
     host.stdout?.on("data", (/** @type {any} */ chunk) => hostLog?.write(String(chunk)));
     host.stderr?.on("data", (/** @type {any} */ chunk) => hostLog?.write(String(chunk)));
     const boot = await waitForBoot(logPath, 120_000);
-    if (boot.port === 0) {
-      fail("宿主启动失败");
-      console.error(boot.text.slice(-3000));
-      return;
-    }
     console.log(`宿主已启动：http://127.0.0.1:${boot.port}`);
 
     // 6) 用 ego-browser 在真实页面里验收

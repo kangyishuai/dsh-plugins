@@ -21,13 +21,13 @@ import { promisify } from "node:util";
 import { zstdDecompressSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
 import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
-import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   isFailedRun,
   reclaimTimedOutTaskSpace,
   reportBrowserFailureHint,
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
+import { hasCommand, readIfExists, waitForBoot } from "./lib/smoke-harness.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 import { seedTestWorkspace } from "./lib/workspace-register.mjs";
@@ -53,40 +53,6 @@ async function run(cmd, args, opts = {}) {
     const anyError = /** @type {any} */ (error);
     return { stdout: String(anyError?.stdout ?? ""), stderr: String(anyError?.stderr ?? "") };
   }
-}
-
-/** @param {string} name */
-async function hasCommand(name) {
-  const probe = await run("which", [name]);
-  return probe.stdout.trim() !== "";
-}
-
-/** @param {string} path */
-async function readIfExists(path) {
-  try {
-    return await readFile(path, "utf8");
-  } catch {
-    return "";
-  }
-}
-
-/**
- * 等宿主打印访问地址。
- * @param {string} logPath
- * @param {number} timeoutMs
- */
-async function waitForBoot(logPath, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const text = await readIfExists(logPath);
-    const boot = parseBootUrl(text);
-    if (boot) return { port: boot.port, token: boot.token, activationFailures: 0, text };
-    if (/error:/u.test(text)) return { port: 0, token: "", activationFailures: 1, text };
-    await sleep(500);
-  }
-  throw new Error(
-    `宿主没有在超时时间内打印访问地址：${(await readIfExists(logPath)).slice(-2000)}`,
-  );
 }
 
 /**

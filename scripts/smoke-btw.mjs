@@ -38,6 +38,7 @@ import {
   reportBrowserFailureHint,
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
+import { hasCommand } from "./lib/smoke-harness.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 import { seedTestWorkspace } from "./lib/workspace-register.mjs";
@@ -63,11 +64,6 @@ async function run(cmd, args, opts = {}) {
     const anyError = /** @type {any} */ (error);
     return { stdout: String(anyError?.stdout ?? ""), stderr: String(anyError?.stderr ?? "") };
   }
-}
-
-/** @param {string} name */
-async function hasCommand(name) {
-  return String((await run("which", [name])).stdout ?? "").trim() !== "";
 }
 
 /**

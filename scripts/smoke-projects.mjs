@@ -16,7 +16,6 @@ import {
 } from "../packages/projects/lib/overview.js";
 import { ProjectStore } from "../packages/projects/lib/store.js";
 import { sleep } from "./lib/async-utils.mjs";
-import { parseBootUrl } from "./lib/host-boot.mjs";
 import {
   isFailedRun,
   reclaimTimedOutTaskSpace,
@@ -186,39 +185,7 @@ async function run(cmd, args, opts = {}) {
   }
 }
 
-/** @param {string} name */
-async function hasCommand(name) {
-  const probe = await run("which", [name]);
-  return probe.stdout.trim() !== "";
-}
-
-/** @param {string} path */
-async function readIfExists(path) {
-  try {
-    return await readFile(path, "utf8");
-  } catch {
-    return "";
-  }
-}
-
-/**
- * 等宿主打印访问地址。
- * @param {string} logPath @param {number} timeoutMs
- */
-async function waitForBoot(logPath, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const text = await readIfExists(logPath);
-    const boot = parseBootUrl(text);
-    if (boot) return { port: boot.port, token: boot.token, text };
-    if (/did not activate/u.test(text)) return { port: 0, token: "", text };
-    await sleep(500);
-  }
-  throw new Error(
-    `宿主没有在超时时间内打印访问地址：${(await readIfExists(logPath)).slice(-2000)}`,
-  );
-}
-
+import { hasCommand, readIfExists, waitForBoot } from "./lib/smoke-harness.mjs";
 /**
  * 浏览器脚本：以字符串拼出，避免内层模板插值。
  * @param {string} url @param {string} shotsDir @param {string} workspaceDir
