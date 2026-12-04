@@ -26,7 +26,7 @@
 | [0019](0019-projects-authorization-model.md)              | projects：危险动作可配置，授权来源不可伪造            | 已接受 |
 | [0020](0020-projects-no-cloud-execution.md)               | projects：不做云端执行 / 多租户 / 多设备同步          | 已接受 |
 | [0021](0021-projects-auto-fix-boundary.md)                | projects：auto-fix 只改实现、不碰测试                 | 已接受 |
-| [0022](0022-btw-bounded-context-cost.md)                  | btw：超大会话的 bounded-context（草案）               | 提议中 |
+| [0022](0022-btw-bounded-context-cost.md)                  | btw：超大会话的 bounded-context（草案）               | 讨论中 |
 | [0023](0023-next-step-grounded-cards.md)                  | next-step：卡片必须落在对话上（落地不变量）           | 已接受 |
 | [0024](0024-casefile-evidence-closure-and-l3-boundary.md) | casefile：证据-义务闭包与 L3 无人值守的边界           | 已接受 |
 | [0025](0025-shared-code-boundary.md)                      | 插件包之间不共享运行时依赖：规范副本 + 逐字节机器锁   | 已接受 |
@@ -40,3 +40,4 @@
 | [0031](0031-function-size-ratchet.md) | 函数级体积棘轮：文件拆小之后，函数也不能长成新的上帝函数 | 已接受 |
 | [0032](0032-display-format-unification.md) | 显示格式统一：字节数与 token 数只有一份规格，各包副本逐样本对齐 | 已接受 |
 | [0033](0033-projects-assembly-layer-freeze.md) | `projects` 详情页装配层冻结：量化「再拆是负收益」，给出复核条件 | 已接受 |
+| [0034](0034-data-root-and-plugin-dir.md) | dataRoot 与插件目录：统一为数据根 + 新增 `pluginDataDir`（提议中） | 提议中 |
