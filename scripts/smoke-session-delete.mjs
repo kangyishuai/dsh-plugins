@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
 import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
+import { hasAnySession } from "./lib/session-log.mjs";
 import { isFailedRun, reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
 import { hasCommand, readIfExists, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
 import { fail } from "./lib/smoke-report.mjs";
@@ -915,21 +916,7 @@ const main = async () => {
     await writeFile(join(profile, "package.json"), JSON.stringify(profileJson, null, 2));
 
     // 没有会话就没什么可删的，直接跳过而不是误报失败
-    const sessionRoots = await readdir(join(home, "sessions"), { withFileTypes: true }).catch(
-      () => [],
-    );
-    let hasSession = false;
-    for (const entry of sessionRoots) {
-      if (!entry.isDirectory()) continue;
-      const inner = await readdir(join(home, "sessions", entry.name), {
-        withFileTypes: true,
-      }).catch(() => []);
-      if (inner.some((item) => item.isDirectory())) {
-        hasSession = true;
-        break;
-      }
-    }
-    if (!hasSession) {
+    if (!(await hasAnySession(home))) {
       console.log("SKIP 临时 profile 里没有会话，先随便开一个会话再跑");
       return;
     }

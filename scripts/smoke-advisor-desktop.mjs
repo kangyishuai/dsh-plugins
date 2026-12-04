@@ -48,7 +48,6 @@ import { mkdir, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { zstdDecompressSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
 import {
   connectDesktopCdp,
@@ -57,6 +56,7 @@ import {
   pressEscape,
   pressKey,
 } from "./lib/desktop-cdp.mjs";
+import { decodeZstdFrames } from "./lib/session-log.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-advisor-desktop-shots");
 const PLUGIN = "@kangyishuai/dsh-advisor";
@@ -338,19 +338,7 @@ async function commandLog(sessionId) {
     try {
       const buffer = await readFile(file);
       if (file.endsWith(".zstd")) {
-        const magic = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
-        let start = buffer.indexOf(magic);
-        while (start >= 0) {
-          const next = buffer.indexOf(magic, start + 4);
-          const frame = buffer.subarray(start, next < 0 ? buffer.length : next);
-          try {
-            text += zstdDecompressSync(frame).toString("utf8");
-          } catch {
-            /* 跳过坏帧 */
-          }
-          if (next < 0) break;
-          start = next;
-        }
+        text += decodeZstdFrames(buffer);
       } else {
         text = buffer.toString("utf8");
       }

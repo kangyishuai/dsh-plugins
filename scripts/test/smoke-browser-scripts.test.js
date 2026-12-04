@@ -185,3 +185,19 @@ test("dsh 宿主只能经 startDshHost 启动", () => {
   }
   assert.deepEqual(offenders, [], `这些脚本还在自己 spawn dsh：${offenders.join(", ")}`);
 });
+
+// 会话日志的 zstd 切帧曾 4 份（2 个函数副本 + 2 段内联循环），已统一到 scripts/lib/session-log.mjs；
+// 禁止冒烟脚本再内联切帧逻辑（魔数 + 帧循环）。
+test("会话日志的 zstd 切帧只允许共享实现（session-log.js）", () => {
+  const offenders = [];
+  for (const name of readdirSync(SCRIPTS_DIR).filter((file) => /^smoke-.*\.mjs$/u.test(file))) {
+    const source = readFileSync(join(SCRIPTS_DIR, name), "utf8");
+    if (
+      source.includes("0x28, 0xb5, 0x2f, 0xfd") ||
+      source.includes("function decodeZstdFrames(")
+    ) {
+      offenders.push(name);
+    }
+  }
+  assert.deepEqual(offenders, [], `这些脚本还在内联 zstd 切帧：${offenders.join(", ")}`);
+});

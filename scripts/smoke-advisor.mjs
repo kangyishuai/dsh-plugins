@@ -17,9 +17,9 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { zstdDecompressSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
 import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
+import { decodeZstdFrames } from "./lib/session-log.mjs";
 import { isFailedRun, reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
 import { hasCommand, readIfExists, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
@@ -441,20 +441,7 @@ async function readCommandOutputs(home) {
     try {
       const buffer = await readFile(file);
       if (file.endsWith(".zstd")) {
-        // DSH 的日志是「一帧头 + 每批事件一帧」，按 zstd 魔数切帧逐帧解。
-        const magic = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
-        let start = buffer.indexOf(magic);
-        while (start >= 0) {
-          const next = buffer.indexOf(magic, start + 4);
-          const frame = buffer.subarray(start, next < 0 ? buffer.length : next);
-          try {
-            text += zstdDecompressSync(frame).toString("utf8");
-          } catch {
-            /* 跳过坏帧 */
-          }
-          if (next < 0) break;
-          start = next;
-        }
+        text += decodeZstdFrames(buffer);
       } else {
         text = buffer.toString("utf8");
       }
