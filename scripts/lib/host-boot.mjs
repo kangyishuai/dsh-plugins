@@ -7,7 +7,7 @@
 // 那些留在脚本自己身上，不做统一定义。
 
 /** 宿主启动日志里的访问地址：`http://127.0.0.1:<port>/?token=<token>`。 */
-export const BOOT_URL_PATTERN = /http:\/\/127\.0\.0\.1:(\d+)\/\?token=([A-Za-z0-9_-]+)/u;
+const BOOT_URL_PATTERN = /http:\/\/127\.0\.0\.1:(\d+)\/\?token=([A-Za-z0-9_-]+)/u;
 
 /**
  * 从日志文本里解析访问地址（`port` 是数字）。

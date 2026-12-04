@@ -11,7 +11,7 @@ import { readFile } from "node:fs/promises";
 import { finishAgentTaskSpace } from "./ego-task-space.mjs";
 
 /** TaskSpace 额度耗尽 / 连续超时时的可操作提示。 */
-export const TASK_SPACE_HINT =
+const TASK_SPACE_HINT =
   "若是页面额度耗尽（Page budget reached）或多次失败后连续超时：先跑 `node scripts/ego-cleanup.mjs` 预览 agent 遗留的 TaskSpace（默认 dry-run、不碰用户 space），确认后加 `--apply` 清理，再重跑。";
 
 /**
@@ -46,7 +46,7 @@ export function reportBrowserFailureHint() {
  * @param {number} [maxChars=4000]
  * @returns {Promise<string>}
  */
-export async function readHostLogTail(logPath, maxChars = 4000) {
+async function readHostLogTail(logPath, maxChars = 4000) {
   try {
     const text = await readFile(logPath, "utf8");
     return text.length > maxChars ? text.slice(-maxChars) : text;

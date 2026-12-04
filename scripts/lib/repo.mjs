@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const SCOPE = "@kangyishuai";
+const SCOPE = "@kangyishuai";
 export const PREFIX = `${SCOPE}/dsh-`;
 export const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 

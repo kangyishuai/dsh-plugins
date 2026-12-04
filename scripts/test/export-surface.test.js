@@ -85,3 +85,54 @@ test("lib/ 里没有「只在本文件用」的导出", () => {
     "这些导出没有调用方，去掉 export（或写进本测试的 allow 清单并说明用途）",
   );
 });
+
+/** 递归列出目录下所有 JS / MJS 源文件（跳过 node_modules 与隐藏目录）。 */
+function sourceFiles(dir) {
+  /** @type {string[]} */
+  const out = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...sourceFiles(full));
+    else if (entry.name.endsWith(".js") || entry.name.endsWith(".mjs")) out.push(full);
+  }
+  return out;
+}
+
+/** 仓库相对路径（用于报错信息）。 @param {string} abs @returns {string} */
+function relOf(abs) {
+  return abs.replace(`${root}/`, "");
+}
+
+// 工具链的公共面同样要收窄：无人引用的 export 会把「看起来的 API」变成死代码来源。
+// 参考面 = scripts / packages / templates 下的全部 JS/MJS（含测试）；docs 里按名字引用的常量进 allow。
+test("scripts/lib 的导出也必须真的有人用", () => {
+  /** @type {string[]} */
+  const offenders = [];
+  const libFiles = sourceFiles(join(root, "scripts", "lib"));
+  const all = [
+    ...sourceFiles(join(root, "scripts")),
+    ...sourceFiles(join(root, "packages")),
+    ...sourceFiles(join(root, "templates")),
+  ];
+  /** @type {Map<string, string>} */
+  const cache = new Map(all.map((name) => [name, readFileSync(name, "utf8")]));
+  for (const name of libFiles) {
+    const text = cache.get(name);
+    if (text === undefined) continue;
+    const others = [...cache]
+      .filter(([other]) => other !== name)
+      .map(([, otherText]) => otherText)
+      .join("\n");
+    for (const symbol of exportedNames(text)) {
+      const re = new RegExp(`\\b${symbol}\\b`, "u");
+      if (re.test(others)) continue;
+      offenders.push(`${relOf(name)}: ${symbol}`);
+    }
+  }
+  assert.deepEqual(
+    offenders,
+    [],
+    `这些 scripts/lib 导出没有调用方，去掉 export（或进 allow 清单并说明）：\n${offenders.join("\n")}`,
+  );
+});

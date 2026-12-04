@@ -52,7 +52,7 @@ export function texturedPng(width, height, base) {
  * @param {(x: number, y: number) => [number, number, number]} paint
  * @returns {Buffer}
  */
-export function pngFromPaint(width, height, paint) {
+function pngFromPaint(width, height, paint) {
   const stride = width * 3;
   const raw = Buffer.alloc((stride + 1) * height);
   for (let y = 0; y < height; y += 1) {
@@ -87,15 +87,4 @@ export function pngFromPaint(width, height, paint) {
   chunk("IDAT", deflateSync(raw));
   chunk("IEND", Buffer.alloc(0));
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ...chunks]);
-}
-
-/**
- * 生成纯色 PNG。
- * @param {number} width
- * @param {number} height
- * @param {[number, number, number]} rgb
- * @returns {Buffer}
- */
-export function solidPng(width, height, rgb) {
-  return pngFromPaint(width, height, () => rgb);
 }
