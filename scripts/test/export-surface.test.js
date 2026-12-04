@@ -273,7 +273,14 @@ test("没有只声明不调用的本地函数（scripts + packages/*/lib，clien
 // 同一函数体在多个文件里逐字重复 = 复制粘贴债：改了 A 忘了 B 就会漂移。
 // 规范副本（fs-atomic / paths / client 装载块等）由 ARCH008 逐字节锁定，这里排除它们；
 // 其余文件之间出现 ≥8 行逐字相同的函数体即红（负向验证过）。
-const CANONICAL_MARKER = "canonical:start";
+// 规范副本块（ARCH008 锁定）不参与重复检查，但同一个文件的其它函数参与。
+/** 把 canonical 块内的非换行字符抹成空格（保留行结构）。 @param {string} text @returns {string} */
+function stripCanonicalBlocks(text) {
+  return text.replace(
+    /\/\/ >>> canonical:start [^\n]*\n[\s\S]*?\/\/ <<< canonical:end [^\n]*/gu,
+    (block) => block.replace(/[^\n]/gu, " "),
+  );
+}
 
 test("非规范副本文件之间没有逐字重复的函数体", () => {
   const files = [
@@ -283,8 +290,7 @@ test("非规范副本文件之间没有逐字重复的函数体", () => {
   /** @type {Map<string, string[]>} */
   const groups = new Map();
   for (const file of files) {
-    const text = readFileSync(file, "utf8");
-    if (text.includes(CANONICAL_MARKER)) continue;
+    const text = stripCanonicalBlocks(readFileSync(file, "utf8"));
     const masked = maskCode(text);
     const declRe = /(?:export\s+)?(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(/gu;
     for (const match of masked.matchAll(declRe)) {
@@ -320,7 +326,13 @@ test("非规范副本文件之间没有逐字重复的函数体", () => {
     "packages/btw/lib/format.js: formatTokens",
     "packages/projects/lib/trash.js: formatBytes",
     "packages/session-delete/lib/plan.js: formatBytes",
+    "packages/projects/lib/client.js: formatBytes",
+    "packages/session-delete/lib/client.js: formatBytes",
   ]);
+  console.log("DBG size", groups.size);
+  for (const [_k, v] of groups) {
+    if (v.some((x) => x.includes("waitUntil"))) console.log("DBG", JSON.stringify(v));
+  }
   const offenders = [...groups.values()].filter(
     (entries) =>
       new Set(entries.map((entry) => entry.split(":")[0])).size >= 2 &&
