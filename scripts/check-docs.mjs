@@ -12,6 +12,7 @@
 //   6. 插件 README 里写到的 DSH 版本，必须在 docs/runtime/ 有对应记录
 //      （防止把没勘察过的版本号写进兼容表）；
 //   7. 相对链接指向的文件必须存在，`#锚点` 必须能对上目标文件的标题。
+//   8. 行内代码里写的 `scripts/...` 路径必须存在（第 21 轮补：重命名脚本时行内引用会静默失效）。
 //
 // 第 7 条是 2026-11-14 补的：改标题（哪怕只是把「两条」改成「三条」）会让指向它的
 // `#...` 链接**静默失效**——点进去找不到章节，而前六条都发现不了。
@@ -116,6 +117,32 @@ function safeDecode(value) {
   }
 }
 
+/**
+ * 第 8 条：文档里用行内代码写出的工具链文件路径必须真实存在。
+ *
+ * 为什么：重命名/搬走脚本时，相对链接能查（第 7 条），但 `scripts/foo.mjs` 这种
+ * 行内代码引用不会被任何检查覆盖——文档会安静地指向一个已删除的文件。
+ * @param {Map<string, string>} docs
+ * @param {(rel: string) => boolean} fileExists
+ * @returns {{ errors: string[], pathCount: number }}
+ */
+export function inlinePathErrors(docs, fileExists) {
+  /** @type {string[]} */
+  const errors = [];
+  let pathCount = 0;
+  for (const [path, text] of docs) {
+    // progress.md 是历史台账：只记录当时的路径，不参与「必须存在」校验。
+    if (path === "docs/architecture/progress.md") continue;
+    for (const match of text.matchAll(
+      /`(scripts\/[A-Za-z0-9_./-]+\.(?:mjs|js|json|yml|yaml))`/gu,
+    )) {
+      const ref = String(match[1]);
+      pathCount += 1;
+      if (!fileExists(ref)) errors.push(`${path}: 引用的 ${ref} 不存在`);
+    }
+  }
+  return { errors, pathCount };
+}
 /**
  * 校验一组 Markdown 的相对链接与锚点（纯函数，便于单测）。
  * @param {Map<string, string>} docs 相对仓库根的路径 → 文件内容
@@ -305,6 +332,10 @@ const main = async () => {
   const links = linkErrors(docs, (rel) => existsSync(join(REPO, rel)));
   errors.push(...links.errors);
 
+  // ---- 8: 行内代码里的工具链文件路径必须存在 ----
+  const inline = inlinePathErrors(docs, (rel) => existsSync(join(REPO, rel)));
+  errors.push(...inline.errors);
+
   for (const item of errors) console.error(`FAIL ${item}`);
   for (const item of warnings) console.warn(`WARN ${item}`);
   if (errors.length > 0) {
@@ -313,7 +344,7 @@ const main = async () => {
     return;
   }
   console.log(
-    `文档一致性检查：0 个错误，${warnings.length} 个警告（含 ${docFiles.length} 个 Markdown、${links.linkCount} 条本地链接/锚点、${versionCoverage.versionCount} 处 DSH 版本引用）`,
+    `文档一致性检查：0 个错误，${warnings.length} 个警告（含 ${docFiles.length} 个 Markdown、${links.linkCount} 条本地链接/锚点、${versionCoverage.versionCount} 处 DSH 版本引用、${inline.pathCount} 处脚本路径引用）`,
   );
 };
 

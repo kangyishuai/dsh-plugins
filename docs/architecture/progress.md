@@ -10309,3 +10309,47 @@ pnpm gate:all        # 8/8 全绿（796s）：verify + runtime probe + 8 web + 8
 
 - T16 剩余（service-wiring-guards 逐处正则，随改随换）；
 - N5 / B-2 产品决策仍阻塞；其它高价值治理项已收敛。
+## 第 257 轮（2026-12-04）
+
+**目标**：堵住「文档行内代码引用」的静默失效。
+
+### 发现
+
+`check:docs` 第 7 条只校验 Markdown 的 `[x](y)` 相对链接；文档里大量使用的是行内代码
+（`` `scripts/foo.mjs` ``，全仓 **159 处**），脚本重命名/搬走后这类引用会安静地指向已删除的文件，
+没有任何检查会喊。扫描发现的唯一失效引用在 `docs/architecture/progress.md`（历史台账，只记录当时路径）。
+
+### 做法
+
+- `scripts/check-docs.mjs` 增加**第 8 条**：`inlinePathErrors()` 校验所有文档里 `scripts/**` 行内代码
+  路径必须存在；`docs/architecture/progress.md` 作为历史台账显式豁免（不改写历史）；
+- 头部规则清单与汇总行同步（汇总现在会报「N 处脚本路径引用」）；
+- `scripts/test/check-docs.test.js` 增加该规则的单测（含「progress.md 豁免」用例）；
+- 审计文档契约守卫用例/全部用例数字刷新；README §3.1 的守卫说明同步。
+
+### 验证
+
+```bash
+node scripts/check-docs.mjs                # 0 错误（95 个 Markdown / 159 处脚本路径引用）
+node --test scripts/test/check-docs.test.js # 8 pass / 0 fail
+pnpm verify                                # exit 0
+# 负向验证：往 README 加 `scripts/does-not-exist.mjs` → check:docs 点名报错；还原后绿
+```
+
+### 数字
+
+| 项                       | 值                                                  |
+| ------------------------ | --------------------------------------------------- |
+| 受守卫的行内脚本路径引用 | **159 处**                                          |
+| check:docs 规则          | 7 → **8** 条                                        |
+| 历史台账豁免             | `docs/architecture/progress.md`（只读历史，不改写） |
+
+### 教训
+
+「链接守卫」不等于「引用守卫」：链接有解析器兜底，行内代码没有——两者要各有一条规则；
+对历史台账用**显式豁免**而不是批量改写，避免把「当时的事实」改成「现在的期望」。
+
+### 下一轮入口
+
+- T16 剩余（service-wiring-guards 逐处正则，随改随换）；
+- N5 / B-2 产品决策仍阻塞；高价值治理项已收敛。
