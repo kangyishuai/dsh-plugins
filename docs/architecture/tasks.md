@@ -298,7 +298,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | T10 | 补机器检查：① 禁止冒烟脚本重新定义 `fail`（已做，见 T2）；② **每个 `scripts/*.mjs` 必须有入口**（package.json / workflow / import / 文档），做过负向验证；③ **顶层脚本不许互相 import**（共享逻辑走 `scripts/lib/`）。②③ 已接入 `pnpm test`，扫描跳过 `.` 开头的临时探针文件（并发测试会创建） | 已完成 |
 | T11 | `automerge-guard.mjs` 头注释与行为一致（已核对：文件头 4–9 行明确写「武装权只在 guard 手里」，代码里有 `armAutoMerge`） | 已完成 |
 | T12 | 测试里的固定 sleep：**已收口** —— 6 份 settings-save-status 统一用 `waitUntil` 轮询、btw 面板降级定时器、projects b4-store 两处改轮询。口径：只有「等异步效果发生」的才改，真实超时语义（`deadline.test.js`）与微任务让出（`sleep(5)`）保留 | 已完成 |
-| T16 | 源码文本断言整理：**换了个更好的做法** —— 接线契约没有运行期出口时，把字面量收成「词表 + 快照」（projects 审计动作 118 条 / 21 领域已经建好，`test/audit-actions.test.js`），守卫从逐处正则变成一处清单；`pin.test.js` 里与 Remote 快照重复的断言已删。剩余：`service-wiring-guards`（41 处）/ `autoresolve` / `coordinator-wiring` 的逐处正则 | 进行中（第 187 轮：`service-wiring-guards` 引入 `expectRegion` 表驱动 helper 并留一组示范，正则/文案未改；剩余逐处正则**随改随换**，不做一次性大改） |
+| T16 | 源码文本断言整理：**换了个更好的做法** —— 接线契约没有运行期出口时，把字面量收成「词表 + 快照」（projects 审计动作 118 条 / 21 领域已经建好，`test/audit-actions.test.js`），守卫从逐处正则变成一处清单；`pin.test.js` 里与 Remote 快照重复的断言已删。剩余：`service-wiring-guards`（41 处）/ `autoresolve` / `coordinator-wiring` 的逐处正则；区域截取 helper 已在第 250 轮收敛为 `lib-source-region.js`（6 → 2） | 进行中（第 187 轮：`service-wiring-guards` 引入 `expectRegion` 表驱动 helper 并留一组示范，正则/文案未改；剩余逐处正则**随改随换**，不做一次性大改） |
 | T13 | 死 Remote 端点清理：**30 → 3**。casefile 删 13 个（actions 都能经 12 个工具触达）、projects 删 3 个真死方法 + 11 条无人调的声明（方法保留，内部仍在用）。剩 3 个是 casefile 的 L3 入口（setAutonomy / autonomyStatus / loopStatus），等 L3 接线后基线条目自动清空 | 已完成（L3 三个待接线） |
 
 ## 4.9 已知门禁偏差（`pnpm gate:all` 8/8，三条全部收口）
