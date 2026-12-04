@@ -10125,3 +10125,46 @@ T3（web 冒烟 boot 编排）经第 243–251 轮已收敛：profile 准备、b
 
 - T16 剩余：service-wiring-guards 逐处正则（随改随换）、autoresolve / coordinator-wiring；
 - N5 产品决策仍阻塞；其它高价值治理项已基本收敛。
+## 第 253 轮（2026-12-04）
+
+**目标**：把工具链内部的共享模块（`scripts/lib/`）纳入架构地图，并加双向守卫。
+
+### 发现
+
+架构地图 §2.1 已覆盖每个包的 `lib/*.js`（含行数，ARCH016 + `docs-module-inventory.test.js` 双向核验），
+但 **`scripts/lib/` 的 27 个共享模块没有任何地图或守卫**：docs 里只有零散提及（约 10 个），
+近几轮新增的 `smoke-harness` / `session-log` / `desktop-cdp` / `remote-contracts` 等对并行 agent 不可见——
+这正是「重复造 helper」的温床（第 239–251 轮的重复很多都出在工具链侧）。
+
+### 做法
+
+- `docs/architecture/README.md` 新增 **§2.2 工具链共享模块（`scripts/lib/`）**：27 个模块一行职责，
+  与 §2.1（包内模块）并列；§4「一个概念的权威实现放在哪」补一行指向 §2.2；
+- `docs-module-inventory.test.js` 新增守卫：§2.2 表与 `scripts/lib/` 目录**双向一致**
+  （缺登记 / 已删除都报红；负向验证过）；同时把 §2.1 的节边界正则改为「到 §2.2 或 §3」
+  以免 §2.2 的模块名被误算进包内模块清单。
+
+### 验证
+
+```bash
+node --test scripts/test/docs-module-inventory.test.js   # 3 pass / 0 fail
+pnpm verify                                              # exit 0
+# 负向验证：新增 scripts/lib/__map_probe.mjs → 点名「缺登记」；删除后绿
+```
+
+### 数字
+
+| 项               | 值                                  |
+| ---------------- | ----------------------------------- |
+| 工具链模块入地图 | 0 → **27**（含职责说明）            |
+| 新增守卫         | §2.2 ↔ `scripts/lib/` 双向一致 1 条 |
+
+### 教训
+
+- 治理工具链本身也要进地图：否则新模块对并行 agent 不可见，重复 helper 会以「每轮新增一个」的形态回归；
+- 文档表格的守卫要注意**节边界**：新章节若落在旧节的正则区间里，旧守卫会把新表内容当成旧清单解析。
+
+### 下一轮入口
+
+- T16 剩余：service-wiring-guards 逐处正则（随改随换）、autoresolve / coordinator-wiring；
+- N5 产品决策仍阻塞；其它高价值治理项已基本收敛。

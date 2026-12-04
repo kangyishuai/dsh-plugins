@@ -19,7 +19,7 @@ const root = join(here, "..", "..");
 /** README §2.1 里每个包列出的模块文件名。 */
 function listedModules() {
   const doc = readFileSync(join(root, "docs", "architecture", "README.md"), "utf8");
-  const section = /## 2\.1[\s\S]*?(?=\n## 3)/u.exec(doc)?.[0] ?? "";
+  const section = /## 2\.1[\s\S]*?(?=\n## 2\.2|\n## 3)/u.exec(doc)?.[0] ?? "";
   /** @type {Array<{ pkg: string, names: string[] }>} */
   const out = [];
   for (const block of section.split(/### /u).slice(1)) {
@@ -59,7 +59,7 @@ test("§2.1 列出的模块文件都存在（删除模块时地图要同步）",
 /** §2.1 表格行里 `| 行数 | \`file.js\` |` 的声明值。 */
 function listedSizes() {
   const doc = readFileSync(join(root, "docs", "architecture", "README.md"), "utf8");
-  const section = /## 2\.1[\s\S]*?(?=\n## 3)/u.exec(doc)?.[0] ?? "";
+  const section = /## 2\.1[\s\S]*?(?=\n## 2\.2|\n## 3)/u.exec(doc)?.[0] ?? "";
   /** @type {Array<{ pkg: string, name: string, size: number }>} */
   const out = [];
   let pkg = "";
@@ -88,4 +88,31 @@ test("§2.1 表格里的行数与磁盘一致（搬迁后要同步地图）", ()
     if (actual !== size) problems.push(`${pkg}/${name}: 表里 ${size}，实际 ${actual}`);
   }
   assert.deepEqual(problems, [], problems.join("\n"));
+});
+
+/** README §2.2 里列出的工具链共享模块文件名。 */
+function listedToolchainModules() {
+  const doc = readFileSync(join(root, "docs", "architecture", "README.md"), "utf8");
+  const section = /## 2\.2[\s\S]*?(?=\n## 2\.2|\n## 3)/u.exec(doc)?.[0] ?? "";
+  return [
+    ...new Set(
+      [...section.matchAll(/\|\s*`([\w./-]+\.mjs)`\s*\|/gu)].map((match) => String(match[1])),
+    ),
+  ];
+}
+
+test("§2.2 工具链共享模块清单与 scripts/lib 双向一致", () => {
+  const listed = listedToolchainModules();
+  assert.ok(listed.length >= 20, `只解析到 ${listed.length} 个模块，§2.2 解析可能失效`);
+  const libDir = join(root, "scripts", "lib");
+  const actual = readdirSync(libDir)
+    .filter((name) => name.endsWith(".mjs"))
+    .sort();
+  const missing = actual.filter((name) => !listed.includes(name));
+  const extra = listed.filter((name) => !actual.includes(name));
+  assert.deepEqual(
+    { missing, extra },
+    { missing: [], extra: [] },
+    `§2.2 与 scripts/lib 目录不一致：\n缺登记: ${missing.join(", ")}\n已删除: ${extra.join(", ")}`,
+  );
 });
