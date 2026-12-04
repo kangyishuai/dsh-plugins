@@ -62,16 +62,11 @@
 - 选项 B：统一为「逐次审批」→ 更安全，但每次点合并都弹确认（当前 UI 无此交互）。
 - **建议 B + 记住选择**（「本文件夹内的合并不再询问」勾选项），把选择权交给用户而不是代码常量。
 
-**B-2 统一 `config.dataRoot` 的语义**
+**B-2 统一 `config.dataRoot` 的语义（已收口）**
 
-> 方向已定：[ADR 0034](../adr/0034-data-root-and-plugin-dir.md)（讨论中）——统一为全局数据根 + 新增 `pluginDataDir` 作为插件目录覆盖，casefile 旧布局保留一个发布版本的检测与告警。待确认兼容窗口。
-
-- 现状：两种语义并存 —— 有的包认为它是**数据根**（再拼插件目录），有的认为是**插件目录**本身。
-  代码里靠每个包自己的 `paths.js` 吸收差异；`dataRootSites` 基线已清空（说明调用点已收敛）。
-- 选项 A：维持「数据根」语义（推荐，文档已如此描述）。存量用户若配了插件目录，行为不变仍可工作？
-  → **不可**：语义解释权在包内，用户看到的是「同一个配置项在不同插件里指向不同层级」。
-- 选项 B：加新字段（如 `pluginDataRoot`）+ 弃用旧字段，两版共存一个 minor。
-- **建议 B**：这是**对外配置契约**，只能加字段不能改语义；成本 = 一次 minor 版本 + 文档迁移说明。
+> 已由 [ADR 0034](../adr/0034-data-root-and-plugin-dir.md) 收口（2026-12-04；兼容窗口最终定为**立即移除**，第 264 轮 / T71）：
+> 所有包的 `dataRoot` = DSH 数据根，`casefile` 的插件目录覆盖改用新字段 `pluginDataDir`；旧语义（`dataRoot` = 插件目录）不再保留。
+> 实施与迁移说明见 ADR 0034 与 `packages/casefile/README*.md`。
 
 **B-3 / B-7 client 半拆分（含 ADR 0026 的棘轮冲突）**
 
@@ -286,7 +281,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | T67 | **CI action 版本守卫**（第 260 轮）：`ci-action-pins.test.js` 用登记表锁定 7 个第三方 action 版本，并禁止同一 action 多版本；README §3.1/审计数字同步；负向验证过                                                                                                                                                                  | 已完成                                                                                                                                                        |
 | T68 | **最终复审（收敛确认）**（第 261 轮）：main `ddc740e0` 上重跑 verify + gate:all 8/8，核对守卫与任务池；结论「代码层面高价值治理已收敛」，剩余 T16（随改随换）/ N5、B-2（产品决策）                                                                                                                                                 | 已完成                                                                                                                                                        |
 | T69 | **N5 兜底预算收口**（第 262 轮）：`DEFAULT_BASE_TOKENS` 500 → 2000 并成为唯一来源，`DEFAULT_SETTINGS.maxTokens` 从它派生；兜底升级预算 4000；测试基线同源（负向/verify/gate 过）                                                                                                                                                   | 已完成                                                                                                                                                        |
-| T70 | **B-2 dataRoot 语义统一**（第 263 轮）：[ADR 0034](../adr/0034-data-root-and-plugin-dir.md) 已接受（一版兼容窗口）；casefile 实现 dataRoot=数据根 + pluginDataDir 覆盖 + 旧布局检测/启动告警；README 双语迁移说明 + minor changeset；ADR 0016 编号重复修成 0035 并加编号唯一守卫                                                   | 已完成                                                                                                                                                        |
+| T70 | **B-2 dataRoot 语义统一**（第 263 轮）：[ADR 0034](../adr/0034-data-root-and-plugin-dir.md) 已接受（一版兼容窗口）；casefile 实现 dataRoot=数据根 + pluginDataDir 覆盖 + 旧布局检测/启动告警；README 双语迁移说明 + minor changeset；ADR 0016 编号重复修成 0035 并加编号唯一守卫（**后被 T71 缩短为立即移除**）                    | 已完成                                                                                                                                                        |
 | T71 | **B-2 兼容窗口缩短为立即移除**（第 264 轮）：删除 casefile 旧布局检测/告警，`dataRoot` 一律按数据根解析；README/changeset/ADR 0034/cross-cutting 同步为「立即移除」；§2.1 地图行数更新（service.js 743）                                                                                                                           | 已完成                                                                                                                                                        |
 
 | T43 | 版本承诺 ↔ 勘察记录双向守卫（第 128 轮）：`scripts/test/runtime-versions-evidenced.test.js` —— README 提到的每个 DSH 版本都要有 `docs/runtime/<版本>.md`，且每份勘察记录都要被别处链接（双向负向验证过）。当前 5 份记录、8 个包 README 全部一致 | 已完成 |
