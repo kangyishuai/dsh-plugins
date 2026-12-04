@@ -457,6 +457,51 @@ function loadClientChunk(key, spec, onLoad) {
 <!-- canonical:end client-chunk-loader -->
 
 
+## client-chunk-ready：chunk 到达后的重渲染通知
+
+ADR 0030 的 chunk 是**异步到货**的：包装组件在 chunk 未就绪时渲染 `null`（或安全兜底），
+而 React 不会因为一个外部变量变化自己重渲染——装载成功后必须**主动通知一次**，否则界面会
+永远停在 null。这条机制被真机咬过两次（设置分节 / 回溯抽屉空白，见 #453 / #469），
+advisor / projects / session-rewind 三处各有一份实现，因此锁成规范副本。
+
+不变量：
+
+- 版本号 + 订阅者集合是**模块级**（factory 作用域）；有就绪机制的包在 `loadClientChunk` 的
+  `onLoad` **末尾**调用一次 `markChunkReady()`（数据先就绪、再触发重渲染，见上一节）。
+- `markChunkReady()` 只做两件事：版本号 +1、同步通知全部订阅者（不排队、不防抖、不异步）。
+- `useChunkReady()` 必须是**包装组件渲染函数的第一行**（保证 hooks 顺序稳定）；内部用
+  `React.useSyncExternalStore(subscribe, getSnapshot)`，订阅回调不得被 memo 缓存。
+- 不用它的包不复制本块：只有「惰性包装在 chunk 未就绪时渲染 null」的包才需要 ready 通知。
+
+副本位置：`packages/advisor/lib/client.js`、`packages/projects/lib/client.js`、
+`packages/session-rewind/lib/client.js`（ARCH008 显式映射）。
+
+<!-- canonical:start client-chunk-ready -->
+
+```js
+// chunk 就绪通知（规格见 cross-cutting.md「client-chunk-ready」）：chunk 到达后必须主动重渲染。
+let chunkReadyVersion = 0;
+const chunkReadyListeners = /** @type {Set<() => void>} */ (new Set());
+
+function markChunkReady() {
+  chunkReadyVersion += 1;
+  for (const listener of chunkReadyListeners) listener();
+}
+
+/** 包装组件第一行调用：订阅「chunk 已就绪」，到达后触发重渲染。 */
+function useChunkReady() {
+  React.useSyncExternalStore(
+    (/** @type {() => void} */ onChange) => {
+      chunkReadyListeners.add(onChange);
+      return () => chunkReadyListeners.delete(onChange);
+    },
+    () => chunkReadyVersion,
+  );
+}
+```
+
+<!-- canonical:end client-chunk-ready -->
+
 ## 待规范化（已知缺口）
 
 2026-11-29 审计的结论（三个包 + rewind 的 trash/audit/原子写逐项对比）：

@@ -81,6 +81,7 @@ async function waitForBoot(logPath, timeoutMs) {
   );
 }
 
+import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { renderSessionRewindBrowserScript } from "./lib/smoke-session-rewind-browser-script.mjs";
 
 /**
@@ -419,19 +420,20 @@ const main = async () => {
   /** @type {string[]} */
   const chunks = [];
   try {
-    const profileSrc = join(process.env.HOME ?? "", ".dsh", "profiles", "desktop");
+    const realHome = process.env.HOME ?? "";
     const home = join(work, "home");
     const profile = join(home, "profiles", "srw");
-    await mkdir(join(home, "profiles"), { recursive: true });
-    await cp(profileSrc, profile, { recursive: true });
+    // 走共享的临时 profile 准备（与其它 web 冒烟同款）：必须删 node_modules / pnpm-lock，
+    // 否则宿主的 pnpm 在临时 DSH_HOME（/var 卷）里会换 store，plugin add 直接
+    // ERR_PNPM_UNEXPECTED_STORE 失败（第 239 轮实测）。
+    await prepareSmokeProfile({
+      profileDir: profile,
+      realProfileDir: join(realHome, ".dsh", "profiles", "desktop"),
+      profileName: "srw",
+    });
     for (const dir of ["sessions", "storages"]) {
-      await cp(join(process.env.HOME ?? "", ".dsh", dir), join(home, dir), {
-        recursive: true,
-      }).catch(() => {});
+      await cp(join(realHome, ".dsh", dir), join(home, dir), { recursive: true }).catch(() => {});
     }
-    const profileJson = JSON.parse(await readFile(join(profile, "package.json"), "utf8"));
-    profileJson.name = "dsh-profile-srw-smoke";
-    await writeFile(join(profile, "package.json"), JSON.stringify(profileJson, null, 2));
 
     // 没有会话就没东西可回溯，直接跳过而不是误报失败
     const sessionRoots = await readdir(join(home, "sessions"), { withFileTypes: true }).catch(
