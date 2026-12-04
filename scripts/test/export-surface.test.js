@@ -140,7 +140,6 @@ test("scripts/lib 的导出也必须真的有人用", () => {
 // 「只声明不调用」的本地函数同样会掩盖死代码：export 有上面的守卫，局部 helper 没有。
 // 判定口径：先屏蔽字符串/注释后找函数声明（避免把浏览器脚本模板里的代码当成本文件的函数），
 // 再在**原始文本**里数名字出现次数（模板插值里的引用也算使用，宁缺毋滥）。
-const CLIENT_FILE_RE = /(?:^|\/)client[^/]*\.js$/u;
 const BACKTICK = String.fromCharCode(96);
 
 /** 把字符串/模板/注释替换成空格（保留换行）。 @param {string} text @returns {string} */
@@ -231,11 +230,32 @@ function maskCode(text) {
   return out.join("");
 }
 
-test("没有只声明不调用的本地函数（scripts + packages/*/lib，client 半除外）", () => {
+/**
+ * 判断 `function` 关键字是否处于语句位置（前面是 ; } { 或 export/文件首）。
+ * @param {string} masked
+ * @param {number} start
+ * @returns {boolean}
+ */
+function isStatementFunction(masked, start) {
+  let pos = start;
+  for (;;) {
+    let i = pos - 1;
+    while (i >= 0 && /\s/u.test(masked[i])) i -= 1;
+    if (i < 0) return true;
+    if (";}{".includes(masked[i])) return true;
+    if (masked.slice(Math.max(0, i - 5), i + 1) === "export") {
+      pos = i - 5;
+      continue;
+    }
+    return false;
+  }
+}
+
+test("没有只声明不调用的本地函数（scripts + packages/*/lib，含 client 半）", () => {
   const files = [
     ...sourceFiles(join(root, "scripts")),
     ...sourceFiles(join(root, "packages")).filter(
-      (file) => file.includes("/lib/") && !CLIENT_FILE_RE.test(file) && !file.includes("/test/"),
+      (file) => file.includes("/lib/") && !file.includes("/test/"),
     ),
   ];
   const originals = new Map(files.map((file) => [file, readFileSync(file, "utf8")]));
@@ -254,6 +274,9 @@ test("没有只声明不调用的本地函数（scripts + packages/*/lib，clien
     const declRe =
       /(?:^|[^A-Za-z0-9_$])(export\s+)?(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(|(export\s+)?(?:const|let)\s+([A-Za-z0-9_$]+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z0-9_$]+)\s*=>/gmu;
     for (const match of masked.matchAll(declRe)) {
+      // 只统计「语句位置」的 function 声明：`return function`、参数里的 `function Foo()` 是值
+      // （可能被 ModuleLoader / slots 取走），不算可删除的本地函数。
+      if (!isStatementFunction(masked, match.index)) continue;
       declared.push({
         file,
         name: String(match[2] ?? match[4]),
