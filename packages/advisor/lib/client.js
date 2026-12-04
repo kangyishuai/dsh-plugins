@@ -52,18 +52,17 @@ window.__ModuleLoader__.load({
 
     /** @type {any} */
     let React = require("react");
-    // chunk 就绪版本：惰性包装在 chunk 到达后必须**主动触发一次重渲染**，否则会永远停在 null
-    // （真机冒烟实测：设置分节在 chunk 就绪后仍不出现）。
+    // >>> canonical:start client-chunk-ready
+    // chunk 就绪通知（规格见 cross-cutting.md「client-chunk-ready」）：chunk 到达后必须主动重渲染。
     let chunkReadyVersion = 0;
-    /** @type {Set<() => void>} */
-    const chunkReadyListeners = new Set();
+    const chunkReadyListeners = /** @type {Set<() => void>} */ (new Set());
 
     function markChunkReady() {
       chunkReadyVersion += 1;
       for (const listener of chunkReadyListeners) listener();
     }
 
-    /** 订阅「chunk 已就绪」；包装组件里调用，chunk 到达后触发重渲染。 */
+    /** 包装组件第一行调用：订阅「chunk 已就绪」，到达后触发重渲染。 */
     function useChunkReady() {
       React.useSyncExternalStore(
         (/** @type {() => void} */ onChange) => {
@@ -73,6 +72,7 @@ window.__ModuleLoader__.load({
         () => chunkReadyVersion,
       );
     }
+    // <<< canonical:end client-chunk-ready
 
     // ADR 0030 Stage 5a：设置分节住在 chunk 里（`lib/client.advisor-settings.js`）。
     /** @type {any} */
