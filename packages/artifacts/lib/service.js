@@ -18,13 +18,12 @@ import { createToolDefinition } from "./tool.js";
 /** 路由前缀：GET /artifacts/<id>[?v=N][&download=1]。 */
 export const ROUTE_PREFIX = "/artifacts";
 
+// >>> canonical:start declare-remote
 /**
- * 命令式登记 Remote 方法（运行时不支持装饰器）。
- * @param {any} Proto
- * @param {string} method
- * @returns {void}
+ * 手工登记 Remote 方法；背景与 8 包逐字节副本见 cross-cutting.md「declare-remote」。
+ * 由 ARCH008 锁定：网关只认导出类自身原型上的声明，漏一条该端点 404、包子类全部 404。
  */
-function declareRemote(Proto, method) {
+function declareRemote(/** @type {Function} */ Proto, /** @type {string} */ method) {
   /** @type {Function[]} */
   const initializers = [];
   Remote(method)(void 0, {
@@ -35,10 +34,12 @@ function declareRemote(Proto, method) {
       initializers.push(initializer);
     },
   });
-  if (initializers.length !== 1)
-    throw new Error(`artifacts: cannot declare Remote method ${method}`);
+  if (initializers.length !== 1) {
+    throw new Error(`cannot declare Remote method ${method} on ${Proto.name}`);
+  }
   initializers[0].call(Object.create(Proto.prototype));
 }
+// <<< canonical:end declare-remote
 
 /** 服务名：客户端用 `artifacts/<method>` 调用。 */
 export const SERVICE_NAME = "artifacts";
