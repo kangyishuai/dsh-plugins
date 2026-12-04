@@ -310,7 +310,7 @@ export function findWorkspaceByPath(store, normalizedPath) {
  * @param {Date} [now]
  * @returns {string} 备份文件路径
  */
-export function backupWorkspaceFile(file, now = new Date()) {
+function backupWorkspaceFile(file, now = new Date()) {
   const stamp = now.toISOString().replace(/[:.]/gu, "-");
   let backup = `${file}.bak-${stamp}`;
   for (let index = 1; existsSync(backup); index += 1) backup = `${file}.bak-${stamp}-${index}`;
@@ -323,7 +323,7 @@ export function backupWorkspaceFile(file, now = new Date()) {
  * @param {string} file
  * @param {WorkspaceStore} store
  */
-export function writeWorkspaceStoreAtomic(file, store) {
+function writeWorkspaceStoreAtomic(file, store) {
   mkdirSync(dirname(file), { recursive: true });
   const temp = join(dirname(file), `.${basename(file)}.tmp-${process.pid}-${randomUUID()}`);
   try {

@@ -21,7 +21,7 @@ import vm from "node:vm";
  * @param {number} [depth]
  * @returns {any}
  */
-export function expandTree(element, depth = 0) {
+function expandTree(element, depth = 0) {
   if (depth > 8 || element === null || element === undefined) return element;
   if (Array.isArray(element)) return element.map((child) => expandTree(child, depth));
   if (typeof element !== "object") return element;

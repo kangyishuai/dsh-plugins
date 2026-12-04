@@ -26,16 +26,14 @@ import { extname, join } from "node:path";
 import { listPluginDirs, readJson } from "./repo.mjs";
 
 /** 索引源的对外地址；`icon` 相对路径按它解析，这里只用于文档与校验提示。 */
-export const INDEX_URL = "https://cdn.jsdelivr.net/npm/@kangyishuai/dsh-plugin-index/index.json";
-/** 数据包名：只含 index.json，没有代码、没有依赖、没有 install 脚本。 */
-export const INDEX_PACKAGE = "@kangyishuai/dsh-plugin-index";
+const INDEX_URL = "https://cdn.jsdelivr.net/npm/@kangyishuai/dsh-plugin-index/index.json";
 export const DEFAULT_REGISTRY = "https://registry.npmjs.org";
 export const DEFAULT_OUT = "build/index.json";
 
 /** npm 包名语法（与宿主 validator 的 PACKAGE_NAME 一致）。 */
-export const PACKAGE_NAME_RE = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/u;
+const PACKAGE_NAME_RE = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/u;
 /** 精确 SemVer 2.0.0（与宿主 validator 的 SEMVER 一致）。 */
-export const SEMVER_RE =
+const SEMVER_RE =
   /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$/u;
 const LANGUAGE_ID = /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/u;
 const PATH_SEGMENT = /^[A-Za-z0-9._@+-]+$/u;
@@ -51,7 +49,7 @@ export const MAX_INDEX_ICON_BYTES = 32 * 1024;
  * 宿主只接受 **base64** 的 SVG/PNG/JPEG/WebP data URL（源码 `DATA_ICON`）；URI 编码的
  * `data:image/svg+xml,%3Csvg…` 会被整份索引拒收（`plugin-market/invalid-index`）。
  */
-export const INDEX_ICON_DATA_URL_RE =
+const INDEX_ICON_DATA_URL_RE =
   /^data:(?:image\/svg\+xml|image\/png|image\/jpeg|image\/webp);base64,([A-Za-z0-9+/]*={0,2})$/u;
 const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u;
 
