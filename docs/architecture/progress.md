@@ -10396,3 +10396,47 @@ pnpm verify                                                                     
 
 - T16 剩余（service-wiring-guards 逐处正则，随改随换）；
 - N5 / B-2 产品决策仍阻塞；高价值治理项已收敛。
+## 第 259 轮（2026-12-04）
+
+**目标**：把「本地死函数」守卫扩展到 client 半。
+
+### 发现
+
+死函数守卫此前整体排除 `client*.js`：client 半里大量 `function Foo()` 是**值**——
+`return function createX(deps)`、`slots.register(..., function Overlay(props){})`、
+`invoke(...).then(function onModels(raw){})`。按名字计数会把它们误判成死代码。
+但「语句位置」的 `function` 声明（前一个非空字符是 `;` / `}` / `{` / `export` / 文件首）
+在 client 半里同样是可删除的本地 helper：加一个 `isStatementFunction()` 判定后，
+全仓 `packages/*/lib`（含 8 个 client 半与各 chunk）扫描结果为 **0 个死函数**，说明现状干净。
+
+### 做法
+
+- `export-surface.test.js` 的死函数守卫改用 `isStatementFunction(masked, start)` 区分
+  「语句位置的 function 声明」与「作为值的 function 表达式」，不再按文件路径排除 client 半；
+- 守卫用例名同步为「含 client 半」。
+
+### 验证
+
+```bash
+node --test --test-name-pattern='只声明不调用' scripts/test/export-surface.test.js  # pass
+pnpm verify                                                                      # exit 0
+# 负向验证：往 client 半 chunk 追加 function __deadClientProbe(){} → 守卫点名报红；还原后绿
+```
+
+### 数字
+
+| 项         | 值                                                   |
+| ---------- | ---------------------------------------------------- |
+| 守卫覆盖   | scripts + packages/*/lib（**含 client 半与 chunk**） |
+| 现状死函数 | **0**（本轮无删除，纯覆盖扩展）                      |
+
+### 教训
+
+- 「按文件类型排除」是在绕开语义问题：真正要区分的是「语句声明」与「作为值的函数表达式」，
+  把语义判定写进守卫后，client 半自然可以纳入；
+- 覆盖面扩大但零发现同样是有效结果——它把「现状干净」变成了**可验证的不变量**。
+
+### 下一轮入口
+
+- T16 剩余（service-wiring-guards 逐处正则，随改随换）；
+- N5 / B-2 产品决策仍阻塞；高价值治理项已收敛。
