@@ -136,3 +136,136 @@ test("scripts/lib 的导出也必须真的有人用", () => {
     `这些 scripts/lib 导出没有调用方，去掉 export（或进 allow 清单并说明）：\n${offenders.join("\n")}`,
   );
 });
+
+// 「只声明不调用」的本地函数同样会掩盖死代码：export 有上面的守卫，局部 helper 没有。
+// 判定口径：先屏蔽字符串/注释后找函数声明（避免把浏览器脚本模板里的代码当成本文件的函数），
+// 再在**原始文本**里数名字出现次数（模板插值里的引用也算使用，宁缺毋滥）。
+const CLIENT_FILE_RE = /(?:^|\/)client[^/]*\.js$/u;
+const BACKTICK = String.fromCharCode(96);
+
+/** 把字符串/模板/注释替换成空格（保留换行）。 @param {string} text @returns {string} */
+function maskCode(text) {
+  const NL = String.fromCharCode(10);
+  const PREFIX_CHARS = "/(,=:[!&|?{};+~-";
+  const isSpace = (ch) => ch === " " || ch === NL || ch === "\t" || ch === "\r";
+  const out = [];
+  let state = "code";
+  let prev = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    const n = text[i + 1];
+    if (state === "code") {
+      if (c === "/" && (n === "/" || n === "*")) {
+        state = n === "/" ? "line" : "block";
+        out.push("  ");
+        i += 1;
+        continue;
+      }
+      if (c === "'" || c === '"' || c === BACKTICK) {
+        state = c === BACKTICK ? "tpl" : c === "'" ? "sq" : "dq";
+        out.push(" ");
+        continue;
+      }
+      if (c === "/" && PREFIX_CHARS.includes(prev) && n !== "/" && n !== "*") {
+        state = "regex";
+        out.push(" ");
+        continue;
+      }
+      out.push(c);
+      if (!isSpace(c)) prev = c;
+      continue;
+    }
+    if (state === "line") {
+      if (c === NL) {
+        state = "code";
+        out.push(NL);
+      } else out.push(" ");
+      continue;
+    }
+    if (state === "block") {
+      if (c === "*" && n === "/") {
+        state = "code";
+        out.push("  ");
+        i += 1;
+        continue;
+      }
+      out.push(c === NL ? NL : " ");
+      continue;
+    }
+    if (state === "sq" || state === "dq") {
+      if (c === "\\") {
+        out.push("  ");
+        i += 1;
+        continue;
+      }
+      if (c === (state === "sq" ? "'" : '"')) state = "code";
+      out.push(c === NL ? NL : " ");
+      continue;
+    }
+    if (state === "tpl") {
+      if (c === "\\") {
+        out.push("  ");
+        i += 1;
+        continue;
+      }
+      if (c === BACKTICK) {
+        state = "code";
+        out.push(" ");
+        continue;
+      }
+      out.push(c === NL ? NL : " ");
+      continue;
+    }
+    if (c === "\\") {
+      out.push("  ");
+      i += 1;
+      continue;
+    }
+    if (c === "/") {
+      state = "code";
+      out.push(" ");
+      continue;
+    }
+    out.push(" ");
+  }
+  return out.join("");
+}
+
+test("没有只声明不调用的本地函数（scripts + packages/*/lib，client 半除外）", () => {
+  const files = [
+    ...sourceFiles(join(root, "scripts")),
+    ...sourceFiles(join(root, "packages")).filter(
+      (file) => file.includes("/lib/") && !CLIENT_FILE_RE.test(file) && !file.includes("/test/"),
+    ),
+  ];
+  const originals = new Map(files.map((file) => [file, readFileSync(file, "utf8")]));
+  // 一次性统计所有标识符出现次数：逐函数扫全文会让这条守卫跑 2 分钟。
+  /** @type {Map<string, number>} */
+  const wordCounts = new Map();
+  const allText = [...originals.values()].join("\n");
+  for (const match of allText.matchAll(/[A-Za-z0-9_$]+/gu)) {
+    const word = String(match[0]);
+    wordCounts.set(word, (wordCounts.get(word) ?? 0) + 1);
+  }
+  /** @type {{ file: string, name: string, exported: boolean }[]} */
+  const declared = [];
+  for (const [file, text] of originals) {
+    const masked = maskCode(text);
+    const declRe =
+      /(?:^|[^A-Za-z0-9_$])(export\s+)?(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(|(export\s+)?(?:const|let)\s+([A-Za-z0-9_$]+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z0-9_$]+)\s*=>/gmu;
+    for (const match of masked.matchAll(declRe)) {
+      declared.push({
+        file,
+        name: String(match[2] ?? match[4]),
+        exported: match[1] !== undefined || match[3] !== undefined,
+      });
+    }
+  }
+  const offenders = [];
+  for (const { file, name, exported } of declared) {
+    if (exported) continue;
+    const count = wordCounts.get(name) ?? 0;
+    if (count <= 1) offenders.push(`${relOf(file)}: ${name}`);
+  }
+  assert.deepEqual(offenders, [], `这些本地函数只声明没调用，删掉：\n${offenders.join("\n")}`);
+});
