@@ -13,6 +13,7 @@ import vm from "node:vm";
 import {
   makeChunkAsyncRequire,
   makeVmChunkDefinitionOf,
+  textOf,
 } from "../../../scripts/lib/client-test-runtime.mjs";
 
 const CLIENT_URL = new URL("../lib/client.js", import.meta.url);
@@ -45,14 +46,6 @@ function reactStub() {
       return { current: initial };
     },
   };
-}
-
-/** @returns {any} 节点树里的全部文本 */
-function textOf(/** @type {any} */ node) {
-  if (node === null || node === undefined) return "";
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(textOf).join("");
-  return textOf(node?.props?.children);
 }
 
 /** 执行真实 client.js，拿 `exports.__test`（以及 `inject`/`apply` 做形状断言）。 @returns {Promise<any>} */

@@ -13,6 +13,7 @@ import {
   createHooks,
   findElement,
   loadClientModule,
+  textOf,
   waitUntilForTest,
 } from "../../../scripts/lib/client-test-runtime.mjs";
 
@@ -76,16 +77,6 @@ function bootSettings(hooks, api) {
 }
 
 /** @param {any} element @param {(element: any) => boolean} predicate @returns {any} */
-/** @param {any} element @returns {string} */
-function textOf(element) {
-  if (element === null || element === undefined) return "";
-  if (typeof element === "string") return element;
-  if (typeof element === "number") return String(element);
-  if (Array.isArray(element)) return element.map(textOf).join("");
-  if (typeof element !== "object") return "";
-  const children = element.props?.children;
-  return textOf(Array.isArray(children) ? children : [children]);
-}
 
 /** @param {any} fiber */
 function statusOf(fiber) {

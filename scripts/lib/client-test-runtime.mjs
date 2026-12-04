@@ -390,6 +390,22 @@ export function loadClientModule(clientPath, hooks, options = {}) {
 }
 
 /**
+ * 取元素树里的纯文本（迷你 hooks 运行时渲染出的 React 元素树，断言文案时用）。
+ * null / undefined / 非文本节点 → 空串；数组逐项拼接；对象只看 `props.children`。
+ * @param {any} element
+ * @returns {string}
+ */
+export function textOf(element) {
+  if (element === null || element === undefined) return "";
+  if (typeof element === "string") return element;
+  if (typeof element === "number") return String(element);
+  if (Array.isArray(element)) return element.map(textOf).join("");
+  if (typeof element !== "object") return "";
+  const children = element.props?.children;
+  return textOf(Array.isArray(children) ? children : [children]);
+}
+
+/**
  * 把 `createElement` 产出的元素树拍成可断言/可快照的结构。
  *
  * 为什么需要：P7 要拆 client 里的大组件（`ProjectDetail` 里最大一块 1,603 行 JSX）。

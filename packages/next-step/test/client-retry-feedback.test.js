@@ -26,6 +26,7 @@ import {
   createHooks,
   findElement,
   loadClientModule,
+  textOf,
 } from "../../../scripts/lib/client-test-runtime.mjs";
 import { installClock, waitFor } from "./helpers/clock.js";
 
@@ -163,17 +164,6 @@ function propsOf(api, turnNumber = TURN) {
     useSession: (selector) => selector({ running: false, removed: false, subagent: false }),
     inputActions: undefined,
   };
-}
-
-/** 元素树里的纯文本。 @param {any} element @returns {string} */
-function textOf(element) {
-  if (element === null || element === undefined) return "";
-  if (typeof element === "string") return element;
-  if (typeof element === "number") return String(element);
-  if (Array.isArray(element)) return element.map(textOf).join("");
-  if (typeof element !== "object") return "";
-  const children = element.props?.children;
-  return textOf(Array.isArray(children) ? children : [children]);
 }
 
 /** 取补生成 section（没有则 undefined）。 @param {any} tree */

@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { classBodyOf, declaredRemotes } from "../../../scripts/lib/remote-contracts.mjs";
 
 const serviceSource = readFileSync(new URL("../lib/service.js", import.meta.url), "utf8");
 
@@ -23,46 +24,17 @@ const REMOTE_SNAPSHOT = [
   "updateSettings",
 ];
 
-/**
- * 取 service.js 里某个类的类体文本（花括号配平）。
- * @param {string} className
- * @returns {string}
- */
-function classBodyOf(className) {
-  const match = new RegExp(`class\\s+${className}\\s+extends[^{]*\\{`, "u").exec(serviceSource);
-  assert.ok(match, `service.js 里找不到 class ${className}`);
-  let depth = 0;
-  const start = /** @type {number} */ (match.index) + match[0].length - 1;
-  for (let i = start; i < serviceSource.length; i += 1) {
-    if (serviceSource[i] === "{") depth += 1;
-    else if (serviceSource[i] === "}") {
-      depth -= 1;
-      if (depth === 0) return serviceSource.slice(start, i + 1);
-    }
-  }
-  throw new Error(`class ${className} 的花括号不配平`);
-}
-
-/** @param {string} className @returns {string[]} */
-function declaredRemotes(className) {
-  return [
-    ...serviceSource.matchAll(
-      new RegExp(`declareRemote\\(\\s*${className}\\s*,\\s*"([^"]+)"\\s*\\)`, "gu"),
-    ),
-  ].map((m) => String(m[1]));
-}
-
 test("Remote 端点与快照一致（增删都要显式改本文件）", () => {
-  assert.deepEqual(declaredRemotes("NextStepService").sort(), REMOTE_SNAPSHOT);
+  assert.deepEqual(declaredRemotes(serviceSource, "NextStepService").sort(), REMOTE_SNAPSHOT);
 });
 
 test("没有重复声明（重复不会报错，但会让契约表难读）", () => {
-  const declared = declaredRemotes("NextStepService");
+  const declared = declaredRemotes(serviceSource, "NextStepService");
   assert.equal(new Set(declared).size, declared.length, `重复: ${declared.join(",")}`);
 });
 
 test("每个 Remote 声明都有同名方法（与 ARCH017 双向覆盖）", () => {
-  const body = classBodyOf("NextStepService");
+  const body = classBodyOf(serviceSource, "NextStepService");
   for (const name of REMOTE_SNAPSHOT) {
     assert.match(body, new RegExp(`^ {2}(?:async )?${name}\\s*\\(`, "mu"), `${name} 没有方法体`);
   }
