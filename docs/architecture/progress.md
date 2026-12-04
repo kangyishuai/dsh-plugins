@@ -10080,3 +10080,48 @@ pnpm gate:all    # 8/8 全绿（801s）：verify + runtime probe + 8 个 web 冒
 - T3 剩余：pack→install 插件（约 10 行/脚本）与收尾报告/清理段；
 - T16 剩余：service-wiring-guards 逐处正则（随改随换）、autoresolve / coordinator-wiring；
 - N5 产品决策仍阻塞。
+## 第 252 轮（2026-12-04）
+
+**目标**：把「死代码」从不变量角度守住——导出有守卫、局部函数没有。
+
+### 发现
+
+`export-surface.test.js` 已守「没有零调用方的导出」，但**局部函数**（不 export 的 helper）只声明不调用时，
+`noUnusedLocals` 覆盖不到（比如模板字符串里的声明、JS 反射式调用），扫描发现 `smoke-session-delete` 里
+一个真死代码 `softCheck`。
+
+### 做法
+
+- `export-surface.test.js` 新增第三条守卫：屏蔽字符串/注释后找函数声明（避免把浏览器脚本模板里的代码
+  当成本文件的函数），再在原始文本里统计名字出现次数；`scripts/**` 与 `packages/*/lib`（client 半除外）里
+  出现「只声明不调用」即红；
+- 删除真死代码 `softCheck`（`smoke-session-delete` 里定义后从未使用的软失败 helper）；
+- **性能修正**：声明正则的 `[^)]*` 无界回溯让守卫跑到 140s；改成有界 `(?:([^)]*)|标识符)` 后 0.4s。
+
+### 验证
+
+```bash
+node --test scripts/test/export-surface.test.js   # 3 pass / 0 fail（417ms）
+pnpm verify                                        # exit 0
+# 负向验证：往 ego-cleanup 追加 function __deadProbe() {} → 点名报红；还原后绿
+```
+
+### 数字
+
+| 项       | 值                                                   |
+| -------- | ---------------------------------------------------- |
+| 死代码   | `softCheck` 1 处（删除）                             |
+| 新守卫   | 「本地函数只声明不调用」1 条（导出守卫的文件内扩展） |
+| 守卫耗时 | 140s → **0.4s**（正则有界化）                        |
+
+### 决策：T3 收口
+
+T3（web 冒烟 boot 编排）经第 243–251 轮已收敛：profile 准备、browserScript 模板、桌面 CDP、ego-browser 编排、
+宿主启动、会话日志公共件都已单源。剩余「pack→install 插件」（约 10 行/脚本）与「收尾失败现场文案」两处，
+各脚本的失败提示/保留路径文案是有意的差异化信息，抽 helper 需要引入多个选项、净删除有限——按 Deletion Test
+判定**不再统一**，T3 标记为基本完成（保留该结论，避免后续 agent 重复投入）。
+
+### 下一轮入口
+
+- T16 剩余：service-wiring-guards 逐处正则（随改随换）、autoresolve / coordinator-wiring；
+- N5 产品决策仍阻塞；其它高价值治理项已基本收敛。
