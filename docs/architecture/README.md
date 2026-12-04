@@ -296,6 +296,41 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 110  | `audit.js`          | 审计日志（`audit.jsonl`，append-only）：谁在什么时候做了什么、失败了什么原因                                                       |
 | 71   | `state-changes.js`  | 「被撤回区间里改过哪些会话状态」的提示                                                                                             |
 
+## 2.2 工具链共享模块（`scripts/lib/`）
+
+> 仓库级工具链（门禁、冒烟、检查、发版）的共享小模块。**新增 / 删除 / 改名时必须同步本表**——
+> `scripts/test/docs-module-inventory.test.js` 双向核对本表与 `scripts/lib/` 目录。
+
+| 模块                                      | 职责                                                                                    |
+| ----------------------------------------- | --------------------------------------------------------------------------------------- |
+| `async-utils.mjs`                         | 冒烟脚本共用的异步原语：`sleep` 与 `waitUntil`                                          |
+| `browser-helpers.mjs`                     | 浏览器侧（ego-browser nodejs 内）共享源码片段：鉴权引导、公告关闭                       |
+| `casefile-png-fixture.mjs`                | 冒烟用最小 PNG 生成器（纯色 8-bit RGB，避免仓库里放二进制夹具）                         |
+| `client-chunk-extract.mjs`                | client 半 chunk 提取器（ADR 0030 的工具化）                                             |
+| `client-test-runtime.mjs`                 | client 半单测基线：迷你 hooks / 浏览器全局 / vm 装载 / `textOf` / chunk 装载原语        |
+| `deep-delete-gate.mjs`                    | `--deep` 删除文件段的判定边界                                                           |
+| `desktop-cdp.mjs`                         | 桌面版 CDP 连接唯一实现：`connectDesktopCdp` / `ensureReady` / 按键桩                   |
+| `ego-task-space.mjs`                      | 超时兜底：回收某个 web 冒烟自己的 TaskSpace                                             |
+| `format-canonical.mjs`                    | 显示格式唯一规格：字节数与 token 数（B-8）                                              |
+| `gate-plan.mjs`                           | 单插件门禁的步骤推导（纯逻辑，给定插件/脚本表/选项算步骤）                              |
+| `gate-verdict.mjs`                        | 门禁判定原语：解析计数行、判「假绿」、给阶段放行结论                                    |
+| `host-boot.mjs`                           | 本地宿主启动日志里的访问地址契约（`parseBootUrl`）                                      |
+| `host-tokens-snapshot.mjs`                | 宿主主题 token 快照的读取侧（路径 + 解析）                                              |
+| `index-build.mjs`                         | 插件索引构建（`build/index.json`，`pnpm index`）                                        |
+| `pnpm-run.mjs`                            | 跑一次 pnpm 子命令，边跑边转发输出，回传 code 与完整输出                                |
+| `remote-contracts.mjs`                    | Remote 端点契约静态扫描（`classBodyOf` / `declaredRemotes`）                            |
+| `repo.mjs`                                | 仓库级路径/名称/入口判定（`REPO_ROOT`、`NAME_RE`、`isMain`、`toCamel` 等）              |
+| `session-log.mjs`                         | 会话日志公共件：zstd 多帧解码与临时 home 会话探测                                       |
+| `smoke-failure.mjs`                       | web 冒烟失败收尾：留现场 + 给可操作的下一步                                             |
+| `smoke-harness.mjs`                       | web 冒烟宿主启动公共件：`hasCommand` / `runEgoBrowser` / `startDshHost` / `waitForBoot` |
+| `smoke-next-step-browser-script.mjs`      | next-step 冒烟的 `browser.mjs` 模板（约 1.2k 行字符串）                                 |
+| `smoke-profile.mjs`                       | 冒烟脚本共用的临时 profile 准备（复制真实 desktop profile 并清理 pnpm 现场）            |
+| `smoke-projects-browser-script.mjs`       | projects 冒烟的 `browser.mjs` 模板（约 5k 行字符串）                                    |
+| `smoke-projects-helpers.mjs`              | projects 浏览器侧公共 harness（页面探针与断言辅助）                                     |
+| `smoke-report.mjs`                        | web 冒烟断言报告：失败打印与进程退出码                                                  |
+| `smoke-session-rewind-browser-script.mjs` | session-rewind 冒烟的 `browser.mjs` 模板（约 1.3k 行字符串）                            |
+| `workspace-register.mjs`                  | `--deep` 桌面冒烟的测试工作区注册核心                                                   |
+
 ## 3. 机器可执行的架构规则
 
 `node scripts/check-architecture.mjs`（`pnpm verify` 的一部分）逐条检查：
@@ -410,15 +445,16 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 ## 4. 一个概念的权威实现放在哪
 
-| 概念                              | 唯一权威位置                                                                        | 强制方式                           |
-| --------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------- |
-| 数据根解析                        | [cross-cutting.md](cross-cutting.md) 的块                                           | ARCH007 + ARCH008（逐字节）        |
-| 原子写文件                        | [cross-cutting.md](cross-cutting.md) 的块                                           | ARCH007 + ARCH008 + ARCH010        |
-| 宿主 seam 用法 / 类型             | `types/*.d.ts` + `docs/runtime/<版本>.md`                                           | `pnpm typecheck` + `probe:runtime` |
-| 插件打包 / 入口 / 图标 / locale   | `package.json` + `scripts/check-plugins.mjs`                                        | `pnpm check`                       |
-| 破坏性操作（trash / 确认 / 审计） | [ADR 0002](../adr/0002-destructive-operations.md)                                   | 人工评审 + 单测                    |
-| UI 分节 / 页签 / 状态行           | [plugin-conventions §7](../plugin-conventions.md#7-界面ui约定)                      | `pnpm check`（分节 order / 锚点）  |
-| 测试与门禁                        | [plugin-conventions §6](../plugin-conventions.md#6-测试与验证) + `scripts/gate.mjs` | `pnpm gate` / CI                   |
+| 概念                              | 唯一权威位置                                                                        | 强制方式                                            |
+| --------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------- |
+| 数据根解析                        | [cross-cutting.md](cross-cutting.md) 的块                                           | ARCH007 + ARCH008（逐字节）                         |
+| 原子写文件                        | [cross-cutting.md](cross-cutting.md) 的块                                           | ARCH007 + ARCH008 + ARCH010                         |
+| 宿主 seam 用法 / 类型             | `types/*.d.ts` + `docs/runtime/<版本>.md`                                           | `pnpm typecheck` + `probe:runtime`                  |
+| 插件打包 / 入口 / 图标 / locale   | `package.json` + `scripts/check-plugins.mjs`                                        | `pnpm check`                                        |
+| 破坏性操作（trash / 确认 / 审计） | [ADR 0002](../adr/0002-destructive-operations.md)                                   | 人工评审 + 单测                                     |
+| UI 分节 / 页签 / 状态行           | [plugin-conventions §7](../plugin-conventions.md#7-界面ui约定)                      | `pnpm check`（分节 order / 锚点）                   |
+| 工具链共享模块                    | §2.2 表（`scripts/lib/`）                                                           | `docs-module-inventory.test.js`（表与目录双向核对） |
+| 测试与门禁                        | [plugin-conventions §6](../plugin-conventions.md#6-测试与验证) + `scripts/gate.mjs` | `pnpm gate` / CI                                    |
 
 还没规范化的横切概念（原子写、回收站、审计、设置持久化）列在
 [cross-cutting.md §待规范化](cross-cutting.md#待规范化已知缺口)，任务在 [tasks.md](tasks.md)。
