@@ -131,14 +131,12 @@ import {
 /** 协调器发言在内存里最多留多少条（F11 汇报渲染；只影响面板，不影响宿主持久化）。 */
 const COORDINATOR_MESSAGE_CAP = 40;
 
+// >>> canonical:start declare-remote
 /**
- * 声明一个 Remote 方法（网关只认这个被导出类自身原型上的声明）。
- *
- * 运行时不支持装饰器语法，所以用命令式方式登记（与 advisor / next-step 同法）。
- * @param {any} Proto @param {string} method
- * @returns {void}
+ * 手工登记 Remote 方法；背景与 8 包逐字节副本见 cross-cutting.md「declare-remote」。
+ * 由 ARCH008 锁定：网关只认导出类自身原型上的声明，漏一条该端点 404、包子类全部 404。
  */
-function declareRemote(Proto, method) {
+function declareRemote(/** @type {Function} */ Proto, /** @type {string} */ method) {
   /** @type {Function[]} */
   const initializers = [];
   Remote(method)(void 0, {
@@ -150,10 +148,11 @@ function declareRemote(Proto, method) {
     },
   });
   if (initializers.length !== 1) {
-    throw new Error(`projects: cannot declare Remote method ${method}`);
+    throw new Error(`cannot declare Remote method ${method} on ${Proto.name}`);
   }
   initializers[0].call(Object.create(Proto.prototype));
 }
+// <<< canonical:end declare-remote
 
 /**
  * 跑一次 git。

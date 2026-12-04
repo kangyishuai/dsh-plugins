@@ -76,7 +76,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
-import { connectDesktopCdp, ensureReady } from "./lib/desktop-cdp.mjs";
+import { connectDesktopCdp, ensureReady, waitForTurnEnd } from "./lib/desktop-cdp.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-next-step-desktop-shots");
 const PLUGIN = "@kangyishuai/dsh-next-step";
@@ -89,19 +89,6 @@ const isRunning = (cdp) =>
     const ttl = (b.getAttribute("title") || "").trim();
     return /停止|Stop/i.test(aria + " " + ttl);
   }))()`);
-
-/** @param {any} cdp @param {number} timeoutMs */
-async function waitForTurnEnd(cdp, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (!(await isRunning(cdp))) {
-      await sleep(1200);
-      if (!(await isRunning(cdp))) return true;
-    }
-    await sleep(1000);
-  }
-  return false;
-}
 
 /** 当前打开会话的 id。 @param {any} cdp */
 const sessionIdOf = (cdp) =>
@@ -920,7 +907,7 @@ const main = async () => {
         await sleep(400);
         const sent = await clickSend(cdp);
         check("发送测试提示词", typed !== false && sent === true, JSON.stringify({ typed, sent }));
-        const finished = await waitForTurnEnd(cdp, 240000);
+        const finished = await waitForTurnEnd(cdp, { timeoutMs: 240000, isRunning });
         check("回合结束（模型答完）", finished === true, finished ? "" : "240s 内没等到回合结束");
         // 卡片在 turn/end 之后由一次额外模型调用生成（超时 20s），这里给足余量。
         // v0.2：模型可能判断这一轮不需要继续 —— 此时不出卡，改由「生成下一步建议」按钮强制出卡。
@@ -1058,7 +1045,7 @@ const main = async () => {
             JSON.stringify({ clickedLabel, sentEcho }),
           );
           await cdp.screenshot(join(SHOTS, "08-deep-sent.png"));
-          await waitForTurnEnd(cdp, 240000);
+          await waitForTurnEnd(cdp, { timeoutMs: 240000, isRunning });
         }
         // 防回归：会话没绑对工作区时模型写入会落到**脚本自身 cwd**（本仓库）。
         const repoRootAfter = readdirSync(process.cwd()).sort();

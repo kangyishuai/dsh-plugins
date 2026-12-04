@@ -502,6 +502,40 @@ function useChunkReady() {
 
 <!-- canonical:end client-chunk-ready -->
 
+## declare-remote：Typert Remote 声明写法
+
+宿主网关只 claim **被导出类自身原型**上的 `declareRemote` 元数据（`docs/runtime/0.2.2-rc.5.md` §12.5/§12.6）：
+漏一条 → 只有那个端点 404；包一层子类 → 全部 404。所以 8 个 `service.js` 各留一份**逐字节副本**，
+由 ARCH008 锁定。改这里要先把 runtime 文档的结论同步，再改本块、最后同步 8 个副本
+（`node scripts/check-architecture.mjs` 会列出未同步的文件）。
+
+<!-- canonical:start declare-remote -->
+
+```js
+/**
+ * 手工登记 Remote 方法；背景与 8 包逐字节副本见 cross-cutting.md「declare-remote」。
+ * 由 ARCH008 锁定：网关只认导出类自身原型上的声明，漏一条该端点 404、包子类全部 404。
+ */
+function declareRemote(/** @type {Function} */ Proto, /** @type {string} */ method) {
+  /** @type {Function[]} */
+  const initializers = [];
+  Remote(method)(void 0, {
+    name: method,
+    static: false,
+    private: false,
+    addInitializer(/** @type {Function} */ initializer) {
+      initializers.push(initializer);
+    },
+  });
+  if (initializers.length !== 1) {
+    throw new Error(`cannot declare Remote method ${method} on ${Proto.name}`);
+  }
+  initializers[0].call(Object.create(Proto.prototype));
+}
+```
+
+<!-- canonical:end declare-remote -->
+
 ## 待规范化（已知缺口）
 
 2026-11-29 审计的结论（三个包 + rewind 的 trash/audit/原子写逐项对比）：
