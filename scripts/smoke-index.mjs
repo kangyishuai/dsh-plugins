@@ -35,13 +35,8 @@ import { sleep } from "./lib/async-utils.mjs";
 import { AUTH_BOOTSTRAP_SOURCE } from "./lib/browser-helpers.mjs";
 import { buildIndex, collectPackages, fetchPackument } from "./lib/index-build.mjs";
 import { REPO_ROOT } from "./lib/repo.mjs";
-import {
-  isFailedRun,
-  reclaimTimedOutTaskSpace,
-  reportBrowserFailureHint,
-  reportFailureScene,
-} from "./lib/smoke-failure.mjs";
-import { hasCommand, waitForBoot } from "./lib/smoke-harness.mjs";
+import { isFailedRun, reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
+import { hasCommand, runEgoBrowser, waitForBoot } from "./lib/smoke-harness.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 import { seedTestWorkspace } from "./lib/workspace-register.mjs";
@@ -511,44 +506,28 @@ const main = async () => {
     const shotsDir = join(work, "shots");
     await mkdir(shotsDir, { recursive: true });
     const browserFile = join(work, "browser.mjs");
-    await writeFile(
-      browserFile,
-      browserScript(
-        `http://127.0.0.1:${boot.port}/?token=${boot.token}`,
-        shotsDir,
-        urls.good,
-        urls.broken,
-        expected,
-      ),
+    const script = browserScript(
+      `http://127.0.0.1:${boot.port}/?token=${boot.token}`,
+      shotsDir,
+      urls.good,
+      urls.broken,
+      expected,
     );
-    // 外部超时标记：ego-browser 被 kill 时浏览器脚本没机会跑 finally，需要 Node 侧兜底回收。
-    let timedOut = false;
-    const raw = await new Promise((/** @type {(value: string) => void} */ done) => {
-      const child = spawn("ego-browser", ["nodejs"], { stdio: ["pipe", "pipe", "pipe"] });
-      let out = "";
-      const timer = setTimeout(() => {
-        timedOut = true;
-        child.kill("SIGTERM");
-      }, 420_000);
-      child.stdout.on("data", (chunk) => (out += String(chunk)));
-      child.stderr.on("data", (chunk) => (out += String(chunk)));
-      child.on("close", () => {
-        clearTimeout(timer);
-        done(out);
-      });
-      void readFile(browserFile).then((buffer) => child.stdin.end(buffer));
+    const { raw, resultJson } = await runEgoBrowser({
+      script,
+      scriptPath: browserFile,
+      timeoutMs: 420_000,
+      spaceHint: "dsh smoke: plugin index",
+      marker: /SMOKE_RESULT (\{.*?\}) END/u,
     });
-    if (timedOut) await reclaimTimedOutTaskSpace("dsh smoke: plugin index");
-    if (process.env.SMOKE_DEBUG) console.log(String(raw).slice(-12000));
 
-    const match = String(raw).match(/SMOKE_RESULT (\{.*?\}) END/u);
-    if (!match) {
+    if (resultJson === null) {
       fail("浏览器脚本没有返回结果");
       console.error(String(raw).slice(-4000));
       reportBrowserFailureHint();
       return;
     }
-    const result = JSON.parse(match[1]);
+    const result = JSON.parse(resultJson);
     /** @type {{ name: string, ok: boolean, detail: string, skip?: boolean }[]} */
     const checks = result.checks ?? [];
     // fatal 不能只设 exitCode 就继续算 PASS：把它记成一条失败断言，计数行才诚实。

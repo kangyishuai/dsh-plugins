@@ -16,12 +16,7 @@ import {
 } from "../packages/projects/lib/overview.js";
 import { ProjectStore } from "../packages/projects/lib/store.js";
 import { sleep } from "./lib/async-utils.mjs";
-import {
-  isFailedRun,
-  reclaimTimedOutTaskSpace,
-  reportBrowserFailureHint,
-  reportFailureScene,
-} from "./lib/smoke-failure.mjs";
+import { isFailedRun, reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 // @ts-check
 // 用法：pnpm smoke:projects
@@ -185,7 +180,7 @@ async function run(cmd, args, opts = {}) {
   }
 }
 
-import { hasCommand, readIfExists, waitForBoot } from "./lib/smoke-harness.mjs";
+import { hasCommand, readIfExists, runEgoBrowser, waitForBoot } from "./lib/smoke-harness.mjs";
 /**
  * 浏览器脚本：以字符串拼出，避免内层模板插值。
  * @param {string} url @param {string} shotsDir @param {string} workspaceDir
@@ -356,40 +351,20 @@ const main = async () => {
     );
     await writeFile(browserFile, source);
 
-    // 外部超时标记：ego-browser 被 kill 时浏览器脚本没机会跑 finally，需要 Node 侧兜底回收。
-    let timedOut = false;
-    const raw = await new Promise((resolvePromise) => {
-      const child = spawn("ego-browser", ["nodejs"], { stdio: ["pipe", "pipe", "pipe"] });
-      let out = "";
-      // 420s 在 238 条断言时已经贴边；B6 又加了几段轮询，超时只会伪装成 INFRA（没有断言失败信息）。
-      // 调宽到 600s：只是「浏览器脚本预算」，不放宽任何断言。
-      const timer = setTimeout(() => {
-        timedOut = true;
-        child.kill("SIGTERM");
-      }, 600_000);
-      child.stdout.on("data", (c) => {
-        out += String(c);
-      });
-      child.stderr.on("data", (c) => {
-        out += String(c);
-      });
-      child.on("close", () => {
-        clearTimeout(timer);
-        resolvePromise(out);
-      });
-      void readFile(browserFile).then((buffer) => child.stdin.end(buffer));
+    const { raw, resultJson } = await runEgoBrowser({
+      script: source,
+      scriptPath: browserFile,
+      timeoutMs: 600_000,
+      spaceHint: SPACE_NAME,
     });
-    if (timedOut) await reclaimTimedOutTaskSpace(SPACE_NAME);
-    if (process.env.SMOKE_DEBUG) console.log(String(raw).slice(-8000));
 
-    const match = String(raw).match(/SMOKE_RESULT (\{.*\})/u);
-    if (!match) {
+    if (resultJson === null) {
       // 页面/浏览器层没跑起来（崩溃、超时、CDP 断连）属于基础设施问题：
       // 以前报「代码坏了」混进 FAIL 计数，复盘时会误判。这里 INFRA fail-fast。
       reportBrowserFailureHint();
       infraFail("浏览器脚本没有返回结果（页面/浏览器层没就绪）", String(raw).slice(-4000));
     }
-    const result = JSON.parse(match[1]);
+    const result = JSON.parse(resultJson);
     /** @type {{ name: string, ok: boolean, detail: string }[]} */
     const checks = result.checks ?? [];
     /** @type {{ name: string, detail: string }[]} */
