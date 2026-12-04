@@ -26,13 +26,12 @@ import {
   renderThreadDetails,
 } from "./threads.js";
 
+// >>> canonical:start declare-remote
 /**
- * 命令式登记 Remote 方法（运行时没有装饰器语法）。
- * @param {any} Proto 承载方法的类
- * @param {string} method 方法名，同时也是线缆上的 export 名
- * @returns {void}
+ * 手工登记 Remote 方法；背景与 8 包逐字节副本见 cross-cutting.md「declare-remote」。
+ * 由 ARCH008 锁定：网关只认导出类自身原型上的声明，漏一条该端点 404、包子类全部 404。
  */
-function declareRemote(Proto, method) {
+function declareRemote(/** @type {Function} */ Proto, /** @type {string} */ method) {
   /** @type {Function[]} */
   const initializers = [];
   Remote(method)(void 0, {
@@ -43,9 +42,12 @@ function declareRemote(Proto, method) {
       initializers.push(initializer);
     },
   });
-  if (initializers.length !== 1) throw new Error(`btw: cannot declare Remote method ${method}`);
+  if (initializers.length !== 1) {
+    throw new Error(`cannot declare Remote method ${method} on ${Proto.name}`);
+  }
   initializers[0].call(Object.create(Proto.prototype));
 }
+// <<< canonical:end declare-remote
 
 /**
  * locale 目录（包内，随 npm 包发布）。用 fileURLToPath 处理安装路径里的空格
