@@ -10168,3 +10168,46 @@ pnpm verify                                              # exit 0
 
 - T16 剩余：service-wiring-guards 逐处正则（随改随换）、autoresolve / coordinator-wiring；
 - N5 产品决策仍阻塞；其它高价值治理项已基本收敛。
+## 第 254 轮（2026-12-04）
+
+**目标**：关闭 cross-cutting 的 C-6「插件目录名单源」。
+
+### 发现
+
+C-6 长期停在「部分完成」：审计时只有 advisor / artifacts / btw 在 `paths.js` 导出 `PLUGIN_DIR`；
+casefile / session-rewind 在路径函数里手写目录名，next-step 的目录名 `EVENTS_DIR = "next-step"` 住在
+`events.js`（改目录名要同步多处，漏一处就是「设置写 A、历史读 B」的静默错位）。
+
+### 做法
+
+- `packages/casefile/lib/paths.js`、`packages/session-rewind/lib/paths.js` 新增 `PLUGIN_DIR` 并在路径函数里使用；
+- `packages/next-step/lib/paths.js` 新增 `PLUGIN_DIR` 与 `eventsDirOf(dataRoot)`；`events.js` 删除本地 `EVENTS_DIR`
+  与函数、改 import；`report.js` 的 import 同步到 `paths.js`（事件滚动路径知识仍只住 events.js）；
+- `scripts/test/test-conventions.test.js` 新增守卫：6 个有私有目录的包必须在 `paths.js` 导出 `PLUGIN_DIR`，
+  其它 lib 模块不得定义目录名常量、也不得在 `join`/`resolve` 里手写该目录名（负向验证过）；
+- `cross-cutting.md` C-6 行改为 ✅；`README §4` 补「插件数据目录名」的权威位置。
+
+### 验证（完整门禁）
+
+```bash
+node --test packages/{next-step,casefile,session-rewind}/test/*.test.js   # 968 pass / 0 fail
+pnpm verify                                                               # exit 0
+pnpm gate:all                                                             # 8/8 全绿（824s）
+```
+
+### 数字
+
+| 项             | 值                                  |
+| -------------- | ----------------------------------- |
+| 目录名单源的包 | 3 → **6**（全部有私有数据目录的包） |
+| 新增守卫       | 1 条（目录名常量/路径字面量双查）   |
+
+### 教训
+
+「部分完成」的任务项往往缺一条守卫来收口：目录名这种布局常量收进路径权威 `paths.js` 并机器禁止手拼，
+C-6 才真正从「审计结论」变成「不变量」。
+
+### 下一轮入口
+
+- T16 剩余：service-wiring-guards 逐处正则（随改随换）、autoresolve / coordinator-wiring；
+- N5 产品决策仍阻塞；其它高价值治理项已基本收敛。

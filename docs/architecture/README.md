@@ -445,16 +445,17 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 ## 4. 一个概念的权威实现放在哪
 
-| 概念                              | 唯一权威位置                                                                        | 强制方式                                            |
-| --------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------- |
-| 数据根解析                        | [cross-cutting.md](cross-cutting.md) 的块                                           | ARCH007 + ARCH008（逐字节）                         |
-| 原子写文件                        | [cross-cutting.md](cross-cutting.md) 的块                                           | ARCH007 + ARCH008 + ARCH010                         |
-| 宿主 seam 用法 / 类型             | `types/*.d.ts` + `docs/runtime/<版本>.md`                                           | `pnpm typecheck` + `probe:runtime`                  |
-| 插件打包 / 入口 / 图标 / locale   | `package.json` + `scripts/check-plugins.mjs`                                        | `pnpm check`                                        |
-| 破坏性操作（trash / 确认 / 审计） | [ADR 0002](../adr/0002-destructive-operations.md)                                   | 人工评审 + 单测                                     |
-| UI 分节 / 页签 / 状态行           | [plugin-conventions §7](../plugin-conventions.md#7-界面ui约定)                      | `pnpm check`（分节 order / 锚点）                   |
-| 工具链共享模块                    | §2.2 表（`scripts/lib/`）                                                           | `docs-module-inventory.test.js`（表与目录双向核对） |
-| 测试与门禁                        | [plugin-conventions §6](../plugin-conventions.md#6-测试与验证) + `scripts/gate.mjs` | `pnpm gate` / CI                                    |
+| 概念                              | 唯一权威位置                                                                        | 强制方式                                                  |
+| --------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| 数据根解析                        | [cross-cutting.md](cross-cutting.md) 的块                                           | ARCH007 + ARCH008（逐字节）                               |
+| 原子写文件                        | [cross-cutting.md](cross-cutting.md) 的块                                           | ARCH007 + ARCH008 + ARCH010                               |
+| 宿主 seam 用法 / 类型             | `types/*.d.ts` + `docs/runtime/<版本>.md`                                           | `pnpm typecheck` + `probe:runtime`                        |
+| 插件打包 / 入口 / 图标 / locale   | `package.json` + `scripts/check-plugins.mjs`                                        | `pnpm check`                                              |
+| 破坏性操作（trash / 确认 / 审计） | [ADR 0002](../adr/0002-destructive-operations.md)                                   | 人工评审 + 单测                                           |
+| UI 分节 / 页签 / 状态行           | [plugin-conventions §7](../plugin-conventions.md#7-界面ui约定)                      | `pnpm check`（分节 order / 锚点）                         |
+| 插件数据目录名                    | 各包 paths.js 的 PLUGIN_DIR                                                         | scripts/test/test-conventions.test.js（禁止其它模块手拼） |
+| 工具链共享模块                    | §2.2 表（`scripts/lib/`）                                                           | `docs-module-inventory.test.js`（表与目录双向核对）       |
+| 测试与门禁                        | [plugin-conventions §6](../plugin-conventions.md#6-测试与验证) + `scripts/gate.mjs` | `pnpm gate` / CI                                          |
 
 还没规范化的横切概念（原子写、回收站、审计、设置持久化）列在
 [cross-cutting.md §待规范化](cross-cutting.md#待规范化已知缺口)，任务在 [tasks.md](tasks.md)。
