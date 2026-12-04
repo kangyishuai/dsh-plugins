@@ -22,82 +22,14 @@
 // 与条目行，所以「保留全选与批量操作」「条目布局」两条断言在空回收站下记为 SKIP 而不是 FAIL。
 // 之前把它们写成无条件断言，导致 `pnpm gate session-delete` 在回收站空时出现假红（不是插件缺陷）。
 // 收尾打印 `N PASS / M SKIP / K FAIL`——门禁靠这一行识别「一条断言都没执行」的假绿。
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
+import { connectDesktopCdp, ensureReady, pressEscape } from "./lib/desktop-cdp.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-session-delete-desktop-shots");
-
-/**
- * @param {number} port
- */
-async function connect(port) {
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  const page = list.find((/** @type {any} */ item) => item.type === "page");
-  if (!page) throw new Error(`no page target on 127.0.0.1:${port}`);
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.onopen = resolve;
-    ws.onerror = reject;
-  });
-  let seq = 0;
-  /** @type {Map<number, {resolve: (value: any) => void, reject: (error: Error) => void}>} */
-  const pending = new Map();
-  ws.onmessage = (/** @type {any} */ event) => {
-    const msg = JSON.parse(String(event.data));
-    if (msg.id && pending.has(msg.id)) {
-      const record = pending.get(msg.id);
-      if (record === undefined) return;
-      pending.delete(msg.id);
-      if (msg.error) record.reject(new Error(JSON.stringify(msg.error)));
-      else record.resolve(msg.result);
-    }
-  };
-  /** @param {string} method @param {any} [params] */
-  const send = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const id = ++seq;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-  /** @param {string} expression */
-  const evaluate = async (expression) => {
-    const result = await send("Runtime.evaluate", {
-      expression,
-      returnByValue: true,
-      awaitPromise: true,
-    });
-    if (result.exceptionDetails) {
-      throw new Error(
-        result.exceptionDetails.exception?.description ||
-          result.exceptionDetails.text ||
-          "evaluate failed",
-      );
-    }
-    return result.result?.value;
-  };
-  /** @param {string} file */
-  const screenshot = async (file) => {
-    const { data } = await send("Page.captureScreenshot", { format: "png" });
-    await writeFile(file, Buffer.from(data, "base64"));
-  };
-  return { ws, send, evaluate, screenshot };
-}
-
-/** @param {any} cdp */
-const pressEscape = async (cdp) => {
-  for (const type of ["keyDown", "keyUp"]) {
-    await cdp.send("Input.dispatchKeyEvent", {
-      type,
-      key: "Escape",
-      code: "Escape",
-      windowsVirtualKeyCode: 27,
-      nativeVirtualKeyCode: 53,
-    });
-  }
-};
 
 /** 带某个 data-* 锚点的节点所在的浮层文本（找不到锚点就返回 null）。 */
 const anchorDialogText = (/** @type {any} */ cdp, /** @type {string} */ anchor) =>
@@ -107,26 +39,6 @@ const anchorDialogText = (/** @type {any} */ cdp, /** @type {string} */ anchor) 
     const root = el.closest('[role="dialog"]') || el;
     return (root.textContent || "").replace(/\\s+/g, " ");
   })()`);
-
-/**
- * 等页面可交互：document.readyState complete 且根节点有内容，最多等 ~15s。
- * @param {any} cdp
- */
-async function ensureReady(cdp) {
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    const ready = await cdp
-      .evaluate(
-        `(() => document.readyState === "complete" && document.body && document.body.innerText.trim().length > 20)()`,
-      )
-      .catch(() => false);
-    if (ready === true) {
-      await sleep(600);
-      return;
-    }
-    await sleep(400);
-  }
-}
 
 const main = async () => {
   const { values } = parseArgs({
@@ -150,10 +62,10 @@ const main = async () => {
   const skip = (/** @type {string} */ name, /** @type {string} */ reason) =>
     checks.push({ name, ok: true, skip: true, detail: reason });
 
-  /** @type {Awaited<ReturnType<typeof connect>> | undefined} */
+  /** @type {Awaited<ReturnType<typeof connectDesktopCdp>> | undefined} */
   let cdp;
   try {
-    cdp = await connect(port);
+    cdp = await connectDesktopCdp(port);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (values.require === true) {

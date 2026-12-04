@@ -19,73 +19,16 @@
 // 安全前置：当前会话正在跑回合（有「停止生成」按钮）时，脚本**不交互**，只报 SKIP——
 // agent 自己跑桌面回归时，它的回合就跑在同一个桌面版里（约定 §6.1 末段）。
 // 端口可用 --port 或 DSH_CDP_PORT 覆盖（默认 9222）。
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
+import { connectDesktopCdp } from "./lib/desktop-cdp.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-btw-desktop-shots");
 const PLUGIN = "@kangyishuai/dsh-btw";
-
-/** @param {string} message */
-/**
- * @param {number} port
- * @returns {Promise<{ send: (method: string, params?: any) => Promise<any>, evaluate: (expression: string) => Promise<any>, screenshot: (file: string) => Promise<void>, close: () => void }>}
- */
-async function connect(port) {
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  const page = list.find((/** @type {any} */ item) => item.type === "page");
-  if (!page) throw new Error(`no page target on 127.0.0.1:${port}`);
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.onopen = resolve;
-    ws.onerror = reject;
-  });
-  let seq = 0;
-  /** @type {Map<number, { resolve: (value: any) => void, reject: (error: Error) => void }>} */
-  const pending = new Map();
-  ws.onmessage = (/** @type {any} */ event) => {
-    const msg = JSON.parse(String(event.data));
-    if (msg.id && pending.has(msg.id)) {
-      const record = pending.get(msg.id);
-      if (record === undefined) return;
-      pending.delete(msg.id);
-      if (msg.error) record.reject(new Error(JSON.stringify(msg.error)));
-      else record.resolve(msg.result);
-    }
-  };
-  /** @param {string} method @param {any} [params] */
-  const send = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const id = ++seq;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-  /** @param {string} expression */
-  const evaluate = async (expression) => {
-    const result = await send("Runtime.evaluate", {
-      expression,
-      returnByValue: true,
-      awaitPromise: true,
-    });
-    if (result.exceptionDetails) {
-      throw new Error(
-        result.exceptionDetails.exception?.description ||
-          result.exceptionDetails.text ||
-          "evaluate failed",
-      );
-    }
-    return result.result?.value;
-  };
-  /** @param {string} file */
-  const screenshot = async (file) => {
-    const { data } = await send("Page.captureScreenshot", { format: "png" });
-    await writeFile(file, Buffer.from(data, "base64"));
-  };
-  return { send, evaluate, screenshot, close: () => ws.close() };
-}
 
 const STATE = `(() => {
   const style = document.querySelector('style[data-plugin="${PLUGIN}"]');
@@ -121,7 +64,7 @@ const STATE = `(() => {
 
 /**
  * 用 CDP 往当前焦点插入文本（比逐字符按键快且不丢）。
- * @param {Awaited<ReturnType<typeof connect>>} cdp
+ * @param {Awaited<ReturnType<typeof connectDesktopCdp>>} cdp
  * @param {string} text
  * @returns {Promise<void>}
  */
@@ -132,7 +75,7 @@ async function send_text(cdp, text) {
 /**
  * 清空 composer 草稿。桌面回归会往输入框插转正草稿，失败路径也必须清理干净——
  * 只动 DSH 的输入框，不碰页面任何其它状态。
- * @param {Awaited<ReturnType<typeof connect>>} cdp
+ * @param {Awaited<ReturnType<typeof connectDesktopCdp>>} cdp
  * @returns {Promise<void>}
  */
 async function clearComposerDraft(cdp) {
@@ -177,7 +120,7 @@ const main = async () => {
   const port = Number(values.port ?? process.env.DSH_CDP_PORT ?? 9222);
   const shots = values.shots ?? SHOTS;
 
-  /** @type {Awaited<ReturnType<typeof connect>> | undefined} */
+  /** @type {Awaited<ReturnType<typeof connectDesktopCdp>> | undefined} */
   let cdp;
   let passed = 0;
   let skipped = 0;
@@ -199,7 +142,7 @@ const main = async () => {
 
   try {
     try {
-      cdp = await connect(port);
+      cdp = await connectDesktopCdp(port);
     } catch (error) {
       const message = `连不上 127.0.0.1:${port}（${error instanceof Error ? error.message : String(error)}）`;
       if (values.require) {

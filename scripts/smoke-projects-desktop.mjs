@@ -25,70 +25,15 @@
 //   Esc 关闭后界面仍可用 / 截图落盘。
 //   `--create` 另有：建临时项目 / 删除进回收站 / 彻底删除 / 盘上 projects.json 校验。
 // 未装进 live profile 时默认 SKIP（门禁加 --require 则失败）。
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
+import { connectDesktopCdp } from "./lib/desktop-cdp.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-projects-desktop-shots");
 const PLUGIN = "@kangyishuai/dsh-projects";
-
-/**
- * @param {number} port
- */
-async function connect(port) {
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  const page = list.find((/** @type {any} */ item) => item.type === "page");
-  if (!page) throw new Error(`no page target on 127.0.0.1:${port}`);
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.onopen = resolve;
-    ws.onerror = reject;
-  });
-  let seq = 0;
-  /** @type {Map<number, {resolve: (value: any) => void, reject: (error: Error) => void}>} */
-  const pending = new Map();
-  ws.onmessage = (/** @type {any} */ event) => {
-    const msg = JSON.parse(String(event.data));
-    if (msg.id && pending.has(msg.id)) {
-      const record = pending.get(msg.id);
-      if (record === undefined) return;
-      pending.delete(msg.id);
-      if (msg.error) record.reject(new Error(JSON.stringify(msg.error)));
-      else record.resolve(msg.result);
-    }
-  };
-  /** @param {string} method @param {any} [params] */
-  const send = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const id = ++seq;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-  /** @param {string} expression */
-  const evaluate = async (expression) => {
-    const result = await send("Runtime.evaluate", {
-      expression,
-      returnByValue: true,
-      awaitPromise: true,
-    });
-    if (result.exceptionDetails) {
-      throw new Error(
-        result.exceptionDetails.exception?.description ||
-          result.exceptionDetails.text ||
-          "evaluate failed",
-      );
-    }
-    return result.result?.value;
-  };
-  /** @param {string} file */
-  const screenshot = async (file) => {
-    const { data } = await send("Page.captureScreenshot", { format: "png" });
-    await writeFile(file, Buffer.from(data, "base64"));
-  };
-  return { ws, evaluate, screenshot };
-}
 
 const main = async () => {
   const { values } = parseArgs({
@@ -118,10 +63,10 @@ const main = async () => {
   const skip = (/** @type {string} */ name, /** @type {string} */ detail = "") =>
     skips.push({ name, detail });
 
-  /** @type {Awaited<ReturnType<typeof connect>> | undefined} */
+  /** @type {Awaited<ReturnType<typeof connectDesktopCdp>> | undefined} */
   let cdp;
   try {
-    cdp = await connect(port);
+    cdp = await connectDesktopCdp(port);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (values.require === true) {

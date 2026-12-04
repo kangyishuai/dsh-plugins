@@ -53,78 +53,10 @@ import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
 import { deepDeleteVerdict } from "./lib/deep-delete-gate.mjs";
+import { connectDesktopCdp, ensureReady, pressEscape } from "./lib/desktop-cdp.mjs";
 import { unregisteredWorkspaceHint } from "./lib/workspace-register.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-session-rewind-desktop-shots");
-
-/**
- * @param {number} port
- */
-async function connect(port) {
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  const page = list.find((/** @type {any} */ item) => item.type === "page");
-  if (!page) throw new Error(`no page target on 127.0.0.1:${port}`);
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.onopen = resolve;
-    ws.onerror = reject;
-  });
-  let seq = 0;
-  /** @type {Map<number, {resolve: (value: any) => void, reject: (error: Error) => void}>} */
-  const pending = new Map();
-  ws.onmessage = (/** @type {any} */ event) => {
-    const msg = JSON.parse(String(event.data));
-    if (msg.id && pending.has(msg.id)) {
-      const record = pending.get(msg.id);
-      if (record === undefined) return;
-      pending.delete(msg.id);
-      if (msg.error) record.reject(new Error(JSON.stringify(msg.error)));
-      else record.resolve(msg.result);
-    }
-  };
-  /** @param {string} method @param {any} [params] */
-  const send = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const id = ++seq;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-  /** @param {string} expression */
-  const evaluate = async (expression) => {
-    const result = await send("Runtime.evaluate", {
-      expression,
-      returnByValue: true,
-      awaitPromise: true,
-    });
-    if (result.exceptionDetails) {
-      throw new Error(
-        result.exceptionDetails.exception?.description ||
-          result.exceptionDetails.text ||
-          "evaluate failed",
-      );
-    }
-    return result.result?.value;
-  };
-  /** @param {string} file */
-  const screenshot = async (file) => {
-    const { data } = await send("Page.captureScreenshot", { format: "png" });
-    await writeFile(file, Buffer.from(data, "base64"));
-  };
-  return { ws, send, evaluate, screenshot };
-}
-
-/** @param {any} cdp @param {string} key @param {number} vk */
-async function pressEscape(cdp, key, vk) {
-  for (const type of ["keyDown", "keyUp"]) {
-    await cdp.send("Input.dispatchKeyEvent", {
-      type,
-      key,
-      code: "Escape",
-      windowsVirtualKeyCode: 27,
-      nativeVirtualKeyCode: vk,
-    });
-  }
-}
 
 // 注意：回溯抽屉（.dsh-srw-drawer）也是 role="dialog"[aria-modal="true"]，但它铺满窗口、
 // 会吃掉输入框的点击，所以确认框必须按 .dsh-srw-dialog 精确匹配，否则「打开确认框」会拿到抽屉。
@@ -630,26 +562,6 @@ const composerText = (/** @type {any} */ cdp) =>
     `(() => { const el = document.querySelector("[data-composer-input]"); return el ? (el.textContent || "") : ""; })()`,
   );
 
-/**
- * 等页面可交互：document.readyState complete 且根节点有内容，最多等 ~15s。
- * @param {any} cdp
- */
-async function ensureReady(cdp) {
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    const ready = await cdp
-      .evaluate(
-        `(() => document.readyState === "complete" && document.body && document.body.innerText.trim().length > 20)()`,
-      )
-      .catch(() => false);
-    if (ready === true) {
-      await sleep(600);
-      return;
-    }
-    await sleep(400);
-  }
-}
-
 const main = async () => {
   const { values } = parseArgs({
     options: {
@@ -681,10 +593,10 @@ const main = async () => {
    */
   const skip = (name, detail) => checks.push({ name, ok: true, detail, skipped: true });
 
-  /** @type {Awaited<ReturnType<typeof connect>> | undefined} */
+  /** @type {Awaited<ReturnType<typeof connectDesktopCdp>> | undefined} */
   let cdp;
   try {
-    cdp = await connect(port);
+    cdp = await connectDesktopCdp(port);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (values.require === true) {
@@ -781,9 +693,9 @@ const main = async () => {
         `(() => { const el = document.querySelector("[data-composer-input]"); if (el && el.focus) el.focus(); })()`,
       );
       await sleep(150);
-      await pressEscape(cdp, "Escape", 53);
+      await pressEscape(cdp);
       await sleep(120);
-      await pressEscape(cdp, "Escape", 53);
+      await pressEscape(cdp);
       await sleep(800);
       const dialog = await dialogInfo(cdp);
       const rows = dialog && Array.isArray(dialog.rows) ? dialog.rows.length : 0;
@@ -990,9 +902,9 @@ const main = async () => {
     const fireDoubleEscape = async () => {
       await focusComposer();
       await sleep(200);
-      await pressEscape(cdp, "Escape", 53);
+      await pressEscape(cdp);
       await sleep(120);
-      await pressEscape(cdp, "Escape", 53);
+      await pressEscape(cdp);
       await sleep(900);
       return dialogInfo(cdp);
     };
