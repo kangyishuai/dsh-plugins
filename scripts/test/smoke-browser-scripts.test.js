@@ -133,3 +133,32 @@ test("桌面冒烟不许再内联 CDP 连接/就绪/按键桩（用 scripts/lib/
     `这些桌面冒烟脚本还内联了 CDP 桩：\n${offenders.join("\n")}（用 scripts/lib/desktop-cdp.mjs）`,
   );
 });
+
+// web 冒烟 / 清理脚本的宿主启动公共件（hasCommand / readIfExists / waitForBoot）已统一到
+// scripts/lib/smoke-harness.mjs；禁止再在脚本里内联定义（包含 ego-cleanup 的命令探测）。
+/** @type {{ name: string, pattern: RegExp }[]} */
+const FORBIDDEN_SMOKE_HELPERS = [
+  { name: "hasCommand", pattern: /(?:async )?function hasCommand\(/u },
+  { name: "readIfExists", pattern: /(?:async )?function readIfExists\(/u },
+  { name: "waitForBoot", pattern: /(?:async )?function waitForBoot\(/u },
+];
+
+test("宿主启动公共件只允许共享实现（scripts/lib/smoke-harness.mjs）", () => {
+  /** @type {string[]} */
+  const offenders = [];
+  const files = [
+    ...readdirSync(SCRIPTS_DIR).filter((name) => /^smoke-.*\.mjs$/u.test(name)),
+    "ego-cleanup.mjs",
+  ];
+  for (const name of files) {
+    const source = readFileSync(join(SCRIPTS_DIR, name), "utf8");
+    for (const helper of FORBIDDEN_SMOKE_HELPERS) {
+      if (helper.pattern.test(source)) offenders.push(`${name}: ${helper.name}`);
+    }
+  }
+  assert.deepEqual(
+    offenders,
+    [],
+    `这些脚本还内联了宿主启动公共件：\n${offenders.join("\n")}（用 scripts/lib/smoke-harness.mjs）`,
+  );
+});

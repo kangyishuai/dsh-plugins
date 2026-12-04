@@ -9799,3 +9799,48 @@ pnpm gate:all    # 8/8 全绿（810s）：verify + runtime probe + 8 个 web 冒
 
 - T3：web 冒烟 boot 编排（pack→install→spawn→waitForBoot→ego→verdict）仍未合并；
 - T16 / N5 状态不变。
+## 第 245 轮（2026-12-04）
+
+**目标**：web 冒烟脚本的宿主启动公共件（命令探测 / 日志读取 / 等启动）收敛成共享实现。
+
+### 发现
+
+跨文件重复扫描显示：7 个 web 冒烟脚本各抄一份 `hasCommand` / `readIfExists` / `waitForBoot`，
+另有 `smoke-index.mjs`、`smoke-casefile.mjs`、`ego-cleanup.mjs` 的同类副本——合计 **10 个脚本**。
+其中 `waitForBoot` 的语义已经漂移：有的在日志出现 `error:` 时返回 `{port:0}`、有的中断、有的数
+`did not activate` 次数；同一段启动逻辑有三种失败行为。
+
+### 做法
+
+- 新增 `scripts/lib/smoke-harness.mjs`（唯一实现）：
+  - `hasCommand(cmd)`（`which` 探测）、`readIfExists(file)`；
+  - `waitForBoot(logPath, timeoutMs)` → `{ port, token, text, activationFailures }`；
+    日志出现 `error:` 或超时 → 抛错并带日志尾部（失败现场可诊断）；
+    `activationFailures` 统一数 `did not activate`，调用方决定是否判失败。
+- 迁移 10 个脚本（7 个 web 冒烟 + index + casefile + ego-cleanup）：删除本地副本、改 import；
+  index/casefile 的「port === 0 早退」分支改由 canonical 抛错统一处理（casefile 保留激活失败断言，
+  改用 `activationFailures === 0`）。
+- 守卫：`smoke-browser-scripts.test.js` 新增用例——脚本里再内联 `hasCommand(` / `readIfExists(` /
+  `waitForBoot(` 即红（负向验证过）。
+
+### 验证（完整门禁 + index 冒烟）
+
+```bash
+pnpm verify      # exit 0
+pnpm gate:all    # 8/8 全绿（813s）：verify + runtime probe + 8 个 web 冒烟 + 8 个桌面回归
+pnpm smoke:index # 13 PASS / 0 SKIP / 0 FAIL（index 冒烟的启动路径也走新 helper）
+```
+
+### 数字
+
+| 项               | 值                                                               |
+| ---------------- | ---------------------------------------------------------------- |
+| 内联副本脚本     | 10 → **0**                                                       |
+| 脚本源码净变化   | **−270 行**（+45 / −315），新增共享模块 66 行 → 净约 **−204 行** |
+| 架构检查源文件数 | 693 → **694**                                                    |
+
+### 教训
+
+- 「启动等待」这种基础设施的语义漂移最隐蔽：三种失败行为都能让正常路径通过，只有异常路径才分叉；
+  统一到「抛错 + 带日志尾部」后，失败现场反而更完整。
+- T3（web 冒烟 boot 编排）还剩 pack→install→spawn→ego→verdict 的编排段，可继续按本方式拆分。

@@ -15,11 +15,11 @@
 // 实现：ego 的 taskSpace/listTaskSpaces 只存在于 `ego-browser nodejs` 运行时里，
 // 所以由外层 Node 进程把内层脚本通过 stdin 交给 ego-browser 执行，再用标记行取回 JSON。
 
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { parseArgs, promisify } from "node:util";
+import { parseArgs } from "node:util";
+import { hasCommand } from "./lib/smoke-harness.mjs";
 
-const exec = promisify(execFile);
 const MARKER = "EGO_CLEANUP ";
 
 /**
@@ -68,14 +68,6 @@ console.log(${JSON.stringify(MARKER)} + JSON.stringify(report));
 }
 
 /** @param {string} name */
-async function hasCommand(name) {
-  try {
-    const probe = await exec("which", [name]);
-    return probe.stdout.trim() !== "";
-  } catch {
-    return false;
-  }
-}
 
 /**
  * 跑内层脚本，返回解析后的报告。

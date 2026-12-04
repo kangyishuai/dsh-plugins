@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
-import { parseBootUrl } from "./lib/host-boot.mjs";
+import { readIfExists, waitForBoot } from "./lib/smoke-harness.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -62,31 +62,6 @@ async function run(cmd, args, opts = {}) {
     const anyError = /** @type {any} */ (error);
     return { stdout: String(anyError?.stdout ?? ""), stderr: String(anyError?.stderr ?? "") };
   }
-}
-
-/** @param {string} path */
-async function readIfExists(path) {
-  try {
-    return await readFile(path, "utf8");
-  } catch {
-    return "";
-  }
-}
-
-/**
- * @param {string} logPath
- * @param {number} timeoutMs
- */
-async function waitForBoot(logPath, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const text = await readIfExists(logPath);
-    const boot = parseBootUrl(text);
-    if (boot) return { port: boot.port, token: boot.token, text };
-    if (/did not activate|^error:/mu.test(text)) return { port: 0, token: "", text };
-    await sleep(500);
-  }
-  return { port: 0, token: "", text: await readIfExists(logPath) };
 }
 
 /**
@@ -199,11 +174,7 @@ async function main() {
 
     const boot = await waitForBoot(logPath, 120_000);
     check("宿主启动并打印访问地址", boot.port > 0, boot.text.slice(-1500));
-    if (boot.port === 0) {
-      await writeFile(join(shots, "host.log"), boot.text);
-      return;
-    }
-    check("没有未激活的插件", !/did not activate/u.test(boot.text), boot.text.slice(-800));
+    check("没有未激活的插件", boot.activationFailures === 0, boot.text.slice(-800));
 
     // 3) 插件激活的实证：构造期创建数据根
     check(

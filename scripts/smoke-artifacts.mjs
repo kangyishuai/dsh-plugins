@@ -32,21 +32,13 @@ import {
   reportBrowserFailureHint,
   reportFailureScene,
 } from "./lib/smoke-failure.mjs";
+import { hasCommand } from "./lib/smoke-harness.mjs";
 
 const REPO = resolve(import.meta.dirname, "..");
 const PKG_DIR = join(REPO, "packages", "artifacts");
 const PROFILE = "web";
 /** 需求 10 冒烟用的固定项目 id：浏览器脚本按它断言「按项目过滤的库视图」。 */
 const SMOKE_PROJECT = "smoke-project-2026";
-
-/** @param {string} cmd */
-async function hasCommand(cmd) {
-  return new Promise((resolvePromise) => {
-    const child = spawn("sh", ["-c", `command -v ${cmd}`], { stdio: "ignore" });
-    child.on("close", (code) => resolvePromise(code === 0));
-    child.on("error", () => resolvePromise(false));
-  });
-}
 
 /** @param {string} cmd @param {string[]} args @param {{ env?: NodeJS.ProcessEnv, cwd?: string }} [options] */
 async function run(cmd, args, options = {}) {
