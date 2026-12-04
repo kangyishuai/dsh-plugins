@@ -9759,3 +9759,43 @@ pnpm smoke:<8 个包>-desktop          # 全部 PASS：
 - `scripts/gate-all.mjs` 仍有自己的 `connect(port)`（约 50 行，供桌面步骤切换会话用）——可复用同一 helper；
 - T3：web 冒烟 boot 编排（pack→install→spawn→waitForBoot→ego→verdict）仍未合并；
 - T16 / N5 状态不变。
+## 第 244 轮（2026-12-04）
+
+**目标**：`gate:all` 复用共享 CDP helper；并用一次完整 `gate:all` 做第 236 轮以来的总验收。
+
+### 做法
+
+- `scripts/gate-all.mjs` 删除本地 `connect(port)`（约 70 行，含自定义 evaluate 语义）→
+  `connectDesktopCdp(port)`（`scripts/lib/desktop-cdp.mjs`）；`Awaited<ReturnType<typeof connect>>`
+  typedef 同步改名。
+- 桌面 CDP 桩守卫扩展到 `gate-all.mjs`：以后再内联 `connect(` / `ensureReady(` / `pressKey(` 即红。
+- 语义差异处理：gate-all 旧 evaluate 在 `exceptionDetails` 时 resolve(undefined)（不抛），共享 helper 会抛；
+  现有调用点（侧栏展开 / 当前会话读取 / 标题切换）的异常由调用方 catch 兜底，真机 gate 验证无回归。
+
+### 验证（完整门禁）
+
+```bash
+pnpm verify      # exit 0
+pnpm gate:all    # 8/8 全绿（810s）：verify + runtime probe + 8 个 web 冒烟 + 8 个桌面只读回归
+#  advisor / artifacts / btw / casefile / next-step / projects / session-delete / session-rewind
+#  全部 web ✓ desktop ✓
+```
+
+这是第 236 轮之后第一次完整 `gate:all`：覆盖了第 237–243 轮的全部 client/测试/工具链改动。
+
+### 数字
+
+| 项                          | 值                                |
+| --------------------------- | --------------------------------- |
+| `gate-all.mjs` 本地 connect | 删除（−52 行，+3 行 import/调用） |
+| 桌面 CDP 桩守卫覆盖范围     | 8 个桌面冒烟 + `gate-all.mjs`     |
+
+### 教训
+
+- 单点 helper 抽取（尤其涉及 CDP 求值语义）必须跑一次**全量门禁**：`gate:all` 同时覆盖 web 与桌面两条链路，
+  比单测更早暴露「异常语义不一致」这类问题。
+
+### 下一轮入口
+
+- T3：web 冒烟 boot 编排（pack→install→spawn→waitForBoot→ego→verdict）仍未合并；
+- T16 / N5 状态不变。

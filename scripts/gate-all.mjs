@@ -48,6 +48,7 @@ import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
+import { connectDesktopCdp } from "./lib/desktop-cdp.mjs";
 import { desktopGateVerdict, gateVerdict, parseCounts } from "./lib/gate-verdict.mjs";
 import { runPnpm } from "./lib/pnpm-run.mjs";
 import { isMain } from "./lib/repo.mjs";
@@ -656,57 +657,7 @@ export function buildPlan(options) {
   return plan;
 }
 
-/** @param {number} port */
-async function connect(port) {
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  const page = list.find((/** @type {any} */ item) => item.type === "page");
-  if (!page) throw new Error(`no page target on 127.0.0.1:${port}`);
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolveOpen, reject) => {
-    ws.onopen = resolveOpen;
-    ws.onerror = reject;
-  });
-  let seq = 0;
-  /** @type {Map<number, { resolve: (value: any) => void, reject: (error: Error) => void }>} */
-  const pending = new Map();
-  ws.onmessage = (/** @type {any} */ event) => {
-    const msg = JSON.parse(String(event.data));
-    const record = msg.id === undefined ? undefined : pending.get(msg.id);
-    if (record === undefined) return;
-    pending.delete(msg.id);
-    if (msg.error) {
-      record.reject(new Error(JSON.stringify(msg.error)));
-      return;
-    }
-    // Runtime.evaluate 的协议返回是 { result: { type, value } }；返回整个信封会让
-    // `typeof id === "string"` 之类的判断永远失败（2026-11-20 实测：切换/恢复全部静默失效）。
-    const evaluated = msg.result;
-    if (evaluated?.exceptionDetails !== undefined) {
-      record.resolve(undefined);
-      return;
-    }
-    record.resolve(evaluated?.result?.value);
-  };
-  /**
-   * @param {string} expression
-   * @returns {Promise<any>}
-   */
-  const evaluate = (expression) =>
-    new Promise((resolveCall) => {
-      const id = ++seq;
-      pending.set(id, { resolve: resolveCall, reject: () => resolveCall(undefined) });
-      ws.send(
-        JSON.stringify({
-          id,
-          method: "Runtime.evaluate",
-          params: { expression, returnByValue: true, awaitPromise: true },
-        }),
-      );
-    });
-  return { ws, evaluate };
-}
-
-/** @typedef {Awaited<ReturnType<typeof connect>>} Cdp */
+/** @typedef {Awaited<ReturnType<typeof connectDesktopCdp>>} Cdp */
 
 /**
  * 侧栏里的会话行可能被收起的「工作区」分组或「展开其余 N 个会话」遮住：先展开再找。
@@ -926,7 +877,7 @@ const main = async () => {
   const desktopEnabled = !options.skipDesktop;
   if (desktopEnabled && idleTitle !== null) {
     try {
-      cdp = await connect(port);
+      cdp = await connectDesktopCdp(port);
       originalSession = await ensureConversation(cdp);
       if (originalSession === null) {
         console.error("FAIL 桌面版不在会话视图（可能停在插件页 / 设置页，或还在渲染）");
