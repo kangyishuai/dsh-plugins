@@ -10580,3 +10580,31 @@ pnpm gate:casefile                                       # 见下
 
 - T16 仍随改随换；兼容窗口结束（下一个 minor 之后）时删除 casefile 旧语义并更新 ADR 0034 状态；
 - 若你希望更早移除旧语义，改 ADR 0034 的窗口即可（代码集中在一个分支上）。
+
+## 第 264 轮（2026-12-04）
+
+**目标**：按拍板结果把 B-2 的兼容窗口从「一个发布版本」缩短为「**立即移除**」。
+
+### 改动
+
+- `casefile/lib/paths.js`：删除 `casefileRootInfo` / `looksLikeLegacyCasefileLayout` 与旧布局检测；
+  `casefileRoot` 只保留 `pluginDataDir` 分支，`dataRoot` 一律按数据根解析（落 `<dataRoot>/casefile`）；
+- `casefile/lib/service.js`：回到 `this.dataRoot = casefileRoot(this.config)`，删除启动告警；
+- 测试：删掉「旧布局兼容 + legacy 标记」用例，改为「旧布局不再特殊对待」；
+- README（中英）：删除兼容窗口/告警说明，改为 pre-1.0 破坏性变更说明（改一个键或搬数据）；
+- changeset：明确「旧语义立即移除、不做自动检测」；
+- ADR 0034：方案 C 与「决定」改为立即移除，影响段去掉旧布局检测，重新考虑条件改为「提供一次性迁移工具」；
+- cross-cutting 配置契约说明同步。
+
+### 验证
+
+```bash
+node --test packages/casefile/test/paths.test.js   # 6 pass
+pnpm verify                                        # exit 0
+pnpm gate:casefile                                 # 见下
+```
+
+### 数字
+
+- `casefile/service.js` 743 行（回到兼容层之前），§2.1 地图同步；
+- 新增/删除的用例互相抵消，契约守卫/全部用例数不变。

@@ -76,7 +76,7 @@ export function resolveDataRoot(config, env = process.env, home = homedir()) {
 
 <!-- canonical:end data-root -->
 
-**配置契约（ADR 0034）**：`dataRoot` 一律表示数据根，插件目录是 `<dataRoot>/<plugin>`；要直接指定插件目录用 `pluginDataDir`。`casefile` 的旧语义（`dataRoot` = 插件目录）保留一个发布版本的检测与启动告警，窗口结束后删除。
+**配置契约（ADR 0034）**：`dataRoot` 一律表示数据根，插件目录是 `<dataRoot>/<plugin>`；要直接指定插件目录用 `pluginDataDir`。`casefile` 的旧语义（`dataRoot` = 插件目录）**已立即移除**（不做检测/告警）：显式配置过的用户把值挪到 `pluginDataDir`。
 
 ## atomic-write：原子写文件
 
