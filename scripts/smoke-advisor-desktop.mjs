@@ -44,12 +44,19 @@
 //   - 设置卡（advisor client 半）：`[data-advisor-settings]`、`[data-advisor-provider]`、
 //     `[data-advisor-model]`、`[data-advisor-error]`；文案断言从仓库 locale 读，不在这里抄中文。
 //   - 顾问线（advisor client 半）：`.dsh-advisor-turn` > `.dsh-advisor-turn-head` + `.dsh-advisor-turn-body`。
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { zstdDecompressSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
+import {
+  connectDesktopCdp,
+  ensureReady,
+  pressEnter,
+  pressEscape,
+  pressKey,
+} from "./lib/desktop-cdp.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-advisor-desktop-shots");
 const PLUGIN = "@kangyishuai/dsh-advisor";
@@ -80,108 +87,6 @@ async function readLocaleText(keys) {
     }
   }
   return out;
-}
-
-/**
- * @param {number} port
- */
-async function connect(port) {
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  const page = list.find((/** @type {any} */ item) => item.type === "page");
-  if (!page) throw new Error(`no page target on 127.0.0.1:${port}`);
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.onopen = resolve;
-    ws.onerror = reject;
-  });
-  let seq = 0;
-  /** @type {Map<number, {resolve: (value: any) => void, reject: (error: Error) => void}>} */
-  const pending = new Map();
-  ws.onmessage = (/** @type {any} */ event) => {
-    const msg = JSON.parse(String(event.data));
-    if (msg.id && pending.has(msg.id)) {
-      const record = pending.get(msg.id);
-      if (record === undefined) return;
-      pending.delete(msg.id);
-      if (msg.error) record.reject(new Error(JSON.stringify(msg.error)));
-      else record.resolve(msg.result);
-    }
-  };
-  /** @param {string} method @param {any} [params] */
-  const send = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const id = ++seq;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-  /** @param {string} expression */
-  const evaluate = async (expression) => {
-    const result = await send("Runtime.evaluate", {
-      expression,
-      returnByValue: true,
-      awaitPromise: true,
-    });
-    if (result.exceptionDetails) {
-      throw new Error(
-        result.exceptionDetails.exception?.description ||
-          result.exceptionDetails.text ||
-          "evaluate failed",
-      );
-    }
-    return result.result?.value;
-  };
-  /** @param {string} file */
-  const screenshot = async (file) => {
-    const { data } = await send("Page.captureScreenshot", { format: "png" });
-    await writeFile(file, Buffer.from(data, "base64"));
-  };
-  return { ws, send, evaluate, screenshot };
-}
-
-/**
- * 派发一次真实按键（keyDown + keyUp）。macOS Electron 用 nativeVirtualKeyCode 更稳。
- * @param {any} cdp
- * @param {string} key
- * @param {string} code
- * @param {number} windowsVirtualKeyCode
- * @param {number} nativeVirtualKeyCode
- */
-async function pressKey(cdp, key, code, windowsVirtualKeyCode, nativeVirtualKeyCode) {
-  for (const type of ["keyDown", "keyUp"]) {
-    await cdp.send("Input.dispatchKeyEvent", {
-      type,
-      key,
-      code,
-      windowsVirtualKeyCode,
-      nativeVirtualKeyCode,
-    });
-  }
-}
-
-/** @param {any} cdp */
-const pressEnter = (cdp) => pressKey(cdp, "Enter", "Enter", 13, 36);
-
-/** @param {any} cdp */
-const pressEscape = (cdp) => pressKey(cdp, "Escape", "Escape", 27, 53);
-
-/**
- * 等页面可交互：document.readyState complete 且根节点有内容，最多等 ~15s。
- * @param {any} cdp
- */
-async function ensureReady(cdp) {
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    const ready = await cdp
-      .evaluate(
-        `(() => document.readyState === "complete" && document.body && document.body.innerText.trim().length > 20)()`,
-      )
-      .catch(() => false);
-    if (ready === true) {
-      await sleep(600);
-      return;
-    }
-    await sleep(400);
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1106,10 +1011,10 @@ const main = async () => {
    */
   const skip = (name, reason) => checks.push({ name, ok: true, detail: reason, skip: true });
 
-  /** @type {Awaited<ReturnType<typeof connect>> | undefined} */
+  /** @type {Awaited<ReturnType<typeof connectDesktopCdp>> | undefined} */
   let cdp;
   try {
-    cdp = await connect(port);
+    cdp = await connectDesktopCdp(port);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (values.require === true) {

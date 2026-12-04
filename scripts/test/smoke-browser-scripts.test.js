@@ -102,3 +102,34 @@ test("冒烟脚本不自己准备临时 profile（统一走 scripts/lib/smoke-pr
   }
   assert.deepEqual(problems, [], problems.join("\n"));
 });
+
+// 桌面冒烟的 CDP 连接/就绪/按键桩曾经在 8 个脚本里各抄一份（connect 约 50 行/份）。
+// 共享实现：scripts/lib/desktop-cdp.mjs（connectDesktopCdp / ensureReady / pressKey / pressEnter / pressEscape）。
+// 这条守卫禁止再在桌面冒烟脚本里内联这些桩；新脚本一律 import。
+/** @type {{ name: string, pattern: RegExp }[]} */
+const FORBIDDEN_DESKTOP_HELPERS = [
+  { name: "connect", pattern: /(?:async )?function connect\(/u },
+  { name: "ensureReady", pattern: /(?:async )?function ensureReady\(/u },
+  { name: "pressKey", pattern: /(?:async )?function pressKey\(/u },
+  { name: "pressEnter", pattern: /(?:const|function) pressEnter/u },
+  { name: "pressEscape", pattern: /(?:const|async function|function) pressEscape/u },
+];
+
+test("桌面冒烟不许再内联 CDP 连接/就绪/按键桩（用 scripts/lib/desktop-cdp.mjs）", () => {
+  /** @type {string[]} */
+  const offenders = [];
+  const desktopSmokes = readdirSync(SCRIPTS_DIR).filter((name) =>
+    /^smoke-.*-desktop\.mjs$/u.test(name),
+  );
+  for (const name of desktopSmokes) {
+    const source = readFileSync(join(SCRIPTS_DIR, name), "utf8");
+    for (const helper of FORBIDDEN_DESKTOP_HELPERS) {
+      if (helper.pattern.test(source)) offenders.push(`${name}: ${helper.name}`);
+    }
+  }
+  assert.deepEqual(
+    offenders,
+    [],
+    `这些桌面冒烟脚本还内联了 CDP 桩：\n${offenders.join("\n")}（用 scripts/lib/desktop-cdp.mjs）`,
+  );
+});

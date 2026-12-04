@@ -71,88 +71,16 @@
 // 4. 宿主的 flow kind **没有** `"assistant"`：回答正文是 `assistant-step`
 //    （值域 user / turn-process / assistant-step / tool-call / turn-tail / model-retry / turn-trigger）。
 import { readdirSync } from "node:fs";
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
+import { connectDesktopCdp, ensureReady } from "./lib/desktop-cdp.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-next-step-desktop-shots");
 const PLUGIN = "@kangyishuai/dsh-next-step";
 const PLUGIN_STYLE = `style[data-plugin="${PLUGIN}"]`;
-
-/**
- * @param {number} port
- */
-async function connect(port) {
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  const page = list.find((/** @type {any} */ item) => item.type === "page");
-  if (!page) throw new Error(`no page target on 127.0.0.1:${port}`);
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.onopen = resolve;
-    ws.onerror = reject;
-  });
-  let seq = 0;
-  /** @type {Map<number, {resolve: (value: any) => void, reject: (error: Error) => void}>} */
-  const pending = new Map();
-  ws.onmessage = (/** @type {any} */ event) => {
-    const msg = JSON.parse(String(event.data));
-    if (msg.id && pending.has(msg.id)) {
-      const record = pending.get(msg.id);
-      if (record === undefined) return;
-      pending.delete(msg.id);
-      if (msg.error) record.reject(new Error(JSON.stringify(msg.error)));
-      else record.resolve(msg.result);
-    }
-  };
-  /** @param {string} method @param {any} [params] */
-  const send = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const id = ++seq;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-  /** @param {string} expression */
-  const evaluate = async (expression) => {
-    const result = await send("Runtime.evaluate", {
-      expression,
-      returnByValue: true,
-      awaitPromise: true,
-    });
-    if (result.exceptionDetails) {
-      throw new Error(
-        result.exceptionDetails.exception?.description ||
-          result.exceptionDetails.text ||
-          "evaluate failed",
-      );
-    }
-    return result.result?.value;
-  };
-  /** @param {string} file */
-  const screenshot = async (file) => {
-    const { data } = await send("Page.captureScreenshot", { format: "png" });
-    await writeFile(file, Buffer.from(data, "base64"));
-  };
-  return { ws, send, evaluate, screenshot };
-}
-
-/** 等页面可交互：readyState complete 且根节点有内容。 @param {any} cdp */
-async function ensureReady(cdp) {
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    const ready = await cdp
-      .evaluate(
-        `(() => document.readyState === "complete" && document.body && document.body.innerText.trim().length > 20)()`,
-      )
-      .catch(() => false);
-    if (ready === true) {
-      await sleep(800);
-      return;
-    }
-    await sleep(400);
-  }
-}
 
 /** 输入框里是否还有「停止」按钮（回合仍在跑）。 @param {any} cdp */
 const isRunning = (cdp) =>
@@ -296,10 +224,10 @@ const main = async () => {
   /** @param {string} name @param {string} reason */
   const skip = (name, reason) => checks.push({ name, ok: true, detail: reason, skip: true });
 
-  /** @type {Awaited<ReturnType<typeof connect>> | undefined} */
+  /** @type {Awaited<ReturnType<typeof connectDesktopCdp>> | undefined} */
   let cdp;
   try {
-    cdp = await connect(port);
+    cdp = await connectDesktopCdp(port);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (values.require === true) {

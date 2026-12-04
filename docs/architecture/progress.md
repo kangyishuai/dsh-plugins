@@ -9707,3 +9707,55 @@ pnpm report:tests                            # 334 文件 / 2,876 用例
 ### 下一轮入口
 
 - T3（web 冒烟 boot 编排合并）仍未动；T16（源码文本断言）随改随换；N5 产品决策阻塞。
+## 第 243 轮（2026-12-04）
+
+**目标**：把 8 个桌面冒烟脚本里各抄一份的 CDP 连接/就绪/按键桩收敛成共享实现。
+
+### 发现
+
+跨文件重复扫描（scripts/*.mjs，8 行窗口）发现：桌面冒烟脚本里的 `connect(port)`（约 40–50 行）
+在 **8 个脚本**里各有一份，另外还有 `ensureReady` / `pressKey` / `pressEnter` / `pressEscape` 的副本；
+合计约 **590 行**重复。这是 T3（web 冒烟 boot 编排合并）在桌面侧的同源问题。
+
+### 做法
+
+- 新增 `scripts/lib/desktop-cdp.mjs`（唯一实现）：
+  - `connectDesktopCdp(port, defaults?)` → `{ ws, send, evaluate, screenshot, close }`；
+    `evaluate` 支持 `awaitPromise` / `userGesture` 默认值与逐调用覆盖（casefile 需要同步求值 + 用户手势）；
+  - `ensureReady(cdp, options?)`（等页面可交互，默认 15s 超时 / 600ms 沉降 / 400ms 轮询）；
+  - `pressKey(cdp, …)` / `pressEnter(cdp)` / `pressEscape(cdp)`；
+- 8 个 `smoke-*-desktop.mjs` 删除本地副本、改 import；`typeof connect` 引用一并改为 `typeof connectDesktopCdp`；
+- 守卫：`smoke-browser-scripts.test.js` 新增用例——桌面冒烟脚本里再出现本地 `connect(` / `ensureReady(` /
+  `pressKey(` / `pressEnter` / `pressEscape` 即红（负向验证过）；
+- 新文件让架构检查源文件数 692 → 693，审计数字已同步。
+
+### 验证（真机桌面回归，全部用共享 helper 跑通）
+
+```bash
+pnpm verify                          # exit 0
+pnpm smoke:<8 个包>-desktop          # 全部 PASS：
+#  advisor 26/1 · artifacts 4/0 · btw 16/2 · casefile 31/1 · next-step 20/5
+#  projects 24/1 · session-delete 20/2 · session-rewind 35/0
+```
+
+负向验证：往一个桌面冒烟追加本地 `async function connect(` → 守卫红；还原后绿。
+
+### 数字
+
+| 项               | 值                                                           |
+| ---------------- | ------------------------------------------------------------ |
+| 桌面冒烟重复代码 | **−587 行**（8 个脚本），新增共享 helper 135 行 + 守卫 31 行 |
+| 净变化           | **约 −381 行**                                               |
+| 架构检查源文件数 | 692 → **693**                                                |
+
+### 教训
+
+- 工具链的重复也有「大块头」：单看每个脚本只多 40–50 行，8 个加起来就是 590 行；
+  提取后必须用**真机回归**验证（本轮的 8 个桌面冒烟就是验收证据，比单测更可靠）。
+- 共享 helper 的「默认参数」要显式建模（casefile 的 userGesture / 同步求值），否则迁移会偷偷改行为。
+
+### 下一轮入口
+
+- `scripts/gate-all.mjs` 仍有自己的 `connect(port)`（约 50 行，供桌面步骤切换会话用）——可复用同一 helper；
+- T3：web 冒烟 boot 编排（pack→install→spawn→waitForBoot→ego→verdict）仍未合并；
+- T16 / N5 状态不变。

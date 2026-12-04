@@ -19,61 +19,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
+import { connectDesktopCdp } from "./lib/desktop-cdp.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-casefile-desktop-shots");
-
-/**
- * @param {number} port
- */
-async function connect(port) {
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  const page = list.find((/** @type {any} */ item) => item.type === "page");
-  if (!page) throw new Error(`no page target on 127.0.0.1:${port}`);
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.onopen = resolve;
-    ws.onerror = reject;
-  });
-  let seq = 0;
-  /** @type {Map<number, {resolve: (value: any) => void, reject: (error: Error) => void}>} */
-  const pending = new Map();
-  ws.onmessage = (/** @type {any} */ event) => {
-    const msg = JSON.parse(String(event.data));
-    if (msg.id && pending.has(msg.id)) {
-      const record = pending.get(msg.id);
-      if (record === undefined) return;
-      pending.delete(msg.id);
-      if (msg.error) record.reject(new Error(JSON.stringify(msg.error)));
-      else record.resolve(msg.result);
-    }
-  };
-  /** @param {string} method @param {any} [params] */
-  const send = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const id = ++seq;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-  /**
-   * 在页面里求值。
-   * @param {string} expression
-   * @param {boolean} [awaitPromise]
-   */
-  const evaluate = async (expression, awaitPromise = false) => {
-    const result = await send("Runtime.evaluate", {
-      expression,
-      returnByValue: true,
-      awaitPromise,
-      userGesture: true,
-    });
-    const detail = /** @type {any} */ (result);
-    if (detail.exceptionDetails) {
-      throw new Error(`evaluate failed: ${JSON.stringify(detail.exceptionDetails).slice(0, 400)}`);
-    }
-    return detail.result ? detail.result.value : undefined;
-  };
-  return { send, evaluate, ws };
-}
 
 let passed = 0;
 let failed = 0;
@@ -211,7 +159,7 @@ async function main() {
   /** @type {any} */
   let page;
   try {
-    page = await connect(port);
+    page = await connectDesktopCdp(port, { awaitPromise: false, userGesture: true });
   } catch (error) {
     const message = `连不上桌面版调试端口 ${port}：${String(error)}`;
     if (values.require) {

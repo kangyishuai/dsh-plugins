@@ -14,47 +14,7 @@
 // 依赖 `pnpm smoke:artifacts`（web、临时 DSH_HOME）覆盖数据面；这里只保证真实桌面 profile 里插件可用。
 import { parseArgs } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
-
-/** @param {number} port */
-async function connect(port) {
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  const page = list.find((/** @type {any} */ item) => item.type === "page");
-  if (!page) throw new Error(`127.0.0.1:${port} 上没有 page target`);
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.onopen = resolve;
-    ws.onerror = () => reject(new Error("CDP 连接失败"));
-  });
-  let seq = 0;
-  /** @type {Map<number, { resolve: (value: any) => void, reject: (error: Error) => void }>} */
-  const pending = new Map();
-  ws.onmessage = (/** @type {any} */ event) => {
-    const message = JSON.parse(String(event.data));
-    const record = pending.get(message.id);
-    if (!record) return;
-    pending.delete(message.id);
-    if (message.error) record.reject(new Error(JSON.stringify(message.error)));
-    else record.resolve(message.result);
-  };
-  /** @param {string} method @param {any} [params] */
-  const send = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const id = ++seq;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-  /** @param {string} expression */
-  const evaluate = async (expression) => {
-    const result = await send("Runtime.evaluate", {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    });
-    if (result.exceptionDetails) throw new Error(result.exceptionDetails.text ?? "页面脚本异常");
-    return result.result?.value;
-  };
-  return { evaluate, close: () => ws.close() };
-}
+import { connectDesktopCdp } from "./lib/desktop-cdp.mjs";
 
 /** @type {{ name: string, ok: boolean, detail: string }[]} */
 const results = [];
@@ -72,7 +32,7 @@ async function main() {
   const port = Number(values.port ?? process.env.DSH_CDP_PORT ?? 9222);
   let cdp;
   try {
-    cdp = await connect(port);
+    cdp = await connectDesktopCdp(port);
   } catch (error) {
     console.log(
       `SKIP 连不上桌面版调试端口 ${port}：${error instanceof Error ? error.message : String(error)}`,
