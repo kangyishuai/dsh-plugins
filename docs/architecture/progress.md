@@ -10608,3 +10608,33 @@ pnpm gate:casefile                                 # 见下
 
 - `casefile/service.js` 743 行（回到兼容层之前），§2.1 地图同步；
 - 新增/删除的用例互相抵消，契约守卫/全部用例数不变。
+## 第 265 轮（2026-12-04，洁癖收尾）
+
+**目标**：知识收尾——让代码、文档、规则、台账与真实状态重新同源，不新增治理项。
+
+### 修正的过期现役说法
+
+- **审计文档「仍未收口」**：N5（第 262 轮）与 B-2（第 264 轮）已收口，表里却还列着「产品决策阻塞」；
+  已删除两行，结论与复审附录改为「只剩 T16（随改随换）」；已收口清单补 N5 / B-2；
+- **tasks §5 的 B-2 段**：仍写着「ADR 0034 讨论中、旧布局保留一版兼容窗口、建议加新字段」，
+  与最终实现（已接受、立即移除）矛盾；改为「已收口（ADR 0034，立即移除）」的短指向；
+- **`docs/testing/casefile.md`**：多处用「数据根」指 casefile 自己的目录，在新语义下会误导；
+  统一改为「插件数据目录」，会话指针路径改为 `<插件数据目录>/session-pointers.json`（默认 `<DSH_HOME>/casefile`）；
+- **`packages/casefile/test/paths.test.js`** 头注释仍写「旧布局保留一版兼容窗口」→ 改为「旧语义已立即移除」；
+- **tasks T70** 补「后被 T71 缩短为立即移除」指针，避免读历史任务时误解终态。
+
+### 事实面状态
+
+| 事实面 | 状态                  | 说明                                                                                               |
+| ------ | --------------------- | -------------------------------------------------------------------------------------------------- |
+| 代码   | verified-current      | main 5342f02f；casefile/next-step 改动已合并                                                       |
+| 运行态 | not-applicable        | 本仓库是插件源码仓，无部署面；发版走 Changesets                                                    |
+| 文档   | changed-and-verified  | 本轮的审计/tasks/testing/测试注释修正；`pnpm verify` 过                                            |
+| 规则   | verified-current      | AGENTS.md/CLAUDE.md 与 plugin-conventions 未受本轮影响                                             |
+| 记忆   | not-applicable        | 本仓库无 Agent 记忆系统                                                                            |
+| 工作区 | pending（清场待确认） | 两个已合并的本地分支待删：`docs/repo-convergence-audit`（#535）、`refactor/repo-dup-guard`（#532） |
+
+### 发版状态
+
+- `.changeset/` 有两条待发：`casefile` minor（dataRoot 语义 + 立即移除）、`next-step` patch（兜底预算同源）；
+- 未到 Version Packages PR，**未发版**（release 状态 = pending）。

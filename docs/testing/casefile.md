@@ -22,7 +22,7 @@ SMOKE_KEEP=1 pnpm smoke:casefile    # 成功也保留现场
 
 它验证的断言包括：
 
-- 插件安装进临时 profile、宿主持久化启动、没有未激活插件、数据根被创建；
+- 插件安装进临时 profile、宿主持久化启动、没有未激活插件、插件数据目录被创建；
 - 鉴权（`GET /?token=` → 303 → `dsh-auth-*` cookie）后，`listProjects` 可用；
 - 建项目 / 非法授权档被拒（`gateway/bad-request`）/ 记证据 / 写结论 / 勾选 / 建功能 / 记未知项；
 - **义务硬门**：无新鲜 PASS 检查时 `closeObligation` 被拒（`obligationTooTall`）；补一条新鲜 PASS + digest 一致后可关闭；
@@ -37,7 +37,7 @@ SMOKE_KEEP=1 pnpm smoke:casefile    # 成功也保留现场
 - **覆盖率硬门与报告**：有未关闭义务/未知项时 `closeProject` 被拒；`exportReport` 写出 md+json，报告含覆盖率、义务表与「unknown 不等于通过」声明；
 - **打开已有项目**：`createProject` 传已有项目 id 时直接打开（返回原项目，不报 `project-exists`）；
 - **证据种类容错**：`kind: "docs"` 这类 schema 之外的种类落库为 `other` 并保留 `kindRaw`，不再整条被拒；
-- **回收站**：`dropProject` dry-run 给出项目数/字节/路径且不移目录；`confirm` 后进回收站；`listTrash`/`restoreTrashEntry` 可列出与恢复；`purgeTrash` dry-run 给条数/字节、缺 `confirm` 被拒、`confirm` 后清空；drop/restore/purge 都写数据根 `audit.jsonl`；
+- **回收站**：`dropProject` dry-run 给出项目数/字节/路径且不移目录；`confirm` 后进回收站；`listTrash`/`restoreTrashEntry` 可列出与恢复；`purgeTrash` dry-run 给条数/字节、缺 `confirm` 被拒、`confirm` 后清空；drop/restore/purge 都写插件数据目录的 `audit.jsonl`；
 - **报告默认脱敏**：`exportReport` 默认 `redacted: true`，md/html 里标注「已脱敏」，本机路径不落盘；
 - **process / selfTest checker**：进程退出码与文件副作用（pass/fail）；自测 JSON 报告全绿 pass、非 JSON → unknown；
 - **web checker**：相同截图判 pass（相似度 1）；不同颜色判 fail；缺图判 unknown（不吞成 pass）；
@@ -87,9 +87,9 @@ DSH_HOME="$H" dsh web --port 0 --no-open    # 打印 http://127.0.0.1:<port>/?to
 | 详情-证据页签 | 结论卡（可信度/已选中/证据数）、证据卡                                             |
 | 详情-义务页签 | 义务卡（状态/种类/授权档）、关闭被拒的中文文案、有新鲜 PASS 后成功关闭、未知项分组 |
 | 详情-运行页签 | 构建轮次（状态/实现 digest/命令）、检查结论（checker/绑定 digest）                 |
-| 设置分节      | 项目数、数据根（长路径自动换行、无横向溢出）、REA 能力状态、隐私说明               |
+| 设置分节      | 项目数、插件数据目录（长路径自动换行、无横向溢出）、REA 能力状态、隐私说明         |
 
-**踩坑（已修）**：设置页数据根路径曾不换行，把面板撑出横向滚动条（`overflowX > 0`）。
+**踩坑（已修）**：设置页插件数据目录路径曾不换行，把面板撑出横向滚动条（`overflowX > 0`）。
 
 ## 已知坑
 
@@ -184,26 +184,26 @@ await page.evaluate(`(() => { ... })()`);
 
 这一批修的是审计报告 `AUD-CASEFILE-01…11` / `AUD-XCT-07` 的问题，全部「先红后绿」（先加失败测试再改实现）：
 
-| 项          | 修复                                                                                                        | 对应用户可见变化                                                   |
-| ----------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| 会话指针    | `open` 可打开已有项目；任何显式 `projectId` 调用都会记住；指针持久化到 `<dataRoot>/session-pointers.json`   | 重启后同会话可继续不带 `projectId`；漏传时报错带「上次打开的项目」 |
-| 证据种类    | schema 写 enum（与 `CLAIM_KINDS` 同源）；未知值落 `other` + `kindRaw`                                       | `kind: "docs"` 不再整条被拒                                        |
-| 回收站      | `drop` 加 `dryRun`/影响面/数据根审计；新增 `trash`/`restore`/`purge`（dry-run + confirm）；面板加入口       | 回收站可查看/恢复/清空；硬删必须显式确认                           |
-| 报告脱敏    | `report` 接受 `redact`（默认 true），与 brief/bundle 共用 `redactPack`，报告页脚标注脱敏状态                | 「可外发归档」的 HTML 不再带本机路径                               |
-| 脱敏范围    | 通用系统根路径、`~/`、带扩展名（1–8 字符）的绝对路径；补 AIza/ASIA/npm_/JWT/私钥块/password= 等             | 规格包/报告的负向断言覆盖这些形态                                  |
-| 产物归档    | `maxArtifactBytes`（默认 64 MiB）+ stat 预检；先校验后归档                                                  | 大产物不再让主进程内存尖峰；校验失败不留孤儿文件                   |
-| 并发写      | 唯一临时名 + `updateJson` 进程内串行化（覆盖回调含 `await` 的读改写；同步 IO 下并发 add 本就不会交错）      | 跨进程写同一文件不会出半截 JSON；跨进程仍不覆盖                    |
-| schema 对账 | `case_project` 枚举补齐 `autonomy`/`bundle`/`trash`/`restore`/`purge`；测试加反向对账                       | 文档承诺的动作都能从 schema 触达                                   |
-| 工具面      | README 承认 12 工具 **13.6 KB ≈ 3.4K tokens**（实测 description+parameters）的常驻代价；`tools.js` 注释更正 | 无行为变化                                                         |
-| 设置分节    | `settings.section` order 94 → 96（消除与 btw 的并列）                                                       | 设置页顺序稳定                                                     |
+| 项          | 修复                                                                                                                                        | 对应用户可见变化                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| 会话指针    | `open` 可打开已有项目；任何显式 `projectId` 调用都会记住；指针持久化到 `<插件数据目录>/session-pointers.json`（默认 `<DSH_HOME>/casefile`） | 重启后同会话可继续不带 `projectId`；漏传时报错带「上次打开的项目」 |
+| 证据种类    | schema 写 enum（与 `CLAIM_KINDS` 同源）；未知值落 `other` + `kindRaw`                                                                       | `kind: "docs"` 不再整条被拒                                        |
+| 回收站      | `drop` 加 `dryRun`/影响面/插件数据目录审计；新增 `trash`/`restore`/`purge`（dry-run + confirm）；面板加入口                                 | 回收站可查看/恢复/清空；硬删必须显式确认                           |
+| 报告脱敏    | `report` 接受 `redact`（默认 true），与 brief/bundle 共用 `redactPack`，报告页脚标注脱敏状态                                                | 「可外发归档」的 HTML 不再带本机路径                               |
+| 脱敏范围    | 通用系统根路径、`~/`、带扩展名（1–8 字符）的绝对路径；补 AIza/ASIA/npm_/JWT/私钥块/password= 等                                             | 规格包/报告的负向断言覆盖这些形态                                  |
+| 产物归档    | `maxArtifactBytes`（默认 64 MiB）+ stat 预检；先校验后归档                                                                                  | 大产物不再让主进程内存尖峰；校验失败不留孤儿文件                   |
+| 并发写      | 唯一临时名 + `updateJson` 进程内串行化（覆盖回调含 `await` 的读改写；同步 IO 下并发 add 本就不会交错）                                      | 跨进程写同一文件不会出半截 JSON；跨进程仍不覆盖                    |
+| schema 对账 | `case_project` 枚举补齐 `autonomy`/`bundle`/`trash`/`restore`/`purge`；测试加反向对账                                                       | 文档承诺的动作都能从 schema 触达                                   |
+| 工具面      | README 承认 12 工具 **13.6 KB ≈ 3.4K tokens**（实测 description+parameters）的常驻代价；`tools.js` 注释更正                                 | 无行为变化                                                         |
+| 设置分节    | `settings.section` order 94 → 96（消除与 btw 的并列）                                                                                       | 设置页顺序稳定                                                     |
 
-验证：`node --test`（包内）**263 pass / 0 fail**；web 冒烟在临时 `DSH_HOME` 上实测 **69 PASS / 0 FAIL**（2026-11-28，含本批新增 13 条：open 已有项目、未知 kind、回收站 dry-run/confirm/恢复/清空、数据根审计、报告默认脱敏强断言）。桌面只读脚本由 15 项增至 **19 项**（新增 4 条回收站只读断言），需发版门禁在真实桌面版上重跑后回填 PASS 记录。
+验证：`node --test`（包内）**263 pass / 0 fail**；web 冒烟在临时 `DSH_HOME` 上实测 **69 PASS / 0 FAIL**（2026-11-28，含本批新增 13 条：open 已有项目、未知 kind、回收站 dry-run/confirm/恢复/清空、插件数据目录审计、报告默认脱敏强断言）。桌面只读脚本由 15 项增至 **19 项**（新增 4 条回收站只读断言），需发版门禁在真实桌面版上重跑后回填 PASS 记录。
 
 **独立复审补修（2026-11-28，第二轮）**：B1 冒烟变量名写错（实测 56 PASS / 1 FAIL → 修后 69 PASS / 0 FAIL）；B2「带扩展名路径」脱敏分支恒不命中（`${PATH_TAIL}?` → `(?:${PATH_TAIL})?`，补正/负例）；`restore` 先校验条目 manifest 再搬家（坏条目留在回收站并写 `project/restore-failed` 审计）；drop dry-run 改返回 `previewTrashPath`（预览路径非最终落点）；指针淘汰改 LRU；`updateJson` 串行化测试改用含 `await` 的 mutate（撤锁会红）；报告脱敏冒烟改为「target.ref 是本机路径」的探针强断言。F4/F6/F7/F12/F13/F14 记入复审报告延后。
 
 **第三轮复审补修（2026-11-28）**：`listTrash` 对更高版本/不可读的 `project.json` 降级为「元数据未知」（不再整表 `read-only-newer` 报错）并补 version 99 的 list/restore 测试；恢复失败审计写入失败只告警、不顶掉原始错误；README 把「任意带扩展名路径」收窄为「绝对路径 + 1–8 字符扩展名」；删除 Config 表里不存在的 `redactOnExport`；报告脱敏强断言去掉永远为真的空断言；`purge` dry-run 字段改 `trashRoot`（与 drop 的 `previewTrashPath` 分开）。N7 的回滚分支与 N8 的 actor 口径仍按 F12/F14 记录延后。
 
-**P3 收尾（2026-11-28）**：`markLastOpened` 与 `session-pointers.json` 落盘改为「尽力而为」——数据根只读/磁盘写满时只告警，`case_project get` 这类纯读动作不再跟着失败（F6）；指针文件版本高于本插件（降级场景）时按「无指针」处理，不再让所有省略 `projectId` 的工具调用整片失败（F7）。两条都有单测（`test/session-pointer.test.js`：只读数据根 / `version: 99` 指针）。
+**P3 收尾（2026-11-28）**：`markLastOpened` 与 `session-pointers.json` 落盘改为「尽力而为」——插件数据目录只读/磁盘写满时只告警，`case_project get` 这类纯读动作不再跟着失败（F6）；指针文件版本高于本插件（降级场景）时按「无指针」处理，不再让所有省略 `projectId` 的工具调用整片失败（F7）。两条都有单测（`test/session-pointer.test.js`：只读插件数据目录 / `version: 99` 指针）。
 
 ## 2026-11-28 用户模拟 UX 修复批次（非技术用户实测，0.9.1）
 
@@ -216,7 +216,7 @@ await page.evaluate(`(() => { ... })()`);
 | USIM-U1-16 | 「自主性 L2」悬浮说明是 `scope=selected` 代码术语             | 悬浮提示改人话，L0–L3 作为第二行副标题保留                                                                                                                                                                                                          |
 | USIM-U2-16 | 「运行」tab 空态同一句出现两次                                | 空态只由居中块渲染一次；`data-casefile-empty="runs"`                                                                                                                                                                                                |
 | USIM-U3-07 | drop 只能由 agent 工具 `confirm:true` 触发，用户端无入口/确认 | 详情页新增默认收起的「危险操作 → 移入回收站」：先 `dryRun` 展示文件数/体积/可恢复，再显式确认；工具描述写明「必须用户明确同意，不得自行 drop」；README 明示 `danger-full-access` / `approval: never` 下宿主不额外弹审批（文档约束而非强制）         |
-| USIM-U3-11 | README 缺卸载残留说明                                         | 双语 README 新增「卸载后残留 / Uninstall」：数据根、`projects/`、`trash/`、审计与指针文件、手工 `rm -rf` 清理与先导出 spec/report 的提醒                                                                                                            |
+| USIM-U3-11 | README 缺卸载残留说明                                         | 双语 README 新增「卸载后残留 / Uninstall」：插件数据目录、`projects/`、`trash/`、审计与指针文件、手工 `rm -rf` 清理与先导出 spec/report 的提醒                                                                                                      |
 
 **验证**：`node --test`（包内）**277 pass / 0 fail**（263 → 277，新增 14 条 client UX）。桌面只读脚本由 19 项增至 **30 项**（新增空态/表单校验/REA 信息态/危险操作 dry-run 断言；**本轮未跑桌面**，需发版门禁在真实桌面版上重跑后回填 PASS 记录）。web 冒烟未跑（接口契约未变；`case_project` 只在 description 上收紧）。
 
@@ -240,7 +240,7 @@ await page.evaluate(`(() => { ... })()`);
 **单测（每次提交都跑）**：`test/settings-save-status.test.js` —— 用迷你 hooks 运行时驱动
 `lib/client.js` 里的真实组件，不复制实现。
 
-该分节**没有可保存的设置**（项目数 / 数据根 / REA 连接都是只读诊断），
+该分节**没有可保存的设置**（项目数 / 插件数据目录 / REA 连接都是只读诊断），
 因此不伪造「已保存」，只标 `readonly` 并写「无可保存设置」：
 
 **桌面只读断言**：
