@@ -6,10 +6,14 @@
 // 执行**真实源码**，从 factory 返回的 `exports.__test` 上取纯函数与行组件来断言——
 // 不复制一份逻辑，避免单测与线上实现漂移。
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import {
+  makeChunkAsyncRequire,
+  makeVmChunkDefinitionOf,
+} from "../../../scripts/lib/client-test-runtime.mjs";
 
 const CLIENT_URL = new URL("../lib/client.js", import.meta.url);
 const PACKAGE_ID = "@kangyishuai/dsh-artifacts";
@@ -77,34 +81,12 @@ async function loadClient() {
   };
   // ADR 0030 铁律 5：手搓 vm 沙箱必须补 `require.async`（同步 thenable），否则 chunk 永远不到货。
   /** @param {string} spec @returns {any} */
-  require.async = (spec) => {
-    const rel = String(spec).replace(/^\.\//u, "");
-    const file = new URL(`../lib/${rel}`, import.meta.url);
-    /** @type {any} */
-    let captured = null;
-    const previous = window.__ModuleLoader__.load;
-    window.__ModuleLoader__.load = (/** @type {any} */ input) => {
-      captured = input;
-    };
-    try {
-      const code = readFileSync(file, "utf8");
-      vm.runInContext(code, context, { filename: rel });
-    } finally {
-      window.__ModuleLoader__.load = previous;
-    }
-    assert.ok(captured, `chunk must self-register: ${rel}`);
-    const chunkExports = captured.factory(require);
-    /** @type {any} */
-    const thenable = {
-      // biome-ignore lint/suspicious/noThenProperty: 测试桩，模拟同步 thenable
-      then: (/** @type {any} */ onFulfilled) => {
-        if (typeof onFulfilled === "function") onFulfilled(chunkExports);
-        return thenable;
-      },
-      catch: () => thenable,
-    };
-    return thenable;
-  };
+  // chunk 加载（ADR 0030）：共享的同步 thenable 实现（scripts/lib/client-test-runtime.mjs）。
+  require.async = makeChunkAsyncRequire({
+    clientPath: fileURLToPath(new URL("../lib/client.js", import.meta.url)),
+    requireFn: require,
+    definitionOf: makeVmChunkDefinitionOf({ context: context, windowObject: window }),
+  });
   const exports = definition.factory(require);
   assert.ok(exports, "factory must return module.exports");
   assert.ok(Array.isArray(exports.inject));
