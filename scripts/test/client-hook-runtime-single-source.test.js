@@ -135,3 +135,42 @@ test("chunk 装载桩只允许共享实现（makeChunkAsyncRequire），不许�
     `这些测试还在手写 chunk 装载桩：${offenders.join(", ")}（用 makeChunkAsyncRequire / makeVmChunkDefinitionOf）`,
   );
 });
+
+// 测试侧也有「同一语义多份实现」：元素树取文本、Remote 契约扫描曾在 9 / 6 个测试文件里各抄一份。
+// 迁移到 `client-test-runtime.mjs` 的 `textOf` 与 `remote-contracts.mjs` 的两个函数之后，这里禁止回流。
+/** @type {{ name: string, pattern: RegExp }[]} */
+const LOCAL_TEST_HELPERS = [
+  { name: "textOf", pattern: /function textOf\(/u },
+  { name: "classBodyOf", pattern: /function classBodyOf\(/u },
+  { name: "declaredRemotes", pattern: /function declaredRemotes\(/u },
+];
+/** 允许保留本地副本的测试文件（附原因，只许变短）。 @type {Set<string>} */
+const TEST_HELPER_ALLOW = new Set();
+
+test("测试侧公共助手只允许共享实现（textOf / classBodyOf / declaredRemotes）", () => {
+  /** @type {string[]} */
+  const offenders = [];
+  for (const pkg of readdirSync(join(root, "packages"), { withFileTypes: true })) {
+    if (!pkg.isDirectory()) continue;
+    const testDir = join(root, "packages", pkg.name, "test");
+    let files;
+    try {
+      files = testFiles(testDir);
+    } catch {
+      continue;
+    }
+    for (const file of files) {
+      const rel = `${pkg.name}/test/${file.slice(testDir.length + 1)}`;
+      if (TEST_HELPER_ALLOW.has(rel)) continue;
+      const source = readFileSync(file, "utf8");
+      for (const helper of LOCAL_TEST_HELPERS) {
+        if (helper.pattern.test(source)) offenders.push(`${rel}: ${helper.name}`);
+      }
+    }
+  }
+  assert.deepEqual(
+    offenders,
+    [],
+    `这些测试还在本地实现公共助手：\n${offenders.join("\n")}（textOf 用 client-test-runtime，Remote 契约用 remote-contracts）`,
+  );
+});
