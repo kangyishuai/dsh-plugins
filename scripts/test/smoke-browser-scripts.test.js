@@ -172,5 +172,16 @@ test("ego-browser 只能经 runEgoBrowser 启动", () => {
     const source = readFileSync(join(SCRIPTS_DIR, name), "utf8");
     if (source.includes('spawn("ego-browser"')) offenders.push(name);
   }
-  assert.deepEqual(offenders, [], "这些脚本还在自己 spawn ego-browser：" + offenders.join(", "));
+  assert.deepEqual(offenders, [], `这些脚本还在自己 spawn ego-browser：${offenders.join(", ")}`);
+});
+
+// 临时宿主的 spawn/日志/等启动已统一到 scripts/lib/smoke-harness.mjs 的 startDshHost；
+// 禁止脚本再自己 spawn("dsh")（否则 WriteStream / chunks+flush / stdout 累积三种写法会回流）。
+test("dsh 宿主只能经 startDshHost 启动", () => {
+  const offenders = [];
+  for (const name of readdirSync(SCRIPTS_DIR).filter((file) => /^smoke-.*\.mjs$/u.test(file))) {
+    const source = readFileSync(join(SCRIPTS_DIR, name), "utf8");
+    if (source.includes('spawn("dsh"')) offenders.push(name);
+  }
+  assert.deepEqual(offenders, [], `这些脚本还在自己 spawn dsh：${offenders.join(", ")}`);
 });

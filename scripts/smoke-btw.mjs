@@ -15,7 +15,7 @@
 //   在全新空白会话里直接提交 /btw，命令会在宿主执行、落 history，但页面停在 hero 空态，
 //   `[data-chat-flow-kind]` 永远是 0。所以 `--deep` 先发一条普通消息把会话 materialize（热身），
 //   再提交 /btw；否则「回车后聊天流出现节点 / 命令卡片」两条断言必然 SKIP（而不是宿主拒收）。
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import {
   appendFile,
   cp,
@@ -30,11 +30,9 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { sleep } from "./lib/async-utils.mjs";
 import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
-import { parseBootUrl } from "./lib/host-boot.mjs";
 import { reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
-import { hasCommand, runEgoBrowser } from "./lib/smoke-harness.mjs";
+import { hasCommand, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 import { seedTestWorkspace } from "./lib/workspace-register.mjs";
@@ -51,7 +49,6 @@ const FROM_NPM = process.argv.includes("--npm");
 /** npm 安装时的版本范围；默认取本地 package.json 的版本，锁定到已发布的那个。 */
 const NPM_SPEC = `@kangyishuai/dsh-btw@${JSON.parse(await readFile(join(PKG_DIR, "package.json"), "utf8")).version}`;
 
-/** @param {string} message */
 /** @param {string} cmd @param {string[]} args @param {any} [opts] */
 async function run(cmd, args, opts = {}) {
   try {
@@ -60,16 +57,6 @@ async function run(cmd, args, opts = {}) {
     const anyError = /** @type {any} */ (error);
     return { stdout: String(anyError?.stdout ?? ""), stderr: String(anyError?.stderr ?? "") };
   }
-}
-
-/**
- * 从宿主 stdout 里解析带 token 的 URL。
- * @param {string} text
- * @returns {{ port: number, token: string } | undefined}
- */
-function parseUrl(text) {
-  const boot = parseBootUrl(text);
-  return boot === null ? undefined : boot;
 }
 
 /**
@@ -573,7 +560,7 @@ const main = async () => {
   let host;
   let ok = false;
   /** @type {string} */
-  let stdout = "";
+  const stdout = "";
   try {
     const home = join(work, "home");
     await mkdir(home, { recursive: true });
@@ -627,25 +614,16 @@ const main = async () => {
       await run("dsh", ["plugin", "--profile", PROFILE, "add", join(work, tgz)], { env });
     }
 
-    host = spawn("dsh", ["--profile", PROFILE, "--port", "0", "--no-open"], {
-      env,
+    const logPath = join(work, "host.log");
+    const started = await startDshHost({
+      home,
+      profile: PROFILE,
+      logPath,
       cwd: workspace,
-      stdio: ["ignore", "pipe", "pipe"],
+      timeoutMs: 120_000,
     });
-    host.stdout?.on("data", (chunk) => {
-      stdout += String(chunk);
-    });
-    host.stderr?.on("data", (chunk) => {
-      stdout += String(chunk);
-    });
-
-    let boot;
-    for (let i = 0; i < 120; i += 1) {
-      await sleep(500);
-      boot = parseUrl(stdout);
-      if (boot !== undefined) break;
-    }
-    if (boot === undefined) throw new Error(`宿主没有打印带 token 的 URL：${stdout.slice(-400)}`);
+    host = started.host;
+    const boot = started.boot;
     console.log(`宿主已启动：127.0.0.1:${boot.port}`);
 
     const script = browserScript(`http://127.0.0.1:${boot.port}/?token=${boot.token}`, DEEP);

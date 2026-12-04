@@ -14,14 +14,13 @@
 // - 不发起任何模型调用：不跑工具、不点发送，因此不花 token、不需要模型凭据。
 // - 每个断言都留下响应/文件证据；失败时保留临时目录并打印路径（conventions §6.4）。
 
-import { execFile, spawn } from "node:child_process";
-import { createWriteStream } from "node:fs";
+import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
-import { readIfExists, waitForBoot } from "./lib/smoke-harness.mjs";
+import { readIfExists, startDshHost } from "./lib/smoke-harness.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -141,8 +140,6 @@ async function main() {
   /** @type {import("node:child_process").ChildProcess | undefined} */
   /** @type {import("node:child_process").ChildProcess | undefined} */
   let host;
-  /** @type {import("node:fs").WriteStream | undefined} */
-  let hostLog;
   const shots = join(work, "evidence");
 
   try {
@@ -164,15 +161,13 @@ async function main() {
 
     // 2) 启动真实宿主
     const logPath = join(work, "host.log");
-    host = spawn("dsh", ["web", "--port", "0", "--no-open"], {
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
+    const started = await startDshHost({
+      home,
+      logPath,
+      args: ["web", "--port", "0", "--no-open"],
     });
-    hostLog = createWriteStream(logPath, { flags: "w" });
-    host.stdout?.on("data", (/** @type {any} */ chunk) => hostLog?.write(String(chunk)));
-    host.stderr?.on("data", (/** @type {any} */ chunk) => hostLog?.write(String(chunk)));
-
-    const boot = await waitForBoot(logPath, 120_000);
+    host = started.host;
+    const boot = started.boot;
     check("宿主启动并打印访问地址", boot.port > 0, boot.text.slice(-1500));
     check("没有未激活的插件", boot.activationFailures === 0, boot.text.slice(-800));
 

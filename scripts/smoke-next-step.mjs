@@ -21,8 +21,8 @@
 //
 // 隔离：会话、工作区、设置全部落在 `mkdtemp` 出来的临时目录里；临时工作区也是空目录，
 // 模型即便写了文件也落不到真实工作区。跑完删掉整个临时目录（SMOKE_KEEP=1 除外）。
-import { execFile, spawn } from "node:child_process";
-import { createWriteStream, existsSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import {
   cp,
   mkdir,
@@ -40,6 +40,8 @@ import { promisify } from "node:util";
 import { gunzipSync, zstdDecompressSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
 import { reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
+import { hasCommand, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
+import { renderNextStepBrowserScript } from "./lib/smoke-next-step-browser-script.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 import { seedTestWorkspace } from "./lib/workspace-register.mjs";
@@ -55,15 +57,11 @@ const WORKSPACE_TITLE = "next-step-smoke";
 /** 临时工作区 id（固定值，方便断言与排障）。 */
 const WORKSPACE_ID = "11111111-2222-4333-8444-555555555555";
 
-/** @param {string} message */
 /** @param {string} cmd @param {string[]} args @param {import("node:child_process").SpawnOptions} [opts] */
 async function run(cmd, args, opts = {}) {
   const { stdout, stderr } = await exec(cmd, args, { maxBuffer: 16 * 1024 * 1024, ...opts });
   return { stdout: String(stdout), stderr: String(stderr) };
 }
-
-import { hasCommand, runEgoBrowser, waitForBoot } from "./lib/smoke-harness.mjs";
-import { renderNextStepBrowserScript } from "./lib/smoke-next-step-browser-script.mjs";
 
 /**
  * 生成 next-step 冒烟的 browser.mjs（模板本体在 `scripts/lib/smoke-next-step-browser-script.mjs`；
@@ -459,7 +457,6 @@ const main = async () => {
   /** @type {import("node:child_process").ChildProcess | undefined} */
   let host;
   /** @type {import("node:fs").WriteStream | undefined} */
-  let hostLog;
   try {
     const home = join(work, "home");
     const profile = join(home, "profiles", PROFILE);
@@ -540,27 +537,9 @@ const main = async () => {
     }
 
     const logPath = join(work, "host.log");
-    host = spawn("dsh", ["--profile", PROFILE, "--port", "0", "--no-open"], {
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    /** @type {string[]} */
-    const chunks = [];
-    // 常驻写盘：启动后的告警（卡片生成失败 / 解析不符 / 投影异常）也要留下证据，
-    // 否则排障时 host.log 只有一行启动地址。
-    hostLog = createWriteStream(logPath, { flags: "w" });
-    host.stdout?.on("data", (/** @type {any} */ c) => {
-      chunks.push(String(c));
-      hostLog?.write(String(c));
-    });
-    host.stderr?.on("data", (/** @type {any} */ c) => {
-      chunks.push(String(c));
-      hostLog?.write(String(c));
-    });
-
-    /** @type {{ port: number, token: string, activationFailures: number, text: string }} */
-    let boot;
-    boot = await waitForBoot(logPath, 90_000);
+    const started = await startDshHost({ home, profile: PROFILE, logPath, timeoutMs: 90_000 });
+    host = started.host;
+    const boot = started.boot;
     if (boot.activationFailures > 0) {
       fail(`宿主报告 ${boot.activationFailures} 个插件未激活`);
       console.error(boot.text.slice(-3000));
@@ -640,7 +619,6 @@ const main = async () => {
   } finally {
     host?.kill("SIGTERM");
     await sleep(500);
-    hostLog?.end();
     // 先搬截图，再删临时目录（顺序反了会把证据一起删掉）。
     await mkdir(SHOTS_OUT, { recursive: true }).catch(() => {});
     await cp(join(work, "shots"), SHOTS_OUT, { recursive: true }).catch(() => {});

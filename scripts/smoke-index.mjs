@@ -1,32 +1,4 @@
 #!/usr/bin/env node
-// @ts-check
-// 用法：pnpm smoke:index
-//       SMOKE_INDEX_URL=<url> pnpm smoke:index  —— 不构建本地索引，直接验**线上**索引源
-//                                                 （发版后用；例：jsDelivr 上的 index.json）
-//       SMOKE_DEBUG=1 pnpm smoke:index          —— 打印浏览器脚本完整输出
-//       SMOKE_KEEP=1 pnpm smoke:index           —— 保留临时 DSH_HOME 与索引文件（排障用）
-//
-// 索引源的真机验收：`mkdtemp` 出来的临时 DSH_HOME 里启动**真实宿主**，用本仓库的
-// 生成器从 npm registry 现场构建索引，再用 ego-browser 在真实「插件 → 发现」页面里
-// 验证三件事——
-//   1. 添加索引源之后，4 个插件真的出现在发现页，分类、版本都正确；
-//   2. 搜索与条目详情可用（详情读的是 npm 上的 README）；
-//   3. 格式坏掉的索引会被宿主拒收（`plugin-market/invalid-index`），而不是静默显示空列表。
-//
-// 环境前提（2026-11-20 实测补充，踩过两次）：
-// - **发现页必须是全新的**：临时 profile 是从真实 desktop profile 复制的，而真实 profile 的
-//   `cordis.patch.yml` 里可能已经有 `plugin-market` 的 `config.indexes`（用户自己加过索引源）。
-//   继承下来会让「发现页空状态 / 添加索引源」两步全部错位（URL 被填进搜索框，后面连环红），
-//   所以下面会把这条行整条删掉。
-// - **首启「预览版说明」必须关掉**：它会盖住发现页。早先只在页面刚加载时点一次「继续」，
-//   弹窗稍晚出现就漏关；现在用 dismissNotice() 轮询到它消失，并作为一条断言。
-//
-// 边界（有意为之）：
-// - **不点「安装」**：本冒烟只读，不会往临时 profile 里装任何东西，也不会发起模型调用。
-// - 需要联网：要读 npm registry 的 packument 与 jsDelivr 上的 README。
-// - 前置：本机有 `dsh` 与 `ego-browser`；缺任意一个打印 SKIP（退出码 0）。
-import { spawn } from "node:child_process";
-import { createWriteStream } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -36,7 +8,7 @@ import { AUTH_BOOTSTRAP_SOURCE } from "./lib/browser-helpers.mjs";
 import { buildIndex, collectPackages, fetchPackument } from "./lib/index-build.mjs";
 import { REPO_ROOT } from "./lib/repo.mjs";
 import { isFailedRun, reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
-import { hasCommand, runEgoBrowser, waitForBoot } from "./lib/smoke-harness.mjs";
+import { hasCommand, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 import { seedTestWorkspace } from "./lib/workspace-register.mjs";
@@ -312,7 +284,6 @@ const main = async () => {
   /** @type {import("node:child_process").ChildProcess | undefined} */
   let host;
   /** @type {import("node:fs").WriteStream | undefined} */
-  let hostLog;
   try {
     // 1) 索引来源：默认现场构建（生成器是对外承诺的一部分）；SMOKE_INDEX_URL 则直接验线上源
     //    （发版后用它验证 registry → jsDelivr 这条真实链路）。
@@ -490,16 +461,10 @@ const main = async () => {
     });
 
     // 5) 启动真实宿主
-    const env = { ...process.env, DSH_HOME: home };
     const logPath = join(work, "host.log");
-    host = spawn("dsh", ["--profile", PROFILE, "--port", "0", "--no-open"], {
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    hostLog = createWriteStream(logPath, { flags: "w" });
-    host.stdout?.on("data", (/** @type {any} */ chunk) => hostLog?.write(String(chunk)));
-    host.stderr?.on("data", (/** @type {any} */ chunk) => hostLog?.write(String(chunk)));
-    const boot = await waitForBoot(logPath, 120_000);
+    const started = await startDshHost({ home, profile: PROFILE, logPath, timeoutMs: 120_000 });
+    host = started.host;
+    const boot = started.boot;
     console.log(`宿主已启动：http://127.0.0.1:${boot.port}`);
 
     // 6) 用 ego-browser 在真实页面里验收
@@ -560,7 +525,6 @@ const main = async () => {
     fail(error instanceof Error ? error.message : String(error));
   } finally {
     host?.kill("SIGTERM");
-    hostLog?.end();
     await new Promise((/** @type {(value?: unknown) => void} */ done) =>
       server ? server.close(done) : done(),
     );

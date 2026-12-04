@@ -9941,3 +9941,50 @@ pnpm check                     # 仅报预期内的「根 README 插件清单缺
 
 - T3 剩余：pack→install→spawn 宿主的启动编排（约 20–25 行/脚本）与收尾报告；
 - T16 / N5 状态不变。
+## 第 249 轮（2026-12-04）
+
+**目标**：统一 web 冒烟的「临时宿主启动」编排（spawn + 日志 + 等启动）。
+
+### 发现
+
+9 个 web 冒烟各自持有宿主启动段（约 20 行/份），而且**日志面三种写法**：`createWriteStream`、
+`chunks` 内存数组 + 300ms flush 轮询、stdout 内存累积；等启动也三种：`waitForBoot`、自写 `waitForUrl`、
+手写 `parseUrl` 轮询。失败现场（host.log）因此不一致，session-delete/rewind 还要为 flush 维护 try/finally。
+
+### 做法
+
+- `scripts/lib/smoke-harness.mjs` 新增 `startDshHost({ home, logPath, profile?, args?, cwd?, extraEnv?, timeoutMs? })`：
+  spawn 后**逐块 `appendFileSync`** 写 host.log（单一日志面，waitForBoot 立即读到），返回 `{ host, boot }`；
+- 迁移 9 个 web 冒烟（advisor / artifacts / btw / casefile / index / next-step / projects /
+  session-delete / session-rewind）：删除 spawn/日志/等待/`hostLog`/`chunks+flush`，`waitForUrl` 与手写
+  `parseUrl` 循环一并删除；casefile 的 `dsh web` 参数、btw 的 cwd、index 的自定义 env 由 helper 选项承接；
+- 顺手修掉前几轮迁移的残留：3 个脚本里散落在函数后的真实 import 收回顶部、4 处孤儿 `/** @param */` 注释；
+- 守卫：`smoke-browser-scripts.test.js` 新增「dsh 宿主只能经 startDshHost 启动」（负向验证过）；
+- 棘轮收紧：`smoke-index::main` 307 → 278、`smoke-projects::main` 1372 → 1344、R-11 668 → 646。
+
+### 验证（完整门禁 + index 冒烟）
+
+```bash
+pnpm verify      # exit 0
+pnpm gate:all    # 8/8 全绿（816s）：verify + runtime probe + 8 个 web 冒烟 + 8 个桌面回归
+pnpm smoke:index # 13 PASS / 0 SKIP / 0 FAIL（index 的宿主启动也走新 helper）
+```
+
+### 数字
+
+| 项             | 值                                                                   |
+| -------------- | -------------------------------------------------------------------- |
+| 宿主启动段副本 | 9 → **0**                                                            |
+| 日志面写法     | 3 种 → **1 种**（appendFileSync）                                    |
+| 脚本源码净变化 | **−236 行**（+110 / −236），helper +36 / 守卫 +13 → 净约 **−126 行** |
+| 函数体积基线   | 2 个函数收紧（smoke-index::main、smoke-projects::main）              |
+
+### 教训
+
+- 日志面统一（appendFileSync）后，「等启动」和「失败现场」共享同一份事实，不再需要 flush 轮询与 finally 兜底；
+- 之前的 import 迁移留下过「函数后 import / 孤儿 JSDoc」这种自己制造的熵，迁移后要顺手复查文件头。
+
+### 下一轮入口
+
+- T3 剩余：pack→install 插件（约 10 行/脚本）与收尾报告/清理段；
+- T16 / N5 状态不变。
