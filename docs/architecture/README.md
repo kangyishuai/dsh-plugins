@@ -387,7 +387,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `ci-action-pins.test.js`                    | 第三方 action 钉在登记版本上，且全仓同一 action 只有一个版本                                                                        |
 | `check-plugins.test.js`                     | 包构成、exports、locale、files、README 清单                                                                                         |
 | `check-public.test.js`                      | 公开边界：notes 不入库、绝对路径、token 形态                                                                                        |
-| `ci-covers-verify.test.js`                  | verify 每步都有 CI 对应 + workflow 引用的脚本/任务存在（双向）                                                                      |
+| `ci-covers-verify.test.js`                  | 核对 verify 步骤、工作流引用和 Dependabot 开发依赖更新标题的 commitlint 结果                                                        |
 | `ci-pr-labeler.test.js`                     | PR 打标事件与 CI 名称一致，限制工作流权限和 action，检查标签同步与 PR 编号传递                                                      |
 | `client-hook-runtime-single-source.test.js` | 小 hooks 运行时与遍历/轮询助手只有一份实现                                                                                          |
 | `client-rpc-declared.test.js`               | client 调用的每个 RPC 都在 host 半声明                                                                                              |
