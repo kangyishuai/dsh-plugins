@@ -120,11 +120,11 @@ artifacts        12 文件        107 用例
 2. 与 npm 上已发布版本的 `index.json` 逐字节比较，相同就跳过（一次发版会触发多条 Release，只有第一条真正发布）；
 3. 发布 `@kangyishuai/dsh-plugin-index`（版本 `0.0.<run_id>`）；
 4. purge jsDelivr 缓存；
-5. 从 CDN 取回 `index.json`，用 `node scripts/build-index.mjs --check` 验证，并把**全部**插件与版本打进 job summary。
+5. 从 CDN 取回 `index.json`，验证格式并对比各插件默认版本。版本同步后再用 `node scripts/build-index.mjs --check` 核对图标。工作流摘要列出本次构建的插件、默认版本和 CDN 验收结果。
 
 发版后人工核对（一次即可，约 1 分钟）：
 
-- [ ] Actions 里 `Plugin index` 最近一次是绿的，summary 里有全部插件（当前 8 个）和正确版本；
+- [ ] Actions 里 `Plugin index` 最近一次成功，摘要中 `cdn` 为 `ok`，并列出了全部插件（当前 8 个）和正确版本；
 - [ ] `curl -s https://cdn.jsdelivr.net/npm/@kangyishuai/dsh-plugin-index/index.json | head -c 200` 返回 JSON（不是 404）；
 - [ ] 真实桌面版：**插件 → 发现**，切换索引后卡片上的版本等于刚发的版本；
 - [ ] 真实桌面版：**插件 → 发现**，8 张卡片各有自己的图标（互不相同、不是通用图形）——图标只来自索引，
@@ -192,7 +192,7 @@ tarball 的 HTTP 状态），可见后 `gh run rerun <run-id> --failed` 即可�
   但不带版本号的 `…/dsh-plugin-index/index.json` 仍返回 `0.9.0`——purge 之后也可能滞后到边缘缓存过期（最长 12 小时）。
   发版后如果用户看不到新版本，先按 `…/index.json?cb=<时间戳>` 击穿缓存自检，再用
   `curl https://purge.jsdelivr.net/npm/@kangyishuai/dsh-plugin-index/index.json` 手动清一次。
-  workflow 现在会对比线上内容与本次构建，不一致只告警不失败（npm 才是权威）。
+  请求失败或默认版本落后时，工作流最多检查 18 次，两次之间等 10 秒。用尽次数仍未同步，会标记 `cdn=lagging` 并提醒一次。JSON 损坏、格式不合法或版本同步后图标校验失败，仍会让任务失败。
 - **首次发布会有延迟**：2026-11-15 实测，registry 约 **5 分 21 秒**才可见、jsDelivr 的 `latest` 约 **9 分钟**（第二次 purge 后才 200）。后续发版仍要等 registry，但 CDN 已经认识这个包，通常快得多。
 - **灾备 URL**：如果 jsDelivr 不可达，可以把 `build/index.json` 放到任意 https 直链（GitHub raw 对现成文件不跳转，实测 `cache-control: max-age=300`）临时顶上；宿主要求 URL **不带 query/fragment** 且**不跟随重定向**。
 - **发现页的图标来自索引条目的 `icon` 字段**（不是包内 `icon.svg`）：生成器已内置 8 个图标（data URL，源文件合计 5 412 B），发版后由 `index.yml` 重建索引才在用户端生效；`icon` 在格式里是可选字段，别人的索引条目没带图标时宿主回退通用图形。详见上文「发现页图标」小节。

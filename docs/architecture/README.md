@@ -415,7 +415,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `guards-inventory.test.js`                  | 本清单与 `scripts/test/` 目录双向一致                                                                                               |
 | `host-boot.test.js`                         | 启动地址解析与 boot URL 单一实现                                                                                                    |
 | `host-tokens.test.js`                       | 宿主主题 token 快照与抽取值一致                                                                                                     |
-| `index-build.test.js`                       | 索引生成器与校验器                                                                                                                  |
+| `index-build.test.js`                       | 索引生成、格式与图标校验、CDN 旧缓存重试和超时提醒                                                                                  |
 | `locale-keys-used.test.js`                  | locale 键都被代码引用（meta 为宿主读）                                                                                              |
 | `log-writers-bounded.test.js`               | 落盘日志必须有限制与滚动；只增不减的集合索引必须压缩                                                                                |
 | `memory-tracking-bounded.test.js`           | 每会话内存表必须淘汰（要求调用点存在）                                                                                              |

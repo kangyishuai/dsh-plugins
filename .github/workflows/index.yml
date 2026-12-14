@@ -177,44 +177,38 @@ jobs:
         if: steps.diff.outputs.changed == 'true'
         run: curl -fsS "https://purge.jsdelivr.net/npm/@kangyishuai/dsh-plugin-index/index.json"
 
-      # 验收：从 CDN 取一次，用仓库自己的校验器确认它是合法索引。
-      # CDN 索引新包可能滞后几分钟，所以重试；重试完仍没有只告警不失败——
-      # npm 上已经发布成功，CDN 会随后跟上，标红只会制造无意义的告警。
+      # npm 包已经过字节核验。CDN 的有效旧索引可以重试，损坏的索引仍应让作业失败。
       - name: Verify the published URL
         id: verify
         run: |
           set -euo pipefail
+          live="$RUNNER_TEMP/live.json"
           for attempt in $(seq 1 18); do
-            if curl -fsSL "https://cdn.jsdelivr.net/npm/@kangyishuai/dsh-plugin-index/index.json" -o /tmp/live.json; then
-              node scripts/build-index.mjs --check --out /tmp/live.json
-              node -e "
-                const index = JSON.parse(require('node:fs').readFileSync('/tmp/live.json', 'utf8'));
-                console.log('live index:', index.plugins.length, 'plugins');
-                for (const plugin of index.plugins) console.log(' ', plugin.name, plugin.versions[0].version);
-              "
-              # 只"是合法索引"还不够：CDN 可能仍在发 12 小时的旧缓存。
-              # 2026-11-22 实测到这种情况：npm 上已有 0.9.1，不带版本号的 URL 仍返回 0.9.0，
-              # 而这一步因为"内容合法"直接过了——等于把"用户看不到新版本"判成成功。
-              node -e "
-                const fs = require('node:fs');
-                const live = JSON.parse(fs.readFileSync('/tmp/live.json', 'utf8'));
-                const built = JSON.parse(fs.readFileSync('dist/index.json', 'utf8'));
-                const latest = (index) => new Map(index.plugins.map((p) => [p.name, p.versions[0]?.version ?? '']));
-                const liveMap = latest(live);
-                const builtMap = latest(built);
-                const stale = [...builtMap].filter(([name, version]) => liveMap.get(name) !== version);
-                if (stale.length > 0) {
-                  console.log('CDN 仍是旧内容，落后：' + stale.map(([n, v]) => n + '@' + v).join('、'));
-                  process.exit(1);
-                }
-                console.log('CDN 内容与本次构建一致');
-              "
-              echo "cdn=ok" >> "$GITHUB_OUTPUT"
-              exit 0
+            echo "检查 jsDelivr 索引（第 $attempt/18 次）"
+            if curl -fsSL --max-time 10 "https://cdn.jsdelivr.net/npm/@kangyishuai/dsh-plugin-index/index.json" -o "$live"; then
+              # 旧索引可能还缺新插件。先验证格式并返回落后的版本，避免 set -e 把缓存延迟当成脚本失败。
+              stale=$(node --input-type=module - "$live" <<'NODE'
+          import { readFileSync } from "node:fs";
+          import { validateIndex } from "./scripts/lib/index-build.mjs";
+          const read = (file) => validateIndex(JSON.parse(readFileSync(file, "utf8")));
+          const expected = read("dist/index.json");
+          const current = read(process.argv[2]);
+          const versions = new Map(current.plugins.map((p) => [p.name, p.versions[0].version]));
+          const stale = expected.plugins.filter((p) => versions.get(p.name) !== p.versions[0].version);
+          console.log(stale.map((p) => [p.name, p.versions[0].version].join("@")).join("、"));
+          NODE
+              )
+              if [ -z "$stale" ]; then
+                node scripts/build-index.mjs --check --out "$live"
+                echo "CDN 默认版本与本次构建一致"
+                echo "cdn=ok" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              echo "CDN 尚未同步 $stale"
             fi
-            sleep 10
+            if [ "$attempt" -lt 18 ]; then sleep 10; fi
           done
-          echo "::warning::jsDelivr 在 3 分钟内没有提供与本次构建一致的 index.json；npm 上已发布，CDN 会随后跟上"
+          echo "::warning::jsDelivr 在 18 次检查后仍未同步本次索引，npm 版本已核验"
           echo "cdn=lagging" >> "$GITHUB_OUTPUT"
 
       - name: Summary
@@ -230,5 +224,11 @@ jobs:
             echo "在 **插件 → 发现 → 添加索引源** 里填这个地址。"
             echo
             echo "- 本次内容是否变化：\`${{ steps.diff.outputs.changed }}\`"
-            echo "- CDN 验收：\`${{ steps.verify.outputs.cdn }}\`（空表示本次跳过）"
+            echo "- CDN 验收：\`${{ steps.verify.outputs.cdn }}\`（空表示未完成）"
+            if [ -s dist/index.json ]; then
+              echo
+              echo '| 插件 | 本次构建的默认版本 |'
+              echo '| --- | --- |'
+              jq -r '.plugins[] | "| `\(.name)` | \(.versions[0].version) |"' dist/index.json
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
