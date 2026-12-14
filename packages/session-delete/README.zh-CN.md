@@ -2,13 +2,13 @@
 
 > 真正的删除会话：默认进回收站、删前先预演、留审计日志，删完给你一份残留回执。
 
-[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-session-delete?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-session-delete) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.2.2--rc.5-4b6bfb)](#兼容性与降级) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-session-delete?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-session-delete) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.3.0--rc.2-4b6bfb)](#兼容性与降级) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 [English](./README.md)
 
 非官方 [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness) 插件，与 DeepSeek 无关。
 
-> **状态：早期可用。** 已在当前目标 DSH 版本上用 `pnpm smoke:session-delete`（临时 DSH home，33 项端到端断言）和 `pnpm probe:runtime` 验证；桌面只读回归已在 0.2.2-rc.5 上复跑（`pnpm gate:all`：20 PASS / 2 SKIP / 0 FAIL）。具体范围见[兼容性与降级](#兼容性与降级)表格。`pnpm gate session-delete` 一条命令跑完发版门禁。仍是年轻软件，重要数据请自行备份。
+> **状态：早期可用。** 已在当前目标 DSH 版本上验证宿主接口、临时环境中的删除与恢复流程和桌面界面。各版本的验证范围见[兼容性与降级](#兼容性与降级)。用 `pnpm gate session-delete` 运行发版门禁。重要数据请自行备份。
 
 ![删除确认框：一行影响面、可选的级联勾选、以及「详情」折叠](https://raw.githubusercontent.com/kangyishuai/dsh-plugins/main/packages/session-delete/docs/images/overview.png)
 
@@ -127,6 +127,7 @@ dsh plugin --profile desktop add /tmp/kangyishuai-dsh-session-delete-*.tgz
 
 | 插件版本 | 已验证的 DSH 版本               | 说明                                                                                                                                                                                                                                                                                                                                                                    |
 | -------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.6.4    | 0.3.0-rc.2                      | 验证了移入回收站和恢复。用模拟模型调用两步删除工具，确认测试会话进入回收站并生成审计记录。                                                                                                                                                                                                                                                                              |
 | 0.6.4    | 0.3.0-rc.1                      | 在临时环境里验证了回收站、恢复和清理。用本地模拟模型验证了两步工具调用和审计。                                                                                                                                                                                                                                                                                          |
 | 0.6.2    | **0.2.2-rc.5**（桌面版）        | 本地化元数据/图标、设置保存状态；体检新增坏 journal/`.tmp` 记录（标题带条数）。验证：**141 项单测**；`pnpm gate:all` 全绿 —— web **32 PASS / 1 SKIP**、桌面 **20 PASS / 2 SKIP**。                                                                                                                                                                                      |
 | 0.5.0    | **0.2.2-rc.5**（桌面版）        | 这一版 DSH 不需要改代码。已验证：86 项单测 + `pnpm probe:runtime` 72/72 + web `pnpm smoke:session-delete` **33/33**（临时 DSH home）+ 桌面只读回归 **16 PASS + 2 SKIP**——回收站为空时「保留全选与批量操作」「条目布局」两条数据相关断言记 SKIP（见 [runtime rc.5 §6.1](../../docs/runtime/0.2.2-rc.5.md#61-session-delete-桌面回归空回收站会假红)）。                   |
