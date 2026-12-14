@@ -122,45 +122,37 @@ test("chunk 装载协议单一实现：每个 client.js 只有一处 require.asy
     const asyncCalls = client.match(/require\.async\(/gu) ?? [];
     if (asyncCalls.length !== 1) {
       problems.push(
-        pkg +
-          ": client.js 里有 " +
-          asyncCalls.length +
-          " 处 require.async（只允许 loadClientChunk 里那一处）",
+        `${pkg}: client.js 里有 ${asyncCalls.length} 处 require.async（只允许 loadClientChunk 里那一处）`,
       );
     }
     const declarations = loadDeclarations(client);
     if (declarations.length !== chunks.length) {
       problems.push(
-        pkg +
-          ": loadClientChunk 声明 " +
-          declarations.length +
-          " 条，chunk 文件 " +
-          chunks.length +
-          " 个",
+        `${pkg}: loadClientChunk 声明 ${declarations.length} 条，chunk 文件 ${chunks.length} 个`,
       );
     }
     /** @type {Set<string>} */
     const seen = new Set();
     for (const { key, file } of declarations) {
-      if (seen.has(file)) problems.push(pkg + ": chunk " + file + " 被声明多次");
+      if (seen.has(file)) problems.push(`${pkg}: chunk ${file} 被声明多次`);
       seen.add(file);
-      if (!chunks.includes(file)) problems.push(pkg + ": 声明了不存在的 chunk " + file);
-      const exception = KEY_EXCEPTIONS["packages/" + pkg + "/lib/client.js"]?.[file];
+      if (!chunks.includes(file)) problems.push(`${pkg}: 声明了不存在的 chunk ${file}`);
+      const exception = KEY_EXCEPTIONS[`packages/${pkg}/lib/client.js`]?.[file];
       if (exception === undefined && key !== camelOf(file)) {
-        problems.push(pkg + ": " + file + " 的 key 应为 " + camelOf(file) + "，实际 " + key);
+        problems.push(`${pkg}: ${file} 的 key 应为 ${camelOf(file)}，实际 ${key}`);
       }
       if (exception !== undefined && key !== exception) {
-        problems.push(pkg + ": " + file + " 的历史 key 应为 " + exception + "，实际 " + key);
+        problems.push(`${pkg}: ${file} 的历史 key 应为 ${exception}，实际 ${key}`);
       }
     }
     for (const file of chunks) {
-      if (!seen.has(file)) problems.push(pkg + ": chunk " + file + " 没有被 loadClientChunk 声明");
+      if (!seen.has(file)) problems.push(`${pkg}: chunk ${file} 没有被 loadClientChunk 声明`);
     }
     if (!client.includes("// >>> canonical:start client-chunk-loader")) {
-      problems.push(pkg + ": client.js 缺少 client-chunk-loader 规范副本标记");
+      problems.push(`${pkg}: client.js 缺少 client-chunk-loader 规范副本标记`);
     }
   }
-  assert.deepEqual(problems, [], "chunk 装载协议偏离：\n" + problems.join("\n"));
+  assert.deepEqual(problems, [], `chunk 装载协议偏离：\n${problems.join("\n")}`);
 });
 
 test("chunk 就绪机制只在规范副本里实现（不用它的包不复制）", () => {
@@ -175,18 +167,13 @@ test("chunk 就绪机制只在规范副本里实现（不用它的包不复制�
     if (definitions === 0 && hooks === 0) continue;
     if (definitions !== 1 || hooks !== 1) {
       problems.push(
-        pkg +
-          ": 就绪机制只能有一份实现（markChunkReady " +
-          definitions +
-          " / useChunkReady " +
-          hooks +
-          "）",
+        `${pkg}: 就绪机制只能有一份实现（markChunkReady ${definitions} / useChunkReady ${hooks}）`,
       );
       continue;
     }
     if (!client.includes("// >>> canonical:start client-chunk-ready")) {
-      problems.push(pkg + ": 用了就绪机制但缺少 client-chunk-ready 规范副本标记");
+      problems.push(`${pkg}: 用了就绪机制但缺少 client-chunk-ready 规范副本标记`);
     }
   }
-  assert.deepEqual(problems, [], "chunk 就绪机制偏离：\n" + problems.join("\n"));
+  assert.deepEqual(problems, [], `chunk 就绪机制偏离：\n${problems.join("\n")}`);
 });

@@ -148,10 +148,11 @@ export function listTopLevelFunctions(source, indent) {
   /** @type {{ name: string, startLine: number, endLine: number, sideEffects: string[] }[]} */
   const out = [];
   const prefix = " ".repeat(indent);
+  const deeperPrefix = `${prefix} `;
   let i = 0;
   while (i < lines.length) {
     const raw = lines[i];
-    if (!raw.startsWith(prefix) || raw.startsWith(prefix + " ")) {
+    if (!raw.startsWith(prefix) || raw.startsWith(deeperPrefix)) {
       i += 1;
       continue;
     }

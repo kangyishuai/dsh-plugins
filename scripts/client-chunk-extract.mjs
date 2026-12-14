@@ -82,11 +82,11 @@ if (chunkFile && factoryName) {
     ),
   );
   console.log("\n# 之后的自检闭环：");
-  console.log("  1) node --check packages/" + plugin + "/lib/" + chunkFile);
+  console.log(`  1) node --check packages/${plugin}/lib/${chunkFile}`);
   console.log(
     "  2) pnpm typecheck（用 scripts/lib/client-chunk-extract.mjs 的 splitTscDiagnostics 分类修复）",
   );
-  console.log("  3) node --test packages/" + plugin + "/test/*.test.js");
-  console.log("  4) pnpm probe:client-chunk --plugin " + plugin);
-  console.log("  5) 真机：pnpm smoke:" + plugin, "（或 gate:" + plugin + "）");
+  console.log(`  3) node --test packages/${plugin}/test/*.test.js`);
+  console.log(`  4) pnpm probe:client-chunk --plugin ${plugin}`);
+  console.log(`  5) 真机：pnpm smoke:${plugin}`, `（或 gate:${plugin}）`);
 }
