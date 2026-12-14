@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { join, relative } from "node:path";
 import { parseArgs } from "node:util";
-import { isMain, NAME_RE, REPO_ROOT, toCamel, toTitle } from "./lib/repo.mjs";
+import { isMain, NAME_RE, pluginLabelRule, REPO_ROOT, toCamel, toTitle } from "./lib/repo.mjs";
 
 /**
  * @param {{ root?: string, name: string, description?: string }} options
@@ -98,9 +98,8 @@ export function registerInRepo(root, name) {
   const labeler = join(root, ".github", "labeler.yml");
   if (existsSync(labeler)) {
     const text = readFileSync(labeler, "utf8");
-    if (!text.includes(`"plugin:${name}"`)) {
-      const block = `\n"plugin:${name}":\n  - changed-files:\n      - any-glob-to-any-file: "packages/${name}/**"\n`;
-      writeFileSync(labeler, text.replace(/\n*$/, "\n") + block);
+    if (!text.split(/\r?\n/u).some((line) => line.startsWith(`"plugin:${name}":`))) {
+      writeFileSync(labeler, `${text.trimEnd()}\n\n${pluginLabelRule(name)}\n`);
     }
   }
   const bug = join(root, ".github", "ISSUE_TEMPLATE", "bug_report.yml");

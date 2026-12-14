@@ -1,5 +1,5 @@
 # PR 按改动路径自动打标签（actions/labeler）。
-# 插件标签 plugin:<name> 由 `pnpm new` 自动追加；`pnpm check` 会提示缺失的条目。
+# 插件标签 plugin:<name> 由 `pnpm new` 自动追加，`pnpm check` 校验规则层级和插件路径。
 
 "area:repo":
   - changed-files:
@@ -52,8 +52,11 @@ documentation:
 "plugin:artifacts":
   - changed-files:
       - any-glob-to-any-file: "packages/artifacts/**"
+
 "plugin:projects":
   - changed-files:
       - any-glob-to-any-file: "packages/projects/**"
+
 "plugin:casefile":
-  - any-glob-to-any-file: "packages/casefile/**"
+  - changed-files:
+      - any-glob-to-any-file: "packages/casefile/**"
