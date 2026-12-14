@@ -285,6 +285,8 @@ gh workflow run ci.yml --ref changeset-release/main
 
 发布由 [`scripts/publish.mjs`](scripts/publish.mjs) 完成。它用 `npm publish --provenance` 发布，npm 页面会显示「Built and signed on GitHub Actions」，用户能确认包来自本仓库的 CI。之所以不用 `changeset publish`，是因为它在 pnpm 仓库里调用 `pnpm publish`，而 pnpm 不支持 provenance。发布成功后脚本会运行 `changeset git-tag`，由工作流推送 tag、创建 GitHub Release。
 
+当所有版本都已发布时，脚本会在 Action 指定的 `CHANGESETS_OUTPUT` 路径补建空文件，保留已有记录，不打 tag。若仍收到读取输出失败的警告，请检查发布脚本是否成功退出，以及输出路径能否读写。
+
 不要在本地 `npm publish`，脚本在 CI 之外也会拒绝执行。想看会发布什么，用 `node scripts/publish.mjs --dry-run`。
 
 发布成功后，GitHub Release 会触发 `.github/workflows/index.yml`：它从 npm 上重新枚举全部正式版本，重建插件索引源 `@kangyishuai/dsh-plugin-index`（走 jsDelivr），再 purge CDN 缓存。索引**不需要人工维护**；首次发布时 registry 与 CDN 各有几分钟可见延迟，工作流里的等待与重试就是按这个设计的。索引的排障与手工补发见 [docs/testing/index.md](docs/testing/index.md)。

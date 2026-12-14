@@ -8,6 +8,7 @@
 // `changeset git-tag`：它会读 CHANGESETS_OUTPUT 环境变量，把打的 tag 写成事件，
 // changesets/action 据此推送 tag、创建 GitHub Release。
 import { spawnSync } from "node:child_process";
+import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain, listPluginDirs, REPO_ROOT, readJson } from "./lib/repo.mjs";
 
@@ -70,6 +71,9 @@ if (isMain(import.meta.url)) {
     }
     const pending = await selectUnpublished(listPublishable(REPO_ROOT), isPublished);
     if (pending.length === 0) {
+      // changesets/action v2 也会读取空发布的事件文件。追加空字符串只补建文件，保留已有事件。
+      const output = process.env.CHANGESETS_OUTPUT;
+      if (!dryRun && output) appendFileSync(output, "");
       console.log("没有需要发布的包");
       process.exit(0);
     }
