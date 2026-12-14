@@ -97,9 +97,10 @@ The panel ships **Chinese and English** strings (registered through the host `lo
 
 ## Compatibility
 
-| Plugin | Verified on DSH | Notes                     |
-| ------ | --------------- | ------------------------- |
-| 0.0.0  | 0.2.2-rc.3      | preview/version mechanics |
+| Plugin | Verified on DSH | Notes                                                                                                         |
+| ------ | --------------- | ------------------------------------------------------------------------------------------------------------- |
+| 0.6.0  | 0.3.0-rc.1      | Verified the library, previews, annotations, version comparison, access checks and integration with Projects. |
+| 0.0.0  | 0.2.2-rc.3      | preview/version mechanics                                                                                     |
 
 | 0.6.0 | 0.2.2-rc.5 | Panel empty states (search-no-match vs no-artifacts, trash guidance) and **copy decryption fragment** for link-key shares; 0.5.1 unified byte/token formats across plugins (ADR 0032). Verified: **158 unit tests**, `smoke:artifacts` **18 PASS / 0 FAIL**, `gate:all` 8/8 (841s), and the published 0.6.0 in the desktop profile passes the read-only regression **4 PASS / 0 FAIL**. |
 | 0.5.0 | 0.2.2-rc.5 | Panel polish: **trash batch actions** (select-all / restore selected / delete selected with the two-step dry-run confirm) and a **password strength hint** for encrypted shares; the library view moved into the `client.library.js` chunk (ADR 0030). Published-package check: installed from npm into a fresh profile → **0 activation failures**; live desktop probe shows `__dshClientChunks.artifactsLibrary = true` and the library renders from the chunk. Verified: 157 unit tests, `smoke:artifacts` **18 PASS**, `gate artifacts` 4/4. |
