@@ -184,6 +184,7 @@ Config is read from the `casefile` row in `cordis.patch.yml`. Do not edit the pr
 
 | Plugin      | Verified on DSH                   | What was run                                                                                                                                                                                            |
 | ----------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.11.0      | 0.3.0-rc.2                        | Opened an existing case after upgrading DSH. Also checked the empty state, project details and deletion preview.                                                                                        |
 | 0.10.0      | 0.3.0-rc.1                        | Verified the web case workflow and the desktop empty state, project details and deletion preview.                                                                                                       |
 | 0.1.x–0.2.x | 0.2.2-rc.3 (macOS, desktop + web) | 138 → 177 unit tests; 52-assertion web end-to-end smoke on a throwaway DSH home; **14-assertion desktop read-only regression on a real Electron renderer (CDP)**; `pnpm gate casefile` 4/4 steps green. |
 

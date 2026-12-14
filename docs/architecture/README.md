@@ -423,7 +423,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `prepare-dsh-surface.test.js`               | 宿主 surface 准备脚本                                                                                                               |
 | `probe-runtime.test.js`                     | 宿主 API/slot/seam 体检                                                                                                             |
 | `publish.test.js`                           | 发布目标筛选、空发布的 Changesets 输出、预演无写入与失败退出                                                                        |
-| `readme-verified-badge.test.js`             | README 徽章文字版本 == 链接的 runtime 文档                                                                                          |
+| `readme-verified-badge.test.js`             | 根 README 徽章与运行时文档版本一致，插件徽章与 CI 目标版本及兼容表一致                                                              |
 | `register-test-workspace.test.js`           | 测试工作区注册脚本                                                                                                                  |
 | `remote-contract-codes.test.js`             | artifacts 错误码与 §8.4 表格双向一致                                                                                                |
 | `runtime-versions-evidenced.test.js`        | README 提到的 DSH 版本都有勘察记录、记录都被引用（双向）                                                                            |

@@ -2,7 +2,7 @@
 
 面向在本仓库开发 DSH 插件的人和 AI agent。这里只写**稳定的工程约定**；跟具体 DSH 版本绑定的勘察结果（可用的 slot、`ctx` 服务、磁盘布局、已知的坑）放在 [`docs/runtime/`](runtime/)：
 
-- 当前目标运行时：[DSH 0.3.0-rc.1](runtime/0.3.0-rc.1.md)（旧版本记录保留在同目录）
+- 当前目标运行时：[DSH 0.3.0-rc.2](runtime/0.3.0-rc.2.md)（旧版本记录保留在同目录）
 
 重要决策的来龙去脉记在 [`docs/adr/`](adr/)。
 
@@ -110,7 +110,7 @@ packages/<name>/
 
 > 已知限制：锚点检查只看 Markdown 的 `[文案](目标)`，不解析 HTML 的 `href` / `src`（README 徽章那类）。
 
-升级 DSH 时：新建 `docs/runtime/<新版本>.md`，再把上面几处「当前版本」指向它——漏了任何一处，`pnpm check:docs` 会直接报出来。
+升级 DSH 时，新建 `docs/runtime/<新版本>.md` 并同步目标版本、根 README 徽章和主题快照。CI 与 Nightly 都从 [AGENTS.md](../AGENTS.md) 读取目标版本。实测后在插件的中英文兼容表中补充结果。带有 DSH 徽章的插件还要同步徽章里的版本，`pnpm verify` 会核对徽章、目标版本和兼容表。
 
 ## 6. 测试与验证
 
@@ -142,7 +142,7 @@ packages/<name>/
 - `--deep` 的前置是同一件事：目录先注册成桌面工作区（命令见上一段；live 根加 `--allow-live`，先退出桌面版再注册、注册完再启动）。
 - 门禁**不会**自动写宿主注册表：`--deep` 缺 `--workspace`、`--workspace` 目录不存在、或目录没注册成工作区时，打印可整行复制的 `register-test-workspace.mjs` 命令后以退出码 2 失败；**目录在仓库内则直接失败且不打印注册命令**（冒烟脚本自己也拒绝仓库内 workspace，注册了也不会过，换仓库外专用目录即可）；`--dry-run --deep` 也同样只读校验一遍。
 - 汇总里 deep 一列显示 `N PASS / M SKIP / K FAIL`，并复用 `desktopGateVerdict()` 判「缺计数行 / 全 SKIP」的假绿；**SKIP 的已知来源是宿主关闭 `apply_patch`（2026-11-28 单插件校准 59 PASS / 3 SKIP / 0 FAIL）——这几条 SKIP 本身不算失败，其它 FAIL 照计**，宿主打开后会转成 PASS。deep 阶段只跑一次，不随 `--repeat` 重复。
-- **诚实边界**：批量 `gate:all --deep` **尚未端到端真机验证**（当前只有 dry-run / 单测 / 失败分支 + 单插件 deep 校准）；首次 nightly 必须人工跑一次 `pnpm gate:all --deep --workspace <目录> --idle-session <空闲会话标题>` 并留证（预期 59 PASS / 3 SKIP / 0 FAIL，失败留截图），在此之前不要当成已验证。
+- 在 [DSH 0.3.0-rc.2](runtime/0.3.0-rc.2.md) 隔离桌面实例上，8 个插件一起跑完了 `pnpm gate:all --repeat 2 --deep`。会话回滚的 deep 阶段 62 项全部通过，包含删除后重建。模型回复由本机模拟，工具和文件操作由宿主执行。
 - nightly 手动步骤：退出桌面版并注册测试工作区 → 带 `9222` 调试端口启动桌面版 → `pnpm gate:all --deep --workspace <目录> --idle-session <空闲会话标题>` → 看汇总的 deep 计数行。**不新增 GitHub Actions workflow**：`--deep` 需要真机 + 模型凭据，CI 仍只跑 `pnpm gate:all --dry-run`（结构检查；带 `--deep` 时只读校验工作区）。批量门禁不透传 `--sidebar-workspace`：专用测试工作区**不要改名**，否则 deep 找不到侧栏工作区。
 
 为什么必须做：client 半大量依赖宿主**私有 seam**（slot、`extraActions`、`views` 接管、`commandUi.decorate`…），

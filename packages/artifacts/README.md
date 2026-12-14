@@ -6,7 +6,7 @@
 
 Unofficial plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness). Not affiliated with DeepSeek.
 
-> **Status: mechanics verified, library verified (web + desktop).** The preview/versioning behaviours below were measured on a real `dsh --profile web` host in a temporary `DSH_HOME`. The library features (project attribution, multi-kind artifacts, filtering, cascade cleanup, cross-plugin contract) are covered by unit tests, `pnpm smoke:artifacts` (web, 12 assertions) and the desktop read-only regression (4 assertions) via `pnpm gate artifacts`. See the compatibility table for exactly what was verified.
+> **Status: mechanics verified, library verified (web + desktop).** The preview/versioning behaviours below were measured on a real `dsh --profile web` host in a temporary `DSH_HOME`. The library features (project attribution, multi-kind artifacts, filtering, cascade cleanup, cross-plugin contract) are covered by unit tests, `pnpm smoke:artifacts` (web) and the desktop read-only regression via `pnpm gate artifacts`. See the compatibility table for exactly what was verified.
 
 ## What it does
 
@@ -99,6 +99,7 @@ The panel ships **Chinese and English** strings (registered through the host `lo
 
 | Plugin | Verified on DSH | Notes                                                                                                         |
 | ------ | --------------- | ------------------------------------------------------------------------------------------------------------- |
+| 0.6.0  | 0.3.0-rc.2      | Opened a Markdown preview from Projects, checked initial focus on Close and pressed Esc to dismiss it.        |
 | 0.6.0  | 0.3.0-rc.1      | Verified the library, previews, annotations, version comparison, access checks and integration with Projects. |
 | 0.0.0  | 0.2.2-rc.3      | preview/version mechanics                                                                                     |
 

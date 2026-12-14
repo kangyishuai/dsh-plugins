@@ -59,9 +59,9 @@ pnpm gate session-rewind --deep --workspace ~/Workspace/dsh-rewind-ui-smoke
 
 按「便宜的先跑」排序，任何一步失败立刻停并给出下一步提示：
 
-1. `pnpm verify`（lint + 类型 + 规范 + 公开边界 + 300 单测）
-2. `pnpm probe:runtime`（宿主包/API/slot/私有 seam，99 项）
-3. `pnpm smoke:session-rewind`（临时 DSH_HOME 的 web 端到端，约 62 项；本批新增 10 条：可恢复性 / 默认聚焦 / Tab 环绕 / 回收站入口 / 更多设置 / 命令 both 确认 / 跟踪范围 / 面板「选择消息回退」/ 命令候选键盘路径 / 诊断审计计数）
+1. `pnpm verify`（lint、类型、规范、文档、公开边界和单元测试）
+2. `pnpm probe:runtime`（宿主包、API、slot 和插件依赖的内部接口）
+3. `pnpm smoke:session-rewind`（临时 DSH_HOME 的网页端到端测试，覆盖输入召回、回滚确认、键盘操作和诊断审计等）
 4. 桌面只读回归（35 项，**永远带 `--require`**：没开调试端口就是失败，不是跳过）
 5. 桌面 `--deep` 文件模式 e2e（35 只读 + 27 深链 = 62 项，需 `--workspace` + 已注册的专用工作区；
    **2026-11-28 真机校准：59 PASS / 3 SKIP / 0 FAIL**，3 条 SKIP 是「宿主没有 `apply_patch`」的
@@ -88,26 +88,24 @@ pnpm gate:all --deep --workspace ~/Workspace/dsh-rewind-ui-smoke \
   或目录**没注册成桌面工作区**时，打印可整行复制的 `node scripts/register-test-workspace.mjs …` 命令后失败
   （退出码 2）。**目录在仓库内则直接失败、不打印注册命令**——冒烟脚本自己也拒绝仓库内 workspace，注册了也不会
   过；换一个仓库外的专用目录（如 `~/Workspace/dsh-rewind-ui-smoke`）再跑。带 `--dry-run` 时同样只读校验一遍。
-- 汇总里 deep 一列**预期**为 `59 PASS / 3 SKIP / 0 FAIL`（沿用单插件 deep 校准；批量路径首次真机跑之前
-  只能当预期值），**3 SKIP 是宿主关闭 `apply_patch` 的已知环境分支，这几条 SKIP 本身不算失败**（其它 FAIL 照计；
-  见 §2.6），宿主打开后这几条会转成 PASS。deep 阶段只跑一次，不随 `--repeat` 重复（真实模型调用不做幂等自检）。
-- **诚实边界**：批量 `--deep` 这条路径**尚未端到端真机验证**——本轮只验证了 dry-run / 参数与注册前置失败分支 /
-  汇总判定（单测），加上既有的**单插件** deep 校准；首次 nightly 必须人工跑一次并留证（见下文 nightly 步骤）。
+- deep 阶段只跑一次，不随 `--repeat` 重复。宿主关闭 `apply_patch` 时，删除重建的 3 条断言可能跳过（见 §2.6.2）。
+  在 [DSH 0.3.0-rc.2](../runtime/0.3.0-rc.2.md) 的隔离桌面实例上，8 个插件一起跑完批量门禁，deep 阶段为
+  `62 PASS / 0 SKIP / 0 FAIL`。模型回复由本机模拟，删除和重建操作由宿主执行。
 - 自动化范围不变：CI 只跑 `pnpm gate:all --dry-run`（无 GUI / 无模型），`--deep` 的 nightly 手动步骤见
   [plugin-conventions §6.1](../plugin-conventions.md#61-桌面端自动化测试是硬性要求) 与上面的示例。
 
 ## 1.55 CI 里跑什么（每次 PR）
 
-CI 无法跑 GUI（没有 ego-browser / 桌面版），所以只跑**确定性**的三件事：
+[CI](../../.github/workflows/ci.yml) 在 Linux 上执行以下检查。宿主版本来自 [AGENTS.md](../../AGENTS.md) 的目标运行时，和 [Nightly](../../.github/workflows/nightly.yml) 一致。
 
-| CI job                   | 内容                                                                                        |
-| ------------------------ | ------------------------------------------------------------------------------------------- |
-| `verify`                 | biome + typecheck + 插件规范 + 公开边界 + 全部单测（node 22.19 / 24）                       |
-| `probe`                  | `pnpm probe:runtime`（没装 DSH 时脚本自己 SKIP）+ 每个插件的 `pnpm gate <plugin> --dry-run` |
-| `secrets` / `commitlint` | gitleaks 全历史、Conventional Commits                                                       |
+| CI job                   | 内容                                                                                     |
+| ------------------------ | ---------------------------------------------------------------------------------------- |
+| `verify`                 | biome + typecheck + 插件规范 + 公开边界 + 全部单测（node 22.19 / 24）                    |
+| `probe`                  | 准备对应版本的 npm 宿主，执行 `probe-runtime.mjs --surface` 和 `pnpm gate:all --dry-run` |
+| `secrets` / `commitlint` | gitleaks 全历史、Conventional Commits                                                    |
 
-`--dry-run` 只检查「门禁结构完整」：每个插件必须有 verify / probe / web 冒烟三个必需步骤
-（桌面端允许缺失）。web 冒烟与桌面端仍在本地跑（`pnpm gate <plugin>`），因为需要真实宿主与浏览器。
+CI 无需安装桌面版即可执行宿主探针。可在本地用 `pnpm probe:runtime:surface` 复现。
+`--dry-run` 只检查门禁计划。带客户端的插件必须提供桌面回归脚本，网页和桌面交互由本地 `pnpm gate <plugin>` 运行。
 
 ## 1.6 README 效果图（改了界面才需要重跑）
 
@@ -182,7 +180,7 @@ pnpm smoke:session-rewind
 | 54    | 设置分节的低频项与诊断收进「更多设置」且默认收起（AUD-REW-17）                                        |
 | 55    | `/rewind @<seq> both` 无 `confirm` 只回执影响面、不写文件（审计 marker 数不变）（AUD-REW-09）         |
 
-[0.3.0-rc.1](../runtime/0.3.0-rc.1.md) 还要核对撤回后的输入历史。重新加载页面，清空回填草稿，按 ↑，将结果与会话日志按回溯范围过滤后的最后一条真人输入比较。没有剩余输入时，草稿应保持为空。
+[DSH 0.3.0-rc.2](../runtime/0.3.0-rc.2.md) 沿用 [rc.1](../runtime/0.3.0-rc.1.md) 的撤回后输入历史检查。重新加载页面，清空回填草稿，按 ↑，将结果与会话日志按回溯范围过滤后的最后一条真人输入比较。没有剩余输入时，草稿应保持为空。
 
 冒烟会先**定向清理** loopback（127.0.0.1 / localhost）的 cookie 后再打开页面：ego-browser 是用户真实的
 浏览器 profile，绝不能整库清空（会踢掉真实登录态）。清理结果打印成 `SMOKE_COOKIES {"removed":…,"total":…}`。
@@ -402,9 +400,9 @@ pnpm smoke:session-rewind-desktop -- --require --recall --deep \
 | 35  | 面板可关闭                                                                        |
 
 门禁建议直接跑**全量组合** `--recall --deep`（69 项 = 35 只读 + 7 召回 + 27 深链）：
-2026-11-28 已分别实测只读段 35/35 与只读+深链段（59 PASS / 3 SKIP / 0 FAIL）；`--recall` 段最近一次
-真机全绿是 2026-11-20，本批未改动它。召回段会切会话、`--deep` 段自己新建会话，互不干扰；两段都会
-清空各自的草稿。
+[0.3.0-rc.1](../runtime/0.3.0-rc.1.md) 上组合运行通过 69 项。[0.3.0-rc.2](../runtime/0.3.0-rc.2.md)
+上分开运行，`--recall` 通过 42 项，`--deep` 通过 62 项，两组都包含 35 项只读检查。召回段会切换会话，
+`--deep` 段会新建会话，两段都会清空各自的草稿。
 
 **是否值得纳入门禁**：值得，但要按「默认段必备、深链段可选」分级——默认段 35 项全绿且只读、成本
 秒级，适合 `pnpm gate` / `pnpm gate:all` 每次跑；`--deep` 要模型额度 + 已注册专用工作区，建议发版前或
@@ -415,12 +413,7 @@ nightly 的手动步骤（已接入 `pnpm gate:all`，**不新增 GitHub Actions
 1. 注册测试工作区（live 数据根要先**退出桌面版**再注册）：`node scripts/register-test-workspace.mjs --home ~/.dsh --path ~/Workspace/dsh-rewind-ui-smoke --allow-live`；
 2. 带调试端口启动桌面版：`open -a "DeepSeek Harness" --args --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1`；
 3. 跑批量门禁：`pnpm gate:all --deep --workspace ~/Workspace/dsh-rewind-ui-smoke --idle-session "<空闲会话标题的子串>"`；
-4. 看汇总里 deep 行的 `N PASS / M SKIP / K FAIL`：有 FAIL 才判红，`3 SKIP`（宿主关闭 `apply_patch`）不算失败。
-
-**本路径尚未端到端真机验证**：`pnpm gate:all --deep` 目前只有 dry-run / 单测 / 失败分支的验证，加上单插件
-`pnpm gate session-rewind --deep` 的既有校准。**首次 nightly 请人工按上面 4 步真跑一次，把汇总计数（预期
-59 PASS / 3 SKIP / 0 FAIL）与任何失败截图留在 `notes/`（私有）**，再把结论回填到本节；在那之前不要把它当成
-「已真机验证」。
+4. 核对汇总里 deep 行的 `N PASS / M SKIP / K FAIL`。缺少计数、全部跳过或出现 FAIL 都算失败。部分跳过时核对原因，特别留意宿主是否提供 `apply_patch`。
 
 批量门禁的前置校验是**只读**的：`--deep` 忘了 `--workspace`、目录不存在、或目录没注册时，会打印上面第 1 步的
 可复制命令后失败，不会替用户写 `~/.dsh/storages/workspace.json`；**目录在仓库内则不打印注册命令**（注册了也
@@ -510,7 +503,7 @@ nightly 的手动步骤（已接入 `pnpm gate:all`，**不新增 GitHub Actions
 
 ## 4. DSH 升级时要重点看的宿主事实
 
-见 [docs/runtime/0.2.2-rc.1.md §9](../runtime/0.2.2-rc.1.md)：
+本轮的升级与文件回滚结果见 [0.3.0-rc.2](../runtime/0.3.0-rc.2.md)。输入历史的宿主行为见 [0.3.0-rc.1](../runtime/0.3.0-rc.1.md)，早期接口记录见 [0.2.2-rc.1 §9](../runtime/0.2.2-rc.1.md)。
 
 1. `Session.append` 的 surface `replace` 约束有没有变（`sourceEventSeqs` 完整覆盖被遮蔽节点）；
    同时确认会话加载的 surface fold 仍会应用 `replace`（决定重启后模型上下文是否截断），以及 v4

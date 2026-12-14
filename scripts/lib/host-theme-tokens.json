@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "DeepSeek Harness 桌面版（Electron）内置的 design-platform / base 样式表",
-    "dshVersion": "0.3.0-rc.1",
+    "dshVersion": "0.3.0-rc.2",
     "extractedAt": "2026-12-14",
     "note": "由 scripts/host-tokens.mjs 生成；DSH 升级后重跑 pnpm tokens:host 并提交。"
   },
