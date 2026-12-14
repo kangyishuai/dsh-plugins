@@ -21,6 +21,9 @@ window.__ModuleLoader__.load({
       var styles = deps.styles;
       var T = deps.T;
       var text = deps.text;
+      // 组件类型跟随右栏工厂存活。每帧重新创建会让 React 丢掉刚加载的会话和在编草稿。
+      var settingsCardComponent = /** @type {any} */ (null);
+      var memoryViews = /** @type {any} */ (null);
 
       /**
        * @param {Record<string, any>} ctx 本帧的局部量与回调（见 client.js 的组装处）
@@ -55,7 +58,6 @@ window.__ModuleLoader__.load({
         var mem = ctx.mem;
         var memoryEntries = ctx.memoryEntries;
         var memoryModule = ctx.memoryModule;
-        var memoryViews = ctx.memoryViews;
         var narrow = ctx.narrow;
         var panelPane = ctx.panelPane;
         var panelSettingsOpen = ctx.panelSettingsOpen;
@@ -83,7 +85,6 @@ window.__ModuleLoader__.load({
         var setPanelPane = ctx.setPanelPane;
         var setPanelSettingsOpen = ctx.setPanelSettingsOpen;
         var setTab = ctx.setTab;
-        var settingsCardComponent = ctx.settingsCardComponent;
         var settingsCardModule = ctx.settingsCardModule;
         var smallButton = ctx.smallButton;
         var t = ctx.t;
@@ -207,6 +208,7 @@ window.__ModuleLoader__.load({
                 });
               }
               return h(memoryViews.MemoryPane, {
+                key: project.id,
                 api: api,
                 t: t,
                 projectId: project.id,
@@ -503,6 +505,7 @@ window.__ModuleLoader__.load({
                   });
                 }
                 return h(settingsCardComponent, {
+                  key: project.id,
                   api: api,
                   t: t,
                   activePane: panelPane,

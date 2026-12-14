@@ -14,6 +14,19 @@
 import { messageText } from "./message-text.js";
 import { toolSummaryOf } from "./observability.js";
 
+/**
+ * 宿主会话列表同时供「从会话开线程」和运行状态判断使用。新版和 0.2.2 都返回 {items}。
+ * 未知形状不能当作空列表，否则还活着的线程会被误判为已经删除。
+ * @param {any} response
+ * @returns {any[]}
+ */
+export function sessionListItems(response) {
+  for (const rows of [response, response?.items, response?.sessions, response?.value?.items]) {
+    if (Array.isArray(rows)) return rows;
+  }
+  throw new Error("projects: invalid session list");
+}
+
 /** 面板上的六态（排序与分组都用它）。 */
 export const THREAD_STATES = Object.freeze([
   "waiting-user",

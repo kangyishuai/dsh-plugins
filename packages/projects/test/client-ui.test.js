@@ -750,3 +750,49 @@ test("AUD-15：空/异常输入不崩，也不吞内容", async () => {
     );
   });
 });
+
+test("右栏刷新复用设置卡与记忆面板，切换项目时重置各自的草稿", () => {
+  /** @type {any} */
+  let definition;
+  const source = readFileSync(new URL("../lib/client.project-rail.js", import.meta.url), "utf8");
+  vm.runInNewContext(source, {
+    window: {
+      __ModuleLoader__: {
+        load: (/** @type {any} */ entry) => {
+          definition = entry;
+        },
+      },
+    },
+  });
+  /** @type {{type: Function, key: string}[]} */
+  const rendered = [];
+  const rail = definition.factory()({
+    h(/** @type {any} */ type, /** @type {any} */ props) {
+      if (typeof type === "function") rendered.push({ type, key: props.key });
+      return null;
+    },
+    styles: {},
+    T: {},
+    text: () => "",
+  });
+  const frame = {
+    data: {},
+    content: {},
+    dirList: [],
+    dirInfo: { path: "" },
+    grants: [],
+    purge: {},
+    trash: { entries: [] },
+    tabListKeyDown: () => undefined,
+    api: {},
+    props: {},
+    memoryModule: () => ({ MemoryPane: () => null }),
+    settingsCardModule: () => () => null,
+  };
+  for (const id of ["a", "a", "b"]) rail({ ...frame, project: { id } });
+  assert.deepEqual(
+    rendered.map((child) => child.key),
+    ["a", "a", "a", "a", "b", "b"],
+  );
+  assert.equal(new Set(rendered.map((child) => child.type)).size, 2);
+});

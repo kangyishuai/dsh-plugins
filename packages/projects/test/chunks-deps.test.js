@@ -99,3 +99,31 @@ test("chunk 依赖完整性：每个 chunk 需要的 deps.* 都必须在创建�
   }
   assert.deepEqual(problems, [], `chunk 依赖不全：\n${problems.join("\n")}`);
 });
+
+test("详情页各 chunk 的 ctx 参数均由入口传入", () => {
+  const entry = readFileSync(join(LIB, "client.js"), "utf8");
+  const contexts = {
+    "detail-core": "ensureDetailCore())({",
+    "detail-coordinator": "ensureDetailCoordinator())({",
+    "detail-overview": "ensureDetailOverview())({",
+    "thread-row": "const threadCtx = {",
+    "project-rail": "const railCtx = {",
+    "project-header": "const headerCtx = {",
+    "project-overlays": "const overlayCtx = {",
+    "project-body": "const bodyCtx = {",
+    "project-main": "const mainCtx = {",
+  };
+  for (const [name, marker] of Object.entries(contexts)) {
+    const frame = entry.split(marker)[1]?.split("\n      }")[0];
+    assert.ok(frame, marker);
+    const fields = new Set([...frame.matchAll(/^\s*(\w+)[:,]/gmu)].map((m) => m[1]));
+    const chunk = readFileSync(join(LIB, `client.${name}.js`), "utf8");
+    const needed = [...chunk.matchAll(/(?:var|const|let) \w+ = ctx\.(\w+)/gu)].map((m) => m[1]);
+    assert.ok(needed.length > 0, name);
+    assert.deepEqual(
+      needed.filter((key) => !fields.has(key)),
+      [],
+      name,
+    );
+  }
+});

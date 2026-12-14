@@ -10,7 +10,7 @@
 export const MAX_ARTIFACT_REFS = 200;
 
 /** artifacts 面板需要的契约版本（docs/plugin-conventions §8.3）。 */
-export const ARTIFACTS_CONTRACT = "artifacts/2";
+const READABLE_CONTRACTS = new Set(["artifacts/2", "artifacts/3"]);
 
 /** @param {unknown} value @param {number} max @returns {string} */
 function shortText(value, max) {
@@ -150,14 +150,14 @@ export function artifactsDegradation(probe) {
     return {
       degraded: true,
       reason: "artifacts-not-installed",
-      note: "产物库需要 dsh-artifacts 0.2（当前未安装）；下面只列项目文件。",
+      note: "产物库需要 dsh-artifacts 0.2 或兼容版本（当前未安装）；下面只列项目文件。",
     };
   }
-  if (String(probe.contract ?? "") !== ARTIFACTS_CONTRACT) {
+  if (!READABLE_CONTRACTS.has(probe.contract ?? "")) {
     return {
       degraded: true,
       reason: "artifacts-contract-mismatch",
-      note: `产物库需要 dsh-artifacts 0.2（当前契约 ${String(probe.contract ?? "未知")}）；下面只列项目文件。`,
+      note: `产物库需要 dsh-artifacts 0.2 或兼容版本（当前契约 ${String(probe.contract ?? "未知")}）；下面只列项目文件。`,
     };
   }
   return { degraded: false, reason: "", note: "" };

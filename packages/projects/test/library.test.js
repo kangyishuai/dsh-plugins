@@ -16,6 +16,7 @@ import {
   refFromArtifactRow,
   summarizeArtifactRefs,
 } from "../lib/library.js";
+import { createLibraryView } from "../lib/library-view.js";
 import { ProjectStore } from "../lib/store.js";
 
 /** @type {string} */
@@ -136,8 +137,11 @@ describe("F33 artifacts 降级判定（明示缺依赖，不显示「没有产�
     assert.equal(mismatch.degraded, true);
     assert.equal(mismatch.reason, "artifacts-contract-mismatch");
     assert.match(mismatch.note, /artifacts\/1/u);
-    const ok = artifactsDegradation({ installed: true, contract: "artifacts/2" });
-    assert.deepEqual(ok, { degraded: false, reason: "", note: "" });
+    for (const contract of ["artifacts/2", "artifacts/3"]) {
+      const ok = artifactsDegradation({ installed: true, contract });
+      assert.deepEqual(ok, { degraded: false, reason: "", note: "" });
+    }
+    assert.equal(artifactsDegradation({ installed: true, contract: "artifacts/4" }).degraded, true);
   });
 });
 
@@ -194,5 +198,81 @@ describe("F33 自存映射：写→落盘→冷启动回读", () => {
     const back = reloaded.listArtifactRefs(project.id);
     assert.equal(back.length, 1);
     assert.equal(back[0].at, at);
+  });
+});
+
+describe("项目与工件库的读接口", () => {
+  function setup() {
+    const store = new ProjectStore({ root });
+    store.load();
+    const project = store.createProject("联动");
+    store.recordArtifact(project.id, { id: "one", title: "旧引用", version: 1, bytes: 1 });
+    store.recordArtifact(project.id, { id: "two", title: "本地引用", version: 1, bytes: 17 });
+    return {
+      id: project.id,
+      read: (/** @type {any} */ service) =>
+        createLibraryView({
+          getStore: () => store,
+          hostService: (name) => (name === "artifacts" ? service : undefined),
+        }).libraryView(project.id),
+    };
+  }
+
+  it("按 projectId 读取，服务与本地引用去重，部分列表如实标记", async () => {
+    const { id, read } = setup();
+    for (const contract of ["artifacts/3", "artifacts/2"]) {
+      const { artifacts } = await read({
+        version: () => ({ ok: true, contract }),
+        list(/** @type {any} */ request) {
+          assert.deepEqual(request, { projectId: id });
+          return {
+            ok: true,
+            contract,
+            artifacts: [
+              {
+                id: "one",
+                title: "新内容",
+                latest: 3,
+                kind: "markdown",
+                bytes: 19,
+                coverUrl: "/artifacts/one/cover.svg",
+              },
+            ],
+            hasMore: contract === "artifacts/3",
+          };
+        },
+      });
+      assert.equal(artifacts.available, true);
+      assert.equal(artifacts.hasMore, contract === "artifacts/3");
+      assert.equal(artifacts.rows[0].version, 3);
+      assert.equal(artifacts.rows[0].title, "新内容");
+      assert.deepEqual(artifacts.summary, { count: 2, bytes: 36 });
+    }
+  });
+
+  it("未知契约不调用列表，失败或漂移的响应不能表现为可用的空库", async () => {
+    const { read } = setup();
+    let called = false;
+    const mismatch = await read({
+      version: () => ({ contract: "artifacts/4" }),
+      list() {
+        called = true;
+      },
+    });
+    assert.equal(called, false);
+    assert.equal(mismatch.artifacts.reason, "artifacts-contract-mismatch");
+    for (const page of [
+      { ok: false, artifacts: [] },
+      { ok: true },
+      { contract: "artifacts/4", artifacts: [] },
+    ]) {
+      const { artifacts } = await read({
+        version: () => ({ contract: "artifacts/3" }),
+        list: () => page,
+      });
+      assert.equal(artifacts.available, false);
+      assert.notEqual(artifacts.reason, "");
+      assert.equal(artifacts.stored.length, 2);
+    }
   });
 });

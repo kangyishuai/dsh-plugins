@@ -30,10 +30,8 @@ window.__ModuleLoader__.load({
         var api = props.api;
         var t = props.t;
         var project = props.project;
-        var collapsedInitRef = ctx.collapsedInitRef;
         var formatBytes = ctx.formatBytes;
         var MAX_CONTEXT_DIRS = ctx.MAX_CONTEXT_DIRS;
-        var setCollapsedGroups = ctx.setCollapsedGroups;
         var useModalLayer = ctx.useModalLayer;
         const tabState = useState("threads");
         const tab = tabState[0];
@@ -140,14 +138,6 @@ window.__ModuleLoader__.load({
                   reminders: values[9] || null,
                   library: values[10] || null,
                 });
-                // F25 折叠状态存宿主 storageDomain（跨重启保留）；读不到就当全部展开。
-                // 只在首次加载时套用：否则 5s 轮询会用旧值把用户刚点的折叠弹回去。
-                if (collapsedInitRef.current !== true) {
-                  collapsedInitRef.current = true;
-                  if (values[3] && typeof values[3].collapsedGroups === "object") {
-                    setCollapsedGroups({ ...values[3].collapsedGroups });
-                  }
-                }
               },
               (/** @type {any} */ error) => {
                 setData({

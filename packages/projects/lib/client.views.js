@@ -39,7 +39,7 @@ window.__ModuleLoader__.load({
        * B5 · F33/F34/U15：Library 视图 = 文件面 + 产物面。
        *
        * 视觉对齐 Claude 的 `Artifacts ⌄` 段：小标题 + 计量 + 缩略图列表（标题/类型/版本/时间）。
-       * 降级是**明示**的：artifacts 未装或契约不对时写「产物库需要 dsh-artifacts 0.2」，
+       * 降级是**明示**的：artifacts 未装或契约不对时写「产物库需要兼容的 dsh-artifacts」，
        * 只列文件面，绝不显示「没有产物」（那是在说谎）。
        * @param {any} props
        */
@@ -281,7 +281,7 @@ window.__ModuleLoader__.load({
             h(
               "span",
               { style: styles.meta, "data-projects-library-meter": "" },
-              text(t, "library.meter", {
+              text(t, artifacts.hasMore ? "library.partialMeter" : "library.meter", {
                 count: count,
                 bytes: formatBytes(bytes),
               }),

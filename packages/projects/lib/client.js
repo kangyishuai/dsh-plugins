@@ -101,11 +101,9 @@ window.__ModuleLoader__.load({
     var viewsModule = /** @type {any} */ (null);
     var viewsComponents = /** @type {any} */ (null);
     var settingsCardModule = /** @type {any} */ (null);
-    var settingsCardComponent = /** @type {any} */ (null);
     var panelModule = /** @type {any} */ (null);
     var panelComponent = /** @type {any} */ (null);
     var memoryModule = /** @type {any} */ (null);
-    var memoryViews = /** @type {any} */ (null);
     var newProjectModule = /** @type {any} */ (null);
     var newProjectModal = /** @type {any} */ (null);
     var interaction = /** @type {any} */ ({});
@@ -907,11 +905,13 @@ window.__ModuleLoader__.load({
       "detail.group.archived": "已归档",
       "library.title": "产物库",
       "library.meter": "{count} 个产物 · {bytes}",
+      "library.partialMeter": "已显示 {count} 个产物 · {bytes}，还有更多",
       "library.openPanel": "打开产物库",
       "library.openPanelHint": "用右侧的 artifacts 面板打开这个项目的产物库",
       "library.openPanelUnavailable": "打开失败：宿主未提供右栏面板服务（sidebarRight）。",
       "library.openedHint": "已请求在右栏打开「产物」页签；当前布局不显示右栏时，请切回会话查看。",
-      "library.artifactsMissing": "产物库需要 dsh-artifacts 0.2；当前不可用，下面只列项目文件。",
+      "library.artifactsMissing":
+        "产物库需要 dsh-artifacts 0.2 或兼容版本。当前不可用，仅显示项目文件。",
       "library.artifactsTitle": "产物",
       "library.artifactsEmpty": "这个项目还没有产物。",
       "library.artifactMeta": "{kind} · v{version} · {when}",
@@ -1828,6 +1828,7 @@ window.__ModuleLoader__.load({
       "detail.configTitle": "Advanced settings (repository access / trash)",
       "library.title": "Library",
       "library.meter": "{count} artifacts · {bytes}",
+      "library.partialMeter": "Showing {count} artifacts · {bytes}. More available.",
       "library.openPanel": "Open artifact library",
       "library.openPanelHint": "Open this project's artifacts in the right-side artifacts panel",
       "library.openPanelUnavailable":
@@ -1835,7 +1836,7 @@ window.__ModuleLoader__.load({
       "library.openedHint":
         "Requested the Artifacts tab in the right sidebar; if your layout hides it, switch back to a session to see it.",
       "library.artifactsMissing":
-        "The artifact library needs dsh-artifacts 0.2; it is unavailable, so only project files are listed below.",
+        "The library needs dsh-artifacts 0.2 or a compatible release. Only project files are available.",
       "library.artifactsTitle": "Artifacts",
       "library.artifactsEmpty": "This project has no artifacts yet.",
       "library.artifactMeta": "{kind} · v{version} · {when}",
@@ -4096,7 +4097,6 @@ window.__ModuleLoader__.load({
         mem,
         memoryEntries,
         memoryModule,
-        memoryViews,
         narrow,
         panelPane,
         panelSettingsOpen,
@@ -4124,7 +4124,6 @@ window.__ModuleLoader__.load({
         setPanelPane,
         setPanelSettingsOpen,
         setTab,
-        settingsCardComponent,
         settingsCardModule,
         smallButton,
         t,
@@ -4641,6 +4640,7 @@ window.__ModuleLoader__.load({
     /** 通知浮层（chunk）的惰性包装：组件身份稳定，内部按需取 chunk。 */
     /** @param {any} props */
     function ProjectsNotifierLazy(props) {
+      useChunkReady(); // shell.overlay 首帧可能早于 misc 到达。
       var misc = ensureMisc();
       if (misc === null) return null;
       return h(misc.ProjectsNotifier, props);
