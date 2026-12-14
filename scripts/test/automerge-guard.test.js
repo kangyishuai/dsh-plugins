@@ -2,10 +2,62 @@
 // automerge 分级判定的单测：规则本身在 CONTRIBUTING §自动合并分级 / ADR 0014 里，
 // 这里把「什么算合规」钉成可执行断言（workflow 见 .github/workflows/automerge-guard.yml）。
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { evaluate, fileAllowed, tierOf } from "../automerge-guard.mjs";
 
 const REPO = "kangyishuai/dsh-plugins";
+
+test("更新已有评论时，分级通过不等于自动合并已启用", {
+  skip: process.platform === "win32",
+}, (t) => {
+  // 只允许执行临时目录里的 gh，不能访问真实 PR 或继承凭据。
+  const root = mkdtempSync(join(tmpdir(), "dsh-guard-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(
+    join(root, "gh"),
+    `#!/bin/sh
+case "$*" in
+  "api repos/demo/repo/pulls/1") echo '{"title":"docs: sample","labels":[{"name":"automerge"}],"head":{"repo":{"full_name":"demo/repo"}}}' ;;
+  *"/files?"*) echo README.md ;;
+  *"/reviews?"*) echo 0 ;;
+  *"/comments?"*) echo 42 ;;
+  "api -X PATCH repos/demo/repo/issues/comments/42 "*) printf '%s' "$*" > comment ;;
+  "pr merge 1 --repo demo/repo --auto --squash --delete-branch")
+    echo attempted > attempt
+    [ "$GH_TOKEN" = "fixture" ] && [ "$MODE" = "success" ] ;;
+  *) exit 77 ;;
+esac
+`,
+    { mode: 0o700 },
+  );
+
+  for (const mode of ["missing", "failure", "success"]) {
+    const result = spawnSync(
+      process.execPath,
+      [join(import.meta.dirname, "..", "automerge-guard.mjs"), "--repo", "demo/repo", "--pr", "1"],
+      {
+        cwd: root,
+        env: { PATH: root, MODE: mode, AUTOMERGE_PAT: mode === "missing" ? "" : "fixture" },
+        encoding: "utf8",
+      },
+    );
+    assert.equal(result.status, mode === "failure" ? 1 : 0, result.stderr);
+    assert.equal(existsSync(join(root, "attempt")), mode !== "missing");
+    const comment = readFileSync(join(root, "comment"), "utf8");
+    assert.equal(/已武装 auto-merge|已开启自动合并/u.test(comment), mode === "success", comment);
+    if (mode === "missing") {
+      assert.match(comment, /手动.*合并/u);
+      assert.doesNotMatch(result.stdout + result.stderr, /gh pr merge --auto/u);
+    }
+    if (mode === "failure") assert.match(comment, /失败/u);
+    rmSync(join(root, "comment"));
+    rmSync(join(root, "attempt"), { force: true });
+  }
+});
 
 /** @param {Partial<Parameters<typeof evaluate>[0]>} overrides */
 const pull = (overrides = {}) => ({

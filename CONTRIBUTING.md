@@ -156,7 +156,8 @@ gh pr edit <n> --add-label automerge
 > `protect-main` 的必需检查，手动提前武装也会被它拦住；但武装仍交给 guard，因为只有它用 PAT 合并，
 > 而用 `GITHUB_TOKEN` 发起的合并不触发 `push` 工作流、会吞掉 Release。
 >
-> PAT 缺失时 guard 打印警告并跳过武装，此时才退回手动 `gh pr merge --auto`。
+> 缺少 PAT 时，guard 会提示本次没有启用自动合并。请等待全部必需检查通过，再由维护者手动 squash 合并。
+> 如果 GitHub 拒绝开启自动合并，guard 会失败，先查该次运行的日志。
 
 - 打标签前也可以自己机检：`git diff --name-only main...HEAD`，越出白名单就别打。
 - 仓库设置里必须打开 **Allow auto-merge**；没打开时退回「CI 绿后手动 squash 合并」，分级表照旧生效。

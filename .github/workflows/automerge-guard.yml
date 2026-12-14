@@ -4,8 +4,7 @@ name: Automerge guard
 # 不合规就摘标签 + 关闭已武装的 auto-merge + 留一条说明评论（判定逻辑见
 # scripts/automerge-guard.mjs，规则见 docs/adr/0014-automerge-tiers.md）。
 #
-# 故意**不**由本工作流代劳「武装 auto-merge」：用 GITHUB_TOKEN 发起的合并不会触发
-# push 工作流，会吞掉 Release（发版链）。武装仍然只由人或 agent 用 PAT 执行。
+# 只有 guard 负责用 RELEASE_TOKEN 开启自动合并。缺少凭据时由维护者等检查通过后手动合并。
 on:
   # pull_request_target 在本仓库自 2026-11-16 16:49Z 起整类启动失败（guard 与 labeler
   # 同时 startup_failure，CI 的 pull_request 正常）。这里改用 pull_request：同仓 PR 的

@@ -379,7 +379,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `arch-rules-documented.test.js`             | 检查器实现的 ARCH 规则 == 文档表格（双向）                                                                                          |
 | `atomic-write-conformance.test.js`          | 各包 fs-atomic 实现符合 atomic-write 规范副本                                                                                       |
 | `audit-envelope-covered.test.js`            | 两个落盘审计的最小信封（action + 时间戳）                                                                                           |
-| `automerge-guard.test.js`                   | automerge 标签机检的白名单判定                                                                                                      |
+| `automerge-guard.test.js`                   | 自动合并白名单、缺少凭据和请求失败时的操作与评论                                                                                    |
 | `changeset-packages.test.js`                | changeset 包名/bump 合法、正文非空                                                                                                  |
 | `check-architecture.test.js`                | 16 条 ARCH 规则各自的单测                                                                                                           |
 | `format-canonical.test.js`                  | 字节/ token 格式的每份副本与参考规格逐样本一致（B-8 / ADR 0032）                                                                    |
