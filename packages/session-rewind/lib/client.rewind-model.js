@@ -394,6 +394,46 @@ window.__ModuleLoader__.load({
       }
 
       /**
+       * DSH 0.3.0 的空草稿 ↑ 在编辑器内先处理，原生历史包含已撤回的消息。
+       * 只在该入口存在时把空草稿的起步键交给插件。普通编辑和菜单继续走宿主。
+       * @param {any} event
+       * @param {(id: string) => any} facadeOf
+       * @param {string} modalSelector
+       */
+      function nativeRecallInput(event, facadeOf, modalSelector) {
+        const target = event.target;
+        if (
+          event.code !== "ArrowUp" ||
+          event.isComposing ||
+          event.keyCode === 229 ||
+          event.defaultPrevented ||
+          event.ctrlKey ||
+          event.altKey ||
+          event.shiftKey ||
+          event.metaKey ||
+          !target?.matches?.("[data-composer-input]") ||
+          target.closest("[inert]") ||
+          target.ownerDocument.querySelector(modalSelector)
+        )
+          return null;
+        const id = target
+          .closest("[data-conversation-session]")
+          ?.getAttribute("data-conversation-session");
+        const facade = id && facadeOf(id);
+        if (typeof facade?.recallHistory !== "function" || facade.snapshot?.draft !== "")
+          return null;
+        return {
+          type: "keydown",
+          gesture: { code: event.code },
+          context: { target, region: "editable", modal: null },
+          consume() {
+            event.preventDefault();
+            event.stopPropagation();
+          },
+        };
+      }
+
+      /**
        * 浏览一步（纯函数）：
        * - `index === -1` 表示停在「正在编辑的那一行」；
        * - `saved` 是开始浏览前用户自己的草稿，一路 ↓ 到底时原样还回去；
@@ -1345,6 +1385,7 @@ window.__ModuleLoader__.load({
         sanitizePrefs,
         historyFromCandidates,
         isRecallGesture,
+        nativeRecallInput,
         recallStep,
         caretEdges,
         createRecallCache,

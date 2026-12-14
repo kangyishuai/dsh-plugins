@@ -126,7 +126,7 @@
     "settings.confirmOnList": "Confirm before executing from the list",
     "settings.confirmOnListHint": "When off, the default conversation-only mode runs directly; file mode always asks first.",
     "settings.recall": "↑/↓ recalls earlier prompts in the composer",
-    "settings.recallHint": "In an empty draft (or with the caret on the first line) ↑ recalls the last prompt you sent, ↓ walks forward and restores your own draft at the bottom; it only fills the draft — never rewinds, never sends.",
+    "settings.recallHint": "On an empty draft or the first line, ↑ recalls prompts still in context and ↓ restores your draft. When disabled, DSH handles the keys and may recall withdrawn prompts.",
     "settings.saved": "Saved",
     "settings.healthTitle": "Diagnostics",
     "settings.healthRefresh": "Refresh",

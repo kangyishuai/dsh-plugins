@@ -343,7 +343,15 @@ function applyHarness(fixtures, options = {}) {
     },
     /** @param {any} _deps @param {any} cb */
     inject: (_deps, cb) => {
-      cb({ get: () => undefined, /** @param {any} fn */ effect: (/** @type {any} */ fn) => fn() });
+      cb({
+        get: () => undefined,
+        shortcuts: options.services?.shortcuts,
+        effect: (/** @type {any} */ fn) => {
+          const release = fn();
+          if (typeof release === "function") options.releases?.push(release);
+          return release;
+        },
+      });
     },
     /** @param {any} name */
     get: (name) =>

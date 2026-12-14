@@ -891,3 +891,106 @@ describe("createRecallCache", () => {
     assert.equal(cache.peek("s1")[0].text, "one");
   });
 });
+
+describe("DSH 原生输入历史与回溯", () => {
+  function nativeComposer(enabled = true, native = true) {
+    const snapshot = { draft: "", phase: "plain" };
+    let consumed = 0;
+    let stopped = 0;
+    let dialog = false;
+    /** @type {Function[]} */
+    const releases = [];
+    const shell = {
+      snapshot,
+      recallHistory: native ? () => true : undefined,
+      setDraft(/** @type {string} */ value) {
+        snapshot.draft = value;
+      },
+    };
+    const target = {
+      isContentEditable: true,
+      matches: (/** @type {string} */ selector) => selector === "[data-composer-input]",
+      closest: (/** @type {string} */ selector) =>
+        selector === "[data-conversation-session]" ? { getAttribute: () => "s1" } : null,
+      ownerDocument: { querySelector: () => (dialog ? {} : null) },
+    };
+    const harness = applyHarness(
+      {
+        candidates: {
+          sessionId: "s1",
+          candidates: [{ seq: 5, index: 0, text: "仍在上下文", time: 1, preview: "仍在上下文" }],
+          nextCursor: null,
+        },
+      },
+      {
+        prefs: { recallEnabled: enabled },
+        releases,
+        services: {
+          shortcuts: { registerFixed: () => () => {}, observeFixedInput: () => () => {} },
+          conversation: { input: { for: () => shell } },
+        },
+      },
+    );
+    return {
+      snapshot,
+      harness,
+      releases,
+      dialog(/** @type {boolean} */ value) {
+        dialog = value;
+      },
+      press(event = {}) {
+        for (const fn of harness.listeners.get("keydown") ?? [])
+          fn({
+            code: "ArrowUp",
+            target,
+            preventDefault() {
+              consumed++;
+            },
+            stopPropagation() {
+              stopped++;
+            },
+            ...event,
+          });
+        return [consumed, stopped];
+      },
+    };
+  }
+
+  it("只在有原生召回的空草稿上抢先处理 ↑，使用宿主回溯候选，卸载时释放", async () => {
+    const app = nativeComposer();
+    assert.deepEqual(app.press(), [1, 1]);
+    await flush();
+    assert.equal(app.snapshot.draft, "仍在上下文");
+    assert.deepEqual(app.press(), [1, 1]);
+    for (const release of app.releases) release();
+    assert.equal(app.harness.listeners.get("keydown")?.length, 0);
+  });
+
+  it("关闭、旧版、组合输入、修饰键、其他编辑器、弹窗和旧请求都不改写草稿", async () => {
+    assert.deepEqual(nativeComposer(false).press(), [0, 0]);
+    assert.deepEqual(nativeComposer(true, false).press(), [0, 0]);
+    const app = nativeComposer();
+    for (const event of [
+      { code: "ArrowDown" },
+      { altKey: true },
+      { shiftKey: true },
+      { ctrlKey: true },
+      { metaKey: true },
+      { isComposing: true },
+      { keyCode: 229 },
+      { defaultPrevented: true },
+      { target: {} },
+    ])
+      assert.deepEqual(app.press(event), [0, 0]);
+    app.dialog(true);
+    assert.deepEqual(app.press(), [0, 0]);
+    app.dialog(false);
+    app.snapshot.phase = "sending";
+    assert.deepEqual(app.press(), [0, 0]);
+    app.snapshot.phase = "plain";
+    app.press();
+    app.snapshot.draft = "新草稿";
+    await flush();
+    assert.equal(app.snapshot.draft, "新草稿");
+  });
+});

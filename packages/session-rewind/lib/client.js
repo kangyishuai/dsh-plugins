@@ -263,7 +263,7 @@ window.__ModuleLoader__.load({
       "settings.confirmOnListHint": "关闭后，默认「仅回退对话」时会直接执行；文件模式始终先确认。",
       "settings.recall": "输入框 ↑/↓ 召回历史输入",
       "settings.recallHint":
-        "空草稿（或光标在第一行）按 ↑ 召回上一条已发送消息，↓ 前进、到底恢复你原来的草稿；只填草稿，不回溯、不发送。",
+        "空草稿或光标在首行时，↑ 只召回未撤回的输入，↓ 可恢复原草稿。关闭后由 DSH 处理方向键，可能包含已撤回的输入。",
       "settings.saved": "已保存",
       "settings.saveFailed": "保存失败",
       "settings.saveFailedStorage": "本地存储不可用，改动只在本次打开期间有效",
@@ -489,7 +489,7 @@ window.__ModuleLoader__.load({
         "When off, the default conversation-only mode runs directly; file mode always asks first.",
       "settings.recall": "↑/↓ recalls earlier prompts in the composer",
       "settings.recallHint":
-        "In an empty draft (or with the caret on the first line) ↑ recalls the last prompt you sent, ↓ walks forward and restores your own draft at the bottom; it only fills the draft — never rewinds, never sends.",
+        "On an empty draft or the first line, ↑ recalls prompts still in context and ↓ restores your draft. When disabled, DSH handles the keys and may recall withdrawn prompts.",
       "settings.saved": "Saved",
       "settings.saveFailed": "Save failed",
       "settings.saveFailedStorage":
@@ -1996,18 +1996,10 @@ window.__ModuleLoader__.load({
         return snapshot.subagent === null || snapshot.subagent === undefined;
       }
 
-      /** 回填输入框；返回 'ok' | 'draft' | 'none'。 */
       /** 复用刚回填的 draft 直接提交（「回退后立即重发」）。 @param {any} sessionId */
       function submitComposer(/** @type {any} */ sessionId) {
         try {
-          let conversation = safeGet(ctx, "conversation");
-          let scope =
-            ctx.sessions && typeof ctx.sessions.scope === "function"
-              ? ctx.sessions.scope(sessionId)
-              : undefined;
-          if (!conversation?.input || typeof conversation.input.for !== "function") return false;
-          if (scope === undefined) return false;
-          let facade = conversation.input.for(scope);
+          let facade = composerFacadeOf(sessionId);
           if (!facade) return false;
           if (facade.actions && typeof facade.actions.submit === "function") {
             facade.actions.submit();
@@ -2031,18 +2023,8 @@ window.__ModuleLoader__.load({
        */
       function composerFacadeOf(/** @type {any} */ sessionId) {
         try {
-          let conversation = safeGet(ctx, "conversation");
-          let scope =
-            ctx.sessions && typeof ctx.sessions.scope === "function"
-              ? ctx.sessions.scope(sessionId)
-              : undefined;
-          if (
-            conversation?.input &&
-            typeof conversation.input.for === "function" &&
-            scope !== undefined
-          ) {
-            return conversation.input.for(scope);
-          }
+          const scope = ctx.sessions?.scope?.(sessionId);
+          if (scope !== undefined) return safeGet(ctx, "conversation")?.input?.for?.(scope);
         } catch (_error) {
           /* 退化到 DOM 通道 */
         }
@@ -2296,7 +2278,7 @@ window.__ModuleLoader__.load({
             if (typeof input.consume === "function") input.consume();
             loadHistory(sessionId)
               .then((loaded) => {
-                if (loaded.length === 0) return;
+                if (!prefs.recallEnabled || loaded.length === 0) return;
                 let again = readComposer(sessionId, target);
                 if (again.phase !== "plain" || again.draft !== draft) return;
                 if (stateOf(sessionId).index >= 0) return;
@@ -2308,10 +2290,25 @@ window.__ModuleLoader__.load({
           }
         }
 
-        scope.effect(
-          () => shortcuts.observeFixedInput(onFixedInput),
-          "session-rewind: composer recall",
-        );
+        scope.effect(() => {
+          const stop = shortcuts.observeFixedInput(onFixedInput);
+          const ime = primitives.observeComposition?.(document);
+          const capture = (/** @type {KeyboardEvent} */ e) => {
+            if (!prefs.recallEnabled || e.code !== "ArrowUp" || ime?.guards(e)) return;
+            const input = rewindModel?.nativeRecallInput(
+              e,
+              composerFacadeOf,
+              primitives.modalSelector || '[aria-modal="true"],[data-menu-popup]',
+            );
+            if (input) onFixedInput(input);
+          };
+          window.addEventListener("keydown", capture, true);
+          return () => {
+            window.removeEventListener("keydown", capture, true);
+            ime?.dispose();
+            stop?.();
+          };
+        }, "session-rewind: composer recall");
       }
 
       function fillComposer(/** @type {any} */ sessionId, /** @type {any} */ text) {
