@@ -20,7 +20,7 @@
 // package.json 的 dependencies —— `pnpm check` 会拦（AGENTS.md 硬性约定 3）。
 
 import { readFile } from "node:fs/promises";
-import { appendPluginRecord, pluginRecordOf } from "@deepseek-ai/dsh-session";
+import * as sessionApi from "@deepseek-ai/dsh-session";
 import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import { abortReasonOf, abortReasonText, abortSkipKind, TIMEOUT_MESSAGE } from "./abort-reason.js";
 import { buildIdentity } from "./build-info.js";
@@ -60,6 +60,26 @@ import { localeName, routeFor } from "./session-view.js";
 import { DEFAULT_SETTINGS, loadSettingsWithMeta, saveSettings } from "./settings.js";
 import { endKindOf, turnEndDisposition } from "./turn-dispatch.js";
 import { planCardWrite } from "./write-plan.js";
+
+// >>> canonical:start session-records
+/**
+ * @param {any} sessionApi
+ * @param {() => Promise<any>} loadStore
+ */
+async function resolveSessionRecords(sessionApi, loadStore) {
+  const complete = (/** @type {any} */ api) =>
+    typeof api.appendPluginRecord === "function" && typeof api.pluginRecordOf === "function";
+  if (complete(sessionApi)) return sessionApi;
+  const store = await loadStore();
+  if (!complete(store)) throw new Error("DSH session record API unavailable");
+  return store;
+}
+// <<< canonical:end session-records
+
+const { appendPluginRecord, pluginRecordOf } = await resolveSessionRecords(
+  sessionApi,
+  () => import("@deepseek-ai/dsh-session-store"),
+);
 
 /** 「每会话一张表」的上限：宿主没有会话关闭事件可挂，只能靠淘汰兜底。 */
 const MAX_TRACKED_SESSIONS = 4096;
@@ -345,13 +365,13 @@ export class NextStepService extends TypertRemoteService {
   /** 注册会话投影（失败只降级：卡片仍落库，只是界面读不到）。 */
   installProjection() {
     try {
-      this.ctx.inject?.(/** @type {any} */ (["sessionProjections"]), (/** @type {any} */ scope) => {
-        scope.effect(() => {
-          const dispose = scope.sessionProjections.register(nextStepProjection());
-          return () => {
-            if (typeof dispose === "function") dispose();
-          };
-        }, "next-step: projection");
+      // 注册返回可等待的句柄，Cordis 在 scope 卸载时自动释放。同步 try/catch 接不到异步错误。
+      this.ctx.inject?.(["sessionProjections"], async (/** @type {any} */ scope) => {
+        try {
+          await scope.sessionProjections.register(nextStepProjection(pluginRecordOf));
+        } catch (error) {
+          this.warn("cannot install session projection", error);
+        }
       });
     } catch (error) {
       this.warn("cannot install session projection", error);

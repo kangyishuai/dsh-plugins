@@ -8,6 +8,7 @@ import test from "node:test";
 
 import { CARD_RECORD, DECISION_RECORD, REVEAL_RECORD } from "../lib/card-data.js";
 import { cheapSkipReason } from "../lib/gates.js";
+import { nextStepProjection } from "../lib/projection.js";
 import { foldSessionRecords } from "../lib/session-records.js";
 import { endKindOf, turnEndDisposition } from "../lib/turn-dispatch.js";
 import { planCardWrite } from "../lib/write-plan.js";
@@ -183,4 +184,35 @@ test("foldSessionRecords：recordOf 抛错/事件数组异常时不炸（宿主�
   assert.equal(records.reveals.size, 0);
   // 非数组输入按空处理（service 里 session.snapshotEvents() 可能返回 undefined）
   assert.equal(foldSessionRecords(/** @type {any} */ (undefined), () => undefined).cards.size, 0);
+});
+
+test("宿主记录读取器同时驱动卡片投影和历史，按原始记录重放", () => {
+  const events = [
+    {
+      record: {
+        type: CARD_RECORD,
+        data: {
+          turn: 1,
+          summary: "摘要",
+          question: "继续吗？",
+          options: [{ label: "继续", stance: "proceed" }],
+        },
+      },
+    },
+    { record: { type: REVEAL_RECORD, data: { turn: 1, via: "button" } } },
+    { record: { type: DECISION_RECORD, data: { turn: 1, phase: "sent", index: 0 } } },
+    { record: { type: DECISION_RECORD, data: { turn: 1, phase: "dismissed" } } },
+    { record: undefined },
+  ];
+  const read = (/** @type {any} */ event) => event.record;
+  const projection = nextStepProjection(read);
+  const state = events.reduce(projection.apply, projection.init());
+  const view = projection.wire.view(state);
+  const history = foldSessionRecords(events, read);
+  assert.equal(view.cards["1"].summary, "摘要");
+  assert.equal(history.cards.get(1)?.summary, view.cards["1"].summary);
+  assert.deepEqual(view.decisions["1"], { turn: 1, phase: "sent", index: 0 });
+  assert.equal(history.decisions.get(1), view.decisions["1"]);
+  assert.equal(view.reveals["1"], true);
+  assert.equal(history.reveals.get(1), view.reveals["1"]);
 });

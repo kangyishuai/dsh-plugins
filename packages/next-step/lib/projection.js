@@ -4,7 +4,6 @@
 //
 // v0.4 起视图多一个 `reveals`（用户要求显示被档位抑制的候选），
 // 校验与归一化搬到 ./card-data.js（纯函数，可单测）；本文件只负责折叠事件。
-import { pluginRecordOf } from "@deepseek-ai/dsh-session";
 
 import {
   CARD_RECORD,
@@ -31,9 +30,10 @@ const PASSTHROUGH_SCHEMA = Object.freeze({ parse: (/** @type {any} */ value) => 
 
 /**
  * 投影定义。`cards` / `decisions` / `reveals` 都以 `String(turn)` 为键。
+ * @param {(event: any) => any} pluginRecordOf 宿主的记录读取函数，与扫描历史共用。
  * @returns {any}
  */
-export function nextStepProjection() {
+export function nextStepProjection(pluginRecordOf) {
   return {
     key: PROJECTION_KEY,
     // v2：视图新增 reveals（客户端对缺失的 reveals 做了容错，缓存失效也不会白屏）
