@@ -5,7 +5,7 @@
 // 里面有明确的**预算**（一次 libraryView 最多列多少目录，防 6000 次串行 RPC），
 // 预算与取数策略必须一起读才看得懂；它与写入、审批、PR 流程无关。
 
-import { ARTIFACTS_CONTRACT, refFromArtifactRow, summarizeArtifactRefs } from "./library.js";
+import { artifactsDegradation, refFromArtifactRow, summarizeArtifactRefs } from "./library.js";
 import { sessionForProjectDir } from "./session-scope.js";
 
 /**
@@ -24,7 +24,7 @@ export function createLibraryView(input) {
    *  - `workspaceFiles` 的 scope 是 `{sessionId, workspaceRoot}`：没有会话就没有文件面（明说，不装空）；
    *  - `search` 只搜**文件名/路径**，不搜正文——UI 必须写「按文件名搜索」；
    *  - 多目录 = 多个 workspaceRoot，逐个 list；
-   *  - artifacts 未装 / 契约不是 artifacts/2 → `available:false` + reason，**不能**显示「没有产物」。
+   *  - artifacts 未装 / 契约不在已验证范围内 → `available:false` + reason，**不能**显示「没有产物」。
    * @param {string} projectId
    */
   async function libraryView(projectId) {
@@ -147,39 +147,41 @@ export function createLibraryView(input) {
       available: false,
       reason: "",
       contract: "",
+      hasMore: false,
       rows: artifactRows,
       summary: { count: 0, bytes: 0 },
       stored: refs,
       storedSummary: summarizeArtifactRefs(refs),
     };
     const service = hostService("artifacts");
-    if (service === undefined || typeof service.list !== "function") {
+    if (typeof service?.list !== "function") {
       artifacts.reason = "artifacts-not-installed";
     } else {
-      let contract = "";
-      let probed = false;
       try {
         const version = await service.version();
-        contract = String(version?.contract ?? "");
-        probed = true;
+        artifacts.contract = version?.ok === false ? "" : String(version?.contract ?? "");
+        artifacts.reason = artifactsDegradation({
+          installed: true,
+          contract: artifacts.contract,
+        }).reason;
       } catch {
         artifacts.reason = "artifacts-version-unavailable";
       }
-      artifacts.contract = contract;
-      if (probed && contract !== ARTIFACTS_CONTRACT) {
-        artifacts.reason = "artifacts-contract-mismatch";
-      } else if (probed) {
+      if (!artifacts.reason) {
         try {
+          // 只读项目范围的第一页。artifacts/3 的 summary 只覆盖返回的行；下方合并本地引用后重算。
           const page = await service.list({ projectId: project.id });
-          artifacts.available = true;
-          artifacts.rows = (Array.isArray(page?.artifacts) ? page.artifacts : [])
-            .map((/** @type {any} */ row) => refFromArtifactRow(row))
-            .filter(Boolean);
-          const summary = page?.summary ?? {};
-          artifacts.summary = {
-            count: Number(summary.count ?? artifacts.rows.length),
-            bytes: Number(summary.bytes ?? summarizeArtifactRefs(artifacts.rows).bytes),
-          };
+          if (page?.contract !== undefined && page.contract !== artifacts.contract) {
+            artifacts.reason = "artifacts-contract-mismatch";
+          } else if (page?.ok === false || !Array.isArray(page?.artifacts)) {
+            artifacts.reason = "artifacts-list-failed";
+          } else {
+            artifacts.rows = page.artifacts
+              .map((/** @type {any} */ row) => refFromArtifactRow(row))
+              .filter(Boolean);
+            artifacts.available = true;
+            artifacts.hasMore = page.hasMore === true;
+          }
         } catch {
           artifacts.reason = "artifacts-list-failed";
         }

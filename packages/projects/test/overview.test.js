@@ -23,6 +23,7 @@ import {
   STATE_GROUPS,
   STATE_PILLS,
   STATE_RANK,
+  sessionListItems,
   settleState,
   sortRows,
   THREAD_STATES,
@@ -695,4 +696,15 @@ describe("isThreadBusy：保护 worktree 的忙碌判据", () => {
     assert.equal(cold.awaitingUser, true);
     assert.equal(deriveState(cold), "waiting-user");
   });
+});
+
+it("会话列表保留有效的空结果，未知返回值不能用于判断线程已删除", () => {
+  const rows = [{ sessionId: "s1", projections: { values: { title: "demo" } } }];
+  for (const response of [rows, { items: rows }, { sessions: rows }, { value: { items: rows } }]) {
+    assert.equal(sessionListItems(response), rows);
+  }
+  assert.deepEqual(sessionListItems({ items: [] }), []);
+  for (const response of [undefined, { items: null }, { error: "offline" }]) {
+    assert.throws(() => sessionListItems(response), /invalid session list/u);
+  }
 });

@@ -1,12 +1,38 @@
 // @ts-check
-// 模型目录（`sessionController.modelCatalog`）的**判定与提示**（审计 AUD-PROJ-24）。
+// 宿主模型目录的读取、判定与提示（审计 AUD-PROJ-24）。
 //
 // 背景：线程/协调者的项目级默认模型是「部署 + 模型目录」相关值，换 provider 之后很容易失效。
 // 以前落盘时不校验，跑到 `createThread` 时 selectModel 失败只写一条审计（真实数据里发生过
 // 5 次「Select an available model before sending a message.」），界面上完全无感——用户以为
 // 项目默认模型生效了，实际跑的是宿主默认。
 //
-// 这里只做纯函数：宿主目录结构不是稳定契约，认不出来就**不校验**（不假装成功也不误拒）。
+// 宿主目录结构不是稳定契约，认不出来就**不校验**（不假装成功也不误拒）。
+
+/**
+ * DSH 0.3.0 把目录从 sessionController 移到 modelController。只在新入口缺席时用旧入口，
+ * 保留接收者和每个模型的 reasoning 元数据。服务报错时向界面说明原因。
+ * @param {any} models
+ * @param {any} sessions
+ * @returns {Promise<{ available: boolean, groups: any[], reason: string }>}
+ */
+export async function readModelCatalog(models, sessions) {
+  try {
+    let value;
+    if (typeof models?.catalog === "function") value = await models.catalog();
+    else if (typeof sessions?.modelCatalog === "function")
+      value = await sessions.modelCatalog(new AbortController().signal);
+    else return { available: false, groups: [], reason: "model-controller-unavailable" };
+    const groups = Array.isArray(value) ? value : value?.groups;
+    if (!Array.isArray(groups)) return { available: false, groups: [], reason: "invalid-catalog" };
+    return { available: true, groups, reason: "" };
+  } catch (error) {
+    return {
+      available: false,
+      groups: [],
+      reason: String(/** @type {any} */ (error)?.message ?? error).slice(0, 160),
+    };
+  }
+}
 
 /**
  * 从 catalog 里摊平出 `{provider, model}` 列表。
@@ -50,7 +76,7 @@ export function catalogChoices(catalog) {
  *  - `checked:true, found:false` → 明确不在目录里（写入口应当拒绝并给可读原因）
  *
  * 为什么 provider 不在目录里要按「无法判断」处理（B3 复审 P0 的回归修正）：
- * `sessionController.modelCatalog` 只列出**当前部署可用**的 provider，而项目级默认模型允许
+ * 宿主目录只列出**当前部署可用**的 provider，而项目级默认模型允许
  * 手填（无凭据部署 / 目录未覆盖的部署特有 provider，见 client 的「手填」兜底）。
  * 目录不认识这个 provider，就没有任何依据说这条模型不可用——判成 not-found 会把
  * 「手填一个目录外的 provider + 部署特有 effort」整条写入拒掉（web 冒烟 F42 就是这么红的）。

@@ -126,3 +126,8 @@ test("模板目录同样受检查", () => {
 test("extractTokens 对不存在的 asar 给出可读错误", () => {
   assert.throws(() => extractTokens(join(root, "no-such-app.asar")), /找不到 .*no-such-app\.asar/u);
 });
+
+test("主题快照标注的是当前目标宿主版本", async () => {
+  const { readTargetVersion } = await import("../prepare-dsh-surface.mjs");
+  assert.equal(readSnapshot().meta.dshVersion, await readTargetVersion());
+});

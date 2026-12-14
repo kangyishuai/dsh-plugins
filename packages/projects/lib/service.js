@@ -48,7 +48,7 @@ import { addFragment, forgetMemoryItem, listFragments, readFragment } from "./me
 import { buildMentionItems } from "./mentions.js";
 import { isQuietFolder } from "./merge-flow.js";
 import { messageText } from "./message-text.js";
-import { checkCatalogChoice, modelUnavailableMessage } from "./model-choice.js";
+import { checkCatalogChoice, modelUnavailableMessage, readModelCatalog } from "./model-choice.js";
 import { normalizeNotifyPatch } from "./notify.js";
 import {
   initialStats,
@@ -70,6 +70,7 @@ import {
   pillCounts,
   reduce,
   resolveLiveRunning,
+  sessionListItems,
   settleState,
   sortRows,
   todoSummary,
@@ -1267,10 +1268,10 @@ export class ProjectsService extends TypertRemoteService {
     const summaryStale = force || now - this.liveSummaryCache.at >= 2500;
     if (summaryStale && sc && typeof sc.list === "function") {
       try {
-        const items = await sc.list(AbortSignal.timeout(4000));
+        const items = sessionListItems(await sc.list({}, AbortSignal.timeout(4000)));
         /** @type {Map<string, any>} */
         const next = new Map();
-        for (const item of Array.isArray(items) ? items : []) {
+        for (const item of items) {
           const sessionId = String(item?.sessionId ?? "");
           if (sessionId !== "") next.set(sessionId, item);
         }
@@ -3376,25 +3377,7 @@ export class ProjectsService extends TypertRemoteService {
    */
   async modelCatalog() {
     await this.waitServices();
-    const sc = this.sessionController;
-    if (!sc || typeof sc.modelCatalog !== "function") {
-      return { available: false, groups: [], reason: "session-controller-unavailable" };
-    }
-    try {
-      const value = await sc.modelCatalog(new AbortController().signal);
-      const groups = Array.isArray(value)
-        ? value
-        : Array.isArray(value?.groups)
-          ? value.groups
-          : [];
-      return { available: true, groups, reason: "" };
-    } catch (error) {
-      return {
-        available: false,
-        groups: [],
-        reason: String(/** @type {any} */ (error)?.message ?? error).slice(0, 160),
-      };
-    }
+    return readModelCatalog(this.hostService("modelController"), this.sessionController);
   }
 
   /**
@@ -3939,14 +3922,6 @@ export class ProjectsService extends TypertRemoteService {
     const sc = this.sessionController;
     if (!sc || typeof sc.list !== "function")
       return { ok: false, reason: "sessions/unavailable", sessions: [] };
-    /** 把宿主 list 的几种回执形状归一成数组（P0 复审：0.2.2 返回 `{items}`）。 */
-    const normalizeList = (/** @type {any} */ value) => {
-      if (Array.isArray(value)) return value;
-      if (Array.isArray(value?.items)) return value.items;
-      if (Array.isArray(value?.sessions)) return value.sessions;
-      if (Array.isArray(value?.value?.items)) return value.value.items;
-      return [];
-    };
     /** @type {any[]} */
     let items = [];
     /** @type {string} */
@@ -3960,11 +3935,12 @@ export class ProjectsService extends TypertRemoteService {
       ];
       for (const attempt of attempts) {
         try {
-          items = normalizeList(await attempt());
+          items = sessionListItems(await attempt());
+          lastError = "";
+          break;
         } catch (error) {
           lastError = String(/** @type {any} */ (error)?.message ?? error);
         }
-        if (items.length > 0) break;
       }
     } catch (error) {
       lastError = String(/** @type {any} */ (error)?.message ?? error);

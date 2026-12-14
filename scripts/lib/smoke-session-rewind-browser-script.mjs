@@ -6,6 +6,105 @@
 // `node --check` 守护（模板里正则少一层转义就会红）。
 import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./browser-helpers.mjs";
 
+// A6 独立校验插件召回开关与原生编辑器的按键归属，运行在已选会话的浏览器上下文。
+const RECALL_TOGGLE_CHECKS = `
+  const drawerOpenedForRecall = await page.evaluate(() => {
+    const btn = [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").includes("回溯面板"));
+    if (!btn) return false;
+    btn.click();
+    return true;
+  });
+  const settingsOpenedForRecall = await openRewindSettings();
+  const recallToggleOff = await page.evaluate(() => {
+    const panel = document.querySelector("[data-srw-settings]");
+    if (!panel) return "no-section";
+    const label = [...panel.querySelectorAll("label")].find((el) => /召回|recalls earlier/iu.test(el.textContent || ""));
+    const box = label ? label.querySelector('input[type="checkbox"]') : null;
+    if (!box) return "no-checkbox";
+    if (box.checked) box.click();
+    return box.checked ? "still-checked" : "unchecked";
+  });
+  await page.waitForTimeout(500);
+  await closeRewindSettings();
+  const recallPrefsOff = await page.evaluate(() => localStorage.getItem("dsh-session-rewind.prefs.v1"));
+  const clearedForA6 = await clearRecallDraft();
+  await focusRecallComposer();
+  await installRecallKeyProbe();
+  await page.keyboard.press("ArrowUp");
+  await page.waitForTimeout(1200);
+  const afterA6 = await composerDetail();
+  const stagesA6 = await readRecallStages();
+  const consumedA6 = lastRecallStage(stagesA6, "ArrowUp", "window-late");
+  // 0.3.0 的编辑器先于 window 固定快捷键处理空草稿。必须在元素阶段已消费且填的是最新输入；
+  // 旧版没有原生召回，仍要求空草稿、未消费。两种情况下插件都不能吃掉键。
+  const editorConsumed = lastRecallStage(stagesA6, "ArrowUp", "element");
+  check(
+    "关掉插件召回后空草稿 ↑ 只保留编辑器原有行为",
+    drawerOpenedForRecall === true &&
+      recallToggleOff === "unchecked" &&
+      /"recallEnabled":false/u.test(recallPrefsOff || "") &&
+      clearedForA6.ok === true &&
+      editorConsumed !== null && consumedA6 === editorConsumed &&
+      (editorConsumed ? sameRecallText(afterA6.text, recallNewest) : afterA6.text.trim() === ""),
+    JSON.stringify({
+      drawerOpened: drawerOpenedForRecall,
+      toggle: recallToggleOff,
+      prefs: (recallPrefsOff || "").slice(0, 120),
+      draft: afterA6.text.slice(0, 40),
+      consumedAtWindow: consumedA6,
+      stages: stagesA6,
+    }),
+  );
+  // 非空草稿是插件独有的接管条件。复用 A4 的同一输入，确认关闭后不改草稿也不吞键。
+  await clearRecallDraft();
+  await focusRecallComposer();
+  await page.keyboard.insertText(ownDraft);
+  await waitForRecallDraft(ownDraft, 3000);
+  await putRecallCaretOnFirstLine();
+  await installRecallKeyProbe();
+  await page.keyboard.press("ArrowUp");
+  await page.waitForTimeout(500);
+  const untouched = await composerDetail();
+  const ownStages = await readRecallStages();
+  check(
+    "关掉插件召回后非空草稿 ↑ 不改写、不吞键",
+    untouched.text.trim() === ownDraft && lastRecallStage(ownStages, "ArrowUp", "window-late") === false,
+    JSON.stringify({ stages: ownStages, text: untouched.text.slice(0, 40) }),
+  );
+  // 恢复开关，免得污染后面的既有断言（设置页偏好恢复那段）
+  await page.evaluate(() => {
+    const btn = [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").includes("回溯面板"));
+    if (btn) btn.click();
+  });
+  await openRewindSettings();
+  const recallToggleOn = await page.evaluate(() => {
+    const panel = document.querySelector("[data-srw-settings]");
+    if (!panel) return "no-section";
+    const label = [...panel.querySelectorAll("label")].find((el) => /召回|recalls earlier/iu.test(el.textContent || ""));
+    const box = label ? label.querySelector('input[type="checkbox"]') : null;
+    if (!box) return "no-checkbox";
+    if (!box.checked) box.click();
+    return box.checked ? "checked" : "still-unchecked";
+  });
+  await page.waitForTimeout(500);
+  const recallPrefsOn = await page.evaluate(() => localStorage.getItem("dsh-session-rewind.prefs.v1"));
+  check(
+    "召回设置可以恢复为开启",
+    recallToggleOn === "checked" && /"recallEnabled":true/u.test(recallPrefsOn || ""),
+    JSON.stringify({ toggle: recallToggleOn, prefs: (recallPrefsOn || "").slice(0, 120) }),
+  );
+  await closeRewindSettings();
+  await clearRecallDraft();
+  // 关掉设置面板后焦点不一定回到输入框（原来关的是抽屉，焦点会还回去）。
+  await focusRecallComposer();
+  const leftoverRecallDraft = await composerDetail();
+  check(
+    "召回测试后草稿清空（不残留影响后续回溯回填）",
+    leftoverRecallDraft.text.trim() === "" && leftoverRecallDraft.active === true,
+    JSON.stringify({ draft: leftoverRecallDraft.text.slice(0, 40), active: leftoverRecallDraft.active }),
+  );
+`;
+
 /**
  * 渲染 session-rewind 冒烟的 browser.mjs。
  * @param {{
@@ -532,82 +631,7 @@ const closeRewindSettings = () =>
     await new Promise((resolve) => setTimeout(resolve, 300));
   });
 
-  const drawerOpenedForRecall = await page.evaluate(() => {
-    const btn = [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").includes("回溯面板"));
-    if (!btn) return false;
-    btn.click();
-    return true;
-  });
-  const settingsOpenedForRecall = await openRewindSettings();
-  const recallToggleOff = await page.evaluate(() => {
-    const panel = document.querySelector("[data-srw-settings]");
-    if (!panel) return "no-section";
-    const label = [...panel.querySelectorAll("label")].find((el) => /召回|recalls earlier/iu.test(el.textContent || ""));
-    const box = label ? label.querySelector('input[type="checkbox"]') : null;
-    if (!box) return "no-checkbox";
-    if (box.checked) box.click();
-    return box.checked ? "still-checked" : "unchecked";
-  });
-  await page.waitForTimeout(500);
-  await closeRewindSettings();
-  const recallPrefsOff = await page.evaluate(() => localStorage.getItem("dsh-session-rewind.prefs.v1"));
-  const clearedForA6 = await clearRecallDraft();
-  await focusRecallComposer();
-  await installRecallKeyProbe();
-  await page.keyboard.press("ArrowUp");
-  await page.waitForTimeout(1200);
-  const afterA6 = await composerDetail();
-  const stagesA6 = await readRecallStages();
-  const consumedA6 = lastRecallStage(stagesA6, "ArrowUp", "window-late");
-  check(
-    "关掉召回设置后 ↑ 既不填草稿也不吞键",
-    drawerOpenedForRecall === true &&
-      recallToggleOff === "unchecked" &&
-      /"recallEnabled":false/u.test(recallPrefsOff || "") &&
-      clearedForA6.ok === true &&
-      afterA6.text.trim() === "" &&
-      consumedA6 === false,
-    JSON.stringify({
-      drawerOpened: drawerOpenedForRecall,
-      toggle: recallToggleOff,
-      prefs: (recallPrefsOff || "").slice(0, 120),
-      draft: afterA6.text.slice(0, 40),
-      consumedAtWindow: consumedA6,
-      stages: stagesA6,
-    }),
-  );
-  // 恢复开关，免得污染后面的既有断言（设置页偏好恢复那段）
-  await page.evaluate(() => {
-    const btn = [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").includes("回溯面板"));
-    if (btn) btn.click();
-  });
-  await openRewindSettings();
-  const recallToggleOn = await page.evaluate(() => {
-    const panel = document.querySelector("[data-srw-settings]");
-    if (!panel) return "no-section";
-    const label = [...panel.querySelectorAll("label")].find((el) => /召回|recalls earlier/iu.test(el.textContent || ""));
-    const box = label ? label.querySelector('input[type="checkbox"]') : null;
-    if (!box) return "no-checkbox";
-    if (!box.checked) box.click();
-    return box.checked ? "checked" : "still-unchecked";
-  });
-  await page.waitForTimeout(500);
-  const recallPrefsOn = await page.evaluate(() => localStorage.getItem("dsh-session-rewind.prefs.v1"));
-  check(
-    "召回设置可以恢复为开启",
-    recallToggleOn === "checked" && /"recallEnabled":true/u.test(recallPrefsOn || ""),
-    JSON.stringify({ toggle: recallToggleOn, prefs: (recallPrefsOn || "").slice(0, 120) }),
-  );
-  await closeRewindSettings();
-  await clearRecallDraft();
-  // 关掉设置面板后焦点不一定回到输入框（原来关的是抽屉，焦点会还回去）。
-  await focusRecallComposer();
-  const leftoverRecallDraft = await composerDetail();
-  check(
-    "召回测试后草稿清空（不残留影响后续回溯回填）",
-    leftoverRecallDraft.text.trim() === "" && leftoverRecallDraft.active === true,
-    JSON.stringify({ draft: leftoverRecallDraft.text.slice(0, 40), active: leftoverRecallDraft.active }),
-  );
+${RECALL_TOGGLE_CHECKS}
   await shot("02b-composer-recall");
 }
 if (recallPickRow !== null && !recallSameSession) {
@@ -966,6 +990,21 @@ const afterReload = await userBubbles();
 const expected = afterEsc.length;
 check("重载后仍隐藏被撤回的行", afterReload.length === expected, afterReload.length + "/" + expected);
 await shot("07-after-reload");
+
+// 0.3.0 原生输入历史可包含已撤回的消息。用落盘的 cut 独立复算应该召回的文本。
+const cutDigest = await recallDigestOf(picked.rowKey.replace("session:", ""));
+const lastVisible = cutDigest?.visibleTexts.at(-1) ?? "";
+const clearedAfterCut = await clearRecallDraft();
+await focusRecallComposer();
+await page.keyboard.press("ArrowUp");
+if (lastVisible === "") await page.waitForTimeout(900);
+const recalledAfterCut = await waitForRecallDraft(lastVisible, 3000);
+check(
+  "回溯后重载，↑ 只召回仍在上下文的输入",
+  clearedAfterCut.ok && cutDigest?.cutCount > 0 && sameRecallText(recalledAfterCut.text, lastVisible),
+  recallDetail(lastVisible, recalledAfterCut),
+);
+await clearRecallDraft();
 
 // 切到别的会话再切回来：每个会话挂载时都会重新 seed 一次 host cuts
 const otherRows = (await sessionRows()).filter((key) => key !== picked.rowKey);

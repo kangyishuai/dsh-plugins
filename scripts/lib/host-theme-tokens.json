@@ -1,8 +1,8 @@
 {
   "_meta": {
     "source": "DeepSeek Harness 桌面版（Electron）内置的 design-platform / base 样式表",
-    "dshVersion": "0.2.2-rc.5",
-    "extractedAt": "2026-11-19",
+    "dshVersion": "0.3.0-rc.1",
+    "extractedAt": "2026-12-14",
     "note": "由 scripts/host-tokens.mjs 生成；DSH 升级后重跑 pnpm tokens:host 并提交。"
   },
   "tokens": [
@@ -11,6 +11,8 @@
     "--ds-transition-duration",
     "--ds-transition-duration-fast",
     "--ds-transition-duration-slow",
+    "--dsw-alias-appearance-selected-border",
+    "--dsw-alias-appearance-selected-fill",
     "--dsw-alias-bg-base",
     "--dsw-alias-bg-document-preview",
     "--dsw-alias-bg-document-selection",
@@ -25,6 +27,7 @@
     "--dsw-alias-bg-module-platform",
     "--dsw-alias-bg-multi-select",
     "--dsw-alias-bg-overlay",
+    "--dsw-alias-bg-presentation-stage",
     "--dsw-alias-bg-skeleton",
     "--dsw-alias-border-inverted",
     "--dsw-alias-border-inverted2",

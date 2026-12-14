@@ -134,3 +134,133 @@ test("清单里没有重复的检查名（重复会让接线一致性问题被�
   const names = results.map((item) => item.name);
   assert.equal(new Set(names).size, names.length);
 });
+
+/** @param {string} dir */
+async function probeOutcomes(dir) {
+  const surface = await openDirectorySurface(dir);
+  try {
+    const { results } = await runProbe(surface);
+    return (/** @type {string} */ prefix) =>
+      results.find((row) => row.name.startsWith(prefix))?.kind;
+  } finally {
+    await surface.close();
+  }
+}
+
+test("0.3.0 拆包后检查实际导出与服务，缺少导出时不能依赖同名内部函数", async () => {
+  const dir = makeSurface();
+  try {
+    const definitions = "export { isAppendSurfaceEvent, deriveEventMessage };";
+    const store =
+      'class Store { constructor(ctx){super(ctx, "sessions")} detachEntered(entry){} snapshotEvents(){} deriveMessages(){} append(type, data){} }';
+    const records = "export { pluginRecordOf, appendPluginRecord };";
+    const pkg = "@deepseek-ai/dsh-session-store/";
+    seed(dir, "@deepseek-ai/dsh-session/lib/index.js", definitions);
+    seed(dir, `${pkg}package.json`, "{}");
+    seed(dir, `${pkg}lib/index.js`, store + records);
+    seed(
+      dir,
+      "@deepseek-ai/dsh-api-settings-controller/lib/index.js",
+      'class Model { constructor(ctx){super(ctx,"modelController")} catalog(){} }',
+    );
+    seed(
+      dir,
+      "@deepseek-ai/dsh-client-ui-primitives/lib/client.js",
+      'element.querySelector("[data-modal-autofocus]")',
+    );
+    let outcome = await probeOutcomes(dir);
+    for (const name of [
+      "service sessions",
+      "session.snapshotEvents",
+      "session.deriveMessages",
+      "session.append",
+      "dsh-session 根入口",
+      "seam appendPluginRecord",
+      "seam sessions.detachEntered",
+      "seam Modal",
+      "projects 模型目录",
+    ])
+      assert.equal(outcome(name), "PASS", name);
+    seed(
+      dir,
+      `${pkg}lib/index.js`,
+      `${store}function pluginRecordOf(){} function appendPluginRecord(){}`,
+    );
+    seed(dir, "@deepseek-ai/dsh-session/lib/index.js", "export { isAppendSurfaceEvent };");
+    seed(
+      dir,
+      "@deepseek-ai/dsh-api-settings-controller/lib/index.js",
+      "class Model { catalog(){} }",
+    );
+    seed(dir, "@deepseek-ai/dsh-client-ui-primitives/lib/client.js", '"data-modal-autofocus":true');
+    outcome = await probeOutcomes(dir);
+    for (const name of [
+      "dsh-session 根入口",
+      "seam appendPluginRecord",
+      "seam Modal",
+      "projects 模型目录",
+    ])
+      assert.equal(outcome(name), "FAIL", name);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("旧宿主的会话、模型目录、Modal 和工具管线保持可探测", async () => {
+  const dir = makeSurface();
+  try {
+    seed(
+      dir,
+      "@deepseek-ai/dsh-session/lib/index.js",
+      'class Store { constructor(ctx) {super(ctx,"sessions")} } export { appendPluginRecord, pluginRecordOf };',
+    );
+    seed(
+      dir,
+      "@deepseek-ai/dsh-api-session-controller/lib/index.js",
+      'class Controller { constructor(ctx){super(ctx,"sessionController")} modelCatalog(){} }',
+    );
+    seed(
+      dir,
+      "@deepseek-ai/dsh-web-frontend/dist/assets/index-sha1234.js",
+      'element.querySelector("[data-modal-autofocus]")',
+    );
+    seed(
+      dir,
+      "@deepseek-ai/dsh-tools/lib/pipeline.js",
+      '"tools/execute","tools/result","tools/post-execute"',
+    );
+    const outcome = await probeOutcomes(dir);
+    for (const name of [
+      "service sessions",
+      "seam appendPluginRecord",
+      "projects 模型目录",
+      "seam Modal",
+      "tools/execute",
+    ])
+      assert.equal(outcome(name), "PASS", name);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("工具钩子只查入口引用的共享文件，顺序可变，缺少任意一项即失败", async () => {
+  const dir = makeSurface();
+  try {
+    const lib = "@deepseek-ai/dsh-tools/lib/";
+    seed(
+      dir,
+      `${lib}pipeline.js`,
+      'import { t as ToolExecutionPipeline } from "./shared-aZ_3-K.js";',
+    );
+    const events = ['"tools/result"', '"tools/execute"', '"tools/post-execute"'];
+    seed(dir, `${lib}shared-obsolete.js`, events.join(","));
+    seed(dir, `${lib}shared-aZ_3-K.js`, events.join(","));
+    assert.equal((await probeOutcomes(dir))("tools/execute"), "PASS");
+    for (const missing of events) {
+      seed(dir, `${lib}shared-aZ_3-K.js`, events.filter((x) => x !== missing).join(","));
+      assert.equal((await probeOutcomes(dir))("tools/execute"), "FAIL");
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

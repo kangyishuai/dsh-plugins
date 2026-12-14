@@ -215,19 +215,25 @@ export function createRewindToolDefinition(host) {
 
 /**
  * 注册只读工具。`tools` 服务缺失或注册失败时静默跳过。
- * @param {{ctx: any, host: {call: (sessionId: string, request: any) => Promise<any>}, logger?: any, onInstalled?: () => void}} input
- * @returns {boolean} 是否注册成功（`tools` 服务就绪时会返回 true）
+ * @param {{ctx: any, host: {call: (sessionId: string, request: any) => Promise<any>}, logger?: any, onRegistration?: (installed: boolean) => void}} input
+ * @returns {boolean} 是否已订阅工具服务或在无注入能力的宿主直接注册成功
  */
 export function installRewindTool(input) {
-  const { ctx, host, logger, onInstalled } = input;
+  const { ctx, host, logger, onRegistration } = input;
   const install = (/** @type {any} */ scope) => {
     try {
       const tools = scope?.tools ?? scope?.get?.("tools");
-      if (!tools || typeof tools.register !== "function") return;
+      if (!tools || typeof tools.register !== "function") return false;
       const definition = createRewindToolDefinition(host);
       const disposer = tools.register(definition);
-      scope?.effect?.(() => disposer, "session-rewind: read-only tool");
-      if (typeof onInstalled === "function") onInstalled();
+      scope.effect?.(
+        () => () => {
+          onRegistration?.(false);
+          return disposer?.();
+        },
+        "session-rewind: read-only tool",
+      );
+      onRegistration?.(true);
       return true;
     } catch (error) {
       logger?.warn?.(
@@ -238,15 +244,14 @@ export function installRewindTool(input) {
   };
   try {
     if (typeof ctx.inject === "function") {
-      ctx.inject(["tools"], install);
+      // Cordis 把 inject 回调的返回值当作清理函数。返回 true 会撤销刚注册的工具。
+      ctx.inject(["tools"], (/** @type {any} */ scope) => {
+        install(scope);
+      });
       return true;
     }
     const tools = ctx.get?.("tools");
-    if (tools && typeof tools.register === "function") {
-      install({ tools, effect: ctx.effect?.bind(ctx) });
-      return true;
-    }
-    return false;
+    return install({ tools, effect: ctx.effect?.bind(ctx) });
   } catch (error) {
     logger?.warn?.(
       `session-rewind: cannot install ${TOOL_NAME}: ${error instanceof Error ? error.message : String(error)}`,

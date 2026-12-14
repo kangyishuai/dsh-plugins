@@ -9,7 +9,7 @@
 // claim 端点（所有 /api/sessionRewind/* 会 404），见 docs/runtime §6.10。
 // 因此 lib/index.js 直接导出本类，不要再包一层子类。
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
-import { deriveEventMessage, isAppendSurfaceEvent } from "@deepseek-ai/dsh-session/surface";
+import { deriveEventMessage, isAppendSurfaceEvent } from "@deepseek-ai/dsh-session";
 import { estimateMessage } from "@deepseek-ai/dsh-token-meter/estimate";
 import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import { settleAgent } from "./agent-settle.js";
@@ -162,8 +162,8 @@ export class SessionRewindService extends TypertRemoteService {
         ctx: this.ctx,
         logger: this.ctx?.logger ?? console,
         host: { call: (sessionId, request) => this.toolPayload(sessionId, request) },
-        onInstalled: () => {
-          this.readOnlyToolInstalled = true;
+        onRegistration: (installed) => {
+          this.readOnlyToolInstalled = installed;
         },
       });
     }

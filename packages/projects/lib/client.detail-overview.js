@@ -23,6 +23,28 @@ window.__ModuleLoader__.load({
       var lastCollapsedGroups = {};
 
       /**
+       * 折叠状态由 Overview 持有。首次读到宿主偏好时恢复一次，轮询和晚到的回执不能覆盖手动选择。
+       * @param {any} ui
+       */
+      function useGroupState(ui) {
+        const initialized = useRef(false);
+        const [collapsedGroups, update] = useState(() => ({ ...lastCollapsedGroups }));
+        const setCollapsedGroups = useCallback(
+          (/** @type {any} */ next) => {
+            initialized.current = true;
+            const value = typeof next === "function" ? next(lastCollapsedGroups) : next;
+            lastCollapsedGroups = { ...(value ?? {}) };
+            update(lastCollapsedGroups);
+          },
+          [update],
+        );
+        useEffect(() => {
+          if (!initialized.current && ui?.collapsedGroups) setCollapsedGroups(ui.collapsedGroups);
+        }, [ui, setCollapsedGroups]);
+        return { collapsedGroups, setCollapsedGroups };
+      }
+
+      /**
        * @param {Record<string, any>} ctx 逐帧的局部量与回调（见 client.js 的组装处）
        * @returns {Record<string, any>}
        */
@@ -49,17 +71,7 @@ window.__ModuleLoader__.load({
         const filterState = useState("");
         const filter = filterState[0];
         const setFilter = filterState[1];
-        const collapsedState = useState(() => ({ ...lastCollapsedGroups }));
-        const collapsedGroups = collapsedState[0];
-        const setCollapsedGroupsRaw = collapsedState[1];
-        const setCollapsedGroups = useCallback(
-          (/** @type {any} */ next) => {
-            const value = typeof next === "function" ? next(lastCollapsedGroups) : next;
-            lastCollapsedGroups = { ...(value ?? {}) };
-            setCollapsedGroupsRaw(lastCollapsedGroups);
-          },
-          [setCollapsedGroupsRaw],
-        );
+        const { collapsedGroups, setCollapsedGroups } = useGroupState(data.ui);
         const carouselState = useState({});
         const carousel = carouselState[0];
         const setCarousel = carouselState[1];
@@ -198,7 +210,6 @@ window.__ModuleLoader__.load({
         const threadInputRef = useRef(null);
         /** IME 合成标记（AUD-01）：composition 期间的 Enter 一律不算发送。 */
         const imeStateRef = useRef({ active: false });
-        const collapsedInitRef = useRef(false);
         // F28 `Welcome back, {名}.`：宿主账号没有注入到插件 client（settings.section 之外），
         // 只能走 deepseekAccount/getState 这个 Remote 试读；未登录/未挂载时如实退化成
         // 「Welcome back.」（不拿项目名冒充人名）。
@@ -575,9 +586,7 @@ window.__ModuleLoader__.load({
           filterState,
           filter,
           setFilter,
-          collapsedState,
           collapsedGroups,
-          setCollapsedGroups,
           carouselState,
           carousel,
           setCarousel,
@@ -617,7 +626,6 @@ window.__ModuleLoader__.load({
           closePanelSettings,
           threadInputRef,
           imeStateRef,
-          collapsedInitRef,
           userNameState,
           userName,
           setUserName,

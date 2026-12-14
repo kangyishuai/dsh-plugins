@@ -11,6 +11,7 @@ import {
   catalogChoices,
   checkCatalogChoice,
   modelUnavailableMessage,
+  readModelCatalog,
 } from "../lib/model-choice.js";
 
 /** 与 client.js 渲染口径一致的宿主目录形状。 */
@@ -93,5 +94,51 @@ describe("checkCatalogChoice：三态判定", () => {
     assert.match(message, /acme\/gone/u);
     assert.match(message, /model-unavailable/u);
     assert.match(message, /inherit the host default/u);
+  });
+});
+
+describe("readModelCatalog：按宿主能力选择目录", () => {
+  it("优先用 modelController，保留方法接收者及推理档位", async () => {
+    const models = {
+      value: catalog,
+      catalog() {
+        return this.value;
+      },
+    };
+    const legacy = {
+      modelCatalog() {
+        throw new Error("unexpected legacy call");
+      },
+    };
+    const result = await readModelCatalog(models, legacy);
+    assert.deepEqual(result, { ...catalog, reason: "" });
+  });
+
+  it("旧宿主传 AbortSignal，合法空列表与未知结构分开", async () => {
+    const legacy = {
+      modelCatalog(/** @type {AbortSignal} */ signal) {
+        assert.ok(signal instanceof AbortSignal);
+        return [];
+      },
+    };
+    assert.deepEqual(await readModelCatalog(undefined, legacy), {
+      available: true,
+      groups: [],
+      reason: "",
+    });
+    assert.equal((await readModelCatalog({ catalog: () => null }, legacy)).available, false);
+    assert.equal((await readModelCatalog(undefined, undefined)).available, false);
+  });
+
+  it("新目录报错时不拿旧数据冒充成功", async () => {
+    const result = await readModelCatalog(
+      {
+        catalog: async () => {
+          throw new Error("offline");
+        },
+      },
+      { modelCatalog: () => catalog },
+    );
+    assert.deepEqual(result, { available: false, groups: [], reason: "offline" });
   });
 });

@@ -170,20 +170,48 @@ test("installRewindTool 通过 inject 注册并挂到 effect", () => {
   const effects = [];
   const ctx = {
     inject: (/** @type {any} */ _deps, /** @type {any} */ cb) => {
-      cb({
+      const effect = cb({
         tools: {
           register: (/** @type {any} */ definition) => {
             registered.push(definition);
             return () => {};
           },
         },
-        effect: (/** @type {any} */ fn) => effects.push(fn),
+        effect: (/** @type {any} */ fn) => effects.push(fn()),
       });
+      assert.equal(effect, undefined, "Cordis rejects booleans returned by inject");
     },
   };
-  const ok = installRewindTool({ ctx, host: { call: async () => ({ ok: true, value: {} }) } });
+  /** @type {boolean[]} */
+  const states = [];
+  const ok = installRewindTool({
+    ctx,
+    host: { call: async () => ({ ok: true, value: {} }) },
+    onRegistration: (active) => states.push(active),
+  });
   assert.equal(ok, true);
   assert.equal(registered.length, 1);
   assert.equal(registered[0].name, TOOL_NAME);
   assert.equal(effects.length, 1);
+  assert.deepEqual(states, [true]);
+  effects[0]();
+  assert.deepEqual(states, [true, false]);
+});
+
+test("无 inject 时直接注册失败不会报告工具可用", () => {
+  const ctx = {
+    get: () => ({
+      register() {
+        throw new Error("tool not available");
+      },
+    }),
+  };
+  assert.equal(
+    installRewindTool({
+      ctx,
+      host: { call: async () => ({}) },
+      onRegistration: () => assert.fail(),
+    }),
+    false,
+  );
 });

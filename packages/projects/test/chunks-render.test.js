@@ -101,7 +101,7 @@ function makeHarness() {
     return anchors;
   }
 
-  return { loadChunk, mountAnchors, restore: () => browser.restore() };
+  return { hooks, loadChunk, mountAnchors, restore: () => browser.restore() };
 }
 
 test("chunk 渲染：client.settings-card（项目设置卡）", () => {
@@ -487,5 +487,45 @@ test("chunk 渲染：client.b3-views（归属菜单 / 例程删除 / 权限卡 /
     assert.ok(dangerAnchors.includes("data-projects-policy-danger"), dangerAnchors.join(","));
   } finally {
     harness.restore();
+  }
+});
+
+test("Overview 收到宿主折叠偏好时初始化一次，刷新不覆盖用户刚做的选择", () => {
+  const { hooks, loadChunk, restore } = makeHarness();
+  try {
+    const render = loadChunk(
+      "client.detail-overview.js",
+      "@kangyishuai/dsh-projects/client.detail-overview.js",
+      {
+        call: async () => ({}),
+      },
+    );
+    const input = {
+      project: { id: "p1" },
+      props: { project: {} },
+      api: { ctx: {} },
+      data: {},
+      content: {},
+      draft: "",
+      gridRef: { current: null },
+      useModalLayer: () => {},
+      t: (/** @type {string} */ key) => key,
+      setPinnedLocal: () => {},
+      setMenuOpen: () => {},
+      setThreadAction: () => {},
+    };
+    const loaded = { ...input, data: { ui: { collapsedGroups: { working: true } } } };
+    const fiber = hooks.mount(render, input, { expand: false });
+    try {
+      hooks.update(fiber, loaded);
+      assert.deepEqual(fiber.element.collapsedGroups, { working: true });
+      fiber.element.setGroupCollapsed("working", false);
+      hooks.update(fiber, { ...loaded, data: { ui: { collapsedGroups: { working: true } } } });
+      assert.deepEqual(fiber.element.collapsedGroups, {});
+    } finally {
+      hooks.unmount(fiber);
+    }
+  } finally {
+    restore();
   }
 });

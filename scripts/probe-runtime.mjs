@@ -14,25 +14,17 @@
 // 显式给了路径但不存在 → exit 2（CI 里必须红，不能把「没装」当「通过」）。
 // 既没 --asar/--surface、默认 asar 也不存在 → 打印 SKIP 并 exit 0（只适用于本地开发机）。
 import { existsSync } from "node:fs";
-import { open, readdir, readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { openAsarSurface, openDirectorySurface, readGuestVersion } from "./lib/dsh-surface.mjs";
 import { isMain } from "./lib/repo.mjs";
 
 const DEFAULT_ASAR = "/Applications/DeepSeek Harness.app/Contents/Resources/app.asar";
 
-/**
- * 宿主面（asar 或 npm 目录）统一抽象：虚拟路径都是 `/dsh/node_modules/...`。
- * asar 条目带 offset；目录条目带绝对 path。
- * @typedef {{ offset?: number, path?: string, size: number }} SurfaceEntry
- * @typedef {object} Surface
- * @property {"asar" | "npm"} kind
- * @property {string} path
- * @property {Map<string, SurfaceEntry>} files
- * @property {(path: string) => Promise<Buffer | undefined>} read
- * @property {() => Promise<void>} close
- */
+/** @typedef {import("./lib/dsh-surface.mjs").Surface} Surface */
+
+export { openAsarSurface, openDirectorySurface, readGuestVersion };
 
 /** 视为必需（缺失即 FAIL）的宿主包。 */
 const REQUIRED_PACKAGES = [
@@ -43,6 +35,34 @@ const REQUIRED_PACKAGES = [
   "dsh-typert-protocol",
   "dsh-api-gateway",
 ];
+
+// 0.3.0 起，dsh-session 保留定义，ctx.sessions 与记录读写由 dsh-session-store 提供。
+const SESSION_DEFINITIONS = "@deepseek-ai/dsh-session/lib/index.js";
+const SESSION_STORE = "@deepseek-ai/dsh-session-store/lib/index.js";
+const TOOLS_PIPELINE = "@deepseek-ai/dsh-tools/lib/pipeline.js";
+
+/** @param {Surface} surface @param {string} file */
+function hostFile(surface, file) {
+  if (
+    file === SESSION_STORE &&
+    !surface.files.has("/dsh/node_modules/@deepseek-ai/dsh-session-store/package.json")
+  )
+    return SESSION_DEFINITIONS;
+  return file;
+}
+
+/** 只跟随 pipeline 入口实际导入的同包 chunk，不会误用同目录的废旧构建。
+ * @param {Surface} surface
+ * @param {string} entry
+ */
+async function toolPipelineSource(surface, entry) {
+  const sources = [entry];
+  for (const match of entry.matchAll(/from\s*["']\.\/(shared-[\w-]+\.js)["']/gu)) {
+    const chunk = await surface.read(`/dsh/node_modules/@deepseek-ai/dsh-tools/lib/${match[1]}`);
+    if (chunk) sources.push(chunk.toString("utf8"));
+  }
+  return sources.join("\n");
+}
 
 /** 按文件检查的 API 面。pattern 缺失即 FAIL。 */
 const API_CHECKS = [
@@ -67,10 +87,9 @@ const API_CHECKS = [
     pattern: /unpinSession\s*\(/u,
   },
   {
-    file: "@deepseek-ai/dsh-session/lib/index.js",
-    name: "sessions.detachEntered（社区契约，用于摘 live 条目）",
-    pattern: /detachEntered/u,
-    optional: true,
+    file: SESSION_STORE,
+    name: "session.snapshotEvents（会话历史与回溯候选）",
+    pattern: /snapshotEvents\s*\(/u,
   },
   {
     file: "@deepseek-ai/dsh-typert-protocol/lib/index.js",
@@ -78,24 +97,30 @@ const API_CHECKS = [
     pattern: /TypertRemoteService/u,
   },
   {
-    file: "@deepseek-ai/dsh-session/lib/index.js",
+    file: SESSION_DEFINITIONS,
     name: "session surface replace / deriveEventMessage（回溯 marker 依赖）",
     pattern: /surfaceOp/u,
   },
   {
-    file: "@deepseek-ai/dsh-session/lib/index.js",
+    file: SESSION_DEFINITIONS,
+    name: "dsh-session 根入口导出 deriveEventMessage / isAppendSurfaceEvent",
+    pattern: /export\s*\{(?=[^}]*\bderiveEventMessage\b)[^}]*\bisAppendSurfaceEvent\b/u,
+  },
+  {
+    file: SESSION_STORE,
     name: "session.deriveMessages / surface（可见性/幽灵历史依赖）",
     pattern: /deriveMessages\s*\(/u,
   },
   {
-    file: "@deepseek-ai/dsh-session/lib/index.js",
+    file: SESSION_STORE,
     name: "session.append（追加 marker 的唯一写入口）",
     pattern: /append\(type, data/u,
   },
   {
-    file: "@deepseek-ai/dsh-tools/lib/pipeline.js",
+    file: TOOLS_PIPELINE,
     name: "tools/execute / tools/post-execute / tools/result 工具钩子",
-    pattern: /tools\/execute[\s\S]*tools\/post-execute[\s\S]*tools\/result/u,
+    pattern:
+      /^(?=[\s\S]*["'`]tools\/execute["'`])(?=[\s\S]*["'`]tools\/post-execute["'`])(?=[\s\S]*["'`]tools\/result["'`])/u,
   },
   {
     file: "@deepseek-ai/dsh-tool-fs/lib/index.js",
@@ -205,8 +230,8 @@ const SEAM_CHECKS = [
   },
   {
     file: "@deepseek-ai/dsh-tools/lib/index.js",
-    name: "tools.register(definition)（插件注册 agent 工具）",
-    pattern: /register\(definition/u,
+    name: "tools.register(tool)（插件注册 agent 工具）",
+    pattern: /\bregister\(\s*(?:definition|tool)\s*[,)]/u,
     breaks: "只读工具 session_rewind_candidates",
   },
   {
@@ -250,7 +275,7 @@ const SEAM_CHECKS_SESSION_DELETE = [
     breaks: "删除/恢复时定位会话目录（退化为扫描，仍可用但更慢）",
   },
   {
-    file: "@deepseek-ai/dsh-session/lib/index.js",
+    file: SESSION_STORE,
     name: "sessions.detachEntered（摘掉 live 条目）",
     pattern: /detachEntered/u,
     breaks: "删除正在被宿主持有的会话（不摘会残留 live 句柄）",
@@ -274,11 +299,11 @@ const SEAM_CHECKS_SESSION_DELETE = [
     breaks: "审计 / 体检 / 回执 / 偏好没有落点（设置页少一整节）",
   },
   {
-    // 文件名带内容哈希，每个版本都不同：用 filePattern 扫，不写死（rc.2 = index-ghOpC9uV.js，rc.3 = index-Ciz7DZxv.js）。
+    // 0.3.0 的 Modal 移至动态加载的 ui-primitives；旧版仍在前端入口。
     filePattern:
-      /^\/dsh\/node_modules\/@deepseek-ai\/dsh-web-frontend\/dist\/assets\/index-.*\.js$/u,
+      /^\/dsh\/node_modules\/@deepseek-ai\/(?:dsh-client-ui-primitives\/lib\/client|dsh-web-frontend\/dist\/assets\/index-[\w-]+)\.js$/u,
     name: "Modal 的 [data-modal-autofocus] 焦点约定（确认按钮默认选中）",
-    pattern: /data-modal-autofocus/u,
+    pattern: /querySelector\(\s*[`"']\[data-modal-autofocus\][`"']/u,
     breaks: "确认框不再默认聚焦「移入回收站」，回车即删的手感退化",
   },
   {
@@ -328,9 +353,9 @@ const SEAM_CHECKS_NEXT_STEP = [
     breaks: "客户端读不到卡片状态（卡片仍落库，界面不显示）",
   },
   {
-    file: "@deepseek-ai/dsh-session/lib/index.js",
+    file: SESSION_STORE,
     name: "appendPluginRecord / pluginRecordOf（卡片与决策的落库通道）",
-    pattern: /function appendPluginRecord\([\s\S]{0,600}function pluginRecordOf\(/u,
+    pattern: /export\s*\{(?=[^}]*\bappendPluginRecord\b)[^}]*\bpluginRecordOf\b/u,
     breaks: "卡片与决策无法写入/重建，刷新后状态全丢",
   },
   {
@@ -428,7 +453,7 @@ const HOST_SERVICE_CHECKS = [
     breaks: "btw `/btw`、advisor `/advisor`、session-rewind `/rewind` 斜杠命令注册",
   },
   {
-    file: "@deepseek-ai/dsh-session/lib/index.js",
+    file: SESSION_STORE,
     service: "sessions",
     breaks: "btw 读当前会话上下文、session-delete 判断会话是否 live",
   },
@@ -606,137 +631,6 @@ function hasQuotedString(text, value) {
 }
 
 /**
- * 读取 asar 的头部索引与按路径读文件的能力。
- * 虚拟路径统一成 `/dsh/node_modules/...`（与桌面版 app.asar 里一致），
- * 这样所有检查项不用关心宿主面是 asar 还是 npm 目录。
- * @param {string} asarPath
- * @returns {Promise<Surface>}
- */
-export async function openAsarSurface(asarPath) {
-  const handle = await open(asarPath, "r");
-  const head = Buffer.alloc(16);
-  await handle.read(head, 0, 16, 0);
-  const jsonLength = head.readUInt32LE(12);
-  const jsonBuffer = Buffer.alloc(jsonLength);
-  await handle.read(jsonBuffer, 0, jsonLength, 16);
-  const index = JSON.parse(jsonBuffer.toString("utf8"));
-  // header JSON 之后会补齐到 4 字节边界，文件数据从补齐后的位置开始。
-  // 少算这段填充（0–3 字节）会让每次按 offset 读文件都整体偏移，
-  // 表现为 package.json 解析失败、特征匹配落在错误位置（实测 0.2.2-rc.1 偏 2 字节）。
-  const dataStart = 16 + Math.ceil(jsonLength / 4) * 4;
-  /** @type {Map<string, { offset: number, size: number }>} */
-  const files = new Map();
-  /** @param {any} node @param {string} prefix */
-  const walkIndex = (node, prefix) => {
-    for (const [name, value] of Object.entries(node.files ?? {})) {
-      const path = `${prefix}/${name}`;
-      if (value && typeof value === "object" && "files" in value) walkIndex(value, path);
-      else if (value && typeof value === "object" && "size" in value && "offset" in value) {
-        files.set(path, { offset: Number(value.offset), size: Number(value.size) });
-      }
-    }
-  };
-  walkIndex(index, "");
-  return {
-    kind: "asar",
-    path: asarPath,
-    files,
-    /** @param {string} path */
-    async read(path) {
-      const entry = files.get(path);
-      if (!entry) return undefined;
-      const buffer = Buffer.alloc(entry.size);
-      await handle.read(buffer, 0, entry.size, dataStart + entry.offset);
-      return buffer;
-    },
-    async close() {
-      await handle.close();
-    },
-  };
-}
-
-/**
- * 解析 `--surface` 指向的目录：既接受 node_modules 本身，也接受它的父目录
- * （`<prefix>` 里有 `node_modules/@deepseek-ai`）。
- * @param {string} dir
- * @returns {string}
- */
-function resolveSurfaceRoot(dir) {
-  const direct = join(dir, "@deepseek-ai");
-  if (existsSync(direct)) return dir;
-  const nested = join(dir, "node_modules");
-  if (existsSync(join(nested, "@deepseek-ai"))) return nested;
-  return dir;
-}
-
-/**
- * 打开 npm 装出来的宿主 surface 目录（虚拟路径同样映射到 `/dsh/node_modules/...`）。
- * 只枚举 `@deepseek-ai/` 下的文件：探针检查的全部对象都在这里，跳过平台二进制可省一大截。
- * @param {string} dir
- * @returns {Promise<Surface>}
- */
-export async function openDirectorySurface(dir) {
-  const root = resolveSurfaceRoot(dir);
-  /** @type {Map<string, { path: string, size: number }>} */
-  const files = new Map();
-  /**
-   * @param {string} absDir
-   * @param {string} rel
-   */
-  const walkDir = async (absDir, rel) => {
-    let entries;
-    try {
-      entries = await readdir(absDir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      const abs = join(absDir, entry.name);
-      const childRel = rel === "" ? entry.name : `${rel}/${entry.name}`;
-      if (entry.isDirectory()) await walkDir(abs, childRel);
-      else if (entry.isFile()) files.set(`/dsh/node_modules/${childRel}`, { path: abs, size: 0 });
-    }
-  };
-  await walkDir(join(root, "@deepseek-ai"), "@deepseek-ai");
-  return {
-    kind: "npm",
-    path: root,
-    files,
-    /** @param {string} path */
-    async read(path) {
-      const entry = files.get(path);
-      if (!entry) return undefined;
-      try {
-        return await readFile(entry.path);
-      } catch {
-        return undefined;
-      }
-    },
-    async close() {},
-  };
-}
-
-/**
- * 宿主版本：桌面版取 `/dsh/package.json`（desktop-runtime），npm surface 退到
- * `@deepseek-ai/dsh` 的 package.json——两者都该是本轮目标运行时版本。
- * @param {Surface} surface
- * @returns {Promise<string>}
- */
-export async function readGuestVersion(surface) {
-  for (const path of ["/dsh/package.json", "/dsh/node_modules/@deepseek-ai/dsh/package.json"]) {
-    const buffer = await surface.read(path);
-    if (!buffer) continue;
-    try {
-      const version = JSON.parse(buffer.toString("utf8")).version;
-      if (typeof version === "string" && version !== "") return version;
-    } catch {
-      /* 解析失败继续试下一个 */
-    }
-  }
-  return "?";
-}
-
-/**
  * 跑一组「私有 seam」检查，按功能影响分组报告。
  *
  * 定位目标文件有两种写法：
@@ -753,7 +647,7 @@ async function runSeamChecks(surface, push, checks) {
   for (const check of checks) {
     const paths = check.filePattern
       ? [...surface.files.keys()].filter((path) => check.filePattern?.test(path))
-      : [`/dsh/node_modules/${check.file}`];
+      : [`/dsh/node_modules/${hostFile(surface, check.file ?? "")}`];
     if (paths.length === 0) {
       const label = check.file ?? String(check.filePattern);
       push("FAIL", `seam ${check.name}`, `文件不存在：${label}｜影响：${check.breaks}`);
@@ -782,10 +676,11 @@ async function runSeamChecks(surface, push, checks) {
  * @param {{ file: string, service: string, pattern?: RegExp, breaks: string }} check
  */
 async function runServiceCheck(surface, push, check) {
-  const path = `/dsh/node_modules/${check.file}`;
+  const file = hostFile(surface, check.file);
+  const path = `/dsh/node_modules/${file}`;
   const buffer = await surface.read(path);
   if (!buffer) {
-    push("FAIL", `service ${check.service}`, `文件不存在：${check.file}｜影响：${check.breaks}`);
+    push("FAIL", `service ${check.service}`, `文件不存在：${file}｜影响：${check.breaks}`);
     return;
   }
   const text = buffer.toString("utf8");
@@ -793,7 +688,7 @@ async function runServiceCheck(surface, push, check) {
   push(
     ok ? "PASS" : "FAIL",
     `service ${check.service}`,
-    ok ? check.file : `源码里没有找到服务注册点（${check.file}）｜影响：${check.breaks}`,
+    ok ? file : `源码里没有找到服务注册点（${file}）｜影响：${check.breaks}`,
   );
 }
 
@@ -824,20 +719,35 @@ export async function runProbe(surface) {
 
   // 3) API 面
   for (const check of API_CHECKS) {
-    const path = `/dsh/node_modules/${check.file}`;
+    const path = `/dsh/node_modules/${hostFile(surface, check.file)}`;
     const buffer = await surface.read(path);
     if (!buffer) {
-      push(check.optional ? "WARN" : "FAIL", check.name, `文件不存在：${path}`);
+      push("FAIL", check.name, `文件不存在：${path}`);
       continue;
     }
-    const text = buffer.toString("utf8");
+    const entry = buffer.toString("utf8");
+    const text = check.file === TOOLS_PIPELINE ? await toolPipelineSource(surface, entry) : entry;
     const ok = check.pattern.test(text);
-    push(
-      ok ? "PASS" : check.optional ? "WARN" : "FAIL",
-      check.name,
-      ok ? "" : "源码里没有匹配到特征",
-    );
+    push(ok ? "PASS" : "FAIL", check.name, ok ? "" : "源码里没有匹配到特征");
   }
+
+  // 0.3.0 的模型目录由 settings 包的 modelController 提供。只认实际挂载的方法。
+  const settings = await surface.read(
+    "/dsh/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/index.js",
+  );
+  const controller = await surface.read(
+    "/dsh/node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js",
+  );
+  const modern = settings?.toString("utf8") ?? "";
+  const legacy = controller?.toString("utf8") ?? "";
+  const hasCatalog =
+    (providesService(modern, "modelController") && /\bcatalog\(\)\s*\{/u.test(modern)) ||
+    (providesService(legacy, "sessionController") && /\bmodelCatalog\(\)\s*\{/u.test(legacy));
+  push(
+    hasCatalog ? "PASS" : "FAIL",
+    "projects 模型目录",
+    hasCatalog ? "" : "缺少 modelController.catalog / sessionController.modelCatalog",
+  );
 
   // 3.5) 私有 seam（按功能影响分组报告）
   await runSeamChecks(surface, push, SEAM_CHECKS);

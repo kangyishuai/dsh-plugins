@@ -105,7 +105,7 @@
     "scripts/gate-all.mjs::main": 289,
     "scripts/lib/smoke-next-step-browser-script.mjs::renderNextStepBrowserScript": 1209,
     "scripts/lib/smoke-projects-browser-script.mjs::browserScript": 4981,
-    "scripts/lib/smoke-session-rewind-browser-script.mjs::renderSessionRewindBrowserScript": 1339,
+    "scripts/lib/smoke-session-rewind-browser-script.mjs::renderSessionRewindBrowserScript": 1279,
     "scripts/readme-shots-session-rewind.mjs::main": 267,
     "scripts/smoke-advisor-desktop.mjs::main": 781,
     "scripts/smoke-advisor.mjs::browserScript": 346,

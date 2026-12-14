@@ -316,7 +316,13 @@ const main = async () => {
     await writeFile(join(secondDirRaw, "seed.txt"), "seed2\n", "utf8");
     const SMOKE_SECOND_DIR = await realpath(secondDirRaw);
     const logPath = join(work, "host.log");
-    const started = await startDshHost({ home, profile: PROFILE, logPath, timeoutMs: 120_000 });
+    const started = await startDshHost({
+      home,
+      profile: PROFILE,
+      logPath,
+      env,
+      timeoutMs: 120_000,
+    });
     activeHost = host = started.host;
     const boot = started.boot;
     if (boot.port === 0) {
@@ -1069,16 +1075,14 @@ const main = async () => {
     const coordinatorAuditAll = (Array.isArray(parsed?.audit) ? parsed.audit : []).filter(
       (/** @type {any} */ item) => String(item?.action ?? "") === "coordinator/defaults",
     );
-    const coordinatorAuditSettings = coordinatorAuditAll.filter(
-      (/** @type {any} */ item) => String(item?.source ?? "") === "settings",
+    const fromSettings = coordinatorAuditAll.findLast(
+      (/** @type {any} */ item) => item.source === "settings",
     );
-    const coordinatorAudit =
-      coordinatorAuditSettings.length > 0 ? coordinatorAuditSettings : coordinatorAuditAll;
-    const lastCoordinator = coordinatorAudit[coordinatorAudit.length - 1];
-    const coordinatorProject =
-      lastCoordinator && parsed?.projects
-        ? (parsed.projects[String(lastCoordinator.projectId)] ?? null)
-        : null;
+    const lastWrite = coordinatorAuditAll.findLast(
+      (/** @type {any} */ item) => item.projectId === fromSettings?.projectId,
+    );
+    const coordinatorProject = parsed?.projects?.[fromSettings?.projectId];
+    const current = coordinatorProject?.coordinatorDefaults;
     if (pickedCoordinator === null) {
       skips.push({
         name: "协调者默认模型写→回读（目录为空，无具体模型可选）",
@@ -1088,28 +1092,24 @@ const main = async () => {
     } else
       checks.push({
         name: "协调者默认模型写→回读（coordinatorDefaults 独立于 threadDefaults）",
-        // 目录里的模型可能没有 effort 档位（本地 provider）：此时 UI 只有「继承」，
-        // 不能断言 effort 相等；provider/model 仍然逐字段比对，跳过原因写进 detail。
+        // 设置卡可能选 off，之后 composer 另存 high。按各自写入时刻核对，最后一次必须与盘上三字段一致。
         ok:
-          (pickedCoordinator !== null &&
-            coordinatorProject !== null &&
-            String(coordinatorProject.coordinatorDefaults?.provider ?? "") ===
-              String(pickedCoordinator.provider ?? "") &&
-            String(coordinatorProject.coordinatorDefaults?.model ?? "") ===
-              String(pickedCoordinator.modelId ?? "") &&
-            // UI 没实际选中 effort（空串）时不断言落盘值：那种情况下保存的是模型选择，
-            // effort 是否清空由项目原有状态决定，不属于这次写→回读的范围；选中了才严格比对。
-            String(pickedCoordinator.effort ?? "") === "") ||
-          // 项目可能已被删除（审计指向的 id 取不到）→ 必须整体可选链，否则断言变成崩溃
-          String(coordinatorProject?.coordinatorDefaults?.reasoningEffort ?? "") ===
-            String(pickedCoordinator?.effort ?? ""),
+          fromSettings?.defaults?.provider === pickedCoordinator.provider &&
+          fromSettings?.defaults?.model === pickedCoordinator.modelId &&
+          (!pickedCoordinator.effort ||
+            fromSettings?.defaults?.reasoningEffort === pickedCoordinator.effort) &&
+          current !== undefined &&
+          ["provider", "model", "reasoningEffort"].every(
+            (key) => current[key] === lastWrite?.defaults?.[key],
+          ),
         detail: JSON.stringify({
           picked: pickedCoordinator,
           stored: coordinatorProject?.coordinatorDefaults ?? null,
           threadDefaults: coordinatorProject?.threadDefaults ?? null,
           effortSelectable: result.b3CoordinatorEffortSelectable,
           effortChecked: String(pickedCoordinator.effort ?? "") !== "",
-          audits: coordinatorAudit.length,
+          settings: fromSettings?.defaults,
+          lastSource: lastWrite?.source,
         }),
       });
     // —— B3：三项「写→回读」由宿主侧文件做硬证据（UI 只是按钮，盘上才算数）——

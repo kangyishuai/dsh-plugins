@@ -35,6 +35,34 @@ import { connectDesktopCdp } from "./lib/desktop-cdp.mjs";
 const SHOTS = join(tmpdir(), "dsh-projects-desktop-shots");
 const PLUGIN = "@kangyishuai/dsh-projects";
 
+/** @param {Awaited<ReturnType<typeof connectDesktopCdp>>} cdp */
+async function hideFirstRunGuide(cdp) {
+  // 0) B1 首启引导（F63）：一次性弹窗，会盖住面板（fixed backdrop）。
+  //    **只读口径（B1 审查 P1-5）**：只断言它存在、CTA 有文案，**不点**——
+  //    点 CTA 会写 live profile 的 `firstRunDone`（storageDomain），那就不是只读了。
+  //    由 React 19 管理的节点不能直接删除，否则切页时 removeChild 会让 main 插槽崩溃。
+  //    用临时样式隐藏，结束时还原，不改 firstRunDone。
+  const guide = await cdp.evaluate(
+    `(() => {
+        const node = document.querySelector("[data-projects-firstrun]");
+        if (!node) return { seen: false, cta: "", persisted: "" };
+        const button = document.querySelector("[data-projects-firstrun-cta]");
+        const cta = (button && button.textContent ? button.textContent : "").trim();
+        const persisted = node.getAttribute("data-projects-firstrun-persisted") || "";
+        const style = document.createElement("style");
+        style.id = "projects-smoke-hide-guide";
+        style.textContent = "[data-projects-firstrun] { display: none !important; }";
+        document.head.appendChild(style);
+        return { seen: true, cta, persisted };
+      })()`,
+  );
+  await sleep(300);
+  const guideGone = await cdp.evaluate(
+    `!document.querySelector("[data-projects-firstrun]")?.getClientRects().length`,
+  );
+  return { guide, guideGone };
+}
+
 const main = async () => {
   const { values } = parseArgs({
     options: {
@@ -168,26 +196,7 @@ const main = async () => {
     check("项目面板已渲染", opened === true, "");
     await sleep(600);
 
-    // 0) B1 首启引导（F63）：一次性弹窗，会盖住面板（fixed backdrop）。
-    //    **只读口径（B1 审查 P1-5）**：只断言它存在、CTA 有文案，**不点**——
-    //    点 CTA 会写 live profile 的 `firstRunDone`（storageDomain），那就不是只读了。
-    //    为了不挡后面的只读断言，这里只把节点从 DOM 里摘掉：不写任何存储，
-    //    页面刷新后引导还在（下次跑仍能看到）。
-    const guide = await cdp.evaluate(
-      `(() => {
-        const node = document.querySelector("[data-projects-firstrun]");
-        if (!node) return { seen: false, cta: "", persisted: "" };
-        const button = document.querySelector("[data-projects-firstrun-cta]");
-        const cta = (button && button.textContent ? button.textContent : "").trim();
-        const persisted = node.getAttribute("data-projects-firstrun-persisted") || "";
-        node.remove();
-        return { seen: true, cta, persisted };
-      })()`,
-    );
-    await sleep(300);
-    const guideGone = await cdp.evaluate(
-      `document.querySelector("[data-projects-firstrun]") === null`,
-    );
+    const { guide, guideGone } = await hideFirstRunGuide(cdp);
     check(
       "首启引导只断言存在、不点击（不写 live profile 的 firstRunDone）",
       guideGone === true &&
@@ -822,6 +831,8 @@ const main = async () => {
               await wait(700);
             }
             const policySnap = {
+              empty: !document.querySelector("[data-projects-policy-project]") &&
+                /还没有项目|No projects yet/u.test(document.querySelector("[data-projects-policy]")?.textContent || ""),
               // AUD-PROJ-05/30：PR 四档与预授权必须在界面入口里（以前 client 零引用）。
               prTier: document.querySelector("[data-projects-policy-pr-tier]")?.value || "",
               prTierOptions: [...document.querySelectorAll("[data-projects-policy-pr-tier] option")].map(
@@ -886,27 +897,33 @@ const main = async () => {
         }),
       );
       // AUD-PROJ-05/30（只读）：PR 档位可选四档、预授权有入口（以前完全不可达）。
-      check(
-        "设置里有 PR 档位（四档）与预授权入口",
-        settingsSnap?.policy?.prTier !== "" &&
-          ["off", "draft", "ready", "auto-merge"].every((tier) =>
-            (settingsSnap?.policy?.prTierOptions ?? []).includes(tier),
-          ) &&
-          settingsSnap?.policy?.preapprovePanel === true &&
-          [
-            "push-branch",
-            "delete-thread",
-            "delete-project",
-            "purge-trash",
-            "change-settings",
-          ].every((action) => (settingsSnap?.policy?.preapproveActions ?? []).includes(action)),
-        JSON.stringify({
-          prTier: settingsSnap?.policy?.prTier ?? null,
-          options: settingsSnap?.policy?.prTierOptions ?? null,
-          preapprovePanel: settingsSnap?.policy?.preapprovePanel ?? null,
-          preapproveActions: settingsSnap?.policy?.preapproveActions ?? null,
-        }),
-      );
+      if (rowOpened === "no-row" && settingsSnap?.policy?.empty === true) {
+        skip(
+          "设置里有 PR 档位（四档）与预授权入口",
+          "列表与策略区均确认没有项目，未渲染项目级策略",
+        );
+      } else
+        check(
+          "设置里有 PR 档位（四档）与预授权入口",
+          settingsSnap?.policy?.prTier !== "" &&
+            ["off", "draft", "ready", "auto-merge"].every((tier) =>
+              (settingsSnap?.policy?.prTierOptions ?? []).includes(tier),
+            ) &&
+            settingsSnap?.policy?.preapprovePanel === true &&
+            [
+              "push-branch",
+              "delete-thread",
+              "delete-project",
+              "purge-trash",
+              "change-settings",
+            ].every((action) => (settingsSnap?.policy?.preapproveActions ?? []).includes(action)),
+          JSON.stringify({
+            prTier: settingsSnap?.policy?.prTier ?? null,
+            options: settingsSnap?.policy?.prTierOptions ?? null,
+            preapprovePanel: settingsSnap?.policy?.preapprovePanel ?? null,
+            preapproveActions: settingsSnap?.policy?.preapproveActions ?? null,
+          }),
+        );
     } else if (openedSettings === "no-button") {
       const reason = "找不到设置入口（该 profile/宿主版本没有设置页）";
       skip("设置页出现「项目」分节（四个分区，Debug 可进入）", reason);
@@ -952,6 +969,9 @@ const main = async () => {
       check("桌面回归执行", false, error instanceof Error ? error.message : String(error));
     }
   } finally {
+    await cdp
+      ?.evaluate('document.getElementById("projects-smoke-hide-guide")?.remove()')
+      .catch(() => undefined);
     cdp?.ws.close();
   }
 

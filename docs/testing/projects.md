@@ -409,14 +409,9 @@ open -a "DeepSeek Harness" --args --remote-debugging-port=9222 --remote-debuggin
 pnpm smoke:projects-desktop --require
 ```
 
-预期：`PASS` 数等于当次执行的断言数（脚本共 **20 项**：live profile 里有项目时 20 PASS；
-空 profile 时 17 PASS + 3 SKIP，数据依赖，计数行会如实写）。在此之前它一直输出
-`SKIP 插件未装进当前 live profile`。
+以脚本结尾的通过、跳过、失败计数为准。只读回归不创建审批记录。没有项目时，列表与策略区都显示空态才跳过项目级授权控件。首启引导只核对文案，用临时样式隐藏，退出时恢复；不要直接删除 React 管理的节点，也不要点掉引导写入 `firstRunDone`。
 
-> **B1 审查 P1-5 修后的口径（未复跑）**：首启引导那条以前会**点掉 CTA**，等于往 live profile 的
-> `firstRunDone`（storageDomain）里写东西——和「默认只读」自相矛盾。现在改为**只断言存在 + CTA 有文案、
-> 不点击**，只把节点从 DOM 里摘掉（不写任何存储，刷新后引导仍在）。这一改动**没有在 live 桌面版复跑**
-> （本批不重启桌面版），下次 `pnpm gate projects` 时以实跑结果为准；在那之前不要写死 PASS 数。
+[0.3.0-rc.1 联动验证](../runtime/0.3.0-rc.1.md)：同时安装 projects 和 artifacts，给测试项目创建一个带 `projectId` 的 Markdown 工件。从项目打开 Library，核对标题、大小和版本。点击卡片的「查看」，确认正文有内容、关闭按钮初始聚焦，按 Esc 后查看器消失，仍能看到原项目的卡片。等一次详情轮询后检查没有渲染异常。单独安装 projects 的网页冒烟专门覆盖降级路径。
 
 ### 9.4 真实 GitHub 上的远端写入（2026-11-21 已做）
 

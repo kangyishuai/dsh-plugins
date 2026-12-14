@@ -122,9 +122,10 @@ Removing the plugin removes **code only**; it never deletes data it wrote:
 
 ## Compatibility
 
-| Plugin | Verified on DSH |
-| ------ | --------------- |
-| 0.6.0  | 0.2.2-rc.3      |
+| Plugin | Verified on DSH                                                                                                                               |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.6.7  | 0.3.0-rc.1 · Verified web and desktop panels. Local model fixtures also exercised side questions, follow-ups and promotion to the main draft. |
+| 0.6.0  | 0.2.2-rc.3                                                                                                                                    |
 
 | 0.6.5 | 0.2.2-rc.5（2026-11-29 `pnpm gate:all` 绿：web **24 PASS / 3 SKIP**、desktop **16 PASS / 2 SKIP**；单测 **125**） |
 | 0.6.0 | 0.2.2-rc.5 |

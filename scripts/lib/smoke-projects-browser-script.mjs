@@ -39,7 +39,7 @@ ${AUTH_BOOTSTRAP_SOURCE}
   await page.waitForSelector("button[aria-label='项目'], button[aria-label='Projects']", { timeout: 40000 });
   add("页面已加载（导航入口出现）", true, "");
   // 通知器挂在 shell.overlay 上（全局轮询，不依赖浏览器 Notification 授权）
-  const notifierMounted = await page.evaluate(() => Boolean(document.querySelector("[data-projects-notifier]")));
+  const notifierMounted = await waitUntil(() => page.evaluate(() => Boolean(document.querySelector("[data-projects-notifier]"))));
   add("全局通知器已挂载", notifierMounted === true, String(notifierMounted));
 
   // 新建走真实入口：工具条主按钮 → 模态（两张入口卡）→ 填名 → 创建。
@@ -3056,16 +3056,14 @@ ${AUTH_BOOTSTRAP_SOURCE}
     const viewerReady = await page.evaluate(() => {
       const card = document.querySelector("[data-projects-artifact-card]");
       if (!card) return "no-artifact-card";
-      card.click();
+      const open = card.querySelector("[data-projects-artifact-view]");
+      if (!open) throw new Error("工件卡缺少查看按钮");
+      open.click();
       return "clicked";
     });
     if (viewerReady === "clicked") {
-      const viewer = await page.evaluate(async () => {
-        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-        for (let i = 0; i < 20; i += 1) {
-          if (document.querySelector("[data-projects-artifact-dialog]")) break;
-          await wait(100);
-        }
+      await waitUntil(() => page.evaluate(() => document.querySelector("[data-projects-artifact-body]")?.children.length));
+      const viewer = await page.evaluate(() => {
         const dialog = document.querySelector("[data-projects-artifact-dialog]");
         const close = document.querySelector("[data-projects-artifact-viewer-close]");
         const before = document.activeElement;
@@ -3094,12 +3092,8 @@ ${AUTH_BOOTSTRAP_SOURCE}
           viewer.bodyBlocks > 0,
         JSON.stringify(viewer),
       );
-      const closed = await page.evaluate(async () => {
-        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-        await wait(400);
-        return !document.querySelector("[data-projects-artifact-viewer]");
-      });
+      await page.keyboard.press("Escape");
+      const closed = await waitUntil(() => page.evaluate(() => !document.querySelector("[data-projects-artifact-viewer]")));
       add("AUD-04 产物查看器按 Esc 能关闭", closed === true, String(closed));
     } else {
       skipAdd("AUD-04 产物查看器 dialog 语义 + Esc 关闭", "当前环境没有产物卡（dsh-artifacts 未装）");

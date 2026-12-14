@@ -1,9 +1,7 @@
 // @ts-check
 // 卡片/决策/揭示记录的**纯校验与归一化**：不 import 宿主包，可以直接单测。
 //
-// 为什么从 projection.js 抽出来：投影模块要 import `@deepseek-ai/dsh-session`（运行时由宿主解析），
-// 在 `node --test` 里导入不了，于是「旧记录怎么读」「隐藏/显示的判定」这些最容易出错的逻辑
-// 一直没有单测。把纯函数搬到这里之后，投影只负责折叠事件。
+// 投影和历史扫描共用这组规则，旧记录也按相同的口径读取。
 
 import { isCardTier, isCardValue } from "./scheme.js";
 
