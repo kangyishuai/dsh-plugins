@@ -2,7 +2,7 @@
 
 面向在本仓库开发 DSH 插件的人和 AI agent。这里只写**稳定的工程约定**；跟具体 DSH 版本绑定的勘察结果（可用的 slot、`ctx` 服务、磁盘布局、已知的坑）放在 [`docs/runtime/`](runtime/)：
 
-- 当前目标运行时：[DSH 0.2.2-rc.5](runtime/0.2.2-rc.5.md)（旧版本记录保留在同目录）
+- 当前目标运行时：[DSH 0.3.0-rc.1](runtime/0.3.0-rc.1.md)（旧版本记录保留在同目录）
 
 重要决策的来龙去脉记在 [`docs/adr/`](adr/)。
 
@@ -580,8 +580,8 @@ const page = await artifacts.list({ projectId });
 **降级的正确姿势**（以 projects 的 Library 为例）：
 
 1. host 侧：`ctx.get("artifacts")` 为 `undefined`，或 `typeof service.list !== "function"` → 判定未安装；
-2. `await service.version()` 抛错或 `version().contract !== "artifacts/3"` → 判定版本不兼容（0.1.0 没有 `version()`）；
-3. 未安装/不兼容 → 退回宿主 `workspaceFiles` 的文件列表，并在面板写明"产物库需要 artifacts 0.2"，**不要**显示"这个项目没有产物"；
+2. Projects 只依赖列表的公共字段，接受 `artifacts/2` 与 `artifacts/3`。后者的 `hasMore` 为真时，计量只代表页面已列出的工件。版本探测失败、未知契约、列表返回失败或契约在两次调用之间变化时都要降级。
+3. 未安装/不兼容 → 退回宿主 `workspaceFiles` 的文件列表，并在面板写明"产物库需要 dsh-artifacts 0.2 或兼容版本"，**不要**显示"这个项目没有产物"；
 4. client 侧同一套判断：RPC 抛错或 `value?.ok !== true` → 同上降级。
 
 **`artifacts/failed` 的可选细分原因**：失败信封可能带一个可选 `reason` 字段，用来区分「同一错误码下的不同事实」：

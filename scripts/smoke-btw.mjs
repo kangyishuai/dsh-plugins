@@ -16,17 +16,7 @@
 //   `[data-chat-flow-kind]` 永远是 0。所以 `--deep` 先发一条普通消息把会话 materialize（热身），
 //   再提交 /btw；否则「回车后聊天流出现节点 / 命令卡片」两条断言必然 SKIP（而不是宿主拒收）。
 import { execFile } from "node:child_process";
-import {
-  appendFile,
-  cp,
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  realpath,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -589,11 +579,11 @@ const main = async () => {
     // 宿主没有 locale 服务（命令文案由插件自己按 language/LANG 选），而 web 冒烟的 --deep
     // 要断言「扁平 locale 生效后命令结果是中文」。固定成 zh，不依赖跑测机器的 LANG，
     // 否则换一台英文机器就假红（2026-11-20 实测 DSH 0.2.2-rc.5 无 host locale，见 runtime §8）。
-    await appendFile(
-      join(profile, "cordis.patch.yml"),
-      "\n- id: btw\n  config:\n    language: zh\n",
-      "utf8",
-    );
+    // 全新的 profile 以 YAML 空数组起步，直接在 [] 后追加列表项会使宿主启动失败。
+    const patchPath = join(profile, "cordis.patch.yml");
+    const patch = await readFile(patchPath, "utf8");
+    const base = patch.replace(/#.*$/gmu, "").trim() === "[]" ? "" : patch;
+    await writeFile(patchPath, `${base}\n- id: btw\n  config:\n    language: zh\n`, "utf8");
 
     await seedTestWorkspace({
       home,

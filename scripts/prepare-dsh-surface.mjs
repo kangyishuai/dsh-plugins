@@ -7,8 +7,8 @@
 //
 // 为什么这么做：GitHub runner 上没有 DSH 桌面版，旧 CI 里 `probe:runtime` 找不到 app.asar
 // 就打印 SKIP 并 exit 0——分支保护上的 `runtime probe (DSH surface)` 于是恒绿，等于空转
-// （AUD-XCT-02）。npm 上的 `@deepseek-ai/dsh` 与桌面版是同一套 0.2.2-rc.5 包（client 半
-// bundle 的内容哈希都能对上），装出来跑同一份探针清单，CI 就真的在验宿主面。
+// （AUD-XCT-02）。CI 从 npm 安装与桌面版目标版本一致的宿主包，
+// 在它们的实际发布产物上跑同一份探针清单。
 //
 // 目录已就绪（版本对得上）时直接跳过，所以 CI 可以把它套在 actions/cache 后面：
 // 缓存命中时这个脚本 1 秒返回，未命中时 npm 冷装约 2–4 分钟。

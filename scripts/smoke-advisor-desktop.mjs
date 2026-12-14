@@ -594,43 +594,23 @@ const ADVISOR_CARD = `(() => {
   };
 })()`;
 
-/** off 紧凑态点「配置顾问」；已启用时无按钮，直接 no-op。 */
-const CONFIGURE_CARD = `(() => {
+// 首次渲染和重进设置都重新定位卡片。配置按钮是开关，表单已展开时再点一次反而会收起。
+// 每轮只展开一个折叠区，在 Node 端轮询，避免后台 Electron 窗口的计时器被限速。
+const EXPAND_DISCLOSURES = `(() => {
   const root = ${CARD_ROOT};
-  if (root === null) return { found: false };
-  const configure = root.querySelector("[data-advisor-configure]");
-  if (configure !== null) configure.click();
-  return { found: true, clicked: configure !== null };
-})()`;
-
-/** 展开高级与状态两个折叠区；只点 toggle，不改任何值。点击后等 React 真正落 DOM。 */
-const EXPAND_DISCLOSURES = `(async () => {
-  const root = ${CARD_ROOT};
-  if (root === null) return { found: false };
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const toggleOf = (key) => root.querySelector('[data-advisor-disclosure-toggle="' + key + '"]');
-  const opened = [];
-  // 首屏只留模式/路由/预算摘要，其余项都在「更多设置」折叠里，必须先展开它。
+  if (!root) return false;
   for (const key of ["more", "advanced", "status"]) {
-    let toggle = null;
-    // 首次打开设置卡时宿主可能重挂组件：点一次没落住就等一拍再点，最多 4 轮。
-    for (let round = 0; round < 4; round += 1) {
-      toggle = toggleOf(key);
-      if (toggle !== null && toggle.getAttribute("aria-expanded") !== "true") toggle.click();
-      for (let attempt = 0; attempt < 10; attempt += 1) {
-        await sleep(100);
-        toggle = toggleOf(key);
-        if (toggle !== null && toggle.getAttribute("aria-expanded") === "true") break;
-      }
-      if (toggle !== null && toggle.getAttribute("aria-expanded") === "true") break;
-      await sleep(200);
+    const toggle = root.querySelector('[data-advisor-disclosure-toggle="' + key + '"]');
+    if (!toggle) {
+      if (key === "more") root.querySelector("[data-advisor-configure]")?.click();
+      return false;
     }
-    opened.push({
-      key,
-      expanded: toggle === null ? null : toggle.getAttribute("aria-expanded"),
-    });
+    if (toggle.getAttribute("aria-expanded") !== "true") {
+      toggle.click();
+      return false;
+    }
   }
-  return { found: true, opened };
+  return true;
 })()`;
 
 /**
@@ -1187,10 +1167,7 @@ const main = async () => {
           );
           // 默认 off 只显示紧凑态；点「配置顾问」并展开高级/状态后再断言。
           // 只点展开按钮，不改任何值，保存按钮的语义不受影响。
-          await cdp.evaluate(CONFIGURE_CARD).catch(() => false);
-          await sleep(300);
-          await cdp.evaluate(EXPAND_DISCLOSURES).catch(() => false);
-          await sleep(300);
+          const form = await waitFor(cdp, EXPAND_DISCLOSURES, Boolean, 8000);
           // 展开后必须**重新读一次卡**，而且要等到高级区真的展开：
           // `cdp.evaluate()` 返回的是脚本里那个原始对象，不是 `waitFor()` 的 `{ ok, value }`——
           // 之前这里写成 `expandedCard?.value ?? card.value`，前者恒为 undefined，于是断言
@@ -1207,7 +1184,8 @@ const main = async () => {
           // 一旦有人把上面的读法改回去，这里会直接红，而不是让字段断言莫名其妙地失败。
           check(
             settingsNames.expanded,
-            expandedCard.ok === true &&
+            form.ok &&
+              expandedCard.ok === true &&
               value?.advancedExpanded === "true" &&
               toCount(value?.helpButtons) > 0,
             JSON.stringify({

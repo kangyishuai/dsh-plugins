@@ -18,6 +18,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 // 快照的读取侧在 lib/host-tokens-snapshot.mjs（生成器与读取者分开）。
+import { openAsarSurface, readGuestVersion } from "./lib/dsh-surface.mjs";
 import { readSnapshot, SNAPSHOT_PATH } from "./lib/host-tokens-snapshot.mjs";
 import { isMain } from "./lib/repo.mjs";
 
@@ -61,11 +62,15 @@ if (isMain(import.meta.url)) {
   });
   const asar = resolve(values.app ?? DEFAULT_ASAR);
   const tokens = extractTokens(asar);
+  const surface = await openAsarSurface(asar);
+  const dshVersion = await readGuestVersion(surface).finally(() => surface.close());
+  if (dshVersion === "?") throw new Error("无法确定 DSH 版本，未生成快照");
+  if (process.env.DSH_APP_VERSION && process.env.DSH_APP_VERSION !== dshVersion)
+    throw new Error(`指定版本与宿主不符：${process.env.DSH_APP_VERSION} / ${dshVersion}`);
   const next = {
     _meta: {
       source: "DeepSeek Harness 桌面版（Electron）内置的 design-platform / base 样式表",
-      // 版本号是给升级时人工核对用的，脚本不解析它。
-      dshVersion: process.env.DSH_APP_VERSION ?? "0.2.2-rc.5",
+      dshVersion,
       extractedAt: new Date().toISOString().slice(0, 10),
       note: "由 scripts/host-tokens.mjs 生成；DSH 升级后重跑 pnpm tokens:host 并提交。",
     },
@@ -81,7 +86,9 @@ if (isMain(import.meta.url)) {
     );
     for (const t of added.slice(0, 20)) console.log(`  + ${t}`);
     for (const t of removed.slice(0, 20)) console.log(`  - ${t}`);
-    process.exit(added.length > 0 || removed.length > 0 ? 1 : 0);
+    const versionChanged = current.meta.dshVersion !== dshVersion;
+    if (versionChanged) console.log(`宿主版本变化：${current.meta.dshVersion} → ${dshVersion}`);
+    process.exit(added.length > 0 || removed.length > 0 || versionChanged ? 1 : 0);
   }
 
   writeFileSync(SNAPSHOT_PATH, `${JSON.stringify(next, null, 2)}\n`, "utf8");

@@ -128,6 +128,7 @@ export async function runEgoBrowser(options) {
  *   profile?: string,
  *   args?: string[],
  *   cwd?: string,
+ *   env?: NodeJS.ProcessEnv,
  *   extraEnv?: Record<string, string | undefined>,
  *   timeoutMs?: number,
  * }} options
@@ -138,7 +139,8 @@ export async function runEgoBrowser(options) {
  */
 export async function startDshHost(options) {
   const { home, logPath, profile, args, cwd, extraEnv = {}, timeoutMs = 120_000 } = options;
-  const env = { ...process.env, DSH_HOME: home, ...extraEnv };
+  // 使用调用方清理过的完整环境，避免把刚刚删除的模型凭据又从父进程带回来。
+  const env = { ...(options.env ?? process.env), ...extraEnv, DSH_HOME: home };
   /** @type {any} */
   const argv = args ?? ["--profile", profile ?? "", "--port", "0", "--no-open"];
   const host = spawn("dsh", argv, {

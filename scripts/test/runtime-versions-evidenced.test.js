@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
-const VERSION = /0\.2\.\d-rc\.\d/u;
+const VERSION = /\d+\.\d+\.\d+-rc\.\d+/u;
 
 /** `docs/runtime/` 下已有的版本号。 */
 function documentedVersions() {

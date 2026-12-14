@@ -369,6 +369,29 @@ function serviceOf(ctx, name) {
 
 <!-- canonical:end host-service-lookup -->
 
+## session-records：会话插件记录的读写入口
+
+advisor 与 next-step 都要读写会话记录。0.2.2 从会话包根导出读写函数，0.3.0 将它们移到会话存储包。
+两个函数须来自同一模块。仅当根入口缺少完整能力时才加载存储包，旧宿主无需安装新包，加载异常原样上报。
+模块导入由各包的 `service.js` 提供，投影复用同一个读取函数。
+
+<!-- canonical:start session-records -->
+```js
+/**
+ * @param {any} sessionApi
+ * @param {() => Promise<any>} loadStore
+ */
+async function resolveSessionRecords(sessionApi, loadStore) {
+  const complete = (/** @type {any} */ api) =>
+    typeof api.appendPluginRecord === "function" && typeof api.pluginRecordOf === "function";
+  if (complete(sessionApi)) return sessionApi;
+  const store = await loadStore();
+  if (!complete(store)) throw new Error("DSH session record API unavailable");
+  return store;
+}
+```
+<!-- canonical:end session-records -->
+
 ## 子会话识别（`subagent-session`）
 
 宿主用**会话 header** 表达「这是一次子代理（subagent）会话」，而不是给一个布尔字段。两个插件都要判断它
