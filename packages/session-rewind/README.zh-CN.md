@@ -2,7 +2,7 @@
 
 > DeepSeek Harness 的「就地回溯」：把会话退回到任意一条用户消息之前，目标消息及其后的内容同时从模型上下文和渲染对话中撤回；可选择一并还原这些轮次改过的工作区文件；目标消息文本（和图片）自动回填输入框。
 
-[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-session-rewind?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-session-rewind) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.2.2--rc.5-4b6bfb)](#兼容性) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-session-rewind?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-session-rewind) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.3.0--rc.2-4b6bfb)](#兼容性) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 [English](./README.md)
 
@@ -71,7 +71,7 @@ dsh plugin --profile desktop add /tmp/kangyishuai-dsh-session-rewind-*.tgz
 
 **命令。** 裸 `/rewind` 打开插件自己的候选对话框（与 `Esc` `Esc` 同一套：↑/↓ 选择、Enter 打开确认、Esc 关闭、搜索过滤），只列本会话可回退的消息，不会混入输入历史；`/rewind @<序号> chat` 直接执行（只回退对话）。`/rewind @<序号> both` 只先回执文件影响面，必须显式带 `confirm`（`/rewind @<序号> both confirm`）才写文件；会话运行中一律拒绝——这种情况请用界面确认框，它会先停下当前回合并展示完整影响面。客户端会接管裸 `/rewind`，不会把命令发给模型。
 
-**输入框历史 — `↑` / `↓`。** 把光标放进输入框后按 `↑`：本会话最新一条已发送提示词填进草稿；再按 `↑` 继续往前，`↓` 往回走，越过最新一条后再按一次 `↓` 就恢复你浏览前正在写的草稿。空草稿或光标在第一行时生效；多行草稿里光标在中间行时，方向键仍然只是移动光标。召回不回溯、不发送、不写会话日志。历史覆盖仍在模型可见上下文里的消息（取最新 100 条），已被回溯撤下的消息不在其中——它们在面板的**已撤回**页签里。 关闭插件召回后，DSH 0.3.0-rc.1 自带的方向键历史仍可用，其中可能包含已撤回的输入。
+**输入框历史 — `↑` / `↓`。** 把光标放进输入框后按 `↑`：本会话最新一条已发送提示词填进草稿；再按 `↑` 继续往前，`↓` 往回走，越过最新一条后再按一次 `↓` 就恢复你浏览前正在写的草稿。空草稿或光标在第一行时生效；多行草稿里光标在中间行时，方向键仍然只是移动光标。召回不回溯、不发送、不写会话日志。历史覆盖仍在模型可见上下文里的消息（取最新 100 条），已被回溯撤下的消息不在其中——它们在面板的**已撤回**页签里。关闭插件召回后，DSH 自带的方向键历史仍可能调出已撤回的输入。
 
 **回溯之后**，目标文本回到输入框（图片尽力重新挂回）并获得焦点。如果输入框里本来有草稿，不会被覆盖，并会提示草稿已保留。
 
@@ -127,6 +127,7 @@ dsh plugin --profile desktop add /tmp/kangyishuai-dsh-session-rewind-*.tgz
 
 | DSH 版本   | 状态                                                                                                                                                                                                                                                                                                                                       |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0.3.0-rc.2 | **0.8.6** · 验证了输入召回、文件覆盖后还原和删除后重建。检测到冲突时，回滚保留了外部修改。                                                                                                                                                                                                                                                 |
 | 0.3.0-rc.1 | 改用会话包根入口。空草稿召回跳过已撤回的输入。已验证只读工具送达、文件覆盖还原、删除后重建和冲突保护。                                                                                                                                                                                                                                     |
 | 0.2.2-rc.5 | **0.8.3**（2026-11-29）：文件动作审计行、GC 诊断带会话 id、救援点部分恢复 toast、overlay 焦点测试从真实渲染树推导；设置保存状态。验证：**300 项单测**；`pnpm gate:all` 全绿 —— web **63 PASS**、桌面 **35 PASS**；首次 live `gate:all --deep` **59 PASS / 3 SKIP / 0 FAIL**。                                                              |
 | 0.2.2-rc.5 | **0.7.0**（2026-11-19）：这一版 DSH 不需要改代码。已验证：208 项单测 + `pnpm probe:runtime` 72/72 + web `pnpm smoke:session-rewind` **52/52**（临时 DSH home）+ 桌面只读回归 **25/25**（真实 Electron，本版本）。宿主的 client 构建产物与会话格式与 rc.3 逐字节相同（[runtime rc.5](../../docs/runtime/0.2.2-rc.5.md)）。                  |
