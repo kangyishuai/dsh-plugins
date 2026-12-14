@@ -91,7 +91,7 @@ pnpm gate:all --deep --workspace ~/Workspace/dsh-rewind-ui-smoke \
 - deep 阶段只跑一次，不随 `--repeat` 重复。宿主关闭 `apply_patch` 时，删除重建的 3 条断言可能跳过（见 §2.6.2）。
   在 [DSH 0.3.0-rc.2](../runtime/0.3.0-rc.2.md) 的隔离桌面实例上，8 个插件一起跑完批量门禁，deep 阶段为
   `62 PASS / 0 SKIP / 0 FAIL`。模型回复由本机模拟，删除和重建操作由宿主执行。
-- 自动化范围不变：CI 只跑 `pnpm gate:all --dry-run`（无 GUI / 无模型），`--deep` 的 nightly 手动步骤见
+- PR 的 CI 用 `pnpm gate:all --dry-run` 检查门禁计划。桌面 `--deep` 仍需手动执行，步骤见
   [plugin-conventions §6.1](../plugin-conventions.md#61-桌面端自动化测试是硬性要求) 与上面的示例。
 
 ## 1.55 CI 里跑什么（每次 PR）
@@ -125,6 +125,8 @@ atlas 的对话），装当前源码打的包，启动真实宿主后用 ego-bro
   唯一命中「token」的是插件自己的「约 50 token」文案）。
 
 ## 2. 端到端 GUI 冒烟（每次提交，改客户端后必跑）
+
+[GitHub Nightly](../../.github/workflows/nightly.yml) 检查 `dsh` 和 `ego-browser`，缺少工具时在摘要中标明跳过原因。工具齐全但没有测试会话时，冒烟脚本输出 `0 PASS / 1 SKIP / 0 FAIL`，Nightly 和本地门禁都会判失败。脚本从 `$HOME/.dsh` 复制桌面配置、会话与工作区记录。在隔离的 `HOME` 中准备合成会话时，至少提供两条可召回的用户输入。
 
 ```bash
 pnpm smoke:session-rewind

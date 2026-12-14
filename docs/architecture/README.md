@@ -71,11 +71,11 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 ## 2.1 各包的分层模块清单（2026-12-01 校准）
 
 行数是机械读数（`pnpm verify` 里的 `docs-module-inventory` 守卫会核对磁盘，漂了会红）；
-做「还能不能再加东西」的判断前，先看 [ADR 0026](../adr/0026-oversize-file-ratchet-vs-decomposition.md) 与 §2 的棘轮表。
+做「还能不能再加东西」的判断前，先看 [ADR 0026](../adr/0026-oversize-file-ratchet-vs-decomposition.md) 与 [当前体积基线](../../scripts/architecture-baseline.json)。
 
 这一节是给并行 agent 的「新增功能该放哪」速查表：**先找领域模块，找不到再考虑新建**。
 行数是本轮的实测值（会漂移，以代码为准）；`service.js` 只做 Remote 转发与跨领域编排；
-`client.js` 是宿主要求的单文件 classic script（不可拆）。由 ARCH016 保证每个模块都被列出。
+`client.js` 是 classic script 入口，非首帧功能按 [ADR 0030](../adr/0030-client-half-chunk-split.md) 拆分。ARCH016 校验领域模块清单。
 
 ### advisor（27 个领域模块 / 5871 行）
 
