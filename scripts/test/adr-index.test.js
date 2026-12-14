@@ -45,6 +45,6 @@ test("ADR 编号唯一（文件名与索引都不能重复占用同一个号）"
     .map((line) => line.slice(3, 7))
     .filter((n) => Number.isInteger(Number(n)));
   const duplicatedIndex = indexed.filter((n, i) => indexed.indexOf(n) !== i);
-  assert.deepEqual(duplicatedFiles, [], "ADR 文件名编号重复：" + duplicatedFiles.join(" / "));
-  assert.deepEqual(duplicatedIndex, [], "ADR 索引编号重复：" + duplicatedIndex.join(" / "));
+  assert.deepEqual(duplicatedFiles, [], `ADR 文件名编号重复：${duplicatedFiles.join(" / ")}`);
+  assert.deepEqual(duplicatedIndex, [], `ADR 索引编号重复：${duplicatedIndex.join(" / ")}`);
 });
