@@ -379,7 +379,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `arch-rules-documented.test.js`             | 检查器实现的 ARCH 规则 == 文档表格（双向）                                                                                          |
 | `atomic-write-conformance.test.js`          | 各包 fs-atomic 实现符合 atomic-write 规范副本                                                                                       |
 | `audit-envelope-covered.test.js`            | 两个落盘审计的最小信封（action + 时间戳）                                                                                           |
-| `automerge-guard.test.js`                   | automerge 标签机检的白名单判定                                                                                                      |
+| `automerge-guard.test.js`                   | 自动合并白名单、缺少凭据和请求失败时的操作与评论                                                                                    |
 | `changeset-packages.test.js`                | changeset 包名/bump 合法、正文非空                                                                                                  |
 | `check-architecture.test.js`                | 16 条 ARCH 规则各自的单测                                                                                                           |
 | `format-canonical.test.js`                  | 字节/ token 格式的每份副本与参考规格逐样本一致（B-8 / ADR 0032）                                                                    |
@@ -387,7 +387,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `ci-action-pins.test.js`                    | 第三方 action 钉在登记版本上，且全仓同一 action 只有一个版本                                                                        |
 | `check-plugins.test.js`                     | 包构成、exports、locale、files、README 清单                                                                                         |
 | `check-public.test.js`                      | 公开边界：notes 不入库、绝对路径、token 形态                                                                                        |
-| `ci-covers-verify.test.js`                  | verify 每步都有 CI 对应 + workflow 引用的脚本/任务存在（双向）                                                                      |
+| `ci-covers-verify.test.js`                  | 核对 verify 步骤、工作流引用和 Dependabot 开发依赖更新标题的 commitlint 结果                                                        |
 | `ci-pr-labeler.test.js`                     | PR 打标事件与 CI 名称一致，限制工作流权限和 action，检查标签同步与 PR 编号传递                                                      |
 | `client-hook-runtime-single-source.test.js` | 小 hooks 运行时与遍历/轮询助手只有一份实现                                                                                          |
 | `client-rpc-declared.test.js`               | client 调用的每个 RPC 都在 host 半声明                                                                                              |
@@ -415,7 +415,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `guards-inventory.test.js`                  | 本清单与 `scripts/test/` 目录双向一致                                                                                               |
 | `host-boot.test.js`                         | 启动地址解析与 boot URL 单一实现                                                                                                    |
 | `host-tokens.test.js`                       | 宿主主题 token 快照与抽取值一致                                                                                                     |
-| `index-build.test.js`                       | 索引生成器与校验器                                                                                                                  |
+| `index-build.test.js`                       | 索引生成、格式与图标校验、CDN 旧缓存重试和超时提醒                                                                                  |
 | `locale-keys-used.test.js`                  | locale 键都被代码引用（meta 为宿主读）                                                                                              |
 | `log-writers-bounded.test.js`               | 落盘日志必须有限制与滚动；只增不减的集合索引必须压缩                                                                                |
 | `memory-tracking-bounded.test.js`           | 每会话内存表必须淘汰（要求调用点存在）                                                                                              |

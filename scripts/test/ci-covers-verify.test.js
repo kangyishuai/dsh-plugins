@@ -5,13 +5,40 @@
 // 于是一旦有人在 `verify` 里加一步（比如新的守卫脚本），CI **不会自动跟着跑**——
 // 本地全绿、远端也全绿，但远端其实没检查那件事。这类漂移只有对表才能发现。
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { githubConfigBlocks } from "../lib/repo.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
+
+test("Dependabot 的 npm 开发依赖更新标题和提交能通过仓库 commitlint", () => {
+  const updates = githubConfigBlocks(
+    readFileSync(join(root, ".github", "dependabot.yml"), "utf8"),
+  ).find((block) => block.startsWith("updates:\n"));
+  const npm = updates
+    ?.split(/^ {2}- package-ecosystem: /mu)
+    .find((entry) => entry.startsWith("npm\n"));
+  assert.ok(npm);
+  const message = /^ {4}commit-message:\n((?: {6}.+\n?)+)/mu.exec(npm)?.[1];
+  assert.ok(message);
+  const prefix = /^ {6}prefix: ["']?([^"'\s]+)["']?$/mu.exec(message)?.[1];
+  assert.ok(prefix);
+  // #456 的实际标题。include: scope 会为开发依赖自动附加 (deps-dev)。
+  const scope = /^ {6}include: ["']?scope["']?$/mu.test(message) ? "(deps-dev)" : "";
+  const title = `${prefix}${scope}: bump the dev-tooling group with 5 updates`;
+  const cli = join(root, "node_modules", "@commitlint", "cli");
+  const { bin } = JSON.parse(readFileSync(join(cli, "package.json"), "utf8"));
+  const result = spawnSync(process.execPath, [join(cli, bin.commitlint)], {
+    cwd: root,
+    input: title,
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, `${title}\n${result.stdout}${result.stderr}`);
+});
 
 /**
  * `verify` 里的步骤 → CI 里对应的命令片段。

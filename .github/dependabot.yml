@@ -12,8 +12,8 @@ updates:
       dev-tooling:
         patterns: ["*"]
     commit-message:
-      prefix: chore
-      include: scope
+      # 自动 scope 会生成仓库不接受的 deps-dev（#456）。依赖更新统一使用 deps。
+      prefix: "chore(deps)"
     labels: [dependencies]
 
   - package-ecosystem: github-actions

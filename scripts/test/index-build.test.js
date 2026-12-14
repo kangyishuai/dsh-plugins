@@ -3,9 +3,10 @@
 // 规则来源是宿主的 `@deepseek-ai/dsh-plugin-market-index`（见 docs/runtime/0.2.2-rc.3.md
 // 与 0.2.2-rc.5.md §23.8），真机验收另外由 `pnpm smoke:index` 覆盖——两边都不绿就不算数。
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test, { after } from "node:test";
 import {
   buildIndex,
@@ -258,6 +259,78 @@ test("buildIndex：写出 format 1 的完整条目，字段与宿主 validator �
   );
   assert.deepEqual(alpha.versions[0].source, { type: "npm" });
   assert.equal(alpha.versions[0].engines, undefined, "按仓库约定不声明 engines.dsh");
+});
+
+test("Plugin index 的实际 CDN 步骤重试旧缓存，超时告警，损坏内容仍失败", {
+  skip: process.platform === "win32",
+}, () => {
+  // 直接跑工作流中的 Bash，保留 set -e 的语义。只替换网络和等待，使用真实索引校验器。
+  const yaml = readFileSync(new URL("../../.github/workflows/index.yml", import.meta.url), "utf8");
+  const step =
+    /^ {6}- name: Verify the published URL\n {8}id: verify\n {8}run: \|\n((?: {10}.*\n)+)/mu.exec(
+      yaml,
+    );
+  assert.ok(step);
+  const script = step[1].replace(/^ {10}/gmu, "");
+  const dirs = ["alpha", "beta"];
+  const root = makeRepo(dirs);
+  const meta = metaFor(dirs);
+  const index = buildIndex({
+    manifests: collectPackages(root),
+    meta,
+    packuments: packumentsFor(dirs),
+  });
+  mkdirSync(join(root, "dist"));
+  mkdirSync(join(root, "scripts/lib"), { recursive: true });
+  for (const file of ["build-index.mjs", "lib/index-build.mjs", "lib/repo.mjs"]) {
+    copyFileSync(new URL(`../${file}`, import.meta.url), join(root, "scripts", file));
+  }
+  writeFileSync(join(root, "scripts/index-meta.json"), JSON.stringify(meta));
+  writeFileSync(join(root, "dist/index.json"), JSON.stringify(index));
+  writeFileSync(join(root, "old"), JSON.stringify({ ...index, plugins: index.plugins.slice(1) }));
+  writeFileSync(join(root, "bad"), "not json");
+  const output = join(root, "output");
+  const run = (/** @type {string} */ response) => {
+    writeFileSync(output, "");
+    const fixture = `
+      sleep() { :; }
+      curl() {
+        echo request
+        if [ "$RESPONSE" = recovering ]; then
+          RESPONSE=dist/index.json
+          cp old "$RUNNER_TEMP/live.json"
+        else
+          cp "$RESPONSE" "$RUNNER_TEMP/live.json"
+        fi
+      }
+    `;
+    const result = spawnSync("bash", ["-c", `${fixture}\n${script}`], {
+      cwd: root,
+      env: {
+        PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+        RUNNER_TEMP: root,
+        GITHUB_OUTPUT: output,
+        RESPONSE: response,
+      },
+      encoding: "utf8",
+      timeout: 15_000,
+    });
+    return { ...result, output: readFileSync(output, "utf8").trim() };
+  };
+
+  const recovered = run("recovering");
+  assert.equal(recovered.status, 0, recovered.stderr);
+  assert.equal(recovered.output, "cdn=ok");
+  assert.equal(recovered.stdout.match(/^request$/gmu)?.length, 2);
+  assert.doesNotMatch(recovered.stdout, /::warning::/u);
+  const stale = run("old");
+  assert.equal(stale.status, 0, stale.stderr);
+  assert.equal(stale.output, "cdn=lagging");
+  assert.equal(stale.stdout.match(/^request$/gmu)?.length, 18);
+  assert.equal(stale.stdout.match(/::warning::/gu)?.length, 1);
+  const invalid = run("bad");
+  assert.equal(invalid.status, 1);
+  assert.equal(invalid.output, "");
 });
 
 test("buildIndex：包里的版本还没发到 npm 时直接失败，不生成缺版本的索引", () => {
