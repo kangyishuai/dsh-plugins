@@ -387,7 +387,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `ci-action-pins.test.js`                    | 第三方 action 钉在登记版本上，且全仓同一 action 只有一个版本                                                                        |
 | `check-plugins.test.js`                     | 包构成、exports、locale、files、README 清单                                                                                         |
 | `check-public.test.js`                      | 公开边界：notes 不入库、绝对路径、token 形态                                                                                        |
-| `ci-covers-verify.test.js`                  | 核对 verify 步骤、工作流引用和 Dependabot 开发依赖更新标题的 commitlint 结果                                                        |
+| `ci-covers-verify.test.js`                  | 核对 verify 步骤、工作流引用、Nightly 会话检查和 Dependabot 标题                                                                    |
 | `ci-pr-labeler.test.js`                     | PR 打标事件与 CI 名称一致，限制工作流权限和 action，检查标签同步与 PR 编号传递                                                      |
 | `client-hook-runtime-single-source.test.js` | 小 hooks 运行时与遍历/轮询助手只有一份实现                                                                                          |
 | `client-rpc-declared.test.js`               | client 调用的每个 RPC 都在 host 半声明                                                                                              |
@@ -411,7 +411,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `client-chunk-extract.test.js`              | chunk 提取工具的自测：注释/字符串/正则里的括号不干扰跨度、换行保留、副作用函数被排除、tsc 报错按文件分流                            |
 | `audit-doc-linked.test.js`                  | 每篇 `docs/architecture/audit-*.md` 必须被 README 链接，且含「七条属性→证据」「仍未收口」两节（负向验证过）                         |
 | `gate-coverage.test.js`                     | 每个发布插件被 gate/冒烟/文档三处覆盖 + 桌面脚本支持 --require                                                                      |
-| `gate.test.js`                              | 单插件门禁的判定（真绿/假绿）                                                                                                       |
+| `gate.test.js`                              | 单插件门禁判定，以及会话删除和回滚缺工具、无会话时的真实脚本输出                                                                    |
 | `guards-inventory.test.js`                  | 本清单与 `scripts/test/` 目录双向一致                                                                                               |
 | `host-boot.test.js`                         | 启动地址解析与 boot URL 单一实现                                                                                                    |
 | `host-tokens.test.js`                       | 宿主主题 token 快照与抽取值一致                                                                                                     |
@@ -419,6 +419,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `locale-keys-used.test.js`                  | locale 键都被代码引用（meta 为宿主读）                                                                                              |
 | `log-writers-bounded.test.js`               | 落盘日志必须有限制与滚动；只增不减的集合索引必须压缩                                                                                |
 | `memory-tracking-bounded.test.js`           | 每会话内存表必须淘汰（要求调用点存在）                                                                                              |
+| `nightly-summary.test.js`                   | Nightly 区分缺工具、实际通过与失败，拒绝零断言和缺失计数，摘要只包含统计与原因                                                      |
 | `no-dead-methods.test.js`                   | 服务类无零调用方法、client 样式表无死键                                                                                             |
 | `prepare-dsh-surface.test.js`               | 宿主 surface 准备脚本                                                                                                               |
 | `probe-runtime.test.js`                     | 宿主 API/slot/seam 体检                                                                                                             |

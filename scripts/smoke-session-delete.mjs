@@ -1017,11 +1017,7 @@ const main = async () => {
     console.log(
       `${parsed.checks.length - failed - skipped} PASS / ${skipped} SKIP / ${failed} FAIL`,
     );
-    if (failed > 0) {
-      fail(`${failed} 项断言失败`);
-      return;
-    }
-    console.log(`PASS 全部 ${parsed.checks.length} 项冒烟断言通过`);
+    if (failed > 0) fail(`${failed} 项断言失败`);
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));
   } finally {

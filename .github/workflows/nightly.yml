@@ -1,6 +1,6 @@
 name: Nightly
 
-# 每天跑一次仓库级验证；DSH 相关的探针/冒烟脚本在缺少宿主或浏览器时自行 SKIP。
+# 仓库验证和 npm 宿主探针必跑。缺少 GUI 工具时，两个网页冒烟步骤明确显示为跳过。
 on:
   schedule:
     - cron: "0 3 * * *"
@@ -16,16 +16,48 @@ jobs:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
+        id: node
         with:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm verify
+      - name: Verify repository
+        id: verify
+        run: pnpm verify
       # 体检必须给宿主面：缺省时探针会打印 SKIP 后 exit 0，nightly 于是「恒绿」（AUD-XCT-02/T8）。
       - uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/dsh-surface
           key: dsh-surface-${{ runner.os }}-${{ hashFiles('AGENTS.md') }}
       - run: node scripts/prepare-dsh-surface.mjs --output "$RUNNER_TEMP/dsh-surface"
-      - run: node scripts/probe-runtime.mjs --surface "$RUNNER_TEMP/dsh-surface/node_modules"
-      - run: node scripts/smoke-session-delete.mjs
+      - name: Probe DSH runtime
+        id: probe
+        run: node scripts/probe-runtime.mjs --surface "$RUNNER_TEMP/dsh-surface/node_modules"
+      - name: Check GUI prerequisites
+        id: gui
+        shell: bash
+        run: |
+          missing=()
+          for tool in dsh ego-browser; do
+            command -v "$tool" >/dev/null || missing+=("$tool")
+          done
+          echo "missing=${missing[*]}" >> "$GITHUB_OUTPUT"
+      - name: Session delete web smoke
+        id: delete
+        if: steps.gui.outcome == 'success' && steps.gui.outputs.missing == ''
+        shell: bash
+        run: node scripts/smoke-session-delete.mjs | tee "$RUNNER_TEMP/session-delete.log"
+      - name: Session rewind web smoke
+        id: rewind
+        if: "!cancelled() && steps.gui.outcome == 'success' && steps.gui.outputs.missing == ''"
+        shell: bash
+        run: node scripts/smoke-session-rewind.mjs | tee "$RUNNER_TEMP/session-rewind.log"
+      - name: Summarize checks and validate smoke counts
+        if: "!cancelled() && steps.node.outcome == 'success'"
+        env:
+          VERIFY_RESULT: ${{ steps.verify.outcome }}
+          PROBE_RESULT: ${{ steps.probe.outcome }}
+          MISSING_TOOLS: ${{ steps.gui.outputs.missing }}
+          DELETE_RESULT: ${{ steps.delete.outcome }}
+          REWIND_RESULT: ${{ steps.rewind.outcome }}
+        run: node scripts/nightly-summary.mjs
