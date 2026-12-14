@@ -124,6 +124,7 @@ Removing the plugin removes **code only**; it never deletes data it wrote:
 
 | Plugin | Verified on DSH                                                                                                                               |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.6.7  | 0.3.0-rc.2 · With simulated replies, verified side questions, follow-ups, saved history and promotion to the main draft.                      |
 | 0.6.7  | 0.3.0-rc.1 · Verified web and desktop panels. Local model fixtures also exercised side questions, follow-ups and promotion to the main draft. |
 | 0.6.0  | 0.2.2-rc.3                                                                                                                                    |
 
