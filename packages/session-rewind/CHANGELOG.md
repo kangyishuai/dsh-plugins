@@ -1,5 +1,11 @@
 # @kangyishuai/dsh-session-rewind
 
+## 0.8.6
+
+### Patch Changes
+
+- [#541](https://github.com/kangyishuai/dsh-plugins/pull/541) [`2fb8a8c`](https://github.com/kangyishuai/dsh-plugins/commit/2fb8a8c354e6bfd6dc59d6e8f46a1b8225bf98cb) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 适配 DSH 0.3.0-rc.1 的会话接口与原生方向键历史。开启插件召回后跳过已撤回的消息，关闭后保留宿主行为。修复只读候选工具注册后被立刻卸载的问题。
+
 ## 0.8.5
 
 ### Patch Changes
