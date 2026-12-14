@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 
 const serviceSource = readFileSync(join(import.meta.dirname, "..", "lib", "service.js"), "utf8");
 
@@ -35,4 +36,29 @@ test("容器本身还在构造函数里初始化，且含全部字段", () => {
   for (const field of STATE_FIELDS) {
     assert.match(block[1], new RegExp(`\\b${field}:`, "u"), `adviceState 缺字段 ${field}`);
   }
+});
+
+test("会话记录读写必须来自同一宿主模块，旧版不尝试加载新版存储包", async () => {
+  const source = /^async function resolveSessionRecords\(.*?^\}/msu.exec(serviceSource)?.[0];
+  assert.ok(source);
+  const resolveApi = runInNewContext(`${source}\nresolveSessionRecords`);
+  const store = { appendPluginRecord() {}, pluginRecordOf() {} };
+  const legacy = { appendPluginRecord() {}, pluginRecordOf() {} };
+  assert.equal(await resolveApi(legacy, () => assert.fail("旧宿主不含 dsh-session-store")), legacy);
+  for (const api of [
+    {},
+    { appendPluginRecord: legacy.appendPluginRecord },
+    { pluginRecordOf: legacy.pluginRecordOf },
+  ])
+    assert.equal(await resolveApi(api, async () => store), store);
+  await assert.rejects(
+    resolveApi({}, async () => ({})),
+    /session record API unavailable/u,
+  );
+  await assert.rejects(
+    resolveApi({}, async () => {
+      throw new Error("load failed");
+    }),
+    /load failed/u,
+  );
 });

@@ -13,7 +13,7 @@
 //   - `session/event` 监听器里**同步** append 会撞重入保护 ⇒ 一律异步一拍再写。
 
 import { fileURLToPath } from "node:url";
-import { appendPluginRecord, pluginRecordOf } from "@deepseek-ai/dsh-session";
+import * as sessionApi from "@deepseek-ai/dsh-session";
 import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import { summarizeAdoption } from "./adoption.js";
 import { createBudgetPool } from "./budget.js";
@@ -40,7 +40,25 @@ import {
 import { renderToolOutput, TOOL_NAME, TOOL_OUTPUT_SCHEMA, TOOL_PARAMETERS } from "./tool-schema.js";
 import { buildTranscript } from "./transcript.js";
 
-/** plugin record 类型（必须匹配 ^plugin:[a-z0-9][a-z0-9._-]*(/[...])*$）。 */
+// >>> canonical:start session-records
+/**
+ * @param {any} sessionApi
+ * @param {() => Promise<any>} loadStore
+ */
+async function resolveSessionRecords(sessionApi, loadStore) {
+  const complete = (/** @type {any} */ api) =>
+    typeof api.appendPluginRecord === "function" && typeof api.pluginRecordOf === "function";
+  if (complete(sessionApi)) return sessionApi;
+  const store = await loadStore();
+  if (!complete(store)) throw new Error("DSH session record API unavailable");
+  return store;
+}
+// <<< canonical:end session-records
+
+const { appendPluginRecord, pluginRecordOf } = await resolveSessionRecords(
+  sessionApi,
+  () => import("@deepseek-ai/dsh-session-store"),
+);
 
 /** 命令名：`/advisor`（定义在 command-text.js，这里重导出保持对外入口不变）。 */
 export { COMMAND_NAME };
