@@ -917,6 +917,7 @@ const main = async () => {
     // 没有会话就没什么可删的，直接跳过而不是误报失败
     if (!(await hasAnySession(home))) {
       console.log("SKIP 临时 profile 里没有会话，先随便开一个会话再跑");
+      console.log("0 PASS / 1 SKIP / 0 FAIL");
       return;
     }
 

@@ -3,6 +3,10 @@
 // 背景：agent 在自己的会话里跑桌面回归时，可见会话有运行中的回合，脚本按设计 SKIP，
 // 退出码仍是 0。门禁头部写着「不能没跑还说通过」，这里把那条承诺变成可测的判定。
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import {
@@ -12,6 +16,44 @@ import {
   isVacuousPass,
   parseCounts,
 } from "../lib/gate-verdict.mjs";
+import { REPO_ROOT } from "../lib/repo.mjs";
+
+// 静态扫描只能证明文件中有计数行。要让两个脚本真正走到每个早退分支，
+// 用隔离的 HOME 和 PATH 逐个提供命令，绝不读取真实会话或启动浏览器。
+test("会话删除和回滚在缺工具或无会话时都报告一次跳过，门禁仍然拒绝全跳过", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "dsh-smoke-empty-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const bin = join(home, "bin");
+  mkdirSync(bin);
+  const which = execFileSync("which", ["which"], { encoding: "utf8" }).trim();
+  symlinkSync(which, join(bin, "which"));
+  const env = { HOME: home, DSH_HOME: join(home, ".dsh"), TMPDIR: home, PATH: bin };
+  for (const name of ["web", "desktop"]) {
+    const profile = join(env.DSH_HOME, "profiles", name);
+    mkdirSync(profile, { recursive: true });
+    writeFileSync(join(profile, "package.json"), JSON.stringify({ name }));
+  }
+  for (const [tool, reason] of [
+    ["", "未找到 dsh"],
+    ["dsh", "未找到 ego-browser"],
+    ["ego-browser", "临时 profile 里没有会话"],
+  ]) {
+    if (tool) writeFileSync(join(bin, tool), "#!/bin/sh\nexit 99\n", { mode: 0o755 });
+    for (const plugin of ["session-delete", "session-rewind"]) {
+      await t.test(`${plugin} ${reason}`, () => {
+        const output = execFileSync(process.execPath, [`scripts/smoke-${plugin}.mjs`], {
+          cwd: REPO_ROOT,
+          env,
+          encoding: "utf8",
+          timeout: 15000,
+        });
+        assert.ok(output.includes(`SKIP ${reason}`), output);
+        assert.deepEqual(output.match(/^\d+ PASS .*$/gmu), ["0 PASS / 1 SKIP / 0 FAIL"]);
+        assert.equal(countedStageVerdict(`smoke:${plugin}`, parseCounts(output)), "vacuous");
+      });
+    }
+  }
+});
 
 test("parseCounts：解析标准收尾行", () => {
   assert.deepEqual(parseCounts("7 PASS / 3 SKIP / 0 FAIL（默认，未发起模型调用）"), {
