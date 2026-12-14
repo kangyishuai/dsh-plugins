@@ -1,10 +1,14 @@
 name: PR labeler
 
 # 按改动路径给 PR 打标签，规则见 .github/labeler.yml。
-# 用 pull_request_target 才能给 fork 来的 PR 打标签；本工作流不检出、不执行 PR 里的代码。
+# 公开仓库默认限制 pull_request_target。同仓 PR 直接打标，fork 和 Dependabot
+# 的只读事件由默认分支上的 workflow_run 处理。两条路径都不检出或执行 PR 代码。
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: [CI]
+    types: [requested]
 
 permissions:
   contents: read
@@ -12,8 +16,36 @@ permissions:
 
 jobs:
   label:
+    if: >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.id == github.event.repository.id &&
+       github.actor != 'dependabot[bot]') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       (github.event.workflow_run.head_repository.id != github.event.repository.id ||
+        github.event.workflow_run.actor.login == 'dependabot[bot]'))
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/labeler@v7
+      # fork 的 workflow_run.pull_requests 可能为空。只使用 GitHub 返回的元数据，
+      # 同时核对来源仓库、分支和当前提交，忽略已关闭或已推送新提交的 PR。
+      - id: resolve
+        if: github.event_name == 'workflow_run'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo 'numbers<<EOF'
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" |
+              jq -r --slurpfile event "$GITHUB_EVENT_PATH" '
+                $event[0].workflow_run as $run | .[] |
+                select(.head.repo.id != null and .head.repo.id == $run.head_repository.id and
+                       .head.ref == $run.head_branch and .head.sha == $run.head_sha) |
+                .number'
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+      - if: github.event_name == 'pull_request' || steps.resolve.outputs.numbers != ''
+        uses: actions/labeler@v7
         with:
+          pr-number: ${{ github.event.pull_request.number || steps.resolve.outputs.numbers }}
           sync-labels: true

@@ -87,7 +87,15 @@ SMOKE_DEMO=1 pnpm smoke:session-delete   # 截图在系统临时目录的 dsh-sm
 - 一个 PR 只改一个插件，共享文件（`docs/`、根配置）另开 PR。
 - 合并方式：**squash**（已禁用 merge commit）。squash 后 PR 标题就是 `main` 上的提交信息，所以 **PR 标题也必须符合 Conventional Commits**，CI 的 `PR title` 检查会校验。
 - 描述里写 `Closes #<issue>`，按 PR 模板勾选自查清单。
-- 标签由 `actions/labeler` 按改动路径自动打（`plugin:<name>`、`area:repo`、`area:ci`、`documentation`），不用手动打。
+- `actions/labeler` 根据当前改动路径同步 `plugin:<name>`、`area:repo`、`area:ci` 和 `documentation`。推送新提交后，不再匹配的路径标签会移除，规则外的标签会保留。
+
+普通同仓 PR 由 `pull_request` 直接打标。fork 和 Dependabot 的 PR 由默认分支上的 `PR labeler`
+在收到 `CI` 的 `workflow_run.requested` 事件后处理。两条路径只使用 GitHub API，不检出 PR
+代码。排查时先看对应来源的运行记录，另一路的 `label` 作业会跳过。请保留 GitHub 对
+[`pull_request_target` 的默认限制](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target)。
+
+`pnpm check` 会将 `.github/labeler.yml` 中的插件规则与 `pnpm new` 的模板逐项比对，确保 `changed-files` 覆盖
+`packages/<name>/**`。仅写标签名或把路径条件放错层级都会报错。
 
 **新增插件时会同时改到几个「共享文件」**：`package.json`（脚本）、`scripts/index-meta.json`、
 `.github/labeler.yml`、`.github/ISSUE_TEMPLATE/bug_report.yml`、根目录两份 README 的插件清单表。
@@ -177,7 +185,7 @@ gh pr edit <n> --add-label automerge
 
 `guard` 是 [§自动合并分级](#自动合并automerge分级) 的机检。它被设为必需检查，因此**所有** PR（包括没打
 `automerge` 标签的）都必须带着一个通过的 `guard` 才能合并——这也是它必须对每个 PR 都产出结果的原因
-（无标签时直接成功退出；`pull_request_target` 的检查挂在 PR 的 head commit 上）。
+（无标签时直接成功退出，`guard` 由 `pull_request` 触发）。
 
 `commitlint` 不在必需列表里：`ci.yml` 的 job 和 `pr-title.yml` 的 job 同名，两个工作流都产出叫 `commitlint` 的检查，按名字要求会不稳定。PR 标题仍由 `PR title` 工作流校验。
 
@@ -198,14 +206,13 @@ gh workflow run ci.yml --ref changeset-release/main
 大改动可以拆成两个 PR 叠着提：第二个 PR 的 base 指向第一个分支。**第一个分支一旦有新提交，
 第二个分支必须立刻 rebase 上去**，否则第二个分支与基分支分叉 → PR 变 `CONFLICTING` →
 GitHub 造不出 `refs/pull/<n>/merge` 这个合并引用 → 它的 `pull_request` 工作流（CI、PR title、
-gitleaks、runtime probe）会**静默地一次都不跑**，PR 页面上只剩 `pull_request_target` 的
-PR labeler 有结果。
+gitleaks、runtime probe）会**静默地一次都不跑**，自动打标也会受影响。
 
-实际现象（2026-11-13 session-delete 的两个 PR 上确认过）：
+先查当前提交有没有触发 CI。
 
 ```bash
-gh run list --branch <分支> -L 3   # 只有 "PR labeler"，没有 CI
-gh api "repos/<owner>/<repo>/actions/runs?head_sha=<sha>"   # 也查不到 pull_request 的 run
+gh run list --branch <分支> --event pull_request -L 5
+gh api "repos/<owner>/<repo>/actions/runs?event=pull_request&head_sha=<sha>"
 ```
 
 两个补救办法，任选其一：

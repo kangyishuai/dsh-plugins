@@ -10,6 +10,29 @@ export const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)
 /** kebab-case 目录名：小写字母开头，字母数字和连字符 */
 export const NAME_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
+/**
+ * pnpm new 和 pnpm check 共用的插件路径规则。
+ * @param {string} name
+ */
+export function pluginLabelRule(name) {
+  return `"plugin:${name}":
+  - changed-files:
+      - any-glob-to-any-file: "packages/${name}/**"`;
+}
+
+/**
+ * 按仓库 .github 配置的顶层键分块，忽略空行和注释，保留子项缩进。
+ * @param {string} source
+ */
+export function githubConfigBlocks(source) {
+  return source
+    .split(/\r?\n/u)
+    .map((line) => line.replace(/(?:^|\s+)#.*$/u, "").trimEnd())
+    .filter(Boolean)
+    .join("\n")
+    .split(/\n(?=\S)/u);
+}
+
 /** @param {string} kebab */
 export function toCamel(kebab) {
   return kebab.replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase());

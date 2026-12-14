@@ -170,18 +170,19 @@ test("能发现 locale 不一致、宿主依赖和重复 cordis id", () => {
   assert.match(messages, /hello-world: cordis id「hello-world」与 broken 重复/);
 });
 
-test("pnpm new 会登记到 labeler 与 bug 报告下拉，缺失时 check 给出警告", () => {
+test("pnpm new 登记标签与 bug 报告，check 拦截无法匹配本插件的标签规则", () => {
   const repoRoot = mkdtempSync(join(tmpdir(), "dsh-plugins-register-"));
   try {
     mkdirSync(join(repoRoot, "packages"));
     mkdirSync(join(repoRoot, ".github", "ISSUE_TEMPLATE"), { recursive: true });
-    writeFileSync(join(repoRoot, ".github", "labeler.yml"), '"area:ci":\n  - changed-files: []\n');
+    const labelFile = join(repoRoot, ".github", "labeler.yml");
+    writeFileSync(labelFile, '# 示例 "plugin:foo-bar"\n"area:ci":\n  - changed-files: []\n');
     writeFileSync(
       join(repoRoot, ".github", "ISSUE_TEMPLATE", "bug_report.yml"),
       "body:\n  - type: dropdown\n    attributes:\n      options:\n        - other\n",
     );
     scaffold({ root: repoRoot, name: "foo-bar" });
-    const labeler = readFileSync(join(repoRoot, ".github", "labeler.yml"), "utf8");
+    const labeler = readFileSync(labelFile, "utf8");
     assert.match(
       labeler,
       /"plugin:foo-bar":\n {2}- changed-files:\n {6}- any-glob-to-any-file: "packages\/foo-bar\/\*\*"/,
@@ -190,12 +191,27 @@ test("pnpm new 会登记到 labeler 与 bug 报告下拉，缺失时 check 给�
     assert.match(bug, / {8}- "@kangyishuai\/dsh-foo-bar"\n {8}- other/);
     assert.deepEqual(checkRepo(repoRoot), []);
 
-    writeFileSync(join(repoRoot, ".github", "labeler.yml"), "");
-    assert.match(
-      checkRepo(repoRoot)
-        .map((i) => i.message)
-        .join("\n"),
-      /labeler\.yml 缺少/,
+    for (const broken of [
+      "",
+      labeler.replace(/^"plugin:foo-bar":/mu, '# "plugin:foo-bar":'),
+      labeler.replace("  - changed-files:\n      - any-glob", "  - any-glob"),
+      labeler.replace("      - any-glob", "      # - any-glob"),
+      labeler.replace("packages/foo-bar/**", "packages/other/**"),
+    ]) {
+      assert.notEqual(broken, labeler);
+      writeFileSync(labelFile, broken);
+      assert.ok(
+        checkRepo(repoRoot).some(
+          (i) => i.level === "error" && i.plugin === "foo-bar" && i.message.includes("labeler.yml"),
+        ),
+        `未拦截失效的路径规则：\n${broken}`,
+      );
+    }
+    mkdirSync(join(repoRoot, ".github", "workflows"));
+    writeFileSync(join(repoRoot, ".github", "workflows", "pr-labeler.yml"), "name: PR labeler\n");
+    rmSync(labelFile);
+    assert.ok(
+      checkRepo(repoRoot).some((i) => i.level === "error" && i.message.includes("labeler.yml")),
     );
   } finally {
     rmSync(repoRoot, { recursive: true, force: true });

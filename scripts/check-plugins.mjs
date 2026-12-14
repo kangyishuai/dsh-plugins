@@ -5,7 +5,16 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, isAbsolute, join } from "node:path";
 import { readSnapshot } from "./lib/host-tokens-snapshot.mjs";
-import { isMain, listPluginDirs, PREFIX, REPO_ROOT, readJson, toCamel } from "./lib/repo.mjs";
+import {
+  githubConfigBlocks,
+  isMain,
+  listPluginDirs,
+  PREFIX,
+  pluginLabelRule,
+  REPO_ROOT,
+  readJson,
+  toCamel,
+} from "./lib/repo.mjs";
 
 /** @typedef {{ level: "error" | "warn", plugin: string, message: string }} Issue */
 
@@ -662,6 +671,7 @@ function checkIdentityAndIcon(ctx) {
     }
   }
 }
+
 /** 仓库级检查（模板 token / 登记清单 / settings 并列 / 冒烟计数行）。 */
 /** @param {RepoWideContext} ctx */
 function checkRepoWide(ctx) {
@@ -672,16 +682,23 @@ function checkRepoWide(ctx) {
   }
 
   // 仓库级登记：PR 自动打标签、bug 报告下拉（pnpm new 会自动写入，手建的插件容易漏）
+  // labeler 会悄悄忽略层级错误的路径条件。保留缩进，按顶层键分块，对照脚手架的完整规则。
   const labeler = join(root, ".github", "labeler.yml");
+  const labels = existsSync(labeler)
+    ? new Set(githubConfigBlocks(readFileSync(labeler, "utf8")))
+    : null;
+  if (!labels && existsSync(join(root, ".github", "workflows", "pr-labeler.yml"))) {
+    issues.push({ level: "error", plugin: "ci", message: "缺少 .github/labeler.yml" });
+  }
   const bug = join(root, ".github", "ISSUE_TEMPLATE", "bug_report.yml");
   const readmeEn = join(root, "README.md");
   const readmeZh = join(root, "README.zh-CN.md");
   for (const dir of listPluginDirs(root)) {
-    if (existsSync(labeler) && !readFileSync(labeler, "utf8").includes(`"plugin:${dir}"`)) {
+    if (labels && !labels.has(pluginLabelRule(dir))) {
       issues.push({
-        level: "warn",
+        level: "error",
         plugin: dir,
-        message: `.github/labeler.yml 缺少 "plugin:${dir}" 规则`,
+        message: `.github/labeler.yml 缺少或写错了插件规则，应为：\n${pluginLabelRule(dir)}`,
       });
     }
     if (existsSync(bug) && !readFileSync(bug, "utf8").includes(`"${PREFIX}${dir}"`)) {

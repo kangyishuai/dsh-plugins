@@ -388,6 +388,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `check-plugins.test.js`                     | 包构成、exports、locale、files、README 清单                                                                                         |
 | `check-public.test.js`                      | 公开边界：notes 不入库、绝对路径、token 形态                                                                                        |
 | `ci-covers-verify.test.js`                  | verify 每步都有 CI 对应 + workflow 引用的脚本/任务存在（双向）                                                                      |
+| `ci-pr-labeler.test.js`                     | PR 打标事件与 CI 名称一致，限制工作流权限和 action，检查标签同步与 PR 编号传递                                                      |
 | `client-hook-runtime-single-source.test.js` | 小 hooks 运行时与遍历/轮询助手只有一份实现                                                                                          |
 | `client-rpc-declared.test.js`               | client 调用的每个 RPC 都在 host 半声明                                                                                              |
 | `client-test-runtime.test.js`               | 共享 client 测试运行时（hooks/浏览器桩）自身行为                                                                                    |
@@ -427,7 +428,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `remote-contract-codes.test.js`             | artifacts 错误码与 §8.4 表格双向一致                                                                                                |
 | `runtime-versions-evidenced.test.js`        | README 提到的 DSH 版本都有勘察记录、记录都被引用（双向）                                                                            |
 | `save-status-contract.test.js`              | 保存状态约定每类用例都在（按钮/自动/只读）                                                                                          |
-| `scaffold-and-check.test.js`                | 模板生成的新插件能通过 check（含 labeler/下拉登记）                                                                                 |
+| `scaffold-and-check.test.js`                | 模板生成的新插件能通过 check，拦截无法匹配插件目录的标签规则，并核对 bug 报告下拉登记                                               |
 | `settings-schema.test.js`                   | settings 结构版本与默认值                                                                                                           |
 | `smoke-browser-scripts.test.js`             | 冒烟脚本的浏览器助手单一实现                                                                                                        |
 | `test-conventions.test.js`                  | 任务池状态合法性、脚本被引用、文件命名等仓库约定                                                                                    |
