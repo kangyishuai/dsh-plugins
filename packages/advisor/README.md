@@ -2,7 +2,7 @@
 
 > A separately configured advisor model the main model can consult when _it_ decides to — before committing to an approach, when an error keeps recurring, before declaring a task done. Advisory only: it reads the conversation, returns structured advice, and never approves, blocks or runs anything.
 
-[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-advisor?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-advisor) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.2.2--rc.5-4b6bfb)](#compatibility) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-advisor?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-advisor) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.3.0--rc.2-4b6bfb)](#compatibility) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 [中文](./README.zh-CN.md)
 
@@ -180,6 +180,7 @@ This is the section to read before turning it on.
 
 | DSH version | Status                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0.3.0-rc.2  | **0.6.9** · Checked settings and command receipts. A simulated response produced a saved report that could be expanded and collapsed.                                                                                                                                                                                                                                                                              |
 | 0.3.0-rc.1  | The advisor uses the split session record API. Checked settings, command receipts and the zero-call ledger.                                                                                                                                                                                                                                                                                                        |
 | 0.2.2-rc.5  | **0.6.2** (2026-11-19): no code change needed for this DSH build. Verified: 142 unit tests + `pnpm probe:runtime` 72/72 + web `pnpm smoke:advisor` **15/15** + desktop read-only regression **19 PASS + 1 SKIP**. The new host surfaces in this release — the `CONTENT_REFUSED` failure code and search-provider default routing — are not used by this plugin ([runtime rc.5](../../docs/runtime/0.2.2-rc.5.md)). |
 
