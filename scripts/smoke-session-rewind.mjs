@@ -357,6 +357,7 @@ const main = async () => {
     // 没有会话就没东西可回溯，直接跳过而不是误报失败
     if (!(await hasAnySession(home))) {
       console.log("SKIP 临时 profile 里没有会话，先随便开一个会话再跑");
+      console.log("0 PASS / 1 SKIP / 0 FAIL");
       return;
     }
 
@@ -437,11 +438,7 @@ const main = async () => {
     console.log(
       `${parsed.checks.length - failed - skipped} PASS / ${skipped} SKIP / ${failed} FAIL`,
     );
-    if (failed > 0) {
-      fail(`${failed} 项断言失败`);
-      return;
-    }
-    console.log(`PASS 全部 ${parsed.checks.length} 项冒烟断言通过`);
+    if (failed > 0) fail(`${failed} 项断言失败`);
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));
   } finally {

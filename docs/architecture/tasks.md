@@ -6,43 +6,43 @@
 > 排序原则：先做「同一概念多份实现」（Single Source of Truth）和「删代码」类，再做拆模块；
 > 需要产品决策的一律先挂「阻塞」，不挡其它任务。
 >
-> **最后复核：第 46 轮（2026-11-29）** —— 逐条对照代码现状：已完成项标注了证据文件与行数，
-> 被后续轮次覆盖的条目合并（例如 R-2 由 P3 落地、C3 并入 C2），剩余项的「剩余」部分一律具体到文件。
+> **第 266 轮复核（2026-12-14）**。T3 已在第 252 轮完成。T16 随相关代码改动逐步调整。会话冒烟与 Nightly 的改进见 T72 和 T73，验证记录见 [progress.md](progress.md)。
 
-## 0. 被阻塞：需要产品 / 重大架构决策
+## 0. 产品与架构决策
 
-| #    | 事项                                                                                                                                                                                                                                                                                                                                                                                             | 阻塞原因                                                                                                                                                                                                | 相关                                                                                                                                                                                                                                                                                                     |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| B-1  | 是否引入共享运行时包（`@kangyishuai/dsh-plugin-kit`）                                                                                                                                                                                                                                                                                                                                            | 影响发布面与兼容矩阵，见 [ADR 0025](../adr/0025-shared-code-boundary.md)。触发条件已写明                                                                                                                | 已定案：**不做**（理由见 §5）                                                                                                                                                                                                                                                                            |
-| B-2  | 统一 `config.dataRoot` 的语义（现在是「数据根」和「插件目录」两种）                                                                                                                                                                                                                                                                                                                              | 已完成（[ADR 0034](../adr/0034-data-root-and-plugin-dir.md)，兼容窗口缩短为**立即移除**）：casefile 已实现 `dataRoot`=数据根 + `pluginDataDir` 覆盖，不保留旧语义/不做旧布局检测；其它 7 包语义本就一致 | [ADR 0034](../adr/0034-data-root-and-plugin-dir.md)、cross-cutting.md                                                                                                                                                                                                                                    |
-| B-1b | projects：UI 点击「合并」按钮是否等同「这一次」的授权（现按文件夹授权闸门判断）                                                                                                                                                                                                                                                                                                                  | 安全语义，两条路径现状不一致（见 P1），需产品确认                                                                                                                                                       | 已完成（2026-11-30：点击即授权 + 「以后不再询问」按钮；`canMergePr` 三种授权来源；quiet 标记只在合并成功后写入 `policy.merge.quietFolders`；审计加 `pr/merge-quiet-folder`）                                                                                                                             |
-| B-3  | 每个 `client.js` 单文件 2k–19k 行，拆分需要先定 UI 组件边界                                                                                                                                                                                                                                                                                                                                      | client 半无构建、无模块系统（classic script），拆成多文件要宿主支持或用 `__ModuleLoader__` 多次注册；需先验证宿主行为                                                                                   | 已定案（[ADR 0030](../adr/0030-client-half-chunk-split.md)）：真机验证通过并跨 6 个插件落地（projects / btw / advisor / session-rewind / casefile / session-delete，第 235 轮又新增 artifacts 的 `client.library.js`）。剩余只有 `projects/client.js` 的装配层（拆它是负收益，见 ADR 0030 四条成本结论） |
-| B-4  | 治理重构的分支 / 合并节奏：现在全部提交在一条长期分支上                                                                                                                                                                                                                                                                                                                                          | 未推送、未开 PR；长期分支会积累合并风险，每轮开 PR 又有评审成本                                                                                                                                         | 已完成（PR #413 早已合并；此后「每轮开分支 + PR + CI 绿后按分级合并」已是常规流程，第 235 轮 10 个 PR 均按此走完）                                                                                                                                                                                       |
-| B-5  | 审计落盘 vs logger：**已拆成两半并定其一** —— [ADR 0027](../adr/0027-audit-record-envelope.md) 定「最小信封」（action + 时间戳 + 可选 sessionId），不做字段改名迁移；session-rewind 写入路径补 `ts`，`audit-envelope-covered.test.js` 守两包真实写入。**仍需拍板**：`artifacts` 要不要也落盘（当前只进 `ctx.logger`，ADR 0002 允许）                                                             | 部分定案                                                                                                                                                                                                | 已定案：**不做额外落盘**（logger 已满足 ADR 0002 §4；理由见 §5）                                                                                                                                                                                                                                         |
-| B-7  | **ARCH006 棘轮与「文件内拆分」冲突**：已由 [ADR 0026](../adr/0026-oversize-file-ratchet-vs-decomposition.md) 定案 ——**规则不变、不执行会让文件变大的拆分**；`projects/client.js` 的复杂度治理冻结在当前状态，直到满足其一：① 找到等价的真实删除（第 91 轮扫过：0 重复函数体 / 0 重复样式键 / 0 未用 i18n 键）；② 显式拍板允许「真实拆分」做一次性基线调整。量化快照：`pnpm report:client-halves` | —（已完成：真实拆分走 ADR 0030 chunk，装配层冻结依据见 ADR 0033）                                                                                                                                       | 已完成（第 235 轮：按 ADR 0030 拆出两片 chunk —— `client.artifact-view.js` 508 行 + `client.b3-views.js` 570 行，`client.js` 6,591 → 5,774；web 273/桌面 24/gate:all 8/8 全绿。`ProjectDetail` 本体是装配层，量化依据见 [ADR 0033](../adr/0033-projects-assembly-layer-freeze.md)）                      |
-| B-8  | 显示格式跨包统一：`formatTokens`（advisor 简化版 vs btw 分档版）、`formatBytes`（projects 4 档 vs session-delete 5 档）——同一语义两套实现，但**精度/档位是各自 UI 的既定观感**，统一会改用户可见文案                                                                                                                                                                                             | —（已完成：统一到 ADR 0032，用户可见文案变化已在各包 CHANGELOG 记录）                                                                                                                                   | 已完成（第 235 轮：统一到 ADR 0032 规格；8 份副本由 `format-canonical.test.js` 逐样本锁死）                                                                                                                                                                                                              |
+下表记录已经定案的事项。重新讨论时，请先核对相关 ADR 和触发条件。
 
-### 0.1 逐条：现状证据 / 选项 / 建议
+| #    | 事项               | 当前结论与依据                                                                                                                                               |
+| ---- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| B-1  | 共享运行时包       | 继续使用规范副本和 ARCH008。引入共享包的触发条件见 [ADR 0025](../adr/0025-shared-code-boundary.md)。                                                         |
+| B-2  | 数据根与插件目录   | 按 [ADR 0034](../adr/0034-data-root-and-plugin-dir.md) 统一 `dataRoot`。案卷的独立目录由 `pluginDataDir` 指定，旧语义已移除。                                |
+| B-1b | 项目界面的合并授权 | 用户点击只授权当次合并。记住的文件夹偏好仅影响提示，见 `merge-flow.js` 和 `autopr.canMergePr`。                                                              |
+| B-3  | 拆分客户端         | [ADR 0030](../adr/0030-client-half-chunk-split.md) 允许按需加载包内模块。[DSH 0.3.0-rc.2](../runtime/0.3.0-rc.2.md) 实测 29 个动态模块全部加载。             |
+| B-4  | 分支与合并         | 长期分支已在 [#413](https://github.com/kangyishuai/dsh-plugins/pull/413) 合并。后续使用短期分支，按 [CONTRIBUTING](../../CONTRIBUTING.md) 分级合并。         |
+| B-5  | 审计记录           | 采用 [ADR 0027](../adr/0027-audit-record-envelope.md) 的最小字段集。工件沿用 `ctx.logger`，额外落盘的取舍见 §5。                                             |
+| B-7  | 文件体积限制       | 保持 [ADR 0026](../adr/0026-oversize-file-ratchet-vs-decomposition.md) 的限制。项目装配层按 [ADR 0033](../adr/0033-projects-assembly-layer-freeze.md) 保留。 |
+| B-8  | 字节和 token 显示  | 各包采用 [ADR 0032](../adr/0032-display-format-unification.md) 的统一规则，样例由 `format-canonical.test.js` 校验。                                          |
 
-> 这一节写给**做决定的人**：每条都给出「现在的证据」「可选方案及代价」「我的建议」。
-> 数字与文件位置取自各轮实测，可直接复核。
+### 0.1 决策过程（历史资料）
+
+<details>
+<summary>展开当时的证据、备选方案和建议</summary>
+
+以下保留决策时的背景和数字。后续采纳的方案见上表。
 
 **B-1 共享运行时包（`@kangyishuai/dsh-plugin-kit`）**
 
-- 现状：跨包重复已用「规范副本 + 逐字节机器锁」解决，现有 **7 个**概念
+- 当时以规范副本和逐字节校验管理 **7 个**跨包概念
   （`data-root` / `atomic-write` / `local-date-key` / `locale-flatten` / `message-text` / `host-service-lookup` / `subagent-session`），
   共 30 处副本、全部由 ARCH008 锁定；测试侧共享则走 `scripts/lib/`（不进发布包）。
 - 选项 A：维持现状。代价 = 新增概念时要「改文档 + 同步 N 份副本」（有机器兜底，漏了会红）。
 - 选项 B：引入共享包。代价 = 8 个包的**发布依赖**变成矩阵问题（宿主注入 vs npm 依赖）、
   版本对齐成本、以及 ADR 0001「无构建」的边界。
-- **建议 A**：副本数量（6）远小于收益阈值，且 ARCH008 已把「漂移」变成红灯。
-- **2026-12-03 收口**：改为统一（[ADR 0032](../adr/0032-display-format-unification.md)）。理由：用户会同时看到
-  「2 MiB」与「2.0 MB」，而「未知 vs 零」的差异在真实 UI 里没有产品意义；副本仍内联，但行为由
-  `scripts/test/format-canonical.test.js` 逐样本锁死。
+- 当时建议维持规范副本。ARCH008 已能发现副本漂移，引入共享运行时包还需要协调多个包的发版。
 
 **B-8 显示格式跨包统一（`formatTokens` / `formatBytes` 各两套）**
 
-- 现状（第 171 轮实测）：
+- 第 171 轮的实测结果如下。
   - `formatTokens`：`advisor` 3 行（≥1000 一律 `x.xk`）；`btw` 完整版（k/M 分档，且 999.5 会升档）。
     对 1.2M tokens，advisor 显示 `1234.0k`、btw 显示 `1.2M`。
   - `formatBytes`：`projects` 4 档（B/KB/MB/GB，GB 两位小数）；`session-delete` 5 档（含 TB，
@@ -52,15 +52,16 @@
 - 选项 B：统一到 `btw` 的 `formatTokens` + `session-delete` 的 `formatBytes`，并锁成第 8 个规范副本。
   代价 = **用户可见文案变化**（advisor 的 `1234.0k` → `1.2M`；projects 的 GB 两位小数 → 视大小取整），
   需要跟着改快照/文档，且属于产品观感决策。
-- **建议 B**，但**等拍板**：技术上统一成本很低（两个纯函数 + ARCH008 锁），真正的成本是「改文案」这件事
-  该由谁决定。在此之前不动，避免"顺手改文案"。
+- **2026-12-03 收口**：改为统一（[ADR 0032](../adr/0032-display-format-unification.md)）。理由：用户会同时看到
+  「2 MiB」与「2.0 MB」，而「未知 vs 零」的差异在真实 UI 里没有产品意义；副本仍内联，但行为由
+  `scripts/test/format-canonical.test.js` 逐样本锁死。
 
 **B-1b projects：UI 点「合并」是否等同「这一次」的授权**
 
-- 现状：审批路径按「动作 + 参数」判定；UI 点击路径按**文件夹授权闸门**判定。两条路径的**前置条件不同**。
+- 当时审批路径按「动作 + 参数」判定；UI 点击路径按**文件夹授权闸门**判定。两条路径的**前置条件不同**。
 - 选项 A：统一为「文件夹授权」→ 更宽松，但可能让一次误点合并受保护分支。
 - 选项 B：统一为「逐次审批」→ 更安全，但每次点合并都弹确认（当前 UI 无此交互）。
-- **建议 B + 记住选择**（「本文件夹内的合并不再询问」勾选项），把选择权交给用户而不是代码常量。
+- **当时建议 B + 记住选择**（「本文件夹内的合并不再询问」勾选项），把选择权交给用户而不是代码常量。
 
 **B-2 统一 `config.dataRoot` 的语义（已收口）**
 
@@ -70,30 +71,32 @@
 
 **B-3 / B-7 client 半拆分（含 ADR 0026 的棘轮冲突）**
 
-- 现状量化：8 个 client 共 **42,549 行**，**25 个 ≥200 行的函数**，最大 `ProjectDetail` 7,227 行
+- 当时 8 个客户端共 **42,549 行**，**25 个 ≥200 行的函数**，最大 `ProjectDetail` 7,227 行
   （`pnpm report:client-halves` 可复现）。文件内拆分受 ARCH006 限制（见 ADR 0026）。
 - 选项 A：维持单文件。代价 = 大函数继续变大，但规则机械、可量化。
 - 选项 B：允许「真实拆分」做一次性基线调整（ADR 0026 的选项 ②）。
 - 选项 C：验证宿主能否多次注册 client 模块（B-3 原意）→ 需要先在 0.2.2-rc.5 上做实验，
   **这是唯一能真正减少单文件体积的路径**。
-- **建议 C**（先做实验，不改产品），因为它把「要不要拆」变成可验证事实而不是审美判断。
+- **当时建议 C**（先做实验，不改产品），因为它把「要不要拆」变成可验证事实而不是审美判断。
 
 **B-4 分支 / 合并节奏**
 
-- 现状：全部提交在一条长期分支（当前 **274 个**提交、未推送）。
+- 讨论时，274 个提交集中在一条尚未推送的长期分支上。
 - 选项 A：继续单分支。风险 = 与 main 的差异越来越大，合并冲突成本后置。
 - 选项 B：按包拆 PR（每包一个 PR）。成本 = 评审开销；收益 = 冲突面小、可回滚。
 - 选项 C：阶段性 push + 开一个大 PR（保留单分支开发体验）。
-- **建议 C**：先让 CI 在远端验证一遍（`verify` × 2 个 Node 版本 + 私密检查），再决定是否拆。
+- **当时建议 C**：先让 CI 在远端验证一遍（`verify` × 2 个 Node 版本 + 私密检查），再决定是否拆。
 
-**B-5 `artifacts` 审计要不要**额外**落盘**
+**B-5 工件审计是否额外落盘**
 
-- 现状：`artifacts` 的审计**只进 `ctx.logger`** —— 这正是 [ADR 0002](../adr/0002-destructive-operations.md) §4
+- 当时工件审计**只进 `ctx.logger`** —— 这正是 [ADR 0002](../adr/0002-destructive-operations.md) §4
   规定的机制（「写审计日志：通过 `ctx.logger` 记录操作对象、结果和失败原因」），**规范上是达标的**。
   另外两个包（`session-delete` / `session-rewind`）额外写了 JSONL 文件（带 2 MB 滚动）。
 - 选项 A：维持 logger。代价 = 进程退出后审计不可追溯（取证能力**增强**项，不是合规缺口）。
 - 选项 B：额外落盘（复用已建立的滚动 + 最小信封模式）。成本 ≈ 40 行 + 3 条测试。
-- **建议 B，但属于增强而非修补**：破坏性操作的留痕要求已被 logger 满足；落盘的价值在「宿主日志被轮转/清掉之后仍能取证」。
+- 最初建议额外落盘以便宿主日志被清理后仍能取证。复审确认现有日志已满足要求，最终采用选项 A（§5）。
+
+</details>
 
 ## 1. 跨包横切概念（顺序即优先级）
 
@@ -108,7 +111,7 @@
 | C-2  | 原子写文件（8 份实现 / 4 种策略，已在三次独立审计里各修一遍同名 bug）                                                                                                                                                                                                                                                                                                                                                 | **已收敛**：`atomic-write` 规范副本（含 async/sync 两种、可注入 fs 端口）+ ARCH010 防回流；顺带修 5 处固定临时名并发互踩、回收站 meta 裸写、只写不读的 `.history` | 完成                                                                           | 已完成 |
 | C-2b | 进程内写串行化                                                                                                                                                                                                                                                                                                                                                                                                        | 4 套机制；**读-改-写的 4 处已全部串行化**（advisor/btw/next-step 设置、session-delete 偏好），`serializeByPath` 进规范块                                          | 完成（artifacts per-id 锁 / casefile withLock 是键级锁定，语义不同，暂不合并） | 已完成 |
 | C-3  | 回收站不变量与持久格式：**不变量层已完成**（未知条目保留+告警：session-rewind 已修；dry-run 核实为 `plan()`+一次性 token，并补了「plan 只读」断言）。**持久格式版本已对齐**：session-delete `schema:1`、session-rewind `version:1`、artifacts 本轮补 `META_SCHEMA`（写侧统一在 `writeMeta`，读侧忽略未知字段，2 条测试）。**不做**：三家 entry 字段名统一（`entryId`/`id`/`trashKey` 描述的是不同记录，改名会毁数据） | 已完成                                                                                                                                                            |
-| C-4  | 审计记录规格（字段规格仍阻塞于 B-5）。**落盘与上限层已完成**：六个写入点全部有 2 MB 滚动 —— advisor（decisions/ledger）、next-step（events）、session-delete（audit.log）、session-rewind（audit.jsonl）；artifacts 走 `ctx.logger` 不落盘（纯函数模块，按 ADR 0002 §4 已足够）。session-rewind 另补了信封字段与写入串行                                                                                              | 已完成（落盘层）                                                                                                                                                  |
+| C-4  | 审计记录规格与滚动上限                                                                                                                                                                                                                                                                                                                                                                                                | 采用 [ADR 0027](../adr/0027-audit-record-envelope.md) 的最小字段集。会话删除和回滚由 `audit-envelope-covered.test.js` 核对实际写入，工件遵循 B-5 的日志方案。     | 保留现有字段名和滚动策略                                                       | 已完成 |
 | C-5  | 插件设置持久化：**已完成** —— advisor 补 `SETTINGS_SCHEMA_VERSION` + `DEFAULT_SETTINGS.schemaVersion`；`scripts/test/settings-schema.test.js` 要求每个设置文件模块都声明版本（负向验证过）；写串行化已并入 `atomic-write` 规范块                                                                                                                                                                                      | 已完成                                                                                                                                                            |
 | C-6  | 目录布局：**本地日键已锁**（`local-date-key`）；**目录名单源** advisor（59 轮）、btw（81 轮）、artifacts（82 轮，`artifactsDir`/`artifactsTrashDir`）已做；其余包本就没有手拼。全仓通用契约 `scripts/test/data-layout-single-source.test.js` 守住「其它 host 文件不许手拼 paths.js 已有的目录名」（负向验证过）                                                                                                       | 已完成                                                                                                                                                            |
 
@@ -118,10 +121,9 @@
 
 超限文件只能变小。**先看能不能删，再看能不能搬**，最后才考虑拆。
 
-**硬约束：`client.js` 不能拆成多个文件。** 宿主只加载 `package.json` 的 `exports["./client"]` 一个
-classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.md)），文件之间没有模块系统。
-所以 client 半的「变小」只有两条路：**删掉重复**（例如客户端自留的默认值/校验/状态机副本，改由 host 回传）
-和**文件内分层**（让读的人能按段跳读，行数不降）。
+宿主通过 `exports["./client"]` 加载一个 classic script 入口。首帧之后才需要的功能可以按
+[ADR 0030](../adr/0030-client-half-chunk-split.md) 拆为包内动态模块。用 `pnpm chunk:plan` 规划，
+再用 `pnpm probe:client-chunk` 和桌面回归验证。下表保留当轮数据，当前限额见 [架构基线](../../scripts/architecture-baseline.json)。
 
 | #    | 文件                                    | 行数（第 191 轮实测） | 方向与现状                                                                                                                                                                                             | 状态   |
 | ---- | --------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
@@ -283,6 +285,8 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | T69 | **N5 兜底预算收口**（第 262 轮）：`DEFAULT_BASE_TOKENS` 500 → 2000 并成为唯一来源，`DEFAULT_SETTINGS.maxTokens` 从它派生；兜底升级预算 4000；测试基线同源（负向/verify/gate 过）                                                                                                                                                   | 已完成                                                                                                                                                        |
 | T70 | **B-2 dataRoot 语义统一**（第 263 轮）：[ADR 0034](../adr/0034-data-root-and-plugin-dir.md) 已接受（一版兼容窗口）；casefile 实现 dataRoot=数据根 + pluginDataDir 覆盖 + 旧布局检测/启动告警；README 双语迁移说明 + minor changeset；ADR 0016 编号重复修成 0035 并加编号唯一守卫（**后被 T71 缩短为立即移除**）                    | 已完成                                                                                                                                                        |
 | T71 | **B-2 兼容窗口缩短为立即移除**（第 264 轮）：删除 casefile 旧布局检测/告警，`dataRoot` 一律按数据根解析；README/changeset/ADR 0034/cross-cutting 同步为「立即移除」；§2.1 地图行数更新（service.js 743）                                                                                                                           | 已完成                                                                                                                                                        |
+| T72 | 会话删除和回滚的网页冒烟在无会话时报告跳过次数，`gate.test.js` 直接运行两个脚本验证三种早退路径                                                                                                                                                                                                                                    | 已完成（第 266 轮）                                                                                                                                           |
+| T73 | Nightly 分开报告必跑验证和两项可选网页测试，缺工具列出原因，已启动的测试必须执行断言                                                                                                                                                                                                                                               | 已完成（第 266 轮）                                                                                                                                           |
 
 | T43 | 版本承诺 ↔ 勘察记录双向守卫（第 128 轮）：`scripts/test/runtime-versions-evidenced.test.js` —— README 提到的每个 DSH 版本都要有 `docs/runtime/<版本>.md`，且每份勘察记录都要被别处链接（双向负向验证过）。当前 5 份记录、8 个包 README 全部一致 | 已完成 |
 | T44 | 守卫清单（第 129 轮）：`README §3.1` 列出 `scripts/test/` 全部 47 个守卫「防什么」，并由 `scripts/test/guards-inventory.test.js` 双向同步清单与目录（负向验证过）。此前这些守卫只存在于各轮进度记录里，没有可查清单 | 已完成 |
@@ -299,7 +303,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | T15 | Remote 声明与实现的一致性：ARCH017 要求每个 `declareRemote(类,"名")` 有同名方法 | 已完成 |
 | T1 | 架构检查脚本 + 基线棘轮（ARCH001–011）+ 14 个单测 | 已完成 |
 | T2 | `scripts/lib/` 共享逻辑：**冒烟失败报告**抽成 `lib/smoke-report.mjs`（8 份 → 1），并由 `test-conventions.test.js` 禁止再定义本地 `fail`。其余同名函数（`browserScript` 7 份、`run` 3 份、`check`/`decodeZstdFrames`/`commandLogDiagnostics` 各 2 份）判定**不抽**（理由见进度第 40 轮） | 已完成 |
-| T3 | `lib/web-smoke.mjs`：临时宿主 boot（mkdtemp→profile→workspace→pack/install→spawn→waitForBoot→ego→解析）8 份 1,156 行 + 收尾 8 份 200 行 → 一份。预计 −1,100 行 | 进行中（第 252 轮收口决策：第 243–251 轮已把 profile/browserScript/桌面 CDP/ego-browser 编排/宿主启动/会话日志单源；剩余 pack→install 与失败现场文案按 Deletion Test 判定不再统一，理由见第 252 轮进度） |
+| T3 | 网页冒烟的启动与清理 | 已完成（第 252 轮）。临时配置、宿主启动、浏览器操作和会话日志已复用公共实现。安装步骤与失败现场提示保留各脚本需要的差异，理由见 [第 252 轮决定](progress.md#决策t3-收口)。 |
 | T4 | 7 份 settings-save-status 的对照表：已完成 —— `docs/testing/settings-save-status.md`（状态机 + 断言清单 + 各包差异），并由 `scripts/test/test-conventions.test.js` 保证「7 份都在」且「无 ≥100ms 固定 sleep」 | 已完成 |
 | T5 | 扩 `lib/browser-helpers.mjs`：`purgeLoopbackCookies` 3 份、composer 输入、clickByText、dialog 文本、截图 → 一份（§6.3 三条硬约定集中） | 已完成（第 132 轮复核） |
 | T6 | `workspace-register.mjs` 增 `seedTestWorkspace()`，替掉 6 处手写 `workspace.json`（现存 realpath/symlink/原子写保护只有 CLI 用到） | 已完成（第 132 轮复核） |
@@ -309,7 +313,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | T10 | 补机器检查：① 禁止冒烟脚本重新定义 `fail`（已做，见 T2）；② **每个 `scripts/*.mjs` 必须有入口**（package.json / workflow / import / 文档），做过负向验证；③ **顶层脚本不许互相 import**（共享逻辑走 `scripts/lib/`）。②③ 已接入 `pnpm test`，扫描跳过 `.` 开头的临时探针文件（并发测试会创建） | 已完成 |
 | T11 | `automerge-guard.mjs` 头注释与行为一致（已核对：文件头 4–9 行明确写「武装权只在 guard 手里」，代码里有 `armAutoMerge`） | 已完成 |
 | T12 | 测试里的固定 sleep：**已收口** —— 6 份 settings-save-status 统一用 `waitUntil` 轮询、btw 面板降级定时器、projects b4-store 两处改轮询。口径：只有「等异步效果发生」的才改，真实超时语义（`deadline.test.js`）与微任务让出（`sleep(5)`）保留 | 已完成 |
-| T16 | 源码文本断言整理：**换了个更好的做法** —— 接线契约没有运行期出口时，把字面量收成「词表 + 快照」（projects 审计动作 118 条 / 21 领域已经建好，`test/audit-actions.test.js`），守卫从逐处正则变成一处清单；`pin.test.js` 里与 Remote 快照重复的断言已删。剩余：`service-wiring-guards`（41 处）/ `autoresolve` / `coordinator-wiring` 的逐处正则；区域截取 helper 已在第 250 轮收敛为 `lib-source-region.js`（6 → 2） | 进行中（第 187 轮：`service-wiring-guards` 引入 `expectRegion` 表驱动 helper 并留一组示范，正则/文案未改；剩余逐处正则**随改随换**，不做一次性大改） |
+| T16 | 源码文本断言整理 | 进行中。改到 `service-wiring-guards`、`autoresolve` 或 `coordinator-wiring` 时，优先验证真实行为或复用已有契约。第 187 轮引入 `expectRegion`，第 250 轮统一为 `lib-source-region.js`。继续随改随换。 |
 | T13 | 死 Remote 端点清理：**30 → 3**。casefile 删 13 个（actions 都能经 12 个工具触达）、projects 删 3 个真死方法 + 11 条无人调的声明（方法保留，内部仍在用）。剩 3 个是 casefile 的 L3 入口（setAutonomy / autonomyStatus / loopStatus），等 L3 接线后基线条目自动清空 | 已完成（L3 三个待接线） |
 
 ## 4.9 已知门禁偏差（`pnpm gate:all` 8/8，三条全部收口）
@@ -320,7 +324,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 | -------------- | -------- | ------------------------------------------ | --------------------------------------- |
 | advisor        | 桌面回归 | `[data-advisor-receipt]` 从不渲染          | ✅ 0.6.7（本地 store + 命令节点兜底）   |
 | session-rewind | 桌面回归 | 24 条：抽屉打不开、设置分节空白、候选恒 0  | ✅ 0.8.5（store / prefs / recall 兜底） |
-| session-rewind | web 冒烟 | 2 条：`SMOKE_STATE 缺失`、找不到可回溯会话 | ✅ 0.8.5（同上；现 63 PASS）            |
+| session-rewind | web 冒烟 | 2 条：`SMOKE_STATE 缺失`、找不到可回溯会话 | ✅ 0.8.5（同上，当时 63 PASS）          |
 
 ## 5. 已确认不做的
 
@@ -330,9 +334,7 @@ classic script（无打包器，见 [ADR 0001](../adr/0001-plain-js-with-jsdoc.m
 
 - 不为了「目录整齐」搬文件：移动文件本身不降低复杂度，除非同时消除重复或缩短依赖。
 - 不为了减少行数牺牲可读性（不合并语义不同的概念、不压缩成一行）。
-- 不在没验证宿主行为的前提下改 client 半的模块形态（见 B-3）。**2026-11-30 更新**：宿主源码已确认
-  支持包内动态 chunk（[runtime §24](../runtime/0.2.2-rc.5.md)），但「发布链路 + 首帧时序 + 桌面缓存」
-  三件事仍待真机验证，验证通过前照旧不改形态。
+- 客户端拆分按 B-3 和 ADR 0030 执行。每次移动动态模块都要验证首帧和实际加载。桌面版更新文件后按 [开发流程](../../AGENTS.md#开发流程) 重启复核。
 - **不为了过 ARCH006 压缩注释**：`pnpm format` 会把压缩的行展开回去（第 90 轮实测两次）。
 
 具体条目（各轮复核后否决，附理由）：

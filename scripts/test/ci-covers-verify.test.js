@@ -194,3 +194,22 @@ test("nightly 的 runtime 体检必须带 --surface（无宿主面时探针会 S
     "nightly 的 probe-runtime 必须带 --surface（AUD-XCT-02/T8）",
   );
 });
+
+test("Nightly 把两项会话冒烟的输出和实际步骤状态交给摘要检查", () => {
+  const yaml = githubConfigBlocks(
+    readFileSync(join(root, ".github", "workflows", "nightly.yml"), "utf8"),
+  ).join("\n");
+  const commands = executedCommands(yaml);
+  for (const action of ["delete", "rewind"]) {
+    const plugin = `session-${action}`;
+    assert.ok(
+      commands.includes(`node scripts/smoke-${plugin}.mjs | tee "$RUNNER_TEMP/${plugin}.log"`),
+      plugin,
+    );
+  }
+  for (const step of ["verify", "probe", "delete", "rewind"]) {
+    assert.ok(yaml.includes(`${step.toUpperCase()}_RESULT: \${{ steps.${step}.outcome }}`), step);
+  }
+  assert.match(yaml, /MISSING_TOOLS: \$\{\{ steps\.gui\.outputs\.missing \}\}/u);
+  assert.ok(commands.includes("node scripts/nightly-summary.mjs"));
+});

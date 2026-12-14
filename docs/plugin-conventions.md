@@ -157,20 +157,11 @@ packages/<name>/
 - `scripts/smoke-casefile-desktop.mjs`（15 项只读，2026-11-19 在 rc.5 实测 15/15；注意它结束时页面停在「案卷」主面板，串行跑别的桌面回归前先点回会话）
 - `scripts/smoke-btw-desktop.mjs`（19 项只读，2026-11-19 在 rc.5 实测 18 PASS + 1 SKIP；会话里已有旁问记录时是 **25 PASS / 0 SKIP**（2026-11-20 实测）；`--deep` 另跑真实 `/btw`，2026-11-20 在 rc.5 实测 **22 PASS + 1 SKIP**，真实数据根落下 `status=done` 记录）
 
-**收尾的计数行不是装饰，也不靠自觉（2026-11-19 发现，2026-11-20 上护栏）**：`parseCounts()` 只认 `N PASS / M SKIP / K FAIL`；
-脚本不打这一行时它返回 `undefined`，`isVacuousPass()` 就**永远放行**——门禁的假绿检测对该脚本等于不存在。
-2026-11-19 复核发现 advisor / next-step / session-rewind / casefile / session-delete 五条脚本都漏了这一行（只有 btw 打了）。
+**冒烟结果必须可核对。** 网页和桌面脚本都要输出 `N PASS / M SKIP / K FAIL`。缺少 `dsh`、`ego-browser`，或会话删除、回滚的临时目录中没有会话时，先说明原因，再输出 `0 PASS / 1 SKIP / 0 FAIL`。
 
-现在有三层护栏：
-
-1. **门禁判失败**：`gate.mjs` 的 `countedStageVerdict()` 对 **web 冒烟与桌面回归**都判 `missing-counts` /
-   `vacuous`，拿不到计数行或一条断言都没跑都直接失败——不再把「无法判断」当成「通过」。web 冒烟在缺
-   `dsh` / `ego-browser` 时的**早退分支也必须打印 `0 PASS / 1 SKIP / 0 FAIL`**（否则门禁同样判假绿）。
-2. **静态检查**：`pnpm check`（`check-plugins.mjs`）扫所有 `scripts/smoke-*.mjs`（web + 桌面）：没有计数行
-   就是 error；「缺环境会早退」的脚本还要求早退分支带 `0 PASS / N SKIP / 0 FAIL`。
-   `templates/plugin-desktop-smoke/smoke.js` 也带这一行，新插件不会再漏。
-3. **单测锁住**：`scripts/test/gate.test.js` 覆盖 `missing-counts / vacuous / ok` 三种判定，
-   `scripts/test/scaffold-and-check.test.js` 覆盖「模板生成 → 检查通过」与「漏计数行 → 报错」。
+- `pnpm check` 静态检查脚本是否含有计数行。`scripts/test/gate.test.js` 还会在隔离目录里运行两个会话脚本，逐个验证缺工具和无会话的分支。
+- `pnpm gate` 与 `pnpm gate:all` 将缺计数判为 `missing-counts`，零断言判为 `vacuous`，两者都不能通过。部分跳过时要核对具体原因。
+- [Nightly](../.github/workflows/nightly.yml) 必跑 `pnpm verify` 和 npm 宿主探针。缺少 GUI 工具时，GitHub 将两项会话网页冒烟标成跳过，摘要列出缺少的工具。具备工具时，两项冒烟分别执行。非零退出、缺失计数、全跳过或出现失败断言都会令工作流失败。汇总逻辑见 [nightly-summary.mjs](../scripts/nightly-summary.mjs)。
 
 **「跑过但零断言」必须判失败（2026-11-17 血的教训）**：
 
