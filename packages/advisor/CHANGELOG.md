@@ -1,5 +1,11 @@
 # @kangyishuai/dsh-advisor
 
+## 0.6.9
+
+### Patch Changes
+
+- [#541](https://github.com/kangyishuai/dsh-plugins/pull/541) [`2fb8a8c`](https://github.com/kangyishuai/dsh-plugins/commit/2fb8a8c354e6bfd6dc59d6e8f46a1b8225bf98cb) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 适配 DSH 0.3.0-rc.1 的会话存储接口，恢复顾问加载和建议记录读写，同时兼容原有会话接口。
+
 ## 0.6.8
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @kangyishuai/dsh-projects
 
+## 0.12.4
+
+### Patch Changes
+
+- [#541](https://github.com/kangyishuai/dsh-plugins/pull/541) [`2fb8a8c`](https://github.com/kangyishuai/dsh-plugins/commit/2fb8a8c354e6bfd6dc59d6e8f46a1b8225bf98cb) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 适配 DSH 0.3.0-rc.1 的模型目录和会话列表。修复刷新时最近会话与草稿丢失，以及冷启动时项目通知可能不出现的问题。兼容工件库的 `artifacts/2` 与 `artifacts/3` 列表，恢复项目页工件预览并提示列表截断。修复项目详情刷新时的折叠状态读取异常。
+
 ## 0.12.3
 
 ### Patch Changes
