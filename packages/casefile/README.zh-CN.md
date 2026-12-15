@@ -47,7 +47,7 @@ pnpm pack --pack-destination /tmp
 dsh plugin --profile desktop add /tmp/kangyishuai-dsh-casefile-*.tgz
 ```
 
-改代码后要重新 `pnpm pack` + `add`；装完**重启** DSH 桌面版（这是 host 半）。
+修改代码后，重新打包并安装，然后重启 DSH 桌面版。检查侧栏和案卷工作台是否已更新。
 
 ## 前置条件
 
@@ -198,7 +198,7 @@ casefile/
 
 ## 副作用与风险
 
-- **写哪些文件：** 只写上面的数据根。不写被调查的项目、不改 REA 二进制、不编辑 profile。
+- **写入范围。** 案卷本身的记录写入[插件数据目录](#数据布局)。选择执行构建、CLI 或自测命令时，这些命令也可能在指定工作目录中创建或修改文件。执行前检查命令与目录。
 - **破坏性操作：** 遵循仓库 [ADR 0002](https://github.com/kangyishuai/dsh-plugins/blob/main/docs/adr/0002-destructive-operations.md)。`case_project drop` 把整个项目目录移进 `<dataRoot>/trash/<时间戳>-<id>`（可恢复），必须传 `confirm: true`，支持 `dryRun` 并给出条目数/体积/目标路径，同时写数据根审计。工具契约明确要求 agent **只能在用户明确同意后**调用；工作台给用户自己的同一动作放在「危险操作」里，先预览影响面再确认。注意：在 `danger-full-access` / `approval: never` 权限档下宿主不会为这个工具加审批弹窗——完全权限会话被视为可信执行者，因此这条同意要求是文档约束，而不是宿主强制。回收站可查看、可恢复、可清空（`case_project purge`，`dryRun` + `confirm`；回收站里来历不明的条目保留并计数，绝不 `rm -rf`）。没有显式确认就不会硬删任何东西。
 - **隐私：** 项目数据只在本机。规格包、bundle 与报告默认脱敏（系统根目录路径、`~/…`、扩展路径，以及上面列出的 token 形态），但**分享前仍应自己过一遍**——脱敏是安全网，不是保证。
 - **证据质量：** casefile 只存你告诉它的东西。它不验证观察，也从不提升结论的可信度或权威性。
@@ -212,14 +212,7 @@ casefile/
 - `trash/` —— 被 `case_project drop` 移进回收站的项目（重装后仍可恢复）；
 - `audit.jsonl`、`last-opened.json`、`session-pointers.json`、`builder-sessions.jsonl` —— 数据根审计、最近打开指针、会话 → 项目指针，以及只读 guard 用的 builder 会话记录。
 
-数据不上传，卸载时也不清理——这是有意的，重装后证据还在。要手工删除（先确认已经导出需要的东西）：
-
-```bash
-du -sh "$DSH_HOME/casefile"   # 先看体积
-rm -rf "$DSH_HOME/casefile"   # 设置过 pluginDataDir 的话换成那个路径
-```
-
-导出的规格包、报告和 bundle 都在项目目录**里面**（`spec/`、`reports/`、`bundles/`），会随目录一起删掉；需要的话先拷出来。
+如需清理，先在设置中核对实际插件目录。配置了 `pluginDataDir` 时使用该路径，否则在数据根下查找 `casefile/`。把需要保留的证据和导出文件复制到目录外，尤其是项目目录内的 `spec/`、`reports/`、`bundles/`。核对备份后，只移除已确认属于案卷的文件。不要删除整个 DSH 数据根。
 
 ## 开发
 
