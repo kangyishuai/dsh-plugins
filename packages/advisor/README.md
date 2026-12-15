@@ -54,7 +54,7 @@ pnpm pack --pack-destination /tmp
 dsh plugin --profile desktop add /tmp/kangyishuai-dsh-advisor-*.tgz
 ```
 
-Re-run `pnpm pack` + `add` after changing the code. The plugin has a host half and a thin client half: **restart the DSH desktop app** for host changes and **refresh the page** for client changes. Nothing is sent anywhere until you configure an advisor route and turn the plugin on.
+After editing the code, run `pnpm pack` again, install the new package and restart DSH Desktop. Check that the UI reflects your changes.
 
 ## Configure
 
@@ -203,7 +203,9 @@ The plugin declares no `engines.dsh` and no `@deepseek-ai/*` peer range: DSH is 
 | `<DSH_HOME>/advisor/advice.jsonl`             | One line per delivered advice item; append-only.                                                                 |
 | `<DSH_HOME>/advisor/budget.json`              | Workspace daily pool (`calls`, `costUsd`); atomic temp + rename, serialized read-modify-write.                   |
 
-Nothing else: no workspace files, no session-log records of its own (a consultation shows up as an ordinary tool call and tool result in the transcript), no telemetry. All files are plain JSONL/JSON under the data root; deleting the `advisor/` directory resets the ledger, budgets and decision history but not the settings file. The data root is meant for a single host process — the write queue is in-process, there is no cross-process file lock.
+**Advice is also saved in the session.** The UI and `/advisor report` read the `plugin:advisor/advice` record, which includes the advice, a summary, model and usage information. With the default `tracePrompt: "preview"`, it can also include an excerpt of the request. Set it to `"off"` to stop saving new previews. Existing records remain. Clearing `advisor/` leaves the session records and the separate settings file intact.
+
+Use one host process per data root. The write queue coordinates requests within a single process.
 
 - **The advice is model output.** It can be wrong, vague, or confidently wrong. The plugin validates the _shape_ — a JSON object, a known verdict and severity, length caps, declared evidence anchors — not the content. Weigh it and verify it; the main model still owns the decision.
 - **Command surface is UI-only.** `ctx.commands` is a human command registry: UI-less hosts (headless `-p`, ACP automation) provide no command adapter, so `/advisor` is unavailable there. The tool, the settings file and the RPCs still work; "three-end parity" for the command surface is not achievable by design, not a missing feature.
@@ -226,19 +228,19 @@ Nothing else: no workspace files, no session-log records of its own (a consultat
 
 ```bash
 pnpm verify                  # repo-wide gates: lint, typecheck, plugin conventions, docs, unit tests
-cd packages/advisor && pnpm test   # unit tests for this plugin (node --test)
+(cd packages/advisor && pnpm test) # run package tests and stay at the repository root
 pnpm smoke:advisor           # web end-to-end smoke in a throwaway DSH home (spends nothing)
 pnpm smoke:advisor-desktop   # desktop (Electron) read-only regression over CDP
 pnpm smoke:agent-tool        # repo-wide real-model tool smoke (needs credentials; SKIPs without them)
 ```
 
 - `pnpm verify` is the release gate and must pass before a PR.
-- The plugin currently has **232 unit tests** (`node --test`), including the money/budget layer that used to have none: atomic append for the usage/advice/decision logs, serialized workspace-pool updates, local-day accounting across restarts, session/hour counter restore, hard-timeout semantics, decision-outcome coverage, command-receipt formatting (command line on the first line, multi-line output kept intact, effective-state wording), host-half locale loading, and locale dictionary parity (including an assertion that the embedded dictionary and `LOCALE_EXTRA` never define the same key).
+- Advisor tests cover ledger writes, workspace budgets, cost accounting and privacy settings. See the current test output for totals.
 - `pnpm smoke:advisor` starts a real host in a throwaway `DSH_HOME` (one temporary workspace, no credentials needed), installs the packed plugin and asserts: the client half loads, `/` lists `advisor`, the settings card renders, and `/advisor doctor` / `preview` / `confirm` / `report all` produce output — then checks that **no ledger file was created**, i.e. it spent nothing. Command output is read from the session log (the host renders command cards collapsed); a new assertion checks that every advisor receipt starts with the original command line (`/advisor …`), which only the log and the plugin's own card can prove because the host's generic card shows just the command name.
-- `pnpm smoke:advisor-desktop` is the desktop (Electron) read-only regression, required because the plugin has a client half. This round adds six assertions: the `/advisor status|doctor` receipt starts with the original command line, the status receipt carries an “生效 / Effective” line, the plugin command card's DOM shows the command line and the complete multi-line output, and the lower-right receipt (`[data-advisor-receipt]`) appears right after submitting a command. **This round did not re-run the desktop regression** (batch policy: update the assertions only, never touch the live desktop app); the authoritative PASS/SKIP counts come from the lead's run. It attaches to the running app over CDP, confirms the plugin's client half actually loaded, and never triggers a paid consultation. Pass `--require` in release gates so an unreachable debug port fails instead of silently skipping. It expects the app started with `open -a "DeepSeek Harness" --args --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1`.
-- `pnpm smoke:agent-tool` exercises a registered tool with a real model in a throwaway DSH home. It needs model credentials and exits as SKIP without them — a SKIP is not a pass.
+- `pnpm smoke:advisor-desktop --require` checks settings, command receipts and layout on desktop. Add `--advice` to check expanding and collapsing an existing report.
+- `pnpm smoke:agent-tool` exercises the two-step `session_delete` tool. Use the following procedure for an Advisor request.
 
-Manual end-to-end check, the only way to confirm a real advisor call:
+To verify a real Advisor request and its usage, follow these steps.
 
 1. `cd packages/advisor && pnpm pack --pack-destination /tmp`, then `dsh plugin --profile desktop add /tmp/kangyishuai-dsh-advisor-*.tgz`.
 2. Restart the DSH desktop app; configure the advisor route in _Settings → Models_ if you have not already.
