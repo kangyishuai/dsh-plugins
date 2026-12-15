@@ -5,12 +5,12 @@
 ## 环境
 
 - Node：开发用 24（见 `.node-version`），最低支持 22.19
-- pnpm >= 11（`corepack enable` 后会自动使用 `packageManager` 里固定的版本）
+- pnpm 11，具体版本见 `package.json` 的 `packageManager`。
 - 一个本地 DSH 桌面版，用来实际验证
 
 ```bash
 pnpm install   # 同时会安装 git hooks（pre-commit 格式化，commit-msg 校验提交信息）
-pnpm verify    # lint + typecheck + 插件规范检查 + 测试，CI 跑的是同一套
+pnpm verify    # 检查代码、类型、插件、架构、文档和公开边界，并执行单元测试
 ```
 
 ## 目录结构
@@ -28,14 +28,34 @@ dsh-plugins/
 
 ## 本地试装插件
 
-`link:` 安装不可用（原因见 [runtime](docs/runtime/0.2.1-rc.5.md)），要先打包再装：
+请从仓库根目录操作。把 `plugin` 设为要验证的包目录名。每次使用新目录打包，防止误装旧版本。`link:` 会绕过宿主的依赖注入，见[运行时记录](docs/runtime/0.2.1-rc.5.md)。
+
+### 临时网页实例
 
 ```bash
-cd packages/<name> && pnpm pack --pack-destination /tmp && cd ../..
-dsh plugin --profile desktop add /tmp/<tgz>
+plugin=session-delete
+H="$(mktemp -d)" &&
+  (cd "packages/$plugin" && pnpm pack --pack-destination "$H") &&
+  DSH_HOME="$H" dsh plugin --profile web add "$H"/*.tgz &&
+  DSH_HOME="$H" dsh --profile web --port 0 --no-open
 ```
 
-改了 host 半（`lib/index.js`）要重启 DSH；改了 client 半（`lib/client.js`）刷新页面就行。
+终端会输出带一次性认证信息的本机地址，请勿分享。`$H` 是本轮独立的数据根。新实例没有测试会话。按插件清单准备合成数据或测试模型，完成后在终端按 Ctrl+C 停止本次实例。
+
+### 桌面试装
+
+以下命令会替换目标桌面配置里的插件。优先使用独立测试环境。使用共享配置前先确认允许更换插件，做好备份并保留恢复方式。
+
+```bash
+plugin=session-delete
+D="$(mktemp -d)" &&
+  (cd "packages/$plugin" && pnpm pack --pack-destination "$D") &&
+  dsh plugin --profile desktop add "$D"/*.tgz
+```
+
+每次改动都要重新打包、安装。宿主代码变更后重启 DSH 桌面版。仅修改客户端入口或动态模块时也建议重启，再核对界面。宿主可能复用旧的客户端内容，刷新页面无法证明新代码已加载，见[桌面缓存实测](docs/runtime/0.2.2-rc.5.md#82-client-半的-bundle-在宿主进程内按-rev-缓存换文件后刷新页面可能仍跑旧字节)。
+
+网页冒烟与桌面回归的环境不同。会话删除和回滚脚本从 `$HOME/.dsh` 复制配置、会话和工作区记录到临时目录。要使用合成数据，先将 `HOME` 指向准备好测试配置的隔离目录。只改 `DSH_HOME` 无法改变复制来源。详见[验证规则](docs/plugin-conventions.md#61-桌面端自动化测试是硬性要求)。
 
 ## 截图
 
@@ -49,13 +69,16 @@ SMOKE_DEMO=1 pnpm smoke:session-delete   # 截图在系统临时目录的 dsh-sm
 
 ## 常用命令
 
-| 命令                     | 作用                                                        |
-| ------------------------ | ----------------------------------------------------------- |
-| `pnpm new <name> [描述]` | 从 `templates/plugin` 生成新插件                            |
-| `pnpm check`             | 检查所有插件是否符合 [插件约定](docs/plugin-conventions.md) |
-| `pnpm format`            | Biome 格式化并自动修复                                      |
-| `pnpm changeset`         | 记录一次需要发版的改动                                      |
-| `pnpm list-plugins`      | 列出所有插件与版本                                          |
+| 命令                         | 作用                                 |
+| ---------------------------- | ------------------------------------ |
+| `pnpm new <name> [描述]`     | 从 `templates/plugin` 生成新插件     |
+| `pnpm verify`                | 交付前运行完整检查与单元测试         |
+| `pnpm check`                 | 检查插件规范、索引元数据和架构       |
+| `pnpm check:docs`            | 核对兼容性记录、链接、锚点和脚本路径 |
+| `pnpm probe:runtime:surface` | 复现 CI 使用的 npm 宿主检查          |
+| `pnpm format`                | Biome 格式化并自动修复               |
+| `pnpm changeset`             | 记录一次需要发版的改动               |
+| `pnpm list-plugins`          | 列出所有插件与版本                   |
 
 ## 代码风格
 
@@ -192,15 +215,15 @@ gh pr edit <n> --add-label automerge
 
 仓库所有者（admin）可以 bypass，只用于「检查根本不可能产生」的场景，例如 GitHub 侧故障。正常情况**不要**用 bypass 合并。
 
-**Version Packages PR 的 CI 靠 `RELEASE_TOKEN`。** 这类 PR 由 `changesets/action` 创建，如果用仓库自带的 `GITHUB_TOKEN`，GitHub 会抑制它产生的 `pull_request` 事件——那个 PR 上要么没有任何检查，要么只有一个 0 job 的失败 run。所以 `release.yml` 用仓库 secret `RELEASE_TOKEN`（fine-grained PAT，只需 `Contents: write` + `Pull requests: write`）来开 PR，这样它和普通 PR 一样自带 `CI` 与 `PR title` 检查。
+**Version Packages PR 缺少检查时**，先查看 [Release](.github/workflows/release.yml) 中创建 PR 的步骤。工作流优先使用 `RELEASE_TOKEN`，未配置时使用 `GITHUB_TOKEN`。凭据已配置但失效时，创建 PR 的步骤本身就可能失败。先恢复凭据，并确认 `changeset-release/main` 上有打开的 PR。
 
-- **没配这个 secret 也能发版**：`release.yml` 会退回 `GITHUB_TOKEN`，并用 `workflow_dispatch` 给 `changeset-release/main` 补跑一次 `ci.yml`，检查结果同样挂在 PR 的 head commit 上。补跑有一处差别：`commitlint`/`PR title` 属于 `pull_request` 触发的工作流，补跑不会覆盖它们（release PR 标题固定为 `chore(release): version packages`，本身合规）。
-- **PAT 到期/被撤权时不要慌**：`release.yml` 的 `Check CI on the Version Packages PR` 步骤会用 PAT 查一次仓库权限，权限不对就打印 warning 并自动退回补跑模式。到期表现是 Release 日志里出现该 warning，不是发布失败。换 token 只需覆盖同名 secret，不用改代码。
-- 手工补跑（兜底路径或怀疑 CI 没触发时）：
+后续的 `Check CI on the Version Packages PR` 在未配置凭据或无法确认写权限时尝试补跑 CI。需要手动补跑时执行以下命令。
 
 ```bash
 gh workflow run ci.yml --ref changeset-release/main
 ```
+
+这条命令仅触发 CI。`guard` 来自单独的 PR 工作流。合并前仍要在同一提交上核对全部必需检查，不能用补跑代替缺失的检查。
 
 ### 叠式 PR（base 不是 `main`）
 
@@ -248,8 +271,8 @@ pnpm wt list                           # 看所有 worktree
 pnpm wt rm feat/session-delete-batch --delete-branch   # PR 合并后清理
 ```
 
-- worktree 统一放在主仓库旁边：`../dsh-plugins.worktrees/<分支名，/ 换成 -->`
-- git hooks 所有 worktree 共用；私有的 `notes/` 以符号链接接入，只有一份
+- `pnpm wt` 创建的工作树放在主仓库旁的 `../dsh-plugins.worktrees/` 下。其他工具管理的工作树按各自的路径和生命周期处理。
+- 工作树共用 Git hooks。主仓库已有 `notes/` 时，`pnpm wt` 通过符号链接复用它。
 - `pnpm wt rm` 不会强删：有未提交改动时 git 会拒绝。squash 合并的分支 git 识别不出「已合并」，确认 PR 合并后用 `git branch -D` 删
 - **并行时的冲突点**：
   - DSH 的 `desktop` profile 是共用的，两个 worktree 都装开发版会互相覆盖。并行时的 GUI 验证一律用 `pnpm smoke:<plugin>`（临时 DSH 目录），只在最后合并前装进 `desktop` 手测
@@ -264,7 +287,7 @@ pnpm wt rm feat/session-delete-batch --delete-branch   # PR 合并后清理
 <type>(<scope>): <subject>
 ```
 
-- `type`：`feat` `fix` `docs` `refactor` `perf` `test` `chore` `ci` `build` `revert`
+- `type` 采用 Conventional Commits。分支名可用类型见 [worktree.mjs](scripts/worktree.mjs)，提交校验见 [commitlint.config.mjs](commitlint.config.mjs)。
 - `scope`：插件目录名（如 `session-delete`），或仓库级的 `repo` `docs` `deps` `ci` `release` `scripts` `template` `types`
 - 一次提交只改一个插件；共享文件（`docs/`、根配置）单独提交
 
@@ -278,11 +301,7 @@ pnpm wt rm feat/session-delete-batch --delete-branch   # PR 合并后清理
    - **走 PR**：直接把带 changeset 的提交推到 `main`，CI 会开一个「Version Packages」PR，合并它即可
 3. `main` 上出现尚未发布的版本号时，Release 工作流会发布到 npm 并打 tag `@kangyishuai/dsh-<name>@<version>`，同时创建 GitHub Release
 
-走 PR 这条路时记得：Version Packages PR 由 `RELEASE_TOKEN` 创建，因此和普通 PR 一样自带 CI 与 `PR title` 检查，等必需检查绿了再合并（细节见[分支保护](#分支保护main)）。若那个 PR 上没出现检查，多半是 secret 缺失或 PAT 过期，用兜底入口手工补一次：
-
-```bash
-gh workflow run ci.yml --ref changeset-release/main
-```
+Version Packages PR 的凭据与补跑步骤见[分支保护](#分支保护main)。
 
 发布由 [`scripts/publish.mjs`](scripts/publish.mjs) 完成。它用 `npm publish --provenance` 发布，npm 页面会显示「Built and signed on GitHub Actions」，用户能确认包来自本仓库的 CI。之所以不用 `changeset publish`，是因为它在 pnpm 仓库里调用 `pnpm publish`，而 pnpm 不支持 provenance。发布成功后脚本会运行 `changeset git-tag`，由工作流推送 tag、创建 GitHub Release。
 
@@ -295,10 +314,9 @@ gh workflow run ci.yml --ref changeset-release/main
 0.x 阶段：破坏性改动 bump minor，其余 bump patch。
 
 **发版前的真机全量门禁**：`pnpm gate:all --idle-session <侧栏里一个空闲会话的标题>`。
-它把八个发布插件的 `pnpm gate` 合成一条：`verify` / `probe:runtime` 只跑一次，再逐插件串行
+它把全部发布插件的 `pnpm gate` 合成一条，`verify` 和 `probe:runtime` 只跑一次，再逐插件串行
 web 冒烟 + 桌面只读回归（桌面步骤永远带 `--require`；web 与桌面**都**按 `gateVerdict()` 拦「缺计数行 /
-全 SKIP」的假绿）。`--idle-session` 会在每个桌面步骤前把可见会话切到该空闲会话、全部结束后切回——
-这一步不能省：advisor / next-step 的桌面脚本在可见会话正跑回合时按设计拒绝交互，会直接判红。
+全 SKIP」的假绿）。发版前显式传入 `--idle-session`，选择空闲会话的唯一标题片段。脚本会在桌面步骤前尝试切换，结束后切回。找不到标题时会告警并沿用当前会话，需先核实会话确实空闲。顾问和下一步建议会在回合运行时拒绝交互。
 只想复跑一个插件仍用 `pnpm gate <plugin>`；跳过部分步骤用 `--skip-verify` / `--skip-desktop`
 （结束时会提示门禁不完整）。**幂等自检**用 `--repeat 2`：桌面回归连跑两次，任何一次 FAIL 都判红；
 两次计数不同（数据相关 SKIP 分支）只打印提示、不判失败。

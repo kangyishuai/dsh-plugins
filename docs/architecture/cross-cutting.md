@@ -27,7 +27,7 @@
 
 ## data-root：数据根解析
 
-所有插件的数据目录都从同一个数据根推导，优先级固定：
+公共根路径由 `resolveDataRoot` 按以下顺序解析。各包如何选择最终目录见规范块后的配置表。
 
 1. 插件配置 `dataRoot`（字符串，trim 后非空）；
 2. 环境变量 `DSH_HOME`（trim 后非空）；
@@ -38,12 +38,10 @@
 - **永远返回绝对路径**（`resolve()`）。配置或环境变量给相对路径时按进程 CWD 解析，绝不原样返回——
   原样返回会让上层 `join()` 写出相对路径，文件落到进程当前目录（服务进程里表现为「设置好像没保存」）。
 - **不创建目录**。创建由调用方负责，解析函数保持纯、可直接单测。
-- **不读插件配置以外的东西**：不读宿主的 profile、不推导插件名。需要「插件自己的目录」的包，
-  在标记块**外面**写 `join(resolveDataRoot(config), "<包名>")`，那是包自己的布局，不在本概念的锁定范围。
+- **根路径解析不拼接插件名。** 最终目录由各包在标记块外处理，例如 `join(resolveDataRoot(config), "<包名>")`。
 - 三处输入都可注入（`env` / `home`），单测不许碰真实 HOME。
 
-副本位置：每个包的 `lib/paths.js`。**包内其他文件不允许再出现 `DSH_HOME` 或 `.dsh` 字面量**
-（宿主的 profile 文件路径如 `~/.dsh/cordis.patch.yml` 属于「宿主目录」概念，不是数据根，见下文宿主目录一节）。
+副本放在每个包的 `lib/paths.js` 中。避免在其他模块直接读取 `DSH_HOME` 或拼出 `.dsh`。
 
 副本所在文件（每个包的 `lib/paths.js`）必须有这两个 import，锁定块只依赖它们：
 
@@ -76,7 +74,16 @@ export function resolveDataRoot(config, env = process.env, home = homedir()) {
 
 <!-- canonical:end data-root -->
 
-**配置契约（ADR 0034）**：`dataRoot` 一律表示数据根，插件目录是 `<dataRoot>/<plugin>`；要直接指定插件目录用 `pluginDataDir`。`casefile` 的旧语义（`dataRoot` = 插件目录）**已立即移除**（不做检测/告警）：显式配置过的用户把值挪到 `pluginDataDir`。
+**根路径与最终目录要分别核对。** 上面的函数按 `config.dataRoot`、`DSH_HOME`、`~/.dsh` 的顺序解析。八个插件共用解析函数，文件位置由各包的 `paths.js` 决定。
+
+| 插件             | 使用路径时要注意的差异                                                                                                                                                                      |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `casefile`       | 0.11.0 起在 `dataRoot` 下追加 `casefile`。直接指定插件目录用 `pluginDataDir`，优先级最高。依赖旧路径的用户参见[案卷迁移说明](../../packages/casefile/README.zh-CN.md)。                     |
+| `projects`       | 显式 `dataRoot` 直接作为插件目录使用。未设置才在公共根下追加 `projects`。见 [projectsRoot](../../packages/projects/lib/paths.js) 和[路径测试](../../packages/projects/test/paths.test.js)。 |
+| `session-delete` | 在同一根下分别访问 `sessions/` 和 `session-trash/`。必须与被测宿主的数据根一致。                                                                                                            |
+| 其余插件         | 在公共根下按各自布局读写。例如顾问设置文件在根目录，账本在 `advisor/`。                                                                                                                     |
+
+卸载时先核对实际目录与文件归属，不能把公共数据根当成一个插件的可删除目录。
 
 ## atomic-write：原子写文件
 
@@ -561,32 +568,12 @@ function declareRemote(/** @type {Function} */ Proto, /** @type {string} */ meth
 
 <!-- canonical:end declare-remote -->
 
-## 待规范化（已知缺口）
+## 复用范围与保留的差异
 
-2026-11-29 审计的结论（三个包 + rewind 的 trash/audit/原子写逐项对比）：
-
-- **值得锁的原语**（纯函数、无状态，逐字节副本安全）：原子写（已完成，见上）、
-  本地日键（已完成，见上）、审计记录字段规格、设置 schema 与迁移、进程内写串行化。
-- **不值得锁的状态机**：trash 的「回收单位 / 身份键 / 恢复目标 / 崩溃模型 / 保留策略」在三个包里
-  语义确实不同（会话目录 vs 工件目录 vs 文件集合；journal+refs vs 无 vs manifest+rescue；
-  无保留策略 vs 无 vs 20 op / 30 天 / 1 GiB）。统一状态机会过拟合，且与 ARCH001（包隔离）冲突。
-  trash 只**对齐不变量**：命名、entry meta schema、目标已存在时拒绝覆盖、未知条目保留并告警、
-  purge 必须给影响面 + `dryRun`。
-  > 2026-11-29 核实：`session-delete` 的 dry-run **不叫 `dryRun`，而是 `plan()` + 一次性 token**
-  > （ADR 0002 的两步确认）。本轮补了「`plan()` 是只读预演：不动回收站/journal，也不改宿主状态」的
-  > 断言（`test/operations.test.js`）。所以「缺 dryRun」是命名口径，不是能力缺口。
-- 原子写落地后顺带修掉的缺陷：固定 `.tmp` 名并发互踩（session-delete 的 journal / receipts /
-  preferences、next-step settings、projects store 的时间戳命名、advisor settings）、
-  session-delete 回收站 meta 裸写留下的「有 data 无 meta」条目、只写不读的 `.history`。
-
-| 概念           | 现状（已核实）                                                                                                                                                                                     | 要锁什么                                                                                                             | 顺序              |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| 原子写文件     | 8 份实现 / 4 种策略 → **已收敛为 `atomic-write` 规范副本**（ARCH008 + ARCH010 防回流）                                                                                                             | 完成                                                                                                                 | C-2 ✅            |
-| 进程内写串行化 | 4 套 → **已并入 `atomic-write` 规范块**（`serializeByPath`）；4 处「读-改-写」已串行化（advisor 设置、btw 设置、next-step 设置、session-delete 偏好）                                              | 完成；artifacts 的 per-id 锁与 casefile 的 `withLock` 是**键级**锁定（一个 JSON 聚合内多条记录），语义不同，暂不合并 | C-2b ✅           |
-| 审计记录       | 3 种形状、3 种持久性（持久 JSONL / 仅 `ctx.logger` / 无上限无队列）。**先定「落盘还是 logger」**（产品决策 B-5）                                                                                   | 字段规格 + 脱敏 + 追加原子性                                                                                         | C-4（阻塞于 B-5） |
-| 回收站         | 3 套语义不同（见上）；共享的只有 rename、拒绝覆盖、未知条目保留                                                                                                                                    | 只锁不变量清单，不锁实现                                                                                             | C-3               |
-| 设置持久化     | **已完成**：`schemaVersion` 成为契约（每个「设置文件模块」必须声明版本，`scripts/test/settings-schema.test.js` 守），写串行化已并入 `atomic-write`                                                 | 完成                                                                                                                 | C-5 ✅            |
-| 目录布局       | 数据根已锁（data-root）；本地日键已锁（local-date-key）。**插件目录名已全部单源**：6 个有私有目录的包都在 paths.js 导出 PLUGIN_DIR；scripts/test/test-conventions.test.js 禁止其它模块手拼该目录名 | 每包 paths.js 拥有自己的目录名（纯布局，不跨包锁）；已完成，见第 254 轮                                              | C-6 ✅            |
+- **文件写入**使用上面的 `atomic-write` 规范。按文件路径串行更新的操作复用 `serializeByPath`。工件按 ID、案卷按记录加锁，锁定范围与文件路径不同。
+- **数据目录**遵循 `data-root` 规范。各插件在本包的 `paths.js` 中定义私有目录名，设置持久化使用 `schemaVersion`。
+- **审计记录**遵循 [ADR 0027](../adr/0027-audit-record-envelope.md)。会话删除和回滚使用各自的持久化日志，工件通过 `ctx.logger` 记录。两种持久化格式均保留既有字段名。
+- **回收站**按 [ADR 0002](../adr/0002-destructive-operations.md) 处理。恢复时拒绝覆盖已存在的目标，保留并报告未知条目，彻底删除前展示影响范围。会话删除的只读预演是 `plan()`，实施操作还需要一次性令牌。会话目录、工件版本和回滚文件集合的身份、恢复目标及保留策略各不相同，分别维护。
 
 ## 显示格式：字节数与 token 数（B-8，ADR 0032）
 

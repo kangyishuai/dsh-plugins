@@ -7,30 +7,7 @@
 
 ## 0. 测试环境
 
-next-step 会**真的调一次模型**：没有模型凭据时卡片不会出现，那属于「静默失败」而不是 bug。
-冒烟与手工验证都会消耗 provider 额度，也会往会话日志里写插件记录，所以一律在临时 `DSH_HOME` 里跑：
-
-```bash
-# 注意：冒烟脚本会把临时 profile 里的第三方插件全部摘掉（只留宿主 bundle + 待测插件），
-# 避免无关插件的副作用把宿主启动搞挂；这是有意的「干净宿主」验证。
-# SMOKE_KEEP=1 保留临时目录（排障用，host.log 现在常驻写盘）。
-# 断言失败时**自动**保留临时目录（不必设 SMOKE_KEEP），并把插件自报的失败原因打出来。
-
-# 1) 打包（link: 安装不可用，见 docs/runtime 0.2.1-rc.5 §6.9）
-cd packages/next-step && pnpm pack --pack-destination /tmp
-
-# 2) 隔离 home：复制 profile + 会话 + 存储
-H=/tmp/dsh-test-next-step
-rm -rf $H && mkdir -p $H/profiles
-cp -R ~/.dsh/profiles/desktop $H/profiles/ns
-cp -R ~/.dsh/sessions $H/sessions
-cp -R ~/.dsh/storages $H/storages
-DSH_HOME=$H dsh plugin --profile ns install
-DSH_HOME=$H dsh plugin --profile ns add /tmp/kangyishuai-dsh-next-step-*.tgz
-
-# 3) 启动（端口 0 = 随机，--no-open 不弹浏览器）
-DSH_HOME=$H dsh --profile ns --port 0 --no-open
-```
+按[临时网页实例](../../CONTRIBUTING.md#临时网页实例)启动，设置 `plugin=next-step`。合成会话应只含测试数据。网页冒烟能使用环境变量或本机的模型凭据，生成与恢复请求可能产生费用。缺少凭据时检查跳过原因。失败时保留的临时目录只用于本地排障。
 
 **观测点**（出不出卡、有没有真的发请求，都对照这里，而不是只看界面）：
 
@@ -367,9 +344,8 @@ pnpm smoke:next-step-desktop --require --deep --workspace /tmp/next-step-deep
 
 按顺序做一遍，每步都对照「期望」；步骤里的 `$H` 用上一节的临时 `DSH_HOME`：
 
-1. **装包**：`cd packages/next-step && pnpm pack --pack-destination /tmp`，然后
-   `DSH_HOME=$H dsh plugin --profile ns add /tmp/kangyishuai-dsh-next-step-*.tgz`。
-2. **重启桌面版**（host 半）并**刷新页面**（client 半）：侧栏/会话区正常，插件已激活，无报错。
+1. 需要测试网页时按 §0 安装 `next-step`，并在隔离实例中完成操作。
+2. 需要测试桌面时按[桌面试装](../../CONTRIBUTING.md#桌面试装)单独安装并重启，核对实际激活状态。
 3. 打开一个空闲会话，**发一条会正常结束的提问**（例如让它解释一个小概念）。
 4. **观察卡片**：回答下方出现卡片——摘要、提问、两粒胶囊；摘要过长时可展开/收起；卡片不抢焦点、不改变输入框。
 5. **点胶囊**：点其中一粒 → 该胶囊背后的完整文本作为**用户消息**出现在对话里并正常触发下一轮；卡片保留、胶囊消失、变只读（`sent` 态可能多一行「已发出」）。
@@ -427,11 +403,7 @@ npm view @kangyishuai/dsh-next-step version
    cd ~/.dsh/profiles/desktop/node_modules/@kangyishuai/dsh-next-step   # 或 packages/next-step
    node --input-type=module -e 'const {computeBuildIdentity}=await import("./lib/build-info.js");const id=await computeBuildIdentity();console.log(id.buildHash.slice(0,8), id.version, id.buildFiles)'
    ```
-4. **哈希在每个进程内只算一次**（`buildIdentity()` 有缓存）。所以「运行时报出另一个哈希」只能说明
-   「这个进程启动时加载的是别的文件」。确认新代码真的生效要同时满足两点：
-   **进程启动时间晚于安装时间**，且 **host 半已重启**——`lib/index.js` / `service.js` 只在启动时加载，
-   `lib/client.js` 改完刷新页面即可；只刷新不重启会出现「client 新、host 旧」的半新状态
-   （诊断行缺「提示词 vN」这一段就是这种状态的特征——`PROMPT_VERSION` 是多少就应显示 `vN`，不要按固定数字记）。
+4. `buildIdentity()` 在每个进程中只计算一次哈希。重新安装后重启桌面版，再核对构建标识和诊断行中的提示词版本。单独刷新无法保证宿主与客户端都已更新，见[本地试装](../../CONTRIBUTING.md#本地试装插件)。
 
 **实测：0.4.0 重启后核对（2026-11-14）**
 

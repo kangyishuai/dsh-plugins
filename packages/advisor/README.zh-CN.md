@@ -52,7 +52,7 @@ pnpm pack --pack-destination /tmp
 dsh plugin --profile desktop add /tmp/kangyishuai-dsh-advisor-*.tgz
 ```
 
-改完代码要重新 `pnpm pack` 再 `add`。插件有 host 半和一层很薄的 client 半：**host 改动重启 DSH 桌面版**，**client 改动刷新页面**。在你配置好顾问路由并正式开启之前，它不会把任何内容发出去。
+修改代码后，重新运行 `pnpm pack` 并安装新包。重启 DSH 桌面版，再确认界面使用了新代码。
 
 ## 配置
 
@@ -198,7 +198,9 @@ dsh plugin --profile desktop add /tmp/kangyishuai-dsh-advisor-*.tgz
 | `<DSH_HOME>/advisor/advice.jsonl`              | 每条投递的建议一行；只追加。                                                       |
 | `<DSH_HOME>/advisor/budget.json`               | 工作区每日预算池（`calls` / `costUsd`）；原子 temp+rename，读-改-写串行。          |
 
-没有别的：不写工作区文件，不往会话日志里塞自己的记录（一次征询就是普通的工具调用与工具结果），没有遥测。以上都是数据根下的普通 JSONL/JSON 文件；删掉 `advisor/` 目录会清空账本、预算与决策历史（不动设置文件）。数据根假定只有一个宿主进程在用——写队列是进程内的，没有跨进程文件锁。
+**会话里也会保存建议。** 顾问报告使用 `plugin:advisor/advice` 记录，包含建议、摘要、模型和用量等信息，供界面和 `/advisor report` 读回。默认的 `tracePrompt: "preview"` 还会保存请求片段。改为 `"off"` 可以关闭后续预览，已有记录会保留。清除 `advisor/` 目录不会移除会话记录或单独存放的设置文件。
+
+同一数据根请只让一个宿主进程写入。写入队列只协调进程内的请求。
 
 - **建议是模型输出。** 它可能错、可能空泛、可能一本正经地错。插件校验的是*形状*——是 JSON 对象、结论与严重度在闭集内、长度封顶、证据锚点格式合法——不是内容。请自己掂量、自己核实；做决定的仍然是主模型。
 - **半公开的宿主 seam。** host 侧的 `llm.prepareCall`、`llm.resolveModelInfo`、`session.deriveMessages`、`tools.register`、`commands.register`、`session/event`，以及 client 侧的 `commandUi.decorate`（选择器），都不是稳定的公开 API。DSH 升级可能静默地让工具、选择器或命令失效。每次升级后跑 `pnpm probe:runtime`；安装失败只写日志不抛错，所以还要看 `/advisor doctor` 和宿主日志。
@@ -220,19 +222,19 @@ dsh plugin --profile desktop add /tmp/kangyishuai-dsh-advisor-*.tgz
 
 ```bash
 pnpm verify                        # 仓库级门禁：lint、类型、插件规范、文档一致性、单测
-cd packages/advisor && pnpm test   # 本插件的单测（node --test）
+(cd packages/advisor && pnpm test) # 在子目录运行单测，后续命令仍在仓库根目录执行
 pnpm smoke:advisor                 # web 端到端冒烟（一次性 DSH_HOME，不花钱）
 pnpm smoke:advisor-desktop         # 桌面版（Electron）只读回归，走 CDP
 pnpm smoke:agent-tool              # 仓库级真实模型工具冒烟（需要凭据，没有就 SKIP）
 ```
 
 - `pnpm verify` 是发版门禁，提 PR 之前必须通过。
-- 目前有 **232 项单测**（`node --test`），包含以前一块测试都没有的钱/预算层：usage/advice/decisions 的原子追加、工作区池的串行读-改-写、跨重启的本地日口径、会话/小时计数器恢复、硬超时语义、决策 outcome 覆盖率、命令回执格式（第一行原始命令行 / 多行不截断 / 生效状态文案）、host 半 locale 加载，以及 locale 字典键集一致性（含 client 内嵌字典与 `LOCALE_EXTRA` 的键集不相交）。
+- 顾问单测覆盖账本写入、工作区预算、成本计算和隐私设置。请以本次测试输出为准。
 - `pnpm smoke:advisor` 在一次性 `DSH_HOME` 里起真实宿主（只放一个临时工作区、不需要凭据），装包后验证：client 半加载、`/` 菜单出现 `advisor`、设置卡渲染、`/advisor doctor`/`preview`/`confirm`/`report all` 都有输出，并断言**没有生成账本文件**（即没有花钱）。命令输出读会话日志；本轮新增一条断言：每条 advisor 回执的第一行都是原始命令行（`/advisor …`），宿主通用命令卡片只显示命令名、所以这条只能靠日志与插件卡片。
-- `pnpm smoke:advisor-desktop` 是桌面版（Electron）只读回归；插件有 client 半，所以这是硬性要求。本轮新增 6 项断言：`/advisor status|doctor` 回执第一行是原始命令行、status 含「生效：」、插件命令卡片的 DOM 里能看到原始命令行与完整多行输出、右下角命令回执 `[data-advisor-receipt]` 在敲完命令后出现。**本轮没有重跑这条回归**（按批次约定只改断言、不操作 live 桌面版），计数以 lead 统一跑的结果为准。它通过 CDP 连上正在运行的应用、确认 client 半真的加载，**不会**触发需要付费的征询。发版门禁里加 `--require`，这样连不上调试端口会失败而不是静默跳过。它要求应用用 `open -a "DeepSeek Harness" --args --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1` 启动。
-- `pnpm smoke:agent-tool` 在一次性 DSH 目录里用真实模型驱动一个已注册工具。需要模型凭据；没有凭据时以 SKIP 退出——SKIP 不等于通过。
+- `pnpm smoke:advisor-desktop --require` 检查桌面设置、命令回执和布局。带 `--advice` 时还检查已有顾问报告的展开和收起。
+- `pnpm smoke:agent-tool` 验证的是 `session_delete` 工具的两步调用。验证顾问请求请使用下方流程。
 
-真机端到端验证（确认「真的发生过一次顾问调用」只能靠这一步）：
+验证真实顾问请求与用量时，请使用以下步骤。
 
 1. `cd packages/advisor && pnpm pack --pack-destination /tmp`，然后 `dsh plugin --profile desktop add /tmp/kangyishuai-dsh-advisor-*.tgz`。
 2. 重启 DSH 桌面版；如果还没配，先在*设置 → 模型*里配好顾问路由。

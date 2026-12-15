@@ -47,7 +47,7 @@ pnpm pack --pack-destination /tmp
 dsh plugin --profile desktop add /tmp/kangyishuai-dsh-casefile-*.tgz
 ```
 
-Re-run `pnpm pack` + `add` after changing the code. Restart the DSH desktop app afterwards (this plugin is a host half).
+After a code change, rebuild the package with `pnpm pack`, install it again, restart DSH Desktop and check the sidebar and workbench.
 
 ## Requirements
 
@@ -199,7 +199,7 @@ Host APIs used here were verified by runtime inspection; the findings are record
 
 ## Side effects & risks
 
-- **Files it writes:** only under the data root above. It never writes into the investigated project, never modifies the REA binary, and never edits the profile.
+- **Files.** Casefile stores its records in the [plugin directory](#data-layout). Build commands, CLI checks and self-tests you run may create or modify files in their working directory. Review the command and directory first.
 - **Destructive actions:** following [ADR 0002](https://github.com/kangyishuai/dsh-plugins/blob/main/docs/adr/0002-destructive-operations.md). `case_project drop` moves the whole project directory into `<dataRoot>/trash/<timestamp>-<id>` (recoverable), needs `confirm: true`, supports `dryRun` with a count / size / target path, and writes a data-root audit entry. The tool contract says the agent must only call it **after the user explicitly agreed**; the workbench offers the same action to the user behind a preview + confirmation (Danger zone). Note that under a `danger-full-access` / `approval: never` preset the host does not add an approval prompt for this tool — full-access sessions are trusted to follow their instructions, so this consent requirement is documented rather than enforced by the host. The trash can be listed, restored and emptied (`case_project purge`, `dryRun` + `confirm`; unknown entries in the trash are kept and reported, never `rm -rf`ed). Nothing is hard-deleted without an explicit confirmation.
 - **Privacy:** project data stays on this machine. Spec packs, bundles and reports are redacted by default (system-root paths, `~/…`, extended paths, and the token shapes listed above) but **you should still review a file before sharing it** — redaction is a safety net, not a guarantee.
 - **Evidence quality:** casefile stores what you tell it. It does not verify an observation, and it never upgrades a claim's confidence or authority.
@@ -213,14 +213,7 @@ Uninstalling the plugin does **not** delete anything: the host only removes the 
 - `trash/` — projects moved there by `case_project drop` (still restorable if you reinstall);
 - `audit.jsonl`, `last-opened.json`, `session-pointers.json`, `builder-sessions.jsonl` — the data-root audit trail, the last-opened pointer, the session → project pointers and the builder-session records used by the read-only guard.
 
-Nothing is uploaded, and nothing is cleaned up on uninstall — deliberately, so a reinstall keeps your evidence. To delete the data manually (only after you have exported what you need):
-
-```bash
-du -sh "$DSH_HOME/casefile"   # see the size first
-rm -rf "$DSH_HOME/casefile"   # use your configured pluginDataDir if you overrode it
-```
-
-Exported spec packs, reports and bundles live **inside** the project directories (`spec/`, `reports/`, `bundles/`), so they are removed with the tree; copy them out first if they matter.
+Before cleaning up, check the actual plugin directory in settings. Use `pluginDataDir` if configured. Otherwise look for `casefile/` under the data root. Copy any evidence and exports you need outside the directory, including `spec/`, `reports/` and `bundles/` inside each project. Verify the backup, then remove only files you have confirmed belong to Casefile. Keep the DSH data root intact.
 
 ## Development
 

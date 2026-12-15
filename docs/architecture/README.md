@@ -9,7 +9,7 @@
 | ---------------------------------------------------- | ----------------------------------------------------------------- |
 | 本文件                                               | 组成地图、模块边界、依赖方向、机器可执行的规则                    |
 | [cross-cutting.md](cross-cutting.md)                 | 跨包横切概念的**唯一规格**（数据根解析 / 原子写等），带锁定代码块 |
-| [tasks.md](tasks.md)                                 | 优化任务池：已发现、已排序、待执行、被阻塞的事项                  |
+| [tasks.md](tasks.md)                                 | 当前任务、既定决策、文件体积复核与历史条目索引                    |
 | [progress.md](progress.md)                           | 轮次记录：每轮做了什么、验证了什么、下一步                        |
 | [../adr/](../adr/README.md)                          | 架构决策记录：为什么是这样                                        |
 | [../plugin-conventions.md](../plugin-conventions.md) | 插件包结构 / 命名 / UI 约定（打包层面的硬规则）                   |
@@ -374,7 +374,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 | 守卫文件                                    | 防什么                                                                                                                              |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `adr-index.test.js`                         | ADR 文件都在索引里、索引无死条目、状态用词合法（双向）                                                                              |
+| `adr-index.test.js`                         | 核对 ADR 文件与索引是否双向对应、编号是否重复。状态需另行核对                                                                       |
 | `advisor-review.test.js`                    | advisor-review 脚本的解析/仲裁逻辑                                                                                                  |
 | `arch-rules-documented.test.js`             | 检查器实现的 ARCH 规则 == 文档表格（双向）                                                                                          |
 | `atomic-write-conformance.test.js`          | 各包 fs-atomic 实现符合 atomic-write 规范副本                                                                                       |
@@ -461,8 +461,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 工具链共享模块                    | §2.2 表（`scripts/lib/`）                                                           | `docs-module-inventory.test.js`（表与目录双向核对）       |
 | 测试与门禁                        | [plugin-conventions §6](../plugin-conventions.md#6-测试与验证) + `scripts/gate.mjs` | `pnpm gate` / CI                                          |
 
-还没规范化的横切概念（原子写、回收站、审计、设置持久化）列在
-[cross-cutting.md §待规范化](cross-cutting.md#待规范化已知缺口)，任务在 [tasks.md](tasks.md)。
+原子写、回收站、审计和设置持久化的共同约束与差异见[跨包规范](cross-cutting.md#复用范围与保留的差异)。当前维护项见[任务池](tasks.md)。
 
 ## 5. 给并行 agent 的边界
 

@@ -6,19 +6,7 @@
 
 ## 0. 测试环境
 
-**一律在临时 `DSH_HOME` 里跑**：真实 profile 里跑会往你的 `projects.json` 里写测试项目。
-
-```bash
-# 打包（link: 安装不可用，见 docs/runtime/0.2.1-rc.5 §6.9）
-cd packages/projects && pnpm pack --pack-destination /tmp
-
-H=/tmp/dsh-test-projects
-rm -rf $H && mkdir -p $H/profiles
-cp -R ~/.dsh/profiles/desktop $H/profiles/proj
-DSH_HOME=$H dsh plugin --profile proj install
-DSH_HOME=$H dsh plugin --profile proj add /tmp/kangyishuai-dsh-projects-<版本>.tgz   # pnpm pack 输出名，如 0.10.8
-DSH_HOME=$H dsh --profile proj --port 0 --no-open   # 终端会打印带 token 的 URL
-```
+按[临时网页实例](../../CONTRIBUTING.md#临时网页实例)启动，设置 `plugin=projects`。只使用临时项目、独立工作区和测试仓库，避免修改日常项目记录。
 
 临时 home **不要**放 `.credentials.yaml`：冒烟刻意不发起模型调用。`pnpm smoke:projects`
 还会主动清掉 `API_KEY|_TOKEN|SECRET|PASSWORD` 类环境变量，让"不花 token"成为可验证的主张。
@@ -333,33 +321,8 @@ pnpm gate:all --plugins projects --idle-session "<任一空闲会话标题的子
 
 ## 7. 冒烟为什么会「导航失败」：cookie 按主机作用域
 
-反复用临时 `DSH_HOME` 跑冒烟时，**同一个浏览器 profile 会在 `127.0.0.1` 上堆出一批
-`dsh-auth-*` cookie**——它们指向早已退出的临时宿主。
-
-关键点：**cookie 的作用域是主机，不含端口**。于是新宿主起来后，浏览器会把这些过期 token
-一起发过去，服务端认错就 401，Chromium 表现为
-`page.goto failed: net::ERR_HTTP_RESPONSE_CODE_FAILURE`（看起来像页面坏了，其实是鉴权失败）。
-
-处理（`scripts/smoke-projects.mjs` 里已实现）：
-
-```js
-const { cookies } = await page.cdp("Storage.getCookies");
-for (const cookie of cookies ?? []) {
-  if (!String(cookie.domain ?? "").includes("127.0.0.1")) continue;
-  if (!String(cookie.name ?? "").startsWith("dsh-auth-")) continue;
-  await page.cdp("Network.deleteCookies", {
-    name: cookie.name,
-    domain: cookie.domain,
-    path: cookie.path ?? "/",
-  });
-}
-```
-
-**只删 `127.0.0.1` 的 `dsh-auth-*`**：不要用 `Network.clearBrowserCookies`，
-那会把用户所有站点的登录态一起清掉。
-
-另外冒烟保留了容错导航（token 入口 303 失败时改导航到已设好 cookie 的根路径），
-但**根因是 cookie 堆积**，容错只是兜底。
+同一浏览器里，本机不同端口可能共用 cookie。反复启动临时宿主后，过期的 `dsh-auth-*` 可能导致认证或导航失败。
+项目冒烟通过 [共享认证助手](../../scripts/lib/browser-helpers.mjs) 打开一次性地址。遇到 401、431 或重定向失败时，先检查临时服务是否还在运行、地址是否属于本次测试，再按[浏览器隔离规则](../plugin-conventions.md#63-用-ego-browser-跑-gui-冒烟时的三条硬约定)排查。不要在共享浏览器里全局清理数据。
 
 ## 8. 零网络验证远端写入
 
@@ -376,44 +339,17 @@ for (const cookie of cookies ?? []) {
 2. **分支撞名**：线程分支名按项目名生成，同名项目重复创建会让 `git worktree add -b` 失败并降级共享目录，
    于是"没有 worktree → 没有可推分支"。验证时给项目名加唯一后缀。
 
-## 9. 合并后清单（人工执行）
+## 9. 桌面和远端验证
 
-PR 合并只是开始。下列步骤需要真实环境，按顺序做一遍，把「已验证」补齐：
+### 9.1 桌面只读回归
 
-### 9.1 合并三个 PR
-
-```bash
-gh pr merge 143 --squash --delete-branch          # M1
-gh pr edit 144 --base main && gh pr merge 144 --squash --delete-branch
-gh pr edit 146 --base main && gh pr merge 146 --squash --delete-branch
-```
-
-`feat(<plugin>)` 属 C 档，**只能人工合并**（见 CONTRIBUTING §自动合并分级），不要打 `automerge`。
-
-### 9.2 发版
-
-合并后 Changesets 会开一个 `chore(release): version packages` PR，合并它即发布 `0.1.0`。
-可用 `gh pr list --search "version packages" --state open` 找到。
-
-### 9.3 桌面只读回归（2026-11-21 已绿，保留步骤备查）
-
-```bash
-# 1) 装进 live profile（打包，不要用 link:）
-cd packages/projects && pnpm pack --pack-destination /tmp
-dsh plugin --profile desktop add /tmp/kangyishuai-dsh-projects-<版本>.tgz   # 例：0.10.8
-
-# 2) 带调试端口重启桌面版
-open -a "DeepSeek Harness" --args --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1
-
-# 3) 跑（--require：跑不起来就算失败，而不是跳过）
-pnpm smoke:projects-desktop --require
-```
+按[桌面试装](../../CONTRIBUTING.md#桌面试装)安装 `projects`。使用本机调试端口重启测试实例，在仓库根目录执行 `pnpm smoke:projects-desktop --require`。提交与发布流程见[贡献指南](../../CONTRIBUTING.md)。
 
 以脚本结尾的通过、跳过、失败计数为准。只读回归不创建审批记录。没有项目时，列表与策略区都显示空态才跳过项目级授权控件。首启引导只核对文案，用临时样式隐藏，退出时恢复；不要直接删除 React 管理的节点，也不要点掉引导写入 `firstRunDone`。
 
 [DSH 0.3.0-rc.2](../runtime/0.3.0-rc.2.md) 沿用 [rc.1 的联动检查](../runtime/0.3.0-rc.1.md)。同时安装 projects 和 artifacts，给测试项目创建一个带 `projectId` 的 Markdown 工件。从项目打开 Library，核对标题、大小和版本。点击卡片的「查看」，确认正文有内容、关闭按钮初始聚焦，按 Esc 后查看器消失，仍能看到原项目的卡片。等一次详情轮询后检查没有渲染异常。单独安装 projects 的网页冒烟专门覆盖降级路径。
 
-### 9.4 真实 GitHub 上的远端写入（2026-11-21 已做）
+### 9.2 真实 GitHub 上的远端写入（2026-11-21 已做）
 
 在一个**临时私有测试仓库**上跑通了完整链路（用完即归档，不复用；下文 PR 号与合并提交 SHA 只作本次记录）。做法是：
 临时 `DSH_HOME` + **复制真实 desktop profile** 起临时宿主（与 web 冒烟同一套 boot 方式，
@@ -447,11 +383,6 @@ pnpm smoke:projects-desktop --require
 3. 检查 GitHub 上出现的是 **draft PR**、分支名形如 `dsh/<project>-<n>`、标题以 `dsh:` 开头；
 4. 打开 `autoMerge` 开关、走一次审批队列 → 确认合并命令是 `pr merge <n> --squash`，
    且合并**只**在开关打开 + 审批通过后发生。
-
-### 9.5 发版后回到这里补一行
-
-在 §4「手工验证」的表格里记下本次 DSH 版本与结果，
-并把 README 状态行里的「真实 GitHub 上的效果还需发版后确认一次」改掉。
 
 ## 10. 危险动作的真机验证（临时宿主 + 本地 bare 远端）
 

@@ -61,7 +61,7 @@ pnpm pack --pack-destination /tmp
 dsh plugin --profile desktop add /tmp/kangyishuai-dsh-session-rewind-*.tgz
 ```
 
-改完代码要重新 `pnpm pack` + `add`。插件带宿主半，装完重启 DSH 桌面版并刷新页面。
+修改代码后，重新运行 `pnpm pack` 并安装新包。重启 DSH 桌面版，再确认界面使用了新代码。
 
 ## 用法
 
