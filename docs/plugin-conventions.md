@@ -84,7 +84,7 @@ packages/<name>/
 | cordis 行 id    | kebab-case，一般与目录名相同             | `session-delete`                        |
 | locale 命名空间 | camelCase                                | `sessionDelete`                         |
 | commit scope    | 目录名                                   | `feat(session-delete): ...`             |
-| git tag         | Changesets 自动打                        | `@kangyishuai/dsh-session-delete@0.1.0` |
+| git tag         | Release 工作流在成功发布后打标           | `@kangyishuai/dsh-session-delete@0.1.0` |
 
 ---
 
@@ -137,13 +137,11 @@ packages/<name>/
 
 `--deep` 的工作区前置不用每次手点桌面 UI：`node scripts/register-test-workspace.mjs --home <DSH_HOME> --path <目录>` 幂等注册（写前备份 `workspace.json`、原子写、按 realpath 去重；默认拒绝 live home，真实桌面版加 `--allow-live`，且要先退出桌面版再注册、注册完再启动）。细节与 `--dry-run` 见 [testing/session-rewind.md](testing/session-rewind.md) §2.6.1。
 
-**发版前 / nightly 的批量门禁**：`pnpm gate:all --deep --workspace <目录>`（建议同时带 `--idle-session <空闲会话标题>`）。批量门禁对 `--deep` 用**显式白名单**（`scripts/gate-all.mjs` 的 `DEEP_GATE_PLUGINS`，当前只有 session-rewind）：白名单外的插件不传 `--deep` 并逐条打印说明。next-step / btw 的桌面脚本虽然**也支持** `--deep`，但一个会真发模型请求并点胶囊（破坏性播种）、一个不接 `--workspace` 且写真实数据根 `~/.dsh/btw`，副作用与前置不同，仍需 `pnpm gate <plugin> --deep …` 单独跑；新插件要纳入批量 deep 必须先人工改白名单并补测试（不做「扫脚本自动发现」）。
+**发版前的本地批量回归**使用 `pnpm gate:all --idle-session "<空闲会话标题片段>"`。只有传入这个参数才会尝试切换会话。找不到标题时脚本会告警并沿用当前会话。使用 `--repeat 2` 复查连续执行的结果。
 
-- `--deep` 的前置是同一件事：目录先注册成桌面工作区（命令见上一段；live 根加 `--allow-live`，先退出桌面版再注册、注册完再启动）。
-- 门禁**不会**自动写宿主注册表：`--deep` 缺 `--workspace`、`--workspace` 目录不存在、或目录没注册成工作区时，打印可整行复制的 `register-test-workspace.mjs` 命令后以退出码 2 失败；**目录在仓库内则直接失败且不打印注册命令**（冒烟脚本自己也拒绝仓库内 workspace，注册了也不会过，换仓库外专用目录即可）；`--dry-run --deep` 也同样只读校验一遍。
-- 汇总里 deep 一列显示 `N PASS / M SKIP / K FAIL`，并复用 `desktopGateVerdict()` 判「缺计数行 / 全 SKIP」的假绿；**SKIP 的已知来源是宿主关闭 `apply_patch`（2026-11-28 单插件校准 59 PASS / 3 SKIP / 0 FAIL）——这几条 SKIP 本身不算失败，其它 FAIL 照计**，宿主打开后会转成 PASS。deep 阶段只跑一次，不随 `--repeat` 重复。
-- 在 [DSH 0.3.0-rc.2](runtime/0.3.0-rc.2.md) 隔离桌面实例上，8 个插件一起跑完了 `pnpm gate:all --repeat 2 --deep`。会话回滚的 deep 阶段 62 项全部通过，包含删除后重建。模型回复由本机模拟，工具和文件操作由宿主执行。
-- nightly 手动步骤：退出桌面版并注册测试工作区 → 带 `9222` 调试端口启动桌面版 → `pnpm gate:all --deep --workspace <目录> --idle-session <空闲会话标题>` → 看汇总的 deep 计数行。**不新增 GitHub Actions workflow**：`--deep` 需要真机 + 模型凭据，CI 仍只跑 `pnpm gate:all --dry-run`（结构检查；带 `--deep` 时只读校验工作区）。批量门禁不透传 `--sidebar-workspace`：专用测试工作区**不要改名**，否则 deep 找不到侧栏工作区。
+- 批量 `--deep --workspace <目录>` 只对 `scripts/gate-all.mjs` 中 `DEEP_GATE_PLUGINS` 列出的插件执行一次。目前仅包含会话回滚。目录须位于仓库外，且已在目标桌面实例注册。门禁只读检查注册状态，不代为注册。测试工作区名称应与目录名一致。
+- 下一步建议和旁问的深度测试需要单独运行。前者会发起模型请求并点击建议，后者可能写入实际旁问数据。操作前检查数据根和模型费用。
+- [GitHub Nightly](../.github/workflows/nightly.yml) 不运行桌面深度测试。文件恢复、外部修改冲突及模拟模型的覆盖范围见 [rc.2 实测](runtime/0.3.0-rc.2.md)。缺少 `apply_patch` 时删除重建分支可能跳过，需核对原因。
 
 为什么必须做：client 半大量依赖宿主**私有 seam**（slot、`extraActions`、`views` 接管、`commandUi.decorate`…），
 这些没有类型、没有契约，单测和 web 冒烟都覆盖不到**真实 Electron 渲染进程**里的行为。
@@ -231,38 +229,18 @@ session-rewind 的桌面 `--deep` 用 `pnpm gate:all --deep --workspace <目录>
 ### 6.2 其余测试层次
 
 1. 单元测试：`node --test`，放在 `packages/<name>/test/`。文件系统相关逻辑一律在 `mkdtemp` 临时目录里测。
-2. `pnpm verify`：lint + 类型检查 + 规范检查 + 文档一致性 + 测试。
-3. 真实验证（必须做）：`cd packages/<name> && pnpm pack --pack-destination /tmp`，再 `dsh plugin --profile desktop add /tmp/<tgz>`，然后重启桌面版（host 半改动）或刷新页面（client 半改动），在 GUI 里手动点一遍。改完代码要**重新 pack 并再次 add** 才会更新已装副本；`link:` 安装会因宿主包解析不到而激活失败（[runtime](runtime/0.2.1-rc.5.md) §6.9）。
+2. `pnpm verify` 覆盖 lint、类型检查、插件与架构、文档、公开边界和单元测试。
+3. 变更插件代码必须按[本地试装](../CONTRIBUTING.md#本地试装插件)重新打包、安装并重启桌面版，核对真实界面。客户端入口和动态模块都要确认是新版本。
 4. 验证完可以 `dsh plugin --profile desktop remove <包名>`，再 `add` 正式版。
 
 ### 6.3 用 ego-browser 跑 GUI 冒烟时的三条硬约定
 
-ego 的浏览器是**和用户共用**的实例：它的 cookie jar 里装着用户自己的登录态。写 GUI 冒烟脚本时必须遵守下面两条，否则会「跑几次就坏」或者损坏用户数据。
+浏览器可能和用户共享登录状态。临时 `DSH_HOME` 只隔离宿主数据，浏览器仍需单独保护。
 
-1. **只清理自己的 cookie，禁止 `Network.clearBrowserCookies`。**
-   临时宿主的地址是 `127.0.0.1:<随机端口>`，而 cookie 按**主机名**共享（端口不隔离），每次冒烟又用新 token、cookie 名里带 token（`dsh-auth-<hash>`），于是每轮都新增一条而不会覆盖旧的。攒到请求头超过宿主上限（Node 默认 16 KB）时，页面直接 `431`，ego 只会报 `ERR_HTTP_RESPONSE_CODE_FAILURE`，很难联想。
-   正确做法：只删 `domain ∈ {127.0.0.1, localhost, ::1}` **且** `name` 以 `dsh-auth-` 开头的 cookie，并在跑完后再清一次（别把垃圾留给下一轮）：
-
-   ```js
-   const LOOPBACK = ["127.0.0.1", "localhost", "::1"];
-   const found = await page.cdp("Storage.getCookies", {});
-   const mine = (found.cookies ?? []).filter(
-     (c) => LOOPBACK.includes(c.domain) && String(c.name).startsWith("dsh-auth-"),
-   );
-   for (const c of mine) {
-     await page.cdp("Network.deleteCookies", { name: c.name, domain: c.domain, path: c.path });
-   }
-   ```
-
-   全清会顺手删掉用户自己的站点登录态、以及本机其它 dev server 在 `127.0.0.1` 上的会话——这属于破坏用户数据。
-
-2. **页面额度是硬上限（8 个），自己开的页面要自己关。**
-   `TaskSpace` 对每个任务空间限制 8 个 Page。冒烟里 `task.newPage()` 建了第二个标签页却不关，
-   就会随每轮运行累积，攒满后**所有**断言都以 `Page budget reached (8/8)` 失败——表现像被测代码坏了。
-   做法：开跑前清理遗留页面，跑完关掉自己开的；`task.page()` 只能引用**已存在**的页面，新建要用 `await task.newPage()`。
-
-3. **浮层的状态不能跨 `page.evaluate` 保持。**
-   宿主在两次 evaluate 之间会重渲染，刚打开的面板/编辑器会被收掉，后续调用一律拿到空引用（表现为「断言说打不开，但其实打开过」）。因此：**打开面板 + 在面板里做的一连串操作要放进同一个 evaluate**；需要分步时，每步开头都先检查目标是否还在，不在才重开。另外截图（`page.screenshot`）要在面板还活着时立刻执行——如果截图前先做 DOM 脱敏（遍历改写文本节点），那次改写本身就可能把面板刷掉。
+1. **只处理本次测试的本机地址。** 使用 [browser-helpers.mjs](../scripts/lib/browser-helpers.mjs) 的 `AUTH_BOOTSTRAP_SOURCE` 和 `gotoWithAuthCookie`。它在导航前尝试按测试 origin 清理 cookie，然后打开一次性认证地址。若跳转失败，再处理该地址返回的认证 cookie。不要依赖列出全部 cookie 的权限，不要把带 token 的地址或 cookie 写进公开日志。禁止使用 `Network.clearBrowserCookies` 等全局清理命令。回环地址的不同端口可能共享 cookie，避免并行运行会互相影响的测试。
+2. **只关闭本次测试创建的页面。** `task.page()` 引用已有页面，新建页面用 `await task.newPage()`。在 `finally` 中释放自己的测试空间，防止耗尽页面额度。不要接管或关闭用户的标签页。
+3. **每次交互前核对浮层状态。**
+   宿主重新渲染时可能关闭面板。连续操作尽量放在同一个 `page.evaluate` 中，需要分步时重新检查面板是否仍然打开。截图前修改 DOM 后也要重新核对。
 
 ### 6.4 冒烟失败时必须留下现场
 
@@ -285,12 +263,12 @@ ego 的浏览器是**和用户共用**的实例：它的 cookie jar 里装着用
 
 ### 7.1 东西放哪里
 
-| 内容                                   | 去处                                      | 理由                                                                                                                                                                                                                                                                                                                                            |
-| -------------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 插件设置（偏好、开关、预算、诊断）     | **`settings.section` 的独立分节**         | 塞进 `settings.general.item` 会把它撑成一张大卡，还要滚动才能看到；每个插件一个分节，`order` 在 **90–96 内唯一**（8 个发布插件按目录顺序分配：session-delete 90 / session-rewind 91 / advisor 92 / next-step 93 / projects 94 / btw 95 / casefile 96；并列会让设置页顺序取决于注册时序），`label` 用 `ctx.locale.bind(NS)`（§2 没有现成的 `t`） |
-| 跨会话的全局能力（回收站这类）         | `sidebar.footer.action` + `shell.overlay` | 它在会话之外还有意义，不该绑死在某个会话头部                                                                                                                                                                                                                                                                                                    |
-| 会话级数据（撤回历史、救援点、决策卡） | 会话内面板 / 对话流                       | 这些数据离开当前会话就没有意义，搬进全局设置页语义是错的                                                                                                                                                                                                                                                                                        |
-| 一次性动作（删除、批量清空）           | 会话/工作区菜单（`contextMenus`）、快捷键 | 用官方贡献点，菜单才会显示键位提示，也能进宿主的快捷键编辑面板                                                                                                                                                                                                                                                                                  |
+| 内容                                   | 去处                                      | 理由                                                                                                                                                                                                                                                                                                                                  |
+| -------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 插件设置（偏好、开关、预算、诊断）     | **`settings.section` 的独立分节**         | 塞进 `settings.general.item` 会把它撑成一张大卡，还要滚动才能看到；有独立设置的插件各占一个分节，`order` 在 **90–96 内唯一**（session-delete 90 / session-rewind 91 / advisor 92 / next-step 93 / projects 94 / btw 95 / casefile 96。新增分节前要同步调整检查范围并避免重号），`label` 用 `ctx.locale.bind(NS)`（§2 没有现成的 `t`） |
+| 跨会话的全局能力（回收站这类）         | `sidebar.footer.action` + `shell.overlay` | 它在会话之外还有意义，不该绑死在某个会话头部                                                                                                                                                                                                                                                                                          |
+| 会话级数据（撤回历史、救援点、决策卡） | 会话内面板 / 对话流                       | 这些数据离开当前会话就没有意义，搬进全局设置页语义是错的                                                                                                                                                                                                                                                                              |
+| 一次性动作（删除、批量清空）           | 会话/工作区菜单（`contextMenus`）、快捷键 | 用官方贡献点，菜单才会显示键位提示，也能进宿主的快捷键编辑面板                                                                                                                                                                                                                                                                        |
 
 ### 7.2 设置页
 

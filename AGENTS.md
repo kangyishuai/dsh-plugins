@@ -4,45 +4,47 @@
 
 ## 仓库性质
 
-这是个人开发 DeepSeek Harness (DSH) 插件的**单仓多包**仓库，计划开源。每个 `packages/<name>/` 是一个独立的 npm 包，可以单独 `npm publish`、单独安装进任意 DSH profile。
+这是公开的 DeepSeek Harness（DSH）插件仓库。每个 `packages/<name>/` 是独立的 npm 包，单独安装和发版。发布由 Changesets 和 CI 处理。
 
-- 目标运行时：**DSH 桌面版 0.3.0-rc.2**（Electron，profile 目录 `~/.dsh/profiles/desktop`）；旧版本的勘察记录保留在 `docs/runtime/`
-- Node：开发用 24（`.node-version`），最低支持 22.19；pnpm >= 11
+- 目标运行时：**DSH 桌面版 0.3.0-rc.2**（[验证记录](docs/runtime/0.3.0-rc.2.md)）。CI 和 Nightly 从这一行读取版本。桌面配置位于 `~/.dsh/profiles/desktop`。
+- 开发用 Node 24，仓库工具链最低支持 22.19。使用 `package.json` 的 `packageManager` 指定的 pnpm 版本。
 - 包名统一用 `@kangyishuai/dsh-<name>`
 
 ## 常用命令
 
-| 命令                        | 作用                                                                                                                                                             |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm new <name> [描述]`    | 从 `templates/plugin` 生成新插件（**不要手抄文件**）                                                                                                             |
-| `pnpm verify`               | lint + typecheck + 规范检查 + 测试，**交付前必须通过**                                                                                                           |
-| `pnpm check`                | 插件规范 + 索引 meta 一致性 + **架构规则**（`check-plugins.mjs`、`build-index.mjs --check`、`check-architecture.mjs`）                                           |
-| `pnpm check:arch`           | 只跑架构检查（包隔离 / 依赖白名单 / 半分割 / 规范副本锁 / 文件体积棘轮）                                                                                         |
-| `pnpm chunk:plan`           | 规划 client 半的 chunk 提取（`--plugin <包> [--from fn --to fn] [--names a,b]`；只读，不改文件）                                                                 |
-| `pnpm probe:client-chunk`   | 真机验证 client 半的 chunk 能加载（`--plugin <包>`；装临时 profile 起宿主并读 `__dshClientChunks`）                                                              |
-| `pnpm tokens:host`          | DSH 升级后重抽宿主主题 token 快照（`--check` 只比对）                                                                                                            |
-| `pnpm check:public`         | 公开边界检查（见「公开边界」一节）                                                                                                                               |
-| `pnpm wt <branch>`          | 新建分支 + worktree（并行开发用，见下文）                                                                                                                        |
-| `pnpm format`               | Biome 格式化并自动修复                                                                                                                                           |
-| `pnpm changeset`            | 为需要发版的改动写变更说明                                                                                                                                       |
-| `pnpm probe:runtime`        | 体检：宿主包/API/slot + 插件依赖的私有 seam 是否还在                                                                                                             |
-| `pnpm gate <plugin>`        | 一键发版门禁（verify→体检→web→桌面，通用）；`--deep --workspace <dir>` 加深桌面写文件 e2e                                                                        |
-| `pnpm gate:<plugin>`        | 同上，固定插件名的等价写法                                                                                                                                       |
-| `pnpm gate:all`             | 八个发布插件的门禁一次跑完：verify/体检只跑一次，桌面步骤前自动切空闲会话；`--repeat 2` 幂等自检；`--deep --workspace <dir>` 加深白名单插件的桌面 e2e（见 §6.1） |
-| `pnpm smoke:session-delete` | 端到端 GUI 冒烟（临时 DSH_HOME，33 项断言）                                                                                                                      |
-| `pnpm smoke:advisor`        | web 端到端冒烟（临时 DSH_HOME，16 项断言，不花 token）                                                                                                           |
-| `pnpm index`                | 从 npm registry 重建插件索引源（`build/index.json`，不入库）                                                                                                     |
-| `pnpm check:index`          | 只校验索引 meta 一致性与已有输出结构（离线）                                                                                                                     |
-| `pnpm smoke:index`          | 索引源真机冒烟（临时 DSH_HOME，13 项断言，含坏索引拒收；`SMOKE_INDEX_URL` 验线上源）                                                                             |
-| `pnpm smoke:<name>-desktop` | **桌面版只读回归（有 client 半的插件必须有）**                                                                                                                   |
-| `pnpm smoke:agent-tool`     | agent 工具真机冒烟（需要模型凭据，否则 SKIP）                                                                                                                    |
+| 命令                         | 作用                                                                                                                                   |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm new <name> [描述]`     | 从 `templates/plugin` 生成新插件（**不要手抄文件**）                                                                                   |
+| `pnpm verify`                | **交付前必须通过**。包含 lint、类型、插件与架构、文档、公开边界检查和全部单元测试                                                      |
+| `pnpm check`                 | 插件规范 + 索引 meta 一致性 + **架构规则**（`check-plugins.mjs`、`build-index.mjs --check`、`check-architecture.mjs`）                 |
+| `pnpm check:arch`            | 只跑架构检查，涵盖包隔离、依赖、分层、规范副本与文件和函数体积限制                                                                     |
+| `pnpm check:docs`            | 检查目标版本、兼容性证据、文档索引、链接、锚点与脚本路径                                                                               |
+| `pnpm chunk:plan`            | 规划 client 半的 chunk 提取（`--plugin <包> [--from fn --to fn] [--names a,b]`；只读，不改文件）                                       |
+| `pnpm probe:client-chunk`    | 真机验证 client 半的 chunk 能加载（`--plugin <包>`；装临时 profile 起宿主并读 `__dshClientChunks`）                                    |
+| `pnpm tokens:host`           | DSH 升级后重抽宿主主题 token 快照（`--check` 只比对）                                                                                  |
+| `pnpm check:public`          | 公开边界检查（见「公开边界」一节）                                                                                                     |
+| `pnpm wt <branch>`           | 新建分支 + worktree（并行开发用，见下文）                                                                                              |
+| `pnpm format`                | Biome 格式化并自动修复                                                                                                                 |
+| `pnpm changeset`             | 为需要发版的改动写变更说明                                                                                                             |
+| `pnpm probe:runtime`         | 检查本机桌面宿主接口。未安装桌面版时会跳过                                                                                             |
+| `pnpm probe:runtime:surface` | 按目标版本准备 npm 宿主并执行与 CI 相同的接口检查                                                                                      |
+| `pnpm gate <plugin>`         | 依次执行 verify、宿主探针、网页冒烟和桌面回归。各插件的 `--deep` 前置条件见[测试清单](docs/testing/)                                   |
+| `pnpm gate:<plugin>`         | 同上，固定插件名的等价写法                                                                                                             |
+| `pnpm gate:all`              | 全部发布插件的门禁。传 `--idle-session <标题>` 才会尝试切换空闲会话。`--repeat 2` 重跑桌面回归。深度检查见[发版](CONTRIBUTING.md#发版) |
+| `pnpm smoke:session-delete`  | 在临时目录中验证删除与恢复。需要可供测试的会话                                                                                         |
+| `pnpm smoke:session-rewind`  | 在临时目录中验证回滚、召回与会话日志                                                                                                   |
+| `pnpm smoke:advisor`         | 顾问网页冒烟，无需模型凭据                                                                                                             |
+| `pnpm index`                 | 从 npm registry 重建插件索引源（`build/index.json`，不入库）                                                                           |
+| `pnpm check:index`           | 只校验索引 meta 一致性与已有输出结构（离线）                                                                                           |
+| `pnpm smoke:index`           | 临时环境中测试索引发现及错误处理。用 `SMOKE_INDEX_URL` 指定线上源                                                                      |
+| `pnpm smoke:<name>-desktop`  | **桌面版只读回归（有 client 半的插件必须有）**                                                                                         |
+| `pnpm smoke:agent-tool`      | agent 工具真机冒烟（需要模型凭据，否则 SKIP）                                                                                          |
 
 ## 开发流程
 
 1. 新插件：`pnpm new <name>`，然后 `pnpm install`
-2. 安装到本地验证：先打包再装——`cd packages/<name> && pnpm pack --pack-destination /tmp`，然后 `dsh plugin --profile desktop add /tmp/<tgz>`。**不要用 `link:`**：真实路径在 profile 外面，宿主注入的 `@deepseek-ai/*` 解析覆盖不到，插件会激活失败（见 [runtime](docs/runtime/0.2.1-rc.5.md) §6.9，该节在 0.2.2 仍然成立）
-3. host 半（`lib/index.js`）改动 → **重启 DSH 桌面版**；client 半（`lib/client.js`）改动 → 先刷新页面，但 DSH 0.2.2-rc.5 实测「换文件 + 刷新」可能仍跑宿主缓存的旧 bundle（`rev` 不是内容哈希），**改完 client 半最稳的是直接重启桌面版**（[runtime §8.2](docs/runtime/0.2.2-rc.5.md)）
-   - 有的插件把 client 半拆成了 chunk（`lib/client.*.js`）：改 `client.js` 前先看有没有 chunk，**两边要一起改**；新增/搬动 chunk 按 [ADR 0030](docs/adr/0030-client-half-chunk-split.md) 的 7 步动作，先用 `pnpm chunk:plan` 出计划，再用 `pnpm probe:client-chunk` 真机验证
+2. 按[本地试装](CONTRIBUTING.md#本地试装插件)先 `pnpm pack` 再安装压缩包。不要用 `link:`。
+3. 变更后重新打包、安装并重启桌面版，确认加载了新代码。客户端可能含 `lib/client.*.js`，检查入口和相关模块。新增或移动模块按 [ADR 0030](docs/adr/0030-client-half-chunk-split.md) 操作。
 4. 验证完必须能在侧栏或设置里看到真实效果，不能只靠单元测试；有 client 半的插件**还必须**有桌面端自动化测试（见硬性约定 11）
 5. 需要发版的改动跑 `pnpm changeset`
 6. 新增插件时同步更新根目录两份 README 的插件清单，并在 `scripts/index-meta.json` 里登记分类、中英标题与中文描述（漏了 `pnpm check` 会拦）；`pnpm new` 已自动登记 `.github/labeler.yml` 和 bug 报告下拉，按它的提示在 GitHub 上建 `plugin:<name>` 标签
@@ -107,10 +109,9 @@ git clone https://github.com/kangyishuai/dsh-plugins-notes.git notes
 - **改插件代码不能直推 `main`**，开分支、提 PR；PR 标题符合 Conventional Commits（squash 后就是提交信息）
 - 并行任务（多个插件、多个 agent）**各用一个 worktree**：`pnpm wt <branch>`。不在别人的 worktree 里改文件；同一个插件同一时间只在一个分支上开发
 - 并行时的 GUI 验证用 `pnpm smoke:<plugin>`（临时 DSH 目录），不要往共用的 `desktop` profile 里装开发版
-- `main` 受分支保护：`verify (node 22.19)`、`verify (node 24)`、`runtime probe (DSH surface)`、`gitleaks (full history)`、`guard`（automerge 机检）五个检查绿了才能合并。检查没跑完不要催合并，也不要用 admin bypass 绕过
-- 合并分级见 [CONTRIBUTING.md §自动合并分级](CONTRIBUTING.md#自动合并automerge分级)：release PR、纯文档 PR、单插件内且描述附了证据的 `fix`/`test` 可以打 `automerge` 标签；改 `.github/`、`scripts/`、根依赖、`types/`、`docs/adr/`、`NOTICE`，以及 `feat(<plugin>)`、跨包改动**只能人工合并**。打标签后 `automerge guard`（`scripts/automerge-guard.mjs`）机检白名单：合规就替你武装 auto-merge，越界则摘标签 + 关闭 auto-merge；**不要**手动 `gh pr merge --auto`（武装交给 guard：只有它用 PAT 合并，`GITHUB_TOKEN` 的合并不触发 `push` 工作流、会吞掉 Release）
-- Version Packages PR（`changeset-release/main`）由 `RELEASE_TOKEN`（fine-grained PAT）创建，所以自带常规 CI；secret 缺失或 PAT 过期时 `release.yml` 会自动退回 `workflow_dispatch` 补跑。手工补跑：`gh workflow run ci.yml --ref changeset-release/main`。**不要**为了让它能合并而改 `GITHUB_TOKEN`/删分支保护
-- 收尾：PR 合并后 `pnpm wt rm <branch> --delete-branch`
+- 合并前按[分支保护](CONTRIBUTING.md#分支保护main)核对当前提交的五项必需检查，禁止绕过。Version Packages PR 缺少检查时按同节排查。
+- 严格遵循[自动合并分级](CONTRIBUTING.md#自动合并automerge分级)。只有 A/B 档可以打 `automerge` 标签，由 guard 开启自动合并。禁止手动 `gh pr merge --auto`。C 档由维护者决定。
+- 合并后先核实合并提交和工作区状态。`pnpm wt rm <branch> --delete-branch` 只适用于该工具创建的独立工作树，保留仍在使用的工作树。
 
 ## 提交约定
 

@@ -26,4 +26,4 @@ Only the latest published version of each plugin receives fixes.
 
 - 破坏性操作默认移入回收站，并且必须经过确认框（见 [ADR 0002](docs/adr/0002-destructive-operations.md)）
 - 插件不联网，不上报任何数据，除非 README 里明确写了
-- 文件操作都限定在已识别的 DSH 数据目录内，遇到不认识的条目保留并告警
+- 会话存储操作只处理已识别的条目，未知数据保留并告警。文件回滚、项目工作树和案卷检查还会涉及选定的工作区。操作前应核对目标路径、授权和影响范围。
