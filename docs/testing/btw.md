@@ -63,13 +63,7 @@ FAIL client 半已注入（style[data-plugin]） — 页面有 196 个插件样�
       —— 多半是没装进 desktop profile
 ```
 
-装法：
-
-```bash
-cd packages/btw && pnpm pack --pack-destination /tmp
-dsh plugin --profile desktop add /tmp/kangyishuai-dsh-btw-0.<x>.tgz
-# 重启桌面版（host 半改动也必须重启；只改 client 半刷新页面即可）
-```
+按[桌面试装](../../CONTRIBUTING.md#桌面试装)安装 `btw`，重启后核对已加载的代码。
 
 另外一条**agent 自己跑会撞上的前置**：脚本检测到「停止生成」按钮（当前会话正在跑回合）时只报 SKIP，
 因为 agent 的回合就跑在同一个桌面版里。做法是把可见会话切到一个空闲会话再跑。
@@ -442,14 +436,7 @@ pnpm smoke:btw --deep          → 7 PASS / 2 SKIP / 0 FAIL
 ```
 
 结论：变基没有让 host 路径回归（`status=done`、缓存命中 77%、写缓存 0）。
-**唯一未完成的是桌面回归**，它要求先把包装进已登录的 desktop profile 并重启：
-
-```bash
-cd packages/btw && pnpm pack --pack-destination /tmp
-dsh plugin --profile desktop add /tmp/kangyishuai-dsh-btw-0.<x>.tgz
-open -a "DeepSeek Harness" --args --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1
-pnpm gate btw          # 这次不跳过第 4 步
-```
+该次执行显式跳过了桌面阶段。完整验收时请先按[桌面试装](../../CONTRIBUTING.md#桌面试装)准备环境，再执行 `pnpm gate btw`。
 
 桌面回归会断言：client 半注入、浮层开关、设置分节（`data-btw-settings` 等）。
 不满足前置时会打印可操作的安装提示，而不是裸 FAIL。
@@ -564,18 +551,9 @@ SKIP 桌面交互 — 当前会话有运行中的回合
 
 ### 桌面回归的两条安全边界（2026-11-17 加固）
 
-**1. cookie 只清 DSH 自己的**
+**1. 浏览器认证**
 
-web 冒烟（`scripts/smoke-btw.mjs`）每轮开头与结尾各清一次 cookie，条件是**双重限定**：
-
-```js
-const LOOPBACK = ["127.0.0.1", "localhost", "::1"];
-const mine = found.cookies.filter(
-  (c) => LOOPBACK.includes(c.domain) && String(c.name).startsWith("dsh-auth-"),
-);
-```
-
-→ 只删回环地址上、名字以 `dsh-auth-` 开头的 cookie，**绝不触碰用户其它站点的 cookie**。
+网页冒烟复用 [共享认证助手](../../scripts/lib/browser-helpers.mjs) 在导航前处理临时宿主的认证。隔离范围与失败处理见[测试规范 §6.3](../plugin-conventions.md#63-用-ego-browser-跑-gui-冒烟时的三条硬约定)。
 
 桌面回归（`scripts/smoke-btw-desktop.mjs`）走 CDP 连正在运行的桌面版，不碰浏览器 cookie 存储，
 所以没有也不需要清理逻辑。
@@ -813,7 +791,7 @@ cost:     {"inputTokens":859,"cacheReadTokens":393984,"outputTokens":3,"totalTok
 
 **P1-3 长答案折叠**（`lib/client.js`）：答案超 400 字折叠为 6 行 + 「展开全文」。
 
-### 实测验证（client 改动刷新页面即生效）
+### 当时的客户端验证结果
 
 ```
 提交后 1.2s  状态条：「⟳ 正在等待答案…（通常 20–40 秒）」，在浮层内可见
@@ -835,7 +813,7 @@ cost:     {"inputTokens":859,"cacheReadTokens":393984,"outputTokens":3,"totalTok
 ### host 侧改动需重启（2026-11-17 重启后已实测）
 
 `stripMarkdown` / `promoteChars` 在 host 半（`lib/threads.js`、`lib/limits.js`），
-**刷新页面不会生效，必须重启 DSH**。client 侧改动（状态条、折叠、轮询）刷新即可。
+更新后重新安装并重启 DSH，避免误测缓存的客户端。步骤见[本地试装](../../CONTRIBUTING.md#本地试装插件)。
 
 重启后装 0.1.1 实测：
 

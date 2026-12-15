@@ -7,18 +7,7 @@
 
 ## 0. 测试环境（一律临时 `DSH_HOME`）
 
-```bash
-# 1) 打包（link: 安装不可用，见 docs/runtime 0.2.1-rc.5 §6.9）
-cd packages/artifacts && pnpm pack --pack-destination /tmp
-
-# 2) 隔离 home 并安装
-H=/tmp/dsh-test-artifacts
-rm -rf "$H" && mkdir -p "$H"
-DSH_HOME="$H" dsh plugin --profile web add /tmp/kangyishuai-dsh-artifacts-<版本>.tgz   # pnpm pack 输出名，如 0.2.1
-
-# 3) 启动（随机端口、不弹浏览器）
-DSH_HOME="$H" dsh --profile web --port 0 --no-open
-```
+按[临时网页实例](../../CONTRIBUTING.md#临时网页实例)启动，设置 `plugin=artifacts`。在该实例中创建测试工件，随后核对下列文件。
 
 数据落在 `$H/artifacts/<id>/`：`meta.json` + `v1.<ext> … vN.<ext>`（`html` / `md` / `json` / `csv` / 图片）；
 删除的工件落在 `$H/artifacts-trash/<id>/`（ADR 0002），`artifacts/purge` 才真正硬删。
@@ -32,16 +21,7 @@ DSH_HOME="$H" dsh --profile web --port 0 --no-open
 | `pnpm smoke:artifacts`                          | 临时 home + 真实宿主 + 浏览器：库 → 面板 → 追加两版 → 原地刷新 → 刷新恢复 → **按 projectId 过滤的库视图** → **markdown/图片预览** → 路由 200/401/404/**400**/封面/**面板 iframe 的 CSP+sandbox 硬化**（**12 PASS**） | 本机 `dsh`、`ego-browser`               |
 | `pnpm smoke:artifacts-desktop --require`        | 真实桌面版只读回归：插件已加载、页签类型存在、库能打开且不崩                                                                                                                                                         | 桌面版 + `--remote-debugging-port=9222` |
 
-> 桌面回归是**发版前手工门禁**：CI 只跑 `pnpm smoke:artifacts`（web、临时 home）。
-> 验收桌面时临时安装，验完卸载，不把开发版留在共用 profile：
->
-> ```bash
-> cd packages/artifacts && pnpm pack --pack-destination /tmp
-> dsh plugin --profile desktop add /tmp/kangyishuai-dsh-artifacts-0.2.0.tgz
-> open -a "DeepSeek Harness" --args --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1
-> pnpm smoke:artifacts-desktop --require
-> dsh plugin --profile desktop remove @kangyishuai/dsh-artifacts
-> ```
+> 发版前在本地运行网页冒烟和桌面只读回归。PR 的 CI 只检查门禁计划与宿主接口。按[桌面试装](../../CONTRIBUTING.md#桌面试装)安装 `artifacts`，使用本机调试端口重启测试实例，再执行 `pnpm smoke:artifacts-desktop --require`。验证结束后恢复原来的插件配置。
 
 > `pnpm smoke:artifacts` 的浏览器脚本仍按 `data-dsh-artifact-card` / `data-dsh-artifact-cover`（`naturalWidth=320`）等锚点断言，
 > 0.2 把封面网格改成"列表 + 缩略图"后这些锚点保持不变；**改名等于拆冒烟**。

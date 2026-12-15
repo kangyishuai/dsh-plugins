@@ -5,24 +5,7 @@
 
 ## 0. 测试环境
 
-**永远优先在临时 profile 上跑破坏性用例**，不要拿真实数据试：
-
-```bash
-# 1) 打包（link: 安装不可用，见 docs/runtime `6.9）
-cd packages/session-delete && pnpm pack --pack-destination /tmp
-
-# 2) 造一个隔离的 DSH_HOME：复制 profile + 会话 + 存储
-H=/tmp/dsh-test
-rm -rf $H && mkdir -p $H/profiles
-cp -R ~/.dsh/profiles/desktop $H/profiles/sdel
-cp -R ~/.dsh/sessions $H/sessions
-cp -R ~/.dsh/storages $H/storages
-DSH_HOME=$H dsh plugin --profile sdel install
-DSH_HOME=$H dsh plugin --profile sdel add /tmp/kangyishuai-dsh-session-delete-0.1.0.tgz
-
-# 3) 启动（端口 0 = 随机，--no-open 不弹浏览器）
-DSH_HOME=$H dsh --profile sdel --port 0 --no-open
-```
+按[临时网页实例](../../CONTRIBUTING.md#临时网页实例)启动，设置 `plugin=session-delete`。使用合成会话。要覆盖级联选项，需有包含子会话的测试会话。后续的 `$H` 指该实例的数据根。
 
 **观测点**（每次操作后都可以对照）：
 
@@ -34,7 +17,7 @@ DSH_HOME=$H dsh --profile sdel --port 0 --no-open
 | `$H/sessions/<projectKey>/<sessionId>/` | 删除后应不存在；恢复后应回来                                    |
 | `$H/storages/workspace.json`            | `archivedSessionIds` / `pinnedSessionIds` 不应残留已删 id       |
 
-真实桌面版验证只需把上面的 `DSH_HOME` 去掉、profile 换成 `desktop`，但**先备份** `~/.dsh/sessions`。
+桌面只读回归见 §2。验证真实删除时应另用测试实例和合成数据，避免对日常会话执行操作。
 
 **宿主事实（2026-11-28 实测）**：`workspaceRegistry` 是**异步提供**的——`@deepseek-ai/dsh-workspace` 的
 `WorkspaceRegistry` 在 `protected async [Service.init]()`（storageDomain.open → 恢复待完成 mutation → header 索引 →
@@ -45,7 +28,7 @@ bootstrap → indexLiveSessions）完成后才出现，本机桌面组合实测�
 ## 1. 自动化（每次提交）
 
 ```bash
-pnpm verify   # lint + typecheck + 规范检查 + 136 个单测
+pnpm verify   # 仓库验证与单元测试，实际数量见本次输出
 ```
 
 已覆盖：

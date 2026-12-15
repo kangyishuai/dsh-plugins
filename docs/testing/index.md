@@ -8,21 +8,7 @@
 https://cdn.jsdelivr.net/npm/@kangyishuai/dsh-plugin-index/index.json
 ```
 
-## 0.0 数字口径（先看这条，再看各包的「N pass / 0 fail」）
-
-各包文档里的 `pass / 0 fail` 数字都是**当批实测的历史记录**，随批次增长必然与现状不符
-（第 111 轮实测就发现 `docs/testing/advisor.md` 写着 233、实际 260）。所以：
-
-- **当前数字**：跑 `pnpm report:tests`（只读快照）或看 `pnpm verify` 的末尾输出；
-- **文档里的数字**：当历史看，不要当作现状引用；
-- 新写文档时，与其写死数字，不如写「以 `pnpm verify` / `pnpm report:tests` 输出为准」。
-
-```
-$ pnpm report:tests
-advisor          37 文件        260 用例
-artifacts        12 文件        107 用例
-...
-```
+测试记录中的数字属于当次运行。请用 `pnpm report:tests` 统计源码中的用例声明，用 `pnpm verify` 查看实际执行数。实机验证范围见[按版本记录](../runtime/)，计数和跳过规则见[测试规范](../plugin-conventions.md#61-桌面端自动化测试是硬性要求)。
 
 ## 0. 跨包对照表
 
@@ -114,114 +100,55 @@ artifacts        12 文件        107 用例
 
 ## 2. 发版后要确认什么
 
-`.github/workflows/index.yml` 由 `release: published`（每个包一条 Release）触发，依次做：
+[Plugin index](../../.github/workflows/index.yml) 在 GitHub Release 发布时自动运行，也支持手动触发。普通文档合并不需要补发索引。
 
-1. `node scripts/build-index.mjs --out dist/index.json`；
-2. 与 npm 上已发布版本的 `index.json` 逐字节比较，相同就跳过（一次发版会触发多条 Release，只有第一条真正发布）；
-3. 发布 `@kangyishuai/dsh-plugin-index`（版本 `0.0.<run_id>`）；
-4. purge jsDelivr 缓存；
-5. 从 CDN 取回 `index.json`，验证格式并对比各插件默认版本。版本同步后再用 `node scripts/build-index.mjs --check` 核对图标。工作流摘要列出本次构建的插件、默认版本和 CDN 验收结果。
+1. 从 npm 获取已发布版本，生成 `dist/index.json`。与已发布索引相同时跳过发布。
+2. 若内容变化，发布 `@kangyishuai/dsh-plugin-index@0.0.<run_id>`，等待 registry 提供新版本并逐字节比对包内索引，随后请求 jsDelivr 刷新缓存。
+3. 检查面向用户的固定入口。索引格式有效但缺少插件、默认版本落后或请求失败时，最多尝试 18 次，间隔 10 秒。同步后再校验图标。格式损坏或图标校验失败会使工作流失败。
 
-发版后人工核对（一次即可，约 1 分钟）：
+在工作流摘要中核对插件清单、默认版本和 CDN 验收结果。
 
-- [ ] Actions 里 `Plugin index` 最近一次成功，摘要中 `cdn` 为 `ok`，并列出了全部插件（当前 8 个）和正确版本；
-- [ ] `curl -s https://cdn.jsdelivr.net/npm/@kangyishuai/dsh-plugin-index/index.json | head -c 200` 返回 JSON（不是 404）；
-- [ ] 真实桌面版：**插件 → 发现**，切换索引后卡片上的版本等于刚发的版本；
-- [ ] 真实桌面版：**插件 → 发现**，8 张卡片各有自己的图标（互不相同、不是通用图形）——图标只来自索引，
-      本地 `build/index.json` 不会改变用户已配置的线上索引源；CDN 滞后时先用固定版本 URL 核对；
-- [ ] 点一张卡进详情页，**安装**按钮可用（不要真装，除非是在临时 profile 里）。
+| 摘要          | 含义                             | 下一步                                       |
+| ------------- | -------------------------------- | -------------------------------------------- |
+| `cdn=ok`      | 本次访问拿到的版本和图标符合预期 | 用默认地址复核发现页                         |
+| `cdn=lagging` | npm 索引已核验，CDN 尚未确认同步 | 分别核对固定版本和默认地址，稍后复查默认地址 |
+| 空            | 未完成 CDN 验收                  | 先查失败或跳过的步骤                         |
 
-**CDN 滞后（2026-11-21 实测）**：`index.json` 的 `cache-control` 是 `max-age=604800, s-maxage=43200`，
-workflow 里的 purge 之后仍可能有约 20 分钟的边缓存。`dsh-next-step@0.4.3` 发布（02:08）后立刻
-`curl` 文档里的 `@latest` URL 拿到的还是 0.4.2，02:35 才可见。要**立刻**验证「发布本身对不对」，
-用固定版本 URL（`.../@kangyishuai/dsh-plugin-index@0.0.<run_id>/index.json`）或
-`SMOKE_INDEX_URL=<固定版本 URL> pnpm smoke:index`；验线上 `@latest` 则等缓存过期再跑。
-另外 `npm view <pkg> version` 也会读到本地 npm 缓存，别拿它当发布判据——直接查 registry 文档。
-
-## 3. 手工补发（workflow 失败或漏跑时）
+在仓库根目录核对默认入口与本地重新生成的索引，使用隔离环境做发现页测试。
 
 ```bash
-node scripts/build-index.mjs            # 生成 build/index.json
-# 检查内容：8 个插件、每个版本的 publishTimestamp 都是刚发的时间
-cat build/index.json | head -c 400
+pnpm index
+url=https://cdn.jsdelivr.net/npm/@kangyishuai/dsh-plugin-index/index.json
+curl -fsSL "$url" | cmp - build/index.json
+SMOKE_INDEX_URL="$url" pnpm smoke:index
 ```
 
-然后在 Actions 里手动跑 `Plugin index`（`workflow_dispatch`），或：
+同时在目标桌面版的「插件 → 发现」刷新索引，检查默认版本、图标和详情页中的安装入口。固定版本 URL 或添加临时查询参数得到的新内容，不能证明默认入口已经更新。
+
+## 3. 手工补发（工作流失败或漏跑时）
+
+先检查对应 GitHub Release 是否已发布、npm 是否能下载目标版本的包。若只是 CDN 缓存尚未刷新，先等默认入口同步。确认漏跑后可以手工触发工作流。
 
 ```bash
 gh workflow run index.yml --ref main
-gh run watch "$(gh run list --workflow=index.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
+gh run list --workflow=index.yml --branch main --event workflow_dispatch --limit 5
 ```
 
-它自己会比对内容、发布、purge。不要手工 `npm publish` 索引包——provenance 与版本号规则都在 workflow 里。**合并 PR 后第一件事就是跑它**：在这之前索引包还不存在，那个 URL 是 404。
+核对触发时间和提交后，用 `gh run watch <run-id>` 跟踪对应任务。已有失败记录时查清原因再用 `gh run rerun <run-id> --failed`。重跑时工作流会比对已发布内容。不要手动向 npm 发布索引包。
 
-### 3.1 registry 传播慢导致 workflow 失败（2026-11-22 实测）
-
-`0.9.0` 发版时 `Plugin index` 失败，报：
-
-```
-Error: 等不到这些版本出现在 npm（重试 12 次后）：@kangyishuai/dsh-projects@0.9.0（registry 上是 0.8.2）
-```
-
-原因是 **npm 元数据与 tarball/CDN 分开传播**：`npm view` 已经有版本号，tarball（和 workflow 读的
-packument）却还落后几分钟。原来的等待是固定 `12 × 20s`（共 4 分钟），撞上这次延迟就用完了。
-
-**已改**（`scripts/build-index.mjs`）：指数退避 + 总预算。
-
-| 环境变量                 | 默认                | 含义                                                                 |
-| ------------------------ | ------------------- | -------------------------------------------------------------------- |
-| `INDEX_VERSION_WAIT_MS`  | `900000`（15 分钟） | 等待总预算；超时才抛错，报错里带**已等秒数**与每个包的 registry 版本 |
-| `INDEX_VERSION_DELAY_MS` | `5000`              | 首次等待间隔；之后每次翻倍，封顶 60 秒                               |
-
-日志会持续打印「已等 Ns，下次再等 Ms」，因此从失败日志就能判断是"还没传播完"还是"根本发错了版本"。
-
-**验证方式**（不依赖真实 npm 延迟）：起一个假 registry，让每个包**前两次请求少一个版本**、之后返回真实版本。
-
-- 成功路径：退避若干次后拿到版本，正常写出索引；
-- 失败路径：预算耗尽后抛错，报错包含已等时长与各包 registry 上的最新版本。
-
-失败后**不要改代码**，先确认 npm 上版本是否可见（`npm view <pkg>@<ver> version` 与
-tarball 的 HTTP 状态），可见后 `gh run rerun <run-id> --failed` 即可。
+插件元数据、包文件与 CDN 的传播速度可能不同。生成器等待版本出现的总预算由 `INDEX_VERSION_WAIT_MS` 控制（默认 15 分钟），首次等待由 `INDEX_VERSION_DELAY_MS` 控制（默认 5 秒），随后翻倍，最长 60 秒。判断实际发布结果时要同时核对 registry 元数据与可下载的包文件。
 
 ## 4. 已知边界
 
 - **每个插件只显示默认版本**：卡片上的版本是索引里最高稳定版；更老的版本在条目详情页的 **版本** 列表里（format 1 里我们列出了全部正式版本）。
 - **索引没有签名**：条目是索引作者的声明。发现页自己也提示「索引由第三方提供」。别把别人的索引当成安全审查。
-- **缓存**：宿主侧 `cacheTtlMs` 默认 10 分钟，读者点「刷新」即可；jsDelivr 侧 12 小时，workflow 发布后会主动 purge。
-- **不带版本号的 CDN URL 可能仍发旧内容**（2026-11-22 实测）：npm 已是 `0.9.1`、jsDelivr 的**版本化** URL 也已是 `0.9.1`，
-  但不带版本号的 `…/dsh-plugin-index/index.json` 仍返回 `0.9.0`——purge 之后也可能滞后到边缘缓存过期（最长 12 小时）。
-  发版后如果用户看不到新版本，先按 `…/index.json?cb=<时间戳>` 击穿缓存自检，再用
-  `curl https://purge.jsdelivr.net/npm/@kangyishuai/dsh-plugin-index/index.json` 手动清一次。
-  请求失败或默认版本落后时，工作流最多检查 18 次，两次之间等 10 秒。用尽次数仍未同步，会标记 `cdn=lagging` 并提醒一次。JSON 损坏、格式不合法或版本同步后图标校验失败，仍会让任务失败。
-- **首次发布会有延迟**：2026-11-15 实测，registry 约 **5 分 21 秒**才可见、jsDelivr 的 `latest` 约 **9 分钟**（第二次 purge 后才 200）。后续发版仍要等 registry，但 CDN 已经认识这个包，通常快得多。
-- **灾备 URL**：如果 jsDelivr 不可达，可以把 `build/index.json` 放到任意 https 直链（GitHub raw 对现成文件不跳转，实测 `cache-control: max-age=300`）临时顶上；宿主要求 URL **不带 query/fragment** 且**不跟随重定向**。
+- **缓存**。宿主与 CDN 分别缓存索引。固定版本地址 `https://cdn.jsdelivr.net/npm/@kangyishuai/dsh-plugin-index@0.0.<run_id>/index.json` 只用于核实某次发布，正常使用时保留默认入口。
+- **备用地址**。在临时环境里测试其他索引源时，使用直接返回 JSON 的 HTTPS 地址。宿主不接受带查询参数、片段或需要重定向的索引地址。
+
 - **发现页的图标来自索引条目的 `icon` 字段**（不是包内 `icon.svg`）：生成器已内置 8 个图标（data URL，源文件合计 5 412 B），发版后由 `index.yml` 重建索引才在用户端生效；`icon` 在格式里是可选字段，别人的索引条目没带图标时宿主回退通用图形。详见上文「发现页图标」小节。
 - **不写 `engines.dsh`**：发现页因此不会按版本过滤；兼容性以各插件 README 的表格为准。
 
-## 4. 2026-12-03 全插件门禁复跑后的当前计数
-
-> 来源：第 235 轮（artifacts v0.3→0.6.0、三条冻结项、B-8 显示格式统一、B-7② chunk 拆分、ARCH018 函数级棘轮）合并并发布后的实测。
-> 历史记录保留在各插件文档里，下列是**当前状态**。web 冒烟与桌面只读回归都在 **2026-12-03 的 `pnpm gate:all`** 复跑（8/8 全绿，**841s**，`pnpm verify` 前置通过）。
-
-| 插件           | 单测（`pnpm report:tests`） | 桌面只读回归（2026-12-03 gate:all） | web 冒烟（2026-12-03 gate:all） |
-| -------------- | --------------------------- | ----------------------------------- | ------------------------------- |
-| advisor        | 271                         | 26 PASS / 1 SKIP                    | 16 PASS / 0 SKIP                |
-| artifacts      | 158                         | 4 PASS / 0 SKIP                     | 18 PASS / 0 SKIP                |
-| btw            | 134                         | 16 PASS / 2 SKIP                    | 24 PASS / 3 SKIP                |
-| casefile       | 326                         | 31 PASS / 1 SKIP                    | 69 PASS / 0 SKIP                |
-| next-step      | 307                         | 18 PASS / 7 SKIP                    | 74 PASS / 0 SKIP                |
-| projects       | 885                         | 24 PASS / 1 SKIP                    | 273 PASS / 1 SKIP               |
-| session-delete | 163                         | 20 PASS / 2 SKIP                    | 32 PASS / 1 SKIP                |
-| session-rewind | 335                         | 35 PASS / 0 SKIP                    | 63 PASS / 0 SKIP                |
-
-合计：单测 **2,871 用例**（334 文件）；web 冒烟 **569 PASS / 5 SKIP / 0 FAIL**；桌面回归 **174 PASS / 14 SKIP / 0 FAIL**。
-基线命令：`pnpm verify`（lint/typecheck/check/check:docs/check:public/全部单测）+ `pnpm probe:runtime`。
-
-### 2026-11-28 的历史快照（保留）
-
-2026-11-28 11:00 web 冒烟全量复跑 8/8（合计 **561 PASS / 5 SKIP / 0 FAIL**）；2026-11-29 00:30 `pnpm gate:all` 桌面复跑（合计 **180 PASS / 8 SKIP**），当时 next-step 为 0.5.4。
-
-### 插件身份（meta/icon）实测（2026-11-28）
+## 5. 插件身份与图标
 
 「插件 → 已安装」的标题、描述与图标现在由插件包自己提供：`locale/en.json`、`locale/zh.json` 根对象的 `meta.title` / `meta.description`
 （英文 title + 一句英文短描述，中文 title + `scripts/index-meta.json` 的 `descriptionZh`），以及 `package.json` 顶层的 `icon`。

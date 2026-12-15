@@ -6,31 +6,14 @@
 
 ## 0. 测试环境
 
-**一律在临时 `DSH_HOME` 里跑**，不要拿真实会话试（回溯会往日志追加 marker）：
+按[临时网页实例](../../CONTRIBUTING.md#临时网页实例)启动，设置 `plugin=session-rewind`。准备至少两条可召回的用户输入。回滚会追加会话记录，请在隔离工作区操作。
 
-```bash
-# 1) 打包（link: 安装不可用，见 docs/runtime 0.2.1-rc.5 §6.9）
-cd packages/session-rewind && pnpm pack --pack-destination /tmp
-
-# 2) 隔离 home：复制 profile + 会话 + 存储
-H=/tmp/dsh-test-rewind
-rm -rf $H && mkdir -p $H/profiles
-cp -R ~/.dsh/profiles/desktop $H/profiles/srw
-cp -R ~/.dsh/sessions $H/sessions
-cp -R ~/.dsh/storages $H/storages
-DSH_HOME=$H dsh plugin --profile srw install
-DSH_HOME=$H dsh plugin --profile srw add /tmp/kangyishuai-dsh-session-rewind-0.1.0.tgz
-
-# 3) 启动（端口 0 = 随机，--no-open 不弹浏览器）
-DSH_HOME=$H dsh --profile srw --port 0 --no-open
-```
-
-以上步骤已经由 `pnpm smoke:session-rewind` 自动化（含浏览器驱动与日志断言）。
+自动化入口为 `pnpm smoke:session-rewind`。它会另建临时数据根，数据来源见 §2。
 
 ## 1. 自动化（每次提交）
 
 ```bash
-cd packages/session-rewind && pnpm test   # 纯函数 + 客户端 vm 单测
+(cd packages/session-rewind && pnpm test) # 纯函数 + 客户端 vm 单测
 pnpm verify                               # 仓库门禁
 ```
 
@@ -69,13 +52,13 @@ pnpm gate session-rewind --deep --workspace ~/Workspace/dsh-rewind-ui-smoke
 
 只有显式 `--skip-desktop` 才跳过桌面端，且结束时会明确打印「门禁不完整」。
 
-八插件一起跑用 `pnpm gate:all`（verify / 体检只跑一次，桌面步骤前自动切空闲会话）：
+批量执行时，显式传 `--idle-session` 才会尝试切换空闲会话。verify 与宿主探针各执行一次。
 
 ```bash
 # 默认：八插件的只读门禁（与以前完全一致，不带任何 deep 行为）
 pnpm gate:all --idle-session "<空闲会话标题的子串>"
 
-# 发版前 / nightly：再加深 session-rewind 的桌面 --deep（需要已注册的专用工作区，见 §2.6.1）
+# 本地发版前可加深 session-rewind 的桌面 --deep（需要已注册的专用工作区，见 §2.6.1）
 pnpm gate:all --deep --workspace ~/Workspace/dsh-rewind-ui-smoke \
   --idle-session "<空闲会话标题的子串>"
 ```
@@ -184,8 +167,7 @@ pnpm smoke:session-rewind
 
 [DSH 0.3.0-rc.2](../runtime/0.3.0-rc.2.md) 沿用 [rc.1](../runtime/0.3.0-rc.1.md) 的撤回后输入历史检查。重新加载页面，清空回填草稿，按 ↑，将结果与会话日志按回溯范围过滤后的最后一条真人输入比较。没有剩余输入时，草稿应保持为空。
 
-冒烟会先**定向清理** loopback（127.0.0.1 / localhost）的 cookie 后再打开页面：ego-browser 是用户真实的
-浏览器 profile，绝不能整库清空（会踢掉真实登录态）。清理结果打印成 `SMOKE_COOKIES {"removed":…,"total":…}`。
+冒烟和演示截图都通过 [共享认证助手](../../scripts/lib/browser-helpers.mjs) 打开临时宿主。只处理测试地址的认证信息，详见[测试规范 §6.3](../plugin-conventions.md#63-用-ego-browser-跑-gui-冒烟时的三条硬约定)。
 
 失败时会打印断言明细并把截图留在 `/tmp/dsh-smoke-rewind-shots/`（截图含临时 home 里的真实
 会话内容，不要提交）。`SMOKE_DEBUG=1` 可看浏览器脚本完整输出。
@@ -266,9 +248,10 @@ pnpm smoke:session-rewind
 
    ```bash
    # 隔离实例（推荐走这条）：$H = 隔离实例的 DSH_HOME，$WS = 专用测试目录
-   H=/tmp/dsh-test-rewind
+   # 将 H 指向用于桌面回归的隔离实例，避免改写其他实例的注册表
+   : "${H:?请先设置隔离桌面实例的数据根}"
    WS=~/Workspace/dsh-rewind-ui-smoke
-   mkdir -p "$H" "$WS"
+   mkdir -p "$WS"
    node scripts/register-test-workspace.mjs --home "$H" --path "$WS"
 
    # 真实桌面版（在该实例上跑 --deep 时才需要）：数据根是 ~/.dsh，必须显式 --allow-live
@@ -406,11 +389,7 @@ pnpm smoke:session-rewind-desktop -- --require --recall --deep \
 上分开运行，`--recall` 通过 42 项，`--deep` 通过 62 项，两组都包含 35 项只读检查。召回段会切换会话，
 `--deep` 段会新建会话，两段都会清空各自的草稿。
 
-**是否值得纳入门禁**：值得，但要按「默认段必备、深链段可选」分级——默认段 35 项全绿且只读、成本
-秒级，适合 `pnpm gate` / `pnpm gate:all` 每次跑；`--deep` 要模型额度 + 已注册专用工作区，建议发版前或
-nightly 跑，并把「3 条删除断言 SKIP」视为已知环境结论（不是失败）。
-
-nightly 的手动步骤（已接入 `pnpm gate:all`，**不新增 GitHub Actions workflow**——deep 需要真机 + 模型凭据）：
+默认桌面回归只读。需要写入文件的 `--deep` 在本地单独执行，使用真实模型时会消耗额度。GitHub Nightly 只在具备条件时运行网页冒烟。
 
 1. 注册测试工作区（live 数据根要先**退出桌面版**再注册）：`node scripts/register-test-workspace.mjs --home ~/.dsh --path ~/Workspace/dsh-rewind-ui-smoke --allow-live`；
 2. 带调试端口启动桌面版：`open -a "DeepSeek Harness" --args --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1`；

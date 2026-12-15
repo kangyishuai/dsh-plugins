@@ -11,34 +11,16 @@
 
 ## 0. 测试环境
 
-advisor 会**真的调一次模型**（`shadow` 模式也一样会调），并且会把会话内容发送给顾问 provider。
-所以除了单测，所有验证都必须在临时 `DSH_HOME` 里跑，并先确认顾问路由是本地网关或你愿意接收数据的 provider：
-
-```bash
-# 1) 打包（link: 安装不可用，见 docs/runtime 0.2.1-rc.5 §6.9）
-cd packages/advisor && pnpm pack --pack-destination /tmp
-
-# 2) 隔离 home：复制 profile + 会话 + 存储
-H=/tmp/dsh-test-advisor
-rm -rf $H && mkdir -p $H/profiles
-cp -R ~/.dsh/profiles/desktop $H/profiles/ad
-cp -R ~/.dsh/sessions $H/sessions
-cp -R ~/.dsh/storages $H/storages
-DSH_HOME=$H dsh plugin --profile ad install
-DSH_HOME=$H dsh plugin --profile ad add /tmp/kangyishuai-dsh-advisor-*.tgz
-
-# 3) 启动（端口 0 = 随机，--no-open 不弹浏览器）
-DSH_HOME=$H dsh --profile ad --port 0 --no-open
-```
+按[临时网页实例](../../CONTRIBUTING.md#临时网页实例)启动，设置 `plugin=advisor`。默认关闭。手动启用前核对模型路由，`shadow` 也会发送会话内容并可能产生费用。默认网页冒烟只检查配置、命令与界面。
 
 **观测点**（"有没有花钱"、"为什么没问"都以这里为准，而不是只看界面）：
 
-| 位置                                             | 看什么                                                                                       |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `$H/advisor.settings.json`                       | 插件设置：`mode` / `provider` / `model` / 预算 / 隐私档位（改文件即生效）                    |
-| `$H/advisor/usage.jsonl`                         | 账本，一次征询一行：`trigger`（`tool`/`shadow`/`manual`）、`verdict`、token、`costUsd`、`ms` |
-| 会话日志 `$H/sessions/<projectKey>/<sessionId>/` | `tool/call` + `tool/result`（工具路线的征询）；`session/event` 里没有额外 usage              |
-| 工具卡 / `/advisor status`                       | 本次结论（`reviewed`/`declined`/`unavailable`/`skipped`）+ 累计 token + 最近一次跳过原因     |
+| 位置                                             | 看什么                                                                                                     |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `$H/advisor.settings.json`                       | 插件设置：`mode` / `provider` / `model` / 预算 / 隐私档位（改文件即生效）                                  |
+| `$H/advisor/usage.jsonl`                         | 账本，一次征询一行：`trigger`（`tool`/`shadow`/`manual`）、`verdict`、token、`costUsd`、`ms`               |
+| 会话日志 `$H/sessions/<projectKey>/<sessionId>/` | 工具路径有 `tool/call` 和 `tool/result`。顾问报告从 `plugin:advisor/advice` 读回，核对用量时另查顾问账本。 |
+| 工具卡 / `/advisor status`                       | 本次结论（`reviewed`/`declined`/`unavailable`/`skipped`）+ 累计 token + 最近一次跳过原因                   |
 
 数据根优先级：`config.dataRoot` > `$DSH_HOME` > `~/.dsh`（所以上面的 `H` 变量就是它）。
 
@@ -566,9 +548,8 @@ pnpm smoke:advisor-desktop --require --advice
 
 按顺序做一遍，每步都对照"期望"。`$H` 用 [§0](#0-测试环境) 的临时 `DSH_HOME`：
 
-1. **装包**：`cd packages/advisor && pnpm pack --pack-destination /tmp`，然后
-   `DSH_HOME=$H dsh plugin --profile ad add /tmp/kangyishuai-dsh-advisor-*.tgz`。
-2. **重启桌面版**（host 半）并**刷新页面**（client 半）：侧栏/会话区正常，插件已激活，无报错。
+1. 需要测试网页时按 §0 安装 `advisor`，并在隔离实例中完成操作。
+2. 需要测试桌面时按[桌面试装](../../CONTRIBUTING.md#桌面试装)单独安装并重启，核对实际激活状态。
 3. **确认默认关闭**：打开一个会话，直接问一句普通问题 → 模型**不应该**征询（账本文件不存在或行数不变）；
    工具卡里不该出现顾问结果。
 4. **选顾问**：输入 `/advisor` 回车 → 宿主选择器弹出，列出宿主已配置的 provider × model；

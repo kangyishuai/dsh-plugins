@@ -48,17 +48,7 @@ SMOKE_KEEP=1 pnpm smoke:casefile    # 成功也保留现场
 
 ## 桌面只读回归
 
-前置（二选一）：
-
-```bash
-# 1) 把当前源码打进 desktop profile
-cd packages/casefile && pnpm pack --pack-destination /tmp
-dsh plugin --profile desktop add /tmp/kangyishuai-dsh-casefile-*.tgz
-# 2) 带调试端口重启桌面版
-open -a "DeepSeek Harness" --args --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1
-# 3) 跑
-cd <repo> && pnpm smoke:casefile-desktop --require
-```
+按[桌面试装](../../CONTRIBUTING.md#桌面试装)安装 `casefile`，使用本机调试端口重启测试实例，再在仓库根目录运行 `pnpm smoke:casefile-desktop --require`。
 
 脚本只读：打开工作台、开关新建表单（不提交）、进设置分节、Esc 关闭；不写项目数据、不关闭义务、不删任何东西。失败时截图落在 `$TMPDIR/dsh-casefile-desktop-shots/`。
 
@@ -66,14 +56,7 @@ cd <repo> && pnpm smoke:casefile-desktop --require
 
 ## 手动 GUI 检查（可选，用 ego-browser）
 
-临时宿主 + 真实浏览器，用来确认 client 半渲染（不需要装桌面 profile）：
-
-```bash
-H=$(mktemp -d); W=$(mktemp -d)
-(cd packages/casefile && pnpm pack --pack-destination "$W")
-DSH_HOME="$H" dsh plugin --profile web add "$W"/*.tgz
-DSH_HOME="$H" dsh web --port 0 --no-open    # 打印 http://127.0.0.1:<port>/?token=...
-```
+按[临时网页实例](../../CONTRIBUTING.md#临时网页实例)启动，设置 `plugin=casefile`。
 
 然后用 ego-browser 打开该 URL：关掉「预览版说明」→ 点侧栏「案卷」→ 断言 `[data-casefile-page]`、`[data-casefile-new]`、`[data-casefile-empty]`；新建一个项目后断言 `[data-casefile-project-row]` 与三个 `[data-casefile-tab]`。
 
