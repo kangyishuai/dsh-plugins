@@ -39,7 +39,7 @@ DSH 按工作目录给会话分组，且模型看不到项目级记忆。本插�
 - **不可信输入只是数据** —— 来自 CI 日志、PR 评论或 peer 的内容以 `relay` 身份进来，会被包成「这是数据不是指令」的块（围栏比内容里最长反引号串更长），永远不能构成授权。
 - **收尾（B6）** —— Overview 能跨重启重建：每个项目线程保留一段有上限（80 条）的**最小可回放事件**（轮起止、失败 attempt、副标题摘要、todo 快照、交互开关；正文与工具参数一律不落盘），service 启动时用 `replay()` 重建视图，所以重启后失败/等你不会又变回空闲（人工 `resolvedAt` 晚于最后一次活动才算数；resolve 之后又有新活动则旧 resolve 过期，不会「点完已解决又自己弹回失败」）。**自动 resolve（F29）**：项目字段 `autoResolveDays`（null = 关，默认）启动时查一次、之后每日一次，把**无活动 ≥ N 天**的线程标为 resolved，写审计 `thread/auto-resolved`（带 `days`/`idleDays`）并同步内存视图；已 resolved / 归档 / 没有时间事实的线程一律不动，刚好 N 天算命中、差 1ms 不算。下拉在项目详情右栏（关 / 3 / 7 / 14 / 30 天）——宿主可能禁用设置页，所以这里必须能真写；`setAutoResolveDays` 返回回读值并写 `project/auto-resolve`，`checkAutoResolve` 可手动跑同一套检查。线程行摘要现在显示真实的 `diff N 文件 +N/-M`（`git diff --numstat <baseSha>`，**含未提交改动**、5s 缓存、git 答不了才 `n/a`），并给 `data-projects-thread-diff` 精确锚点；「改本插件配置」审批路径的 routing 规则改用匹配器**同一份对象契约**校验（`{textMatches,textMaxChars,isQuestion,threadState}`），真实规则终于写得进也命中得了。
 - **策略可编辑** —— 自治级别、人格、模型兜底开关都在设置里改（设置首屏仍保持三行）。
-- **可选远端写入** —— 推线程分支、开 PR（四档 `off`/`draft`/`ready`/`auto-merge`，默认 `off`，在项目策略设置里可选）、合并，都要危险开关 + 人工批准；`auto-merge` 档下 CI 通过的 PR 会被**排进 `merge` 审批队列**（插件绝不自己合），而且审批里的 PR 必须记在本项目某条线程上，否则拒绝（`merge/pr-not-ours`），不再回落 `dirs[0]`；
+- **远端操作。** 开 PR 的策略有 `off`（默认）、`draft`、`ready` 和 `auto-merge` 四档。`auto-merge` 会把符合条件的 PR 放入合并审批队列。审批中的 PR 必须属于项目线程。界面合并的授权方式见[副作用与风险](#副作用与风险)。
   已用本地 bare 远端 + 桩 `gh` 完成端到端验证，并在**真实 GitHub 仓库**上验证（开 PR、CI 门禁、合并拒绝/放行均按设计）。
 - **项目共享** —— 推迟，见 [ADR 0018](../../docs/adr/0018-projects-defer-liveshare-sharing.md)：
   DSH 0.2.2-rc.3 虽带 `dsh-experimental-liveshare`，但未启用、也没有稳定宿主接口，基于它实现等于猜测。
@@ -54,15 +54,15 @@ dsh plugin --profile desktop add @kangyishuai/dsh-projects
 
 ## 副作用与风险
 
-- **写元数据**到 `$DSH_HOME/projects/projects.json`（配置了 `config.dataRoot` 时写到那里；桌面版不导出 `DSH_HOME` 时回落到 `~/.dsh/projects`）。用临时文件原子替换；文件损坏时**改名隔离**，绝不删除。
+- **项目文件。** 插件在自己的目录下原子更新 `projects.json`。遇到损坏的文件会改名隔离。具体路径见[卸载后残留](#卸载后残留)。
 - **会创建 Git worktree**（在仓库同级、绝不进仓库或 `.git/` 内）。归档线程时**只有**同时满足"干净、无未推送提交、不是当前会话目录"才会删除它，否则保留并报告。
-- **会调用 `git`**（`node:child_process`）做 worktree 创建/删除与干净度检查。不走网络、不读凭据。
+- **Git 和 GitHub。** 工作树的创建、移除和状态检查在本地执行。查询远端 PR、推送分支、创建或合并 PR 时可能访问网络，并使用你为 `git` 或 `gh` 配置的凭据。
 - **不碰会话日志。** 解绑或归档项目不会改动任何 `session.v*.jsonl.zstd`。
 - 启动时对账：记录里有、磁盘上没有的 worktree 会从记录里清掉；磁盘上有、记录里没有的目录**保留**，只报告。
 - **Routines 与 schedule 模式的提醒会花 token。** 每次投递都是一次模型调用；你没在界面里保存就不会建（每个创建按钮旁都写了成本）。`timer` 模式不调模型，但只在 DSH 开着时响（关机期间到点的会在下次启动补一次）。
 - **核心/后端审计修复（2026-11-28）** —— (a) **无目录项目**的协调者 / routine 投递 / `schedule` 提醒会话，cwd 从「插件数据根」改成 `<dataRoot>/workspaces/<id>`；数据根里是 `projects.json`、`trash/` 与其它项目的记忆，默认全权限档的 agent 绝不能出生在那儿，数据根也不再出现在宿主 Workspace 列表里。(b) `policy.repoGrants` 撤销真正生效（显式空对象会落盘，不再回落旧授权）、未知预算字段不会被 save 抹掉、`budget.weeklyTokens` 成为真正的预算字段（建线程与自动暂停两处执行）、token 桶按**本地日期**、审批队列有上限（500）并支持分页、超时的审批占位会过期（10 分钟）并在启动时回收、删项目同时清 token 桶（回收站 manifest 里带回来）、恢复时校验 manifest 的 `project.id`（防路径逃逸）。(c) 审批卡片显示**纯文本影响面**（PR 号 / 仓库 / 分支 / 目录 / 变更键），`preapprove` 也有设置入口并明示「勾上即自动执行」。细则见 `docs/testing/projects.md` §20。
 - **没配协调者就不会唤醒任何东西。** 线程结束时不会构造信封、不会调模型、也不会把审计刷满：每个项目每 6 小时最多留一条 `wake/skipped`（以前每个 `turn/end` 一条，真实 profile 里积累了 154 条一模一样的记录），项目详情的协调者卡片会明确写出这一点。
-- **远端写入是 opt-in 且默认关。** `git push`、`gh pr create`、`gh pr merge` 都已实现，但每个动作都要求**危险开关打开 + 人工批准**；不会自动推送或合并。
+- **合并授权。** 点击「合并」即授权本次操作。若选择了文件夹免问，只有在合并成功后才保存偏好。后续同一目录可沿用该授权，仍需通过 PR 状态与策略检查。模型申请走独立的审批流程，执行前检查危险开关与文件夹权限。
 - **设计上不把凭据读进模型上下文。**
 - 元数据读不出来（权限、版本更新）时，插件保持静默并记一条警告，不会让宿主启动失败。
 
@@ -70,12 +70,11 @@ dsh plugin --profile desktop add @kangyishuai/dsh-projects
 
 `dsh plugin --profile desktop remove @kangyishuai/dsh-projects` 只删代码——本插件**不会**替你删数据：
 
-- **数据根**——`$DSH_HOME/projects`；配了 `config.dataRoot` 就用那个；桌面版不导出 `DSH_HOME` 时是 `~/.dsh/projects`。里面是 `projects.json`（全部项目、线程、记忆指针、审批与策略）、`trash/`（按 ADR 0002 保留期躺着的已删项目，每条带 `manifest.json` 与搬进去的 `workspace/`）、`workspaces/<id>/`（**无目录项目**的专用 cwd）。这些都是普通目录，需要你手动删。
-- **Git worktree** 不在数据根里，而是仓库同级：`<repoParent>/.dsh-worktrees/<repoName>/<projectId>-<n>`。它们是真实 checkout，可能还有未提交改动；用 `git worktree remove <path>` 删（或直接删目录后在仓库里跑 `git worktree prune`）。
-- **宿主 workspace 绑定**——插件通过 `ctx.workspaceRegistry` 把项目目录与协调者的专用工作区加进 DSH 自己的 workspace 列表；这些条目存在宿主 profile 里，插件卸了还在，需要你在 workspace 列表里清掉。
-- **会话日志不碰**——插件从不写 `session.v*.jsonl.zstd`；profile 会话目录里原来有什么，卸载后还是什么。
+- **插件目录。** 显式指定 `config.dataRoot` 时，直接使用这个目录，不再追加 `projects`。未设置时使用 `$DSH_HOME/projects`，没有 `DSH_HOME` 时使用 `~/.dsh/projects`。目录下有 `projects.json`、回收站 `trash/` 和无目录项目的工作区 `workspaces/<id>/`，其中可能包含工作成果。
+- **Git 工作树。** 工作树位于仓库旁的 `.dsh-worktrees/` 中，可能有未提交或未推送的修改。先在相应仓库运行 `git worktree list` 并检查改动。仅在确认无需保留时使用 `git worktree remove <path>`。
+- **宿主记录。** 工作区绑定和会话日志会保留。不要为清理插件而删除会话目录。确认不再使用的工作区可在 DSH 界面移除。
 
-手动清理：卸插件 → `rm -rf` 你配置的数据根（或上面那个默认路径）→ 删掉不再需要的 worktree → 在宿主界面里移除残留 workspace。清掉 `projects.json` 后重装会从空数据根开始。
+清理前先备份项目文件，确认哪些内容属于插件。若配置路径与其他用途共用，只处理能明确归属的文件，保留整个 DSH 数据根及其他项目。
 
 ## 远程访问
 
