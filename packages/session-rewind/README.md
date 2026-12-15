@@ -61,7 +61,7 @@ pnpm pack --pack-destination /tmp
 dsh plugin --profile desktop add /tmp/kangyishuai-dsh-session-rewind-*.tgz
 ```
 
-Re-run `pnpm pack` + `add` after changing the code. The plugin has a host half, so restart the DSH desktop app and refresh the page.
+After editing the code, run `pnpm pack` again, install the new package and restart DSH Desktop. Check that the UI reflects your changes.
 
 ## Usage
 
