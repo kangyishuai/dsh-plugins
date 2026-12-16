@@ -10,6 +10,8 @@ Unofficial plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/de
 
 ## What it does
 
+In DSH 0.3.0-rc.3, choose **Standard mode** to let the model call `artifact`. Chat mode excludes this tool.
+
 - **One tool, four verbs.** `artifact` with `action` = `publish` (new artifact), `append` (new version of the same id), `list`, `read`. The body is passed as `content` (or `html` for HTML) and stored under the DSH data root — nothing is uploaded.
 - **Five kinds, one library.** `kind` = `html` (default), `markdown`, `json`, `csv`, `image`. Text kinds are stored as UTF-8 and previewed as `<pre>` in the panel; images (PNG / JPEG / GIF / WebP / SVG) are passed as a `data:` URL or bare base64, stored as raw bytes, and previewed with `<img>` through the read-only route. Every list row carries `kind`.
 - **Attribution and provenance.** Each artifact records the owning `projectId` / `threadId` (passed by the caller) and the `sessionId` / `toolCallId` derived from the tool call context — `meta.json` keeps the first creator, and every version keeps its own source, so you can answer "which thread produced this version?".
@@ -27,7 +29,7 @@ Unofficial plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/de
 
 - host half: `ctx.get("artifacts")` → `undefined` means "not installed" (degrade, do not pretend the library is empty), then call `list` / `latest` / `version` / …
 - client half: `ctx.connection.rpc.call("/api", "artifacts/list", { args: { request: { projectId } } })`
-- contract version: `artifacts/2`; probe it with `artifacts/version`.
+- Check `artifacts/version` for the contract. The current version is `artifacts/3`. By default, `list` returns up to 200 rows. `hasMore` indicates additional matches, and `summary` counts only the returned rows.
 
 Method names, parameter schemas, row shape, error codes and the degradation checklist live in [docs/plugin-conventions.md §8](../../docs/plugin-conventions.md#8-跨插件调用契约remote-api).
 
@@ -64,11 +66,10 @@ Do not treat an artifact URL as an access-control boundary: the route authentica
 
 ## Limits
 
-- 2 MiB per version (counted on the stored bytes, not on the base64 text), no backend, no sharing, no comments. HTML pages never execute scripts: the panel iframe is fully sandboxed and both the URL route and the injected panel CSP forbid scripts (inline styles and `data:` images still render; `blob:` is unreachable without scripts, and relative-URL assets are not available in the opaque-origin iframe). Markdown/CSV are served as `text/plain` so a browser previews instead of downloading them.
+- Each version can store up to 2 MiB of decoded data. HTML pages never execute scripts: the panel iframe is fully sandboxed and both the URL route and the injected panel CSP forbid scripts (inline styles and `data:` images still render; `blob:` is unreachable without scripts, and relative-URL assets are not available in the opaque-origin iframe). Markdown/CSV are served as `text/plain` so a browser previews instead of downloading them.
 - An artifact's kind is fixed at creation: `append` must use the same kind (a different kind is rejected instead of silently mixing formats).
-- **UI strings are Chinese-only: this plugin does not implement i18n yet.** The `locale/` files only carry the plugin title; moving every string into `ctx.locale.register` is tracked as a separate batch. The `artifact` tool description and all API fields are English.
 - The panel polls once per second while visible; a push channel is a later optimization.
-- A restored sidebar tab currently loses its navigation params, so it shows an empty panel until reopened. Tracked in the research notes.
+- If a restored sidebar tab lacks navigation parameters, the plugin tries to reopen the last viewed artifact. It falls back to the library if there is no saved ID or the artifact was deleted.
 
 ## What's new in 0.3
 
@@ -80,7 +81,7 @@ Do not treat an artifact URL as an access-control boundary: the route authentica
 
 ## Bilingual UI
 
-The panel ships **Chinese and English** strings (registered through the host `locale` service). The active language follows the DSH locale setting; if the locale service is unavailable the panel falls back to Chinese so nothing regresses on older hosts.
+The panel follows the DSH language setting and supports Chinese and English. It falls back to Chinese if the locale service is unavailable. The `artifact` tool description and API field names use English.
 
 ## What's new in 0.6
 
@@ -99,6 +100,7 @@ The panel ships **Chinese and English** strings (registered through the host `lo
 
 | Plugin | Verified on DSH | Notes                                                                                                         |
 | ------ | --------------- | ------------------------------------------------------------------------------------------------------------- |
+| 0.6.0  | 0.3.0-rc.3      | Published Markdown in Standard mode and opened a pre-upgrade artifact in Projects.                            |
 | 0.6.0  | 0.3.0-rc.2      | Opened a Markdown preview from Projects, checked initial focus on Close and pressed Esc to dismiss it.        |
 | 0.6.0  | 0.3.0-rc.1      | Verified the library, previews, annotations, version comparison, access checks and integration with Projects. |
 | 0.0.0  | 0.2.2-rc.3      | preview/version mechanics                                                                                     |
