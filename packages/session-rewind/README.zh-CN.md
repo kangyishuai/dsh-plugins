@@ -2,7 +2,7 @@
 
 > DeepSeek Harness 的「就地回溯」：把会话退回到任意一条用户消息之前，目标消息及其后的内容同时从模型上下文和渲染对话中撤回；可选择一并还原这些轮次改过的工作区文件；目标消息文本（和图片）自动回填输入框。
 
-[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-session-rewind?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-session-rewind) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.3.0--rc.2-4b6bfb)](#兼容性) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-session-rewind?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-session-rewind) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.3.0--rc.3-4b6bfb)](#兼容性) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 [English](./README.md)
 
@@ -28,7 +28,7 @@
 
 ## 只读 agent 工具
 
-插件还会注册一个**只读**工具 `session_rewind_candidates`，让模型能自己判断「能退回到哪、退回去会丢什么」，但**不执行**回溯：
+在 DSH 0.3.0-rc.3 中，请用**标准模式**让模型查询可回退的消息和影响范围。聊天模式不向模型提供 `session_rewind_candidates`。这个工具只读，实际回退仍由你在界面上确认。
 
 | 调用                                       | 结果                                                                 |
 | ------------------------------------------ | -------------------------------------------------------------------- |
@@ -88,7 +88,7 @@ dsh plugin --profile desktop add /tmp/kangyishuai-dsh-session-rewind-*.tgz
 
 ## 文件还原的范围与安全
 
-- **只追踪写类工具**：`write` / `edit` / `apply_patch`，且只限会话工作目录。`bash`、脚本、外部程序、子代理的改动**不在追踪范围**，插件不会声称做过完整工作区快照。
+- **文件回滚只追踪当前会话工作目录内的 `write`、`edit` 和 `apply_patch`。** 自动电脑操作（CUA）、`bash`、脚本、外部程序和子代理造成的改动默认都不在范围内。回滚前请核对预览中的文件清单。
 - **写前记录**：工具执行前记录内容，按 SHA-256 去重存到 `<DSH_HOME>/session-rewind/blobs/`。还原前按「目标状态」逐个比对：已经等于改动前内容的文件保持不动，agent 自己删除的文件（或上一次回溯移入回收站的文件）按记录重建；其余情况整体中止并列出冲突——包括「agent 改过、随后被外部删除」（报 `missing`）。
 - **先救援点、再写入**：还原前把当前受影响文件复制成救援点；救援点失败则一个字节都不写。恢复逐文件写回/移入回收站，写后校验哈希；失败用救援点回滚，回滚失败也会报告。每个会话保留最近 5 份救援点，可在回溯面板手动恢复（恢复前会再建一份救援点）。
 - **删除走回收站**：目标之后新建的文件移入 `<DSH_HOME>/session-rewind/trash/<session>/<auditId>/`，不会 `rm`。回溯面板的「救援点」页签里也列出回收站：可以恢复某次操作（先把当前文件另存为 fail-closed 安全网——建不出来就一个字节都不写），也可以在影响面预览（文件数/字节，ADR 0002）后永久清空，并写 `trash-clear` 审计记录。注意这份安全网只保存**恢复那一刻存在**的文件；恢复过程中新建出来的文件不会因为再恢复安全网而被删除（真正反向删除需要另做 reverse-trash）。（「上次回溯自己移入回收站的文件可重建」依赖回收站记录还在；回收站按下面的保留策略清理后，这类文件会改为报 `missing` 冲突声明。）超限/符号链接/工作区外/被排除目录的文件保持原样，按原因记录为 skipped，并在预览与 toast 里报数（预览在「只有 skipped、没有可还原文件」时也会展示跳过原因与数量）。
@@ -127,6 +127,7 @@ dsh plugin --profile desktop add /tmp/kangyishuai-dsh-session-rewind-*.tgz
 
 | DSH 版本   | 状态                                                                                                                                                                                                                                                                                                                                       |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0.3.0-rc.3 | **0.8.6** · 可查询升级前的回滚候选，输入召回、文件还原、删除后重建和外部修改冲突检查均通过。                                                                                                                                                                                                                                               |
 | 0.3.0-rc.2 | **0.8.6** · 验证了输入召回、文件覆盖后还原和删除后重建。检测到冲突时，回滚保留了外部修改。                                                                                                                                                                                                                                                 |
 | 0.3.0-rc.1 | 改用会话包根入口。空草稿召回跳过已撤回的输入。已验证只读工具送达、文件覆盖还原、删除后重建和冲突保护。                                                                                                                                                                                                                                     |
 | 0.2.2-rc.5 | **0.8.3**（2026-11-29）：文件动作审计行、GC 诊断带会话 id、救援点部分恢复 toast、overlay 焦点测试从真实渲染树推导；设置保存状态。验证：**300 项单测**；`pnpm gate:all` 全绿 —— web **63 PASS**、桌面 **35 PASS**；首次 live `gate:all --deep` **59 PASS / 3 SKIP / 0 FAIL**。                                                              |

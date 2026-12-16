@@ -19,6 +19,11 @@ import {
   ENTRIES,
   toRenderModule,
 } from "../check-smoke-browser-scripts.mjs";
+import {
+  findCascadeParent,
+  openReceipts,
+  sessionMenuRow,
+} from "../lib/smoke-session-delete-helpers.mjs";
 
 const SCRIPTS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -200,4 +205,86 @@ test("会话日志的 zstd 切帧只允许共享实现（session-log.js）", () 
     }
   }
   assert.deepEqual(offenders, [], `这些脚本还在内联 zstd 切帧：${offenders.join(", ")}`);
+});
+
+test("级联确认先按预览找到父会话，再按同一行打开菜单", async () => {
+  const keys = ["session:first", "session:parent", "session:last"];
+  const queried = [];
+  const target = await findCascadeParent(keys, async (sessionId) => {
+    queried.push(sessionId);
+    return { sessionId, children: sessionId === "parent" ? ["one", "two"] : [] };
+  });
+  assert.deepEqual(queried, ["first", "parent"]);
+  assert.deepEqual(target, { key: "session:parent", count: 2 });
+
+  const rows = keys.map((key) => ({ textContent: "相同标题", getAttribute: () => key }));
+  assert.equal(sessionMenuRow(rows, target?.key), rows[1]);
+  assert.equal(sessionMenuRow([rows[1], rows[0]], target?.key), rows[1]);
+  assert.equal(sessionMenuRow([rows[0]], target?.key), undefined, "目标消失时不能打开首行");
+  assert.equal(sessionMenuRow([{ ...rows[0], textContent: "新会话" }, rows[1]]), rows[1]);
+});
+
+test("级联确认仅在没有子会话时跳过，异常预览不能算无数据", async () => {
+  const keys = ["session:one"];
+  assert.equal(
+    await findCascadeParent(keys, async (sessionId) => ({ sessionId, children: [] })),
+    null,
+  );
+  for (const result of [{ sessionId: "other", children: [] }, { sessionId: "one" }, null]) {
+    await assert.rejects(
+      findCascadeParent(keys, async () => result),
+      /删除预览/u,
+    );
+  }
+  await assert.rejects(
+    findCascadeParent(keys, async () => {
+      throw new Error("offline");
+    }),
+    /offline/u,
+  );
+  await assert.rejects(
+    findCascadeParent(["workspace:w"], async () => assert.fail()),
+    /会话行/u,
+  );
+});
+
+test("桌面操作回执等到 React 展开并渲染完记录，再读取明细", async () => {
+  let clicks = 0;
+  let frame = 0;
+  const page = {
+    querySelector() {
+      const current = ++frame;
+      return {
+        querySelector: () => ({
+          getAttribute: () => String(current > 1),
+          lastElementChild: { textContent: current > 1 ? "1" : "操作回执" },
+          click: () => {
+            clicks++;
+          },
+        }),
+        querySelectorAll: (selector) => ({
+          length: current < 3 ? 0 : selector.includes("-item") ? 4 : 1,
+        }),
+      };
+    },
+  };
+  assert.deepEqual(await openReceipts(page, 3), { status: "ok", rows: 1, detailItems: 4 });
+  assert.equal(clicks, 1);
+});
+
+test("回执区只有明确显示零条才算空，未加载、缺行和缺控件不能跳过", async () => {
+  const page = (badge) => ({
+    querySelector: () => ({
+      querySelector: () => ({
+        getAttribute: () => "true",
+        lastElementChild: { textContent: badge },
+      }),
+      querySelectorAll: () => [],
+    }),
+  });
+  assert.deepEqual(await openReceipts(page("0"), 1), { status: "ok", rows: 0, detailItems: 0 });
+  for (const badge of ["操作回执", "2"]) {
+    assert.equal((await openReceipts(page(badge), 1)).status, "timeout");
+  }
+  assert.equal((await openReceipts({ querySelector: () => null }, 1)).status, "missing");
 });

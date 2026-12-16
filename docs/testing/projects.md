@@ -347,7 +347,7 @@ pnpm gate:all --plugins projects --idle-session "<任一空闲会话标题的子
 
 以脚本结尾的通过、跳过、失败计数为准。只读回归不创建审批记录。没有项目时，列表与策略区都显示空态才跳过项目级授权控件。首启引导只核对文案，用临时样式隐藏，退出时恢复；不要直接删除 React 管理的节点，也不要点掉引导写入 `firstRunDone`。
 
-[DSH 0.3.0-rc.2](../runtime/0.3.0-rc.2.md) 沿用 [rc.1 的联动检查](../runtime/0.3.0-rc.1.md)。同时安装 projects 和 artifacts，给测试项目创建一个带 `projectId` 的 Markdown 工件。从项目打开 Library，核对标题、大小和版本。点击卡片的「查看」，确认正文有内容、关闭按钮初始聚焦，按 Esc 后查看器消失，仍能看到原项目的卡片。等一次详情轮询后检查没有渲染异常。单独安装 projects 的网页冒烟专门覆盖降级路径。
+[DSH 0.3.0-rc.2](../runtime/0.3.0-rc.2.md) 和 [0.3.0-rc.3](../runtime/0.3.0-rc.3.md) 沿用 [rc.1 的联动检查](../runtime/0.3.0-rc.1.md)。同时安装 projects 和 artifacts，给测试项目创建一个带 `projectId` 的 Markdown 工件。从项目打开 Library，核对标题、大小和版本。点击卡片的「查看」，确认正文有内容、关闭按钮初始聚焦，按 Esc 后查看器消失，仍能看到原项目的卡片。等一次详情轮询后检查没有渲染异常。单独安装 projects 的网页冒烟专门覆盖降级路径。
 
 ### 9.2 真实 GitHub 上的远端写入（2026-11-21 已做）
 
