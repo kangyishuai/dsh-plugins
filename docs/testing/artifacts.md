@@ -153,6 +153,7 @@ pnpm verify
 ## 4. DSH 升级后额外检查
 
 - `pnpm probe:runtime` 是否仍 PASS（宿主包/API/slot）。
+- 同时安装 projects。在独立项目准备 201 个工件，核对 `artifacts/list` 默认返回 200 条、`hasMore` 为真。核对 `projects/libraryView` 返回同一组工件，数量和字节数只包含已列出的条目。将 `limit` 调至 201 后再次核对总量。见 [rc.3 实测](../runtime/0.3.0-rc.3.md)。
 - 右栏页签注册、`tool.call.toolview` keyed 行、`ctx.inject` 取服务的写法是否仍成立。
 - 工具上下文里的 `exec.agent.id` / `exec.callId` 是否仍按当前字段名提供（归属与来源靠它们）。
 - `window.__dshArtifactsOpenTab` 仍在（冒烟 §1.3 依赖它）。
