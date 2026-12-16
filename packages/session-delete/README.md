@@ -2,7 +2,7 @@
 
 > Real session deletion for DeepSeek Harness: trash by default, a plan before you delete, an audit log, and a receipt for whatever is left behind.
 
-[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-session-delete?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-session-delete) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.3.0--rc.2-4b6bfb)](#compatibility--degradation) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-session-delete?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-session-delete) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.3.0--rc.3-4b6bfb)](#compatibility--degradation) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 [中文](./README.zh-CN.md)
 
@@ -54,7 +54,7 @@ Restart the DSH desktop app afterwards. A fresh install adds a host half, so rel
 
 **Batch (in trash)**: the trash list has a sticky toolbar with select-all, batch restore and batch permanent delete. Batches run 20 entries at a time with a live `n/total` progress line and a Stop button, so a selection far larger than the host's single-request bound still completes; failures are summarised and stay selected for a retry.
 
-**Agent tool**: models can call `session_delete`, but only in two steps — `action=plan` returns the impact summary plus a single-use token (2 minutes), and `action=delete` needs that token. It refuses to delete the calling session, and a changed session invalidates the token. Deleting from the UI never requires the tool.
+**To delete a session through the model**, choose Standard mode in DSH 0.3.0-rc.3. Chat mode excludes `session_delete`. First, `action=plan` returns the impact summary and a single-use token valid for two minutes. Then `action=delete` requires that token. Changes to the target session invalidate the token. The tool refuses to delete the calling session. The UI works independently of this tool.
 
 **Keyboard**: the delete confirmation opens with focus on **Move to trash**, so Enter deletes and Esc cancels; when deletion is blocked, focus falls back to **Cancel**. Tab moves between the checkbox, the Details disclosure and the buttons. `⌘/Ctrl + Alt + T` opens the trash. The remembered cascade checkbox means the trigger is one key press away from a batch delete — the dialog always spells out how many child sessions come along.
 
@@ -127,6 +127,7 @@ Capability grades:
 
 | Plugin | Verified on DSH          | Notes                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ------ | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.6.4  | 0.3.0-rc.3               | Verified the child-session checkbox, trash, restore and audit log. A simulated model completed the two-step delete.                                                                                                                                                                                                                                                                                         |
 | 0.6.4  | 0.3.0-rc.2               | Verified trash and restore. With a simulated model, checked that the two-step deletion tool moved the session to the trash and wrote an audit record.                                                                                                                                                                                                                                                       |
 | 0.6.4  | 0.3.0-rc.1               | Verified trash, restore and purge in an isolated profile. A local model fixture exercised the two-step tool and its audit trail.                                                                                                                                                                                                                                                                            |
 | 0.5.0  | **0.2.2-rc.5** (desktop) | No code change needed for this DSH build. Verified: 86 unit tests + `pnpm probe:runtime` 72/72 + web `pnpm smoke:session-delete` **33/33** (throwaway DSH home) + desktop read-only regression **16 PASS + 2 SKIP** — with an empty recycle bin the two list-only assertions are data-dependent SKIPs (see [runtime rc.5 §6.1](../../docs/runtime/0.2.2-rc.5.md#61-session-delete-桌面回归空回收站会假红)). |

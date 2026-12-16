@@ -2,7 +2,7 @@
 
 > 真正的删除会话：默认进回收站、删前先预演、留审计日志，删完给你一份残留回执。
 
-[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-session-delete?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-session-delete) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.3.0--rc.2-4b6bfb)](#兼容性与降级) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-session-delete?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-session-delete) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.3.0--rc.3-4b6bfb)](#兼容性与降级) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 [English](./README.md)
 
@@ -54,7 +54,7 @@ dsh plugin --profile desktop add /tmp/kangyishuai-dsh-session-delete-*.tgz
 
 **回收站内批量**：列表上方是吸顶的批量条（全选 / 批量恢复 / 批量彻底删除）。批量按 20 条一批执行，显示「处理中 n/总」，可随时「停止」——所以一次选 80 条也不会被宿主单次上限整单拒绝；失败的条目会汇总并保持选中，方便重试。
 
-**Agent 工具**：模型可以调用 `session_delete`，但必须两段式——`action=plan` 返回影响面摘要和一次性 token（2 分钟有效），`action=delete` 必须带这个 token。它拒绝删除调用者自己的会话，会话在此期间变化会让 token 失效。通过 UI 删除不需要这个工具。
+**让模型删除会话时**，请在 DSH 0.3.0-rc.3 中选择标准模式。聊天模式不向模型提供 `session_delete`。模型先用 `action=plan` 获取影响范围和 2 分钟内有效的一次性 token，再用 `action=delete` 提交该 token。目标会话一旦变化，token 即失效。工具拒绝删除发起调用的会话。通过界面删除无需调用这个工具。
 
 **键盘**：删除确认框打开时焦点就在「移入回收站」上，**回车即执行**、Esc 取消；不可删除时焦点回落到「取消」。Tab 在勾选框、详情折叠与按钮之间移动。`⌘/Ctrl + Alt + T` 直接打开回收站。因为级联勾选会被记住，回车离批量删除只有一步——所以确认框始终写明会带上多少个子会话。
 
@@ -127,6 +127,7 @@ dsh plugin --profile desktop add /tmp/kangyishuai-dsh-session-delete-*.tgz
 
 | 插件版本 | 已验证的 DSH 版本               | 说明                                                                                                                                                                                                                                                                                                                                                                    |
 | -------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.6.4    | 0.3.0-rc.3                      | 验证了子会话勾选框、回收站、恢复和审计记录。用模拟模型验证了两步删除。                                                                                                                                                                                                                                                                                                  |
 | 0.6.4    | 0.3.0-rc.2                      | 验证了移入回收站和恢复。用模拟模型调用两步删除工具，确认测试会话进入回收站并生成审计记录。                                                                                                                                                                                                                                                                              |
 | 0.6.4    | 0.3.0-rc.1                      | 在临时环境里验证了回收站、恢复和清理。用本地模拟模型验证了两步工具调用和审计。                                                                                                                                                                                                                                                                                          |
 | 0.6.2    | **0.2.2-rc.5**（桌面版）        | 本地化元数据/图标、设置保存状态；体检新增坏 journal/`.tmp` 记录（标题带条数）。验证：**141 项单测**；`pnpm gate:all` 全绿 —— web **32 PASS / 1 SKIP**、桌面 **20 PASS / 2 SKIP**。                                                                                                                                                                                      |
