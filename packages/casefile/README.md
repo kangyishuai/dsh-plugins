@@ -97,7 +97,7 @@ A settings section shows the data root, project count and REA connection state. 
 
 Every tool returns `{ ok, data?, error?{code,message,hint}, summary }`; errors carry a stable code, so the model can correct itself instead of guessing.
 
-**Tool-surface cost:** these 12 definitions total ~13.6 KB of `description`+`parameters` JSON (≈3.4K tokens at ~4 bytes/token) and are resident in every session, while only a small fraction of sessions use casefile. That is a deliberate trade-off (each tool keeps a self-explanatory schema); the low-frequency ones (`case_access`, `case_app`, `case_ingest`) are the first candidates to merge into a `case_misc` tool if the surface needs shrinking.
+In DSH 0.3.0-rc.3, **Standard mode sends the model all 12 tool definitions**. The `description` and `parameters` fields total about 13.6 KB of JSON. Token counts depend on the model. Chat mode omits these tools.
 
 Obligations may carry `featureIds`, so a **scoped replica** can report coverage per feature: an obligation tagged with a feature only counts toward that feature's ratio; untagged ones count only globally.
 
@@ -184,6 +184,7 @@ Config is read from the `casefile` row in `cordis.patch.yml`. Do not edit the pr
 
 | Plugin      | Verified on DSH                   | What was run                                                                                                                                                                                            |
 | ----------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.11.0      | 0.3.0-rc.3                        | Existing cases remained readable after the upgrade. Standard mode exposed all 12 `case_*` tools. Chat mode exposed none.                                                                                |
 | 0.11.0      | 0.3.0-rc.2                        | Opened an existing case after upgrading DSH. Also checked the empty state, project details and deletion preview.                                                                                        |
 | 0.10.0      | 0.3.0-rc.1                        | Verified the web case workflow and the desktop empty state, project details and deletion preview.                                                                                                       |
 | 0.1.x–0.2.x | 0.2.2-rc.3 (macOS, desktop + web) | 138 → 177 unit tests; 52-assertion web end-to-end smoke on a throwaway DSH home; **14-assertion desktop read-only regression on a real Electron renderer (CDP)**; `pnpm gate casefile` 4/4 steps green. |
