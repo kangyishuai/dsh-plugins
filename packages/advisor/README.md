@@ -2,7 +2,7 @@
 
 > A separately configured advisor model the main model can consult when _it_ decides to — before committing to an approach, when an error keeps recurring, before declaring a task done. Advisory only: it reads the conversation, returns structured advice, and never approves, blocks or runs anything.
 
-[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-advisor?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-advisor) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.3.0--rc.2-4b6bfb)](#compatibility) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-advisor?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-advisor) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.3.0--rc.3-4b6bfb)](#compatibility) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 [中文](./README.zh-CN.md)
 
@@ -160,7 +160,7 @@ Example (placeholder route and model names — use the ones the picker shows you
 
 Why both: the host Chat folds slash-command nodes into a process group (titled “已完成分析” / “Completed analysis”, which the plugin cannot move the node out of), so the command card needs that group expanded; the receipt panel is visible the moment you press Enter. In a brand-new empty session the host hero state does not render command nodes at all ([runtime §5.2](../../docs/runtime/0.2.2-rc.5.md#52-命令卡片只在非空白会话里渲染2026-11-20-实测)), and only the receipt panel is visible.
 
-The `advisor` **tool** is separate from the command: the model calls it, not you. It takes no required arguments; its optional `focus` is one sentence naming the doubt you want settled — not the task itself, because the transcript always is.
+In DSH 0.3.0-rc.3, choose **Standard mode** to let the model call `advisor`. In Chat mode, you can still request a review with `/advisor ask` after configuring the advisor model. The tool has no required arguments. The optional `focus` names the question to review, and the advisor gets the task from the transcript.
 
 ## Cost & privacy
 
@@ -180,6 +180,7 @@ This is the section to read before turning it on.
 
 | DSH version | Status                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0.3.0-rc.3  | **0.6.9** · With simulated replies, both the Standard mode tool and the Chat mode `/advisor ask` command returned a review.                                                                                                                                                                                                                                                                                        |
 | 0.3.0-rc.2  | **0.6.9** · Checked settings and command receipts. A simulated response produced a saved report that could be expanded and collapsed.                                                                                                                                                                                                                                                                              |
 | 0.3.0-rc.1  | The advisor uses the split session record API. Checked settings, command receipts and the zero-call ledger.                                                                                                                                                                                                                                                                                                        |
 | 0.2.2-rc.5  | **0.6.2** (2026-11-19): no code change needed for this DSH build. Verified: 142 unit tests + `pnpm probe:runtime` 72/72 + web `pnpm smoke:advisor` **15/15** + desktop read-only regression **19 PASS + 1 SKIP**. The new host surfaces in this release — the `CONTENT_REFUSED` failure code and search-provider default routing — are not used by this plugin ([runtime rc.5](../../docs/runtime/0.2.2-rc.5.md)). |
