@@ -329,6 +329,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `smoke-projects-browser-script.mjs`       | projects 冒烟的 `browser.mjs` 模板（约 5k 行字符串）                                    |
 | `smoke-projects-helpers.mjs`              | projects 浏览器侧公共 harness（页面探针与断言辅助）                                     |
 | `smoke-report.mjs`                        | web 冒烟断言报告：失败打印与进程退出码                                                  |
+| `smoke-session-delete-helpers.mjs`        | 会话删除冒烟按预览定位父会话，核对桌面操作回执的展开与加载状态                          |
 | `smoke-session-rewind-browser-script.mjs` | session-rewind 冒烟的 `browser.mjs` 模板（约 1.3k 行字符串）                            |
 | `workspace-register.mjs`                  | `--deep` 桌面冒烟的测试工作区注册核心                                                   |
 
@@ -397,6 +398,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `deep-delete-gate.test.js`                  | gate --deep 的前置与白名单                                                                                                          |
 | `destructive-ui-autofocus.test.js`          | 破坏性确认框的焦点契约（两种合规实现）                                                                                              |
 | `docs-anchors.test.js`                      | docs/testing 里的插件锚点都在 client 半存在                                                                                         |
+| `desktop-cdp.test.js`                       | 桌面测试只清理目标会话内仍与测试内容一致、已完整选中的草稿                                                                          |
 | `docs-module-inventory.test.js`             | 架构地图列出的模块都真实存在（文件→地图由 ARCH016 守）                                                                              |
 | `ego-cleanup.test.js`                       | ego TaskSpace 清理只清 agent 所有权                                                                                                 |
 | `export-surface.test.js`                    | lib 导出都有调用方（无死导出）                                                                                                      |
@@ -431,7 +433,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `save-status-contract.test.js`              | 保存状态约定每类用例都在（按钮/自动/只读）                                                                                          |
 | `scaffold-and-check.test.js`                | 模板生成的新插件能通过 check，拦截无法匹配插件目录的标签规则，并核对 bug 报告下拉登记                                               |
 | `settings-schema.test.js`                   | settings 结构版本与默认值                                                                                                           |
-| `smoke-browser-scripts.test.js`             | 冒烟脚本的浏览器助手单一实现                                                                                                        |
+| `smoke-browser-scripts.test.js`             | 冒烟脚本的浏览器助手单一实现、会话删除的级联选项和回执加载                                                                          |
 | `test-conventions.test.js`                  | 任务池状态合法性、脚本被引用、文件命名等仓库约定                                                                                    |
 | `worktree.test.js`                          | worktree 创建/删除与 notes 链接                                                                                                     |
 

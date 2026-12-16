@@ -28,6 +28,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
 import { connectDesktopCdp, ensureReady, pressEscape } from "./lib/desktop-cdp.mjs";
+import { openReceipts } from "./lib/smoke-session-delete-helpers.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-session-delete-desktop-shots");
 
@@ -383,46 +384,19 @@ const main = async () => {
     );
     // ---------- D1b. 操作回执可展开、逐项列出引用/校验（只读：USIM-U3-05） ----------
     // 用户被 toast 指向「操作回执」，就必须真的能在那里查到是哪一处没通过。
-    const receipts = await cdp.evaluate(`(() => {
-      const root = document.querySelector("[data-session-delete-settings]");
-      if (!root) return { status: "no-root" };
-      const box = root.querySelector("[data-session-delete-receipts]");
-      if (!box) return { status: "no-receipts-row" };
-      const toggle = box.querySelector('[data-session-delete-disclosure="receipts"]');
-      if (!toggle) return { status: "no-toggle" };
-      if (toggle.getAttribute("aria-expanded") !== "true") toggle.click();
-      const rows = [...box.querySelectorAll("[data-session-delete-receipt]")];
-      return {
-        status: "ok",
-        expanded: toggle.getAttribute("aria-expanded") === "true",
-        rows: rows.length,
-        detailItems: box.querySelectorAll("[data-session-delete-receipt-item]").length,
-        firstRow: rows.length > 0
-          ? (rows[rows.length - 1].innerText || "").replace(/\\s+/g, " ").slice(0, 160)
-          : null,
-      };
-    })()`);
-    // 回执条数与展开态都依赖真实历史：全新 home 没有做过任何删除/恢复时，
-    // 回执区没有条目、disclosure 点开也没有内容（expanded 仍为 false）。
-    // 这是**数据分支未满足**，以前记 FAIL（伪红）；按 rows===0 记 SKIP，不算失败。
+    const receipts = await cdp.evaluate(`(${openReceipts.toString()})(document)`);
+    check(
+      "操作回执可以展开（data-session-delete-disclosure=receipts）",
+      receipts?.status === "ok",
+      JSON.stringify(receipts ?? null),
+    );
     if (receipts?.status === "ok" && receipts.rows === 0) {
-      skip(
-        "操作回执可以展开（data-session-delete-disclosure=receipts）",
-        "回执为空（全新 home 没有历史操作）：展开态无内容可展示",
-      );
-      skip("回执条目逐项列出引用/校验结果", "回执为空（没有历史操作），没有条目可测");
+      skip("回执条目逐项列出引用/校验结果", "操作回执已展开，记录数为 0");
     } else {
-      check(
-        "操作回执可以展开（data-session-delete-disclosure=receipts）",
-        receipts?.status === "ok" && receipts.expanded === true,
-        JSON.stringify(receipts ?? null),
-      );
       check(
         "回执条目逐项列出引用/校验结果",
         receipts?.status === "ok" && receipts.detailItems > 0,
-        `rows=${receipts?.rows ?? 0} detailItems=${receipts?.detailItems ?? 0} first=${JSON.stringify(
-          receipts?.firstRow ?? null,
-        )}`,
+        JSON.stringify(receipts ?? null),
       );
     }
 

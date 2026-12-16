@@ -115,8 +115,16 @@ export async function ensureReady(cdp, options = {}) {
  * @param {string} code
  * @param {number} windowsVirtualKeyCode
  * @param {number} nativeVirtualKeyCode
+ * @param {number} [modifiers] CDP 修饰键位，Control 为 2，Meta 为 4。
  */
-export async function pressKey(cdp, key, code, windowsVirtualKeyCode, nativeVirtualKeyCode) {
+export async function pressKey(
+  cdp,
+  key,
+  code,
+  windowsVirtualKeyCode,
+  nativeVirtualKeyCode,
+  modifiers = 0,
+) {
   for (const type of ["keyDown", "keyUp"]) {
     await cdp.send("Input.dispatchKeyEvent", {
       type,
@@ -124,6 +132,7 @@ export async function pressKey(cdp, key, code, windowsVirtualKeyCode, nativeVirt
       code,
       windowsVirtualKeyCode,
       nativeVirtualKeyCode,
+      modifiers,
     });
   }
 }
@@ -133,6 +142,41 @@ export const pressEnter = (cdp) => pressKey(cdp, "Enter", "Enter", 13, 36);
 
 /** @param {any} cdp */
 export const pressEscape = (cdp) => pressKey(cdp, "Escape", "Escape", 27, 53);
+
+/**
+ * 仅移除测试在指定会话插入的草稿。Lexical 不一定采纳 DOM Range 设置的选区，
+ * 所以按真实全选键，复核会话、焦点和选区后再退格。切走或修改时保留现场。
+ * @param {Pick<Awaited<ReturnType<typeof connectDesktopCdp>>, "send" | "evaluate">} cdp
+ * @param {string} sessionId
+ * @param {string} expected
+ */
+export async function clearTestDraft(cdp, sessionId, expected) {
+  if (!sessionId || !expected?.trim()) return false;
+  const read = (/** @type {boolean} */ focus) =>
+    cdp.evaluate(`(() => {
+    const session = document.querySelector("[data-conversation-session]");
+    const el = session?.querySelector("[data-composer-input]");
+    if (session?.getAttribute("data-conversation-session") !== ${JSON.stringify(sessionId)} || !el?.isContentEditable) return null;
+    if (${focus}) el.focus();
+    if (document.activeElement !== el) return null;
+    const selection = window.getSelection();
+    return {
+      text: el.innerText.trim(),
+      selected: selection && el.contains(selection.anchorNode) && el.contains(selection.focusNode)
+        ? selection.toString().trim() : "",
+    };
+  })()`);
+  if ((await read(true))?.text !== expected) return false;
+  await pressKey(cdp, "a", "KeyA", 65, 0, process.platform === "darwin" ? 4 : 2);
+  const selection = await read(false);
+  if (selection?.text !== expected || selection.selected !== expected) return false;
+  await pressKey(cdp, "Backspace", "Backspace", 8, 51);
+  for (let attempt = 0; attempt < 10; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    if ((await read(false))?.text === "") return true;
+  }
+  return false;
+}
 
 /**
  * 等一轮模型回合结束：`isRunning` 为假后再等一拍复核，避免「还没开始渲染」被当成结束。

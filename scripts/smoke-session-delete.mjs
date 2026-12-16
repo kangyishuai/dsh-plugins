@@ -15,6 +15,7 @@ import { hasAnySession } from "./lib/session-log.mjs";
 import { isFailedRun, reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
 import { hasCommand, readIfExists, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
 import { fail } from "./lib/smoke-report.mjs";
+import { findCascadeParent, sessionMenuRow } from "./lib/smoke-session-delete-helpers.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -54,28 +55,6 @@ task = await taskSpace("dsh smoke: session-delete");
 // ego-browser 0.6.3.17 起 task.page(label) 只引用已存在的页；复用的空 space 没有 p1。
 // 先拿本 space 的第一个页，没有再新建（旧版本也兼容）。
 const page = (await task.pages())[0] ?? (await task.newPage());
-// cookie 卫生：宿主每个临时实例用新 token，而 cookie 名里带 token（dsh-auth-<hash>），
-// 于是每轮冒烟都会新增一条、而不是覆盖旧的。攒够了请求头超过宿主上限，页面直接 431
-// （ego 报 ERR_HTTP_RESPONSE_CODE_FAILURE）。
-// 只删「本机回环域 + dsh-auth- 前缀」——绝不能用 Network.clearBrowserCookies，
-// 那会把用户浏览器里其它站点的登录态一起清掉。
-const LOOPBACK_DOMAINS = ["127.0.0.1", "localhost", "::1"];
-const clearOwnCookies = async () => {
-  try {
-    const found = await page.cdp("Storage.getCookies", {});
-    const mine = (found.cookies || []).filter(
-      (c) => LOOPBACK_DOMAINS.includes(c.domain) && String(c.name || "").startsWith("dsh-auth-"),
-    );
-    for (const c of mine) {
-      await page.cdp("Network.deleteCookies", { name: c.name, domain: c.domain, path: c.path });
-    }
-    return mine.length;
-  } catch (error) {
-    console.log("cookie 清理跳过（不影响断言）：" + String(error).slice(0, 120));
-    return -1;
-  }
-};
-console.log("启动前清理自有 cookie：" + (await clearOwnCookies()));
 const SHOTS = ${JSON.stringify(shots)};
 const HOME_DIR = ${JSON.stringify(home)};
 // 失败留现场：浏览器脚本被外部超时 kill 时 stdout 会丢，把阶段写进 shots/progress.log。
@@ -175,21 +154,23 @@ const openPanel = () => page.evaluate(async () => {
 // 所以打开菜单后要轮询等条目出现，而不是睡固定时长。这两个 helper 在页面里只装一次。
 const installHelpers = () =>
   page.evaluate(() => {
-  window.__sdsOpenMenu = async (kind) => {
+  const sessionMenuRow = ${sessionMenuRow.toString()};
+  window.__sdsOpenMenu = async (kind, rowKey) => {
     const isWorkspace = kind === "workspace";
-    const row = isWorkspace
+    const findSession = () => sessionMenuRow([...document.querySelectorAll("[data-row-key^='session:']")], rowKey);
+    let row = isWorkspace
       ? ([...document.querySelectorAll("[data-row-key^='workspace:']")].find(
           (el) => el.getAttribute("aria-expanded") === "true",
         ) || document.querySelector("[data-row-key^='workspace:']"))
-      : [...document.querySelectorAll("[data-row-key^='session:']")].find((el) => {
-          const text = (el.innerText || "").trim();
-          return text !== "" && text !== "新会话" && text !== "New chat" && text !== "未命名";
-        });
+      : findSession();
     if (!row) return { status: "no-row" };
     if (!isWorkspace) {
       // 行未激活时「…」按钮不在 DOM 里，先点开这一行再 hover。
+      row.scrollIntoView({ block: "center" });
       row.click();
       await new Promise((resolve) => setTimeout(resolve, 800));
+      if (rowKey) row = findSession();
+      if (!row) return { status: "no-row" };
       row.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
       row.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
       await new Promise((resolve) => setTimeout(resolve, 300));
@@ -197,7 +178,7 @@ const installHelpers = () =>
     const button =
       [...row.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").includes("的操作")) ||
       [...row.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").includes("操作")) ||
-      [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").startsWith("会话“"));
+      (!rowKey && [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").startsWith("会话“")));
     if (!button) return { status: "no-menu-button" };
     button.click();
     const label = isWorkspace ? "删除此工作区的全部会话" : "删除会话";
@@ -226,8 +207,8 @@ const installHelpers = () =>
     }
   };
 });
-const openConfirm = () => page.evaluate(async () => {
-  const opened = await window.__sdsOpenMenu("session");
+const openConfirm = (rowKey = null) => page.evaluate(async (key) => {
+  const opened = await window.__sdsOpenMenu("session", key);
   if (opened.status !== "ok") return "menu:" + opened.status;
   window.__sdsClickMenuItem("删除会话");
   // 影响面 plan 是异步 RPC：对话框先渲染、几秒后才有大小/详情。固定 900ms 在慢机器上
@@ -244,7 +225,7 @@ const openConfirm = () => page.evaluate(async () => {
     if (!/正在读取影响面|Reading impact|loading/i.test(text)) break;
   }
   return text;
-});
+}, rowKey);
 const clickDialogButton = (text) => page.evaluate(async (label) => {
   const btn = [...document.querySelectorAll('[role="dialog"] button')].find((b) => (b.textContent || "").trim() === label);
   if (!btn || btn.disabled) return false;
@@ -765,97 +746,44 @@ await page.waitForTimeout(600);
 await page.keyboard.press("Escape");
 await page.waitForTimeout(600);
 
-// 12) 级联勾选框：遍历非选中会话行，找到带子会话的那一条（不改动任何东西）
+// 12) 级联勾选框。只读预览和 UI 使用同一个会话，菜单或控件缺失不能算作无数据。
 await page.keyboard.press("Escape");
-await page.waitForTimeout(400);
-const ensureVictim = async () => {
-  await page.evaluate(() => {
-    for (const el of document.querySelectorAll('[data-row-key^="workspace:"][aria-expanded="false"]')) el.click();
+await page.evaluate(() => {
+  for (const el of document.querySelectorAll('[data-row-key^="workspace:"][aria-expanded="false"]')) el.click();
+});
+await page.waitForTimeout(900);
+// 只探测前 4 条已命名会话，限制大工作区的预览开销。
+const keys = (await rows()).slice(0, 4);
+const findCascadeParent = ${findCascadeParent.toString()};
+const parent = await findCascadeParent(keys, async (sessionId) => {
+  const method = "sessionDelete/plan";
+  const response = await page.fetch("/api/" + method, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      type: "client-request", rpcId: "cascade-preview", method,
+      payload: { args: { request: { sessionId } } },
+    }),
   });
-  await page.waitForTimeout(900);
-  const hasNonSelected = await page.evaluate(() =>
-    [...document.querySelectorAll("[data-row-key^='session:']")].some(
-      (el) => el.getAttribute("aria-selected") !== "true" && !String(el.className).includes("_selected")));
-  if (hasNonSelected) return;
-  await page.evaluate(() => {
-    const btn = [...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "新建会话");
-    if (btn) btn.click();
-  });
-  await page.waitForTimeout(1600);
-  for (let i = 0; i < 2; i++) {
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(200);
-  }
-};
-${'__progress("before-ensureVictim");'}
-await ensureVictim();
-const sessionRows = await page.evaluate(() =>
-  [...document.querySelectorAll("[data-row-key^='session:']")]
-    .filter((el) => el.getAttribute("aria-selected") !== "true" && !String(el.className).includes("_selected"))
-    .filter((el) => {
-      const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0;
-    })
-    .map((el) => el.getAttribute("data-row-key")));
-let cascadeDetail = "no-parent-session";
-// 临时 home 里没有带子会话的父会话（冒烟不触发子智能体），级联勾选框这条数据分支不可满足；
-// 只探测少量行就收手，避免 27 行 × 每次开菜单+等待把 180s 预算耗光（真机实测 timeout 根因）。
-const cascadeRows = sessionRows.slice(0, 4);
-${'__progress("before-cascade-loop rows=" + cascadeRows.length);'}
-for (const rowKey of cascadeRows) {
-  const rect = await page.evaluate((key) => {
-    const row = document.querySelector('[data-row-key="' + key + '"]');
-    if (!row) return null;
-    row.scrollIntoView({ block: "center" });
-    const r = row.getBoundingClientRect();
-    if (r.width === 0 || r.height === 0) return null;
-    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-  }, rowKey);
-  if (!rect) continue;
-  await page.mouse.move(rect.x, rect.y);
-  await page.waitForTimeout(600);
-  await page.evaluate((key) => {
-    const row = document.querySelector('[data-row-key="' + key + '"]');
-    if (!row) return;
-    row.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
-    row.dispatchEvent(new PointerEvent("pointerenter", { bubbles: false }));
-    row.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, relatedTarget: document.body }));
-    row.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
-  }, rowKey);
-  await page.waitForTimeout(300);
-    ${'__progress("before-probe-menu row=" + rowKey);'}
-  const probeResult = await page.evaluate(async () => {
-    const opened = await window.__sdsOpenMenu("session");
-    if (opened.status !== "ok") return "menu:" + opened.status;
-    window.__sdsClickMenuItem("删除会话");
-    await new Promise((r) => setTimeout(r, 2200));
-    const dlg = [...document.querySelectorAll('[role="dialog"]')].find((d) =>
-      (d.textContent || "").includes("移入回收站"));
-    if (!dlg) return "no-dialog";
-    const hasCheckbox =
-      Boolean(dlg.querySelector('[role="switch"], input[type="checkbox"]')) ||
-      /同时删除|Also delete these/u.test(dlg.textContent || "");
-    return hasCheckbox ? "found" : "none";
-  });
+  if (!response.ok) throw new Error("删除预览失败 HTTP " + response.status);
+  const { result } = JSON.parse(response.body);
+  if (!result?.ok) throw new Error("删除预览失败 " + (result?.error?.code || "unknown"));
+  return result.value;
+});
+const cascadeCheck = "有子会话的确认框出现级联勾选框";
+if (parent) {
+  const detail = await openConfirm(parent.key);
+  const found = await page.evaluate((count) => {
+    const dialog = document.querySelector("[data-session-delete-impact]")?.closest('[role="dialog"]');
+    const box = dialog?.querySelector('input[type="checkbox"]');
+    return Boolean(box && box.closest("label")?.textContent.includes("同时删除这 " + count + " 个子会话"));
+  }, parent.count);
+  check(cascadeCheck, found, found ? "" : detail.slice(0, 140));
+  await shot("10-cascade-checkbox");
   await page.keyboard.press("Escape");
-  await page.waitForTimeout(350);
-  cascadeDetail = String(probeResult);
-  if (cascadeDetail.startsWith("found:")) break;
-}
-if (cascadeDetail.startsWith("found")) {
-  check("有子会话的确认框出现级联勾选框", true, cascadeDetail);
 } else {
-  checks.push({
-    name: "有子会话的确认框出现级联勾选框",
-    ok: true,
-    skip: true,
-    detail: "本冒烟不创建带子会话的父会话（数据分支未满足）：" + cascadeDetail,
-  });
+  checks.push({ name: cascadeCheck, ok: true, skip: true, detail: "抽查的 " + keys.length + " 条会话均无子会话" });
 }
-${'__progress("after-cascade");'}
-await shot("10-cascade-checkbox");
-
-console.log("收尾清理自有 cookie：" + (await clearOwnCookies()));
 } catch (error) {
 fatal = String((error && error.stack) || error).slice(0, 1200);
 } finally {

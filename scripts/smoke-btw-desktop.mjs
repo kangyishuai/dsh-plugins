@@ -16,15 +16,16 @@
 //   5. 宿主「收起」→ 右侧栏折叠（tab 保留）；再点「旁问」展开；「关闭」关闭 tab
 //   6. 收尾：没有遗留抽屉
 //
-// 安全前置：当前会话正在跑回合（有「停止生成」按钮）时，脚本**不交互**，只报 SKIP——
-// agent 自己跑桌面回归时，它的回合就跑在同一个桌面版里（约定 §6.1 末段）。
+// 有草稿或正在生成时，默认跳过写入草稿的检查。--deep 要求会话空闲且输入框为空。
 // 端口可用 --port 或 DSH_CDP_PORT 覆盖（默认 9222）。
-import { readdir, readFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { readRecords } from "../packages/btw/lib/history.js";
+import { historyFile, resolveDataRoot } from "../packages/btw/lib/paths.js";
 import { sleep } from "./lib/async-utils.mjs";
-import { connectDesktopCdp } from "./lib/desktop-cdp.mjs";
+import { clearTestDraft, connectDesktopCdp, pressEnter, pressEscape } from "./lib/desktop-cdp.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 
 const SHOTS = join(tmpdir(), "dsh-btw-desktop-shots");
@@ -57,54 +58,45 @@ const STATE = `(() => {
     markdown: document.querySelectorAll('[data-btw-md]').length,
     turns: document.querySelectorAll('[data-btw-turn]').length,
     error: err ? err.getAttribute('data-btw-error') : null,
-    running: !!document.querySelector('button[aria-label="停止生成"]'),
+    sessionId: conversation?.getAttribute("data-conversation-session"),
+    emptyComposer: conversation?.querySelector("[data-composer-input]")?.textContent === "",
+    running: !!document.querySelector('button[aria-label="停止生成"],button[aria-label="Stop generating"]'),
     bodyLen: document.body ? document.body.innerText.length : 0,
   };
 })()`;
 
-/**
- * 用 CDP 往当前焦点插入文本（比逐字符按键快且不丢）。
- * @param {Awaited<ReturnType<typeof connectDesktopCdp>>} cdp
- * @param {string} text
- * @returns {Promise<void>}
- */
-async function send_text(cdp, text) {
-  await cdp.send("Input.insertText", { text });
-}
+/** @param {any} state @param {string} sessionId */
+const canWriteDraft = (state, sessionId) =>
+  Boolean(sessionId && state.sessionId === sessionId && state.emptyComposer && !state.running);
+
+const isPromotion = (/** @type {string} */ text) =>
+  /^##\s/m.test(text) || /完整内容见右侧|side-question panel/.test(text);
+
+const QUESTION = "reply with exactly OK";
 
 /**
- * 清空 composer 草稿。桌面回归会往输入框插转正草稿，失败路径也必须清理干净——
- * 只动 DSH 的输入框，不碰页面任何其它状态。
+ * 提交前两次核对焦点、会话和输入，避免覆盖或提交原有草稿。
  * @param {Awaited<ReturnType<typeof connectDesktopCdp>>} cdp
- * @returns {Promise<void>}
+ * @param {string} sessionId
  */
-async function clearComposerDraft(cdp) {
-  try {
-    const ok = await cdp.evaluate(`(() => {
-      const el = document.querySelector('[data-composer-input]');
-      if (!el) return false;
-      el.focus();
-      const sel = window.getSelection();
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      sel.removeAllRanges();
-      sel.addRange(range);
-      return true;
-    })()`);
-    if (ok !== true) return;
-    for (const type of ["keyDown", "keyUp"]) {
-      await cdp.send("Input.dispatchKeyEvent", {
-        type,
-        key: "Backspace",
-        code: "Backspace",
-        windowsVirtualKeyCode: 8,
-        nativeVirtualKeyCode: 51,
-      });
-    }
-    await sleep(300);
-  } catch {
-    /* 清理失败不改变结论，只影响现场整洁 */
-  }
+async function sendTestQuestion(cdp, sessionId) {
+  const command = `/btw ${QUESTION}`;
+  const ready = (/** @type {string} */ expected) =>
+    cdp.evaluate(`(() => {
+    const session = document.querySelector("[data-conversation-session]");
+    const el = session?.querySelector("[data-composer-input]");
+    if (session?.getAttribute("data-conversation-session") !== ${JSON.stringify(sessionId)} ||
+        !el?.isContentEditable || el.textContent !== ${JSON.stringify(expected)}) return false;
+    el.focus();
+    return el === document.activeElement;
+  })()`);
+  if (!(await ready(""))) throw new Error("旁问测试需要当前会话的空输入框");
+  await cdp.send("Input.insertText", { text: command });
+  await sleep(800);
+  await pressEscape(cdp);
+  await sleep(400);
+  if (!(await ready(command))) throw new Error("会话或草稿变化，已停止提交旁问");
+  await pressEnter(cdp);
 }
 
 const main = async () => {
@@ -145,11 +137,8 @@ const main = async () => {
       cdp = await connectDesktopCdp(port);
     } catch (error) {
       const message = `连不上 127.0.0.1:${port}（${error instanceof Error ? error.message : String(error)}）`;
-      if (values.require) {
-        fail(message);
-        return;
-      }
-      console.log(`SKIP ${message}；先带 --remote-debugging-port=${port} 重启桌面版`);
+      if (values.require) check("连接桌面版", false, message);
+      else skip("连接桌面版", `${message}，先带 --remote-debugging-port=${port} 重启桌面版`);
       return;
     }
 
@@ -168,12 +157,11 @@ const main = async () => {
             "先确认实例用的是哪个 profile（进程参数里的 --profile），再 dsh plugin --profile <name> add @kangyishuai/dsh-btw，然后重启桌面版",
     );
     if (initial.styleInjected !== true) {
-      console.log(`\n${passed} PASS / ${skipped} SKIP / ${failed} FAIL`);
       return;
     }
 
     // 只读断言无条件执行：它们不改动任何状态，与回合是否在跑无关。
-    // 只有**会碰 composer 草稿**的断言（转正）需要空闲会话——见文件末尾的 running 判断。
+    // 只有会改动草稿的断言需要空闲会话。
     // 早期版本「忙就全 SKIP」，导致 agent 自己跑时 0 断言执行，正好是门禁要防的假绿。
     check("输入框左侧出现 btw 按钮", initial.toggle === true, JSON.stringify(initial));
     check(
@@ -182,10 +170,11 @@ const main = async () => {
       JSON.stringify(initial),
     );
 
-    // 快照用户进来时的草稿：非空就不做任何会改动输入框的断言，走完也不清空。
-    const initialDraft = await cdp.evaluate(
-      `(() => ((document.querySelector('[data-composer-input]') || {}).innerText || '').trim())()`,
-    );
+    const idle = canWriteDraft(initial, initial.sessionId);
+    if (values.deep && !idle) {
+      check("--deep 需要空闲会话和空白输入框，已保留原草稿", false);
+      return;
+    }
 
     if (initial.toggle !== true) {
       skip("抽屉开关", "按钮未出现，后续断言无意义");
@@ -299,11 +288,8 @@ const main = async () => {
         const beforeFlow = await cdp.evaluate(
           `(() => document.querySelectorAll('[data-chat-flow-kind]').length)()`,
         );
-        const draftBefore = await cdp.evaluate(
-          `(() => ((document.querySelector('[data-composer-input]') || {}).innerText || '').trim())()`,
-        );
-        if (draftBefore !== "") {
-          skip("转正只插草稿", "输入框已有内容（插件会拒绝转正，属预期保护）");
+        if (!idle || !canWriteDraft(await cdp.evaluate(STATE), initial.sessionId)) {
+          skip("转正只插草稿", "需要空闲会话和空白输入框，已保留原草稿");
         } else {
           await cdp.evaluate(
             `(() => { const b = document.querySelector('[data-btw-promote]'); if (b) b.click(); return true; })()`,
@@ -315,13 +301,13 @@ const main = async () => {
           const draftAfter = await cdp.evaluate(
             `(() => ((document.querySelector('[data-composer-input]') || {}).innerText || '').trim())()`,
           );
-          check("转正把草稿插进输入框", draftAfter.length > 0, `draft=${draftAfter.slice(0, 40)}`);
+          check("转正把草稿插进输入框", draftAfter.length > 0, `长度 ${draftAfter.length}`);
           // 长线程转正时会回退成「摘要 + 指回面板」（见 docs/testing/btw.md），
           // 短线程仍是四节 Markdown 源码；两种都算可用的草稿。
           check(
             "转正草稿是四节 Markdown 或摘要（完整内容留在面板）",
-            /^##\s/m.test(draftAfter) || /完整内容见右侧|side-question panel/.test(draftAfter),
-            `draft=${draftAfter.slice(0, 80)}`,
+            isPromotion(draftAfter),
+            `长度 ${draftAfter.length}`,
           );
           check(
             "转正没有发送任何消息",
@@ -329,7 +315,10 @@ const main = async () => {
             `flow ${beforeFlow} -> ${afterFlow}`,
           );
           // 清掉草稿：绝不把测试内容留在用户输入框里
-          await clearComposerDraft(cdp);
+          check(
+            "转正后清空测试草稿",
+            isPromotion(draftAfter) && (await clearTestDraft(cdp, initial.sessionId, draftAfter)),
+          );
         }
       }
 
@@ -391,15 +380,15 @@ const main = async () => {
       const closed = await cdp.evaluate(STATE);
       check("点「关闭」关闭 tab", closed.isTab === false, JSON.stringify(closed));
 
-      // 兜底：进来时输入框是空的，结束时也必须是空的（可能是被测脚本插入的草稿）。
-      if (initialDraft === "") {
-        await clearComposerDraft(cdp);
-        const draftNow = await cdp.evaluate(
-          `(() => ((document.querySelector('[data-composer-input]') || {}).innerText || '').trim())()`,
+      // 这里仅核对，不清空期间可能新出现的用户输入。
+      if (idle) {
+        const current = await cdp.evaluate(STATE);
+        check(
+          "结束时输入框已还原为空",
+          current.sessionId === initial.sessionId && current.emptyComposer,
         );
-        check("结束时输入框已还原为空", draftNow === "", `draft=${String(draftNow).slice(0, 40)}`);
       } else {
-        skip("结束时输入框已还原为空", "进来时已有草稿，保持原样不做清理");
+        skip("结束时输入框已还原为空", "进入时没有可用的空白输入框，保留原样");
       }
     }
 
@@ -487,100 +476,35 @@ const main = async () => {
     }
 
     // ---- --deep：真实 /btw 往返 + 真实数据根的 history 落盘 -----------------
-    // 这是 web 冒烟（临时 DSH_HOME）覆盖不到的一层：真实桌面版是否把 history 写到
-    // 用户的 ~/.dsh/btw/，record 字段是否齐全。
+    // 需要让 DSH_HOME 与目标桌面实例一致。
     if (values.deep === true) {
-      const historyDir = join(homedir(), ".dsh", "btw");
-      /** @returns {Promise<number>} 当前 history 记录总数 */
-      const countRecords = async () => {
-        try {
-          const files = (await readdir(historyDir)).filter((f) => f.endsWith(".jsonl"));
-          let total = 0;
-          for (const file of files) {
-            const text = await readFile(join(historyDir, file), "utf8");
-            total += text.split("\n").filter((line) => line.trim() !== "").length;
-          }
-          return total;
-        } catch {
-          return 0;
-        }
-      };
-
-      const before = await countRecords();
-      // 打开浮层并填 composer（浮层里的输入框会写 /btw 前缀，这里直接走 composer 更贴近真实用法）
-      await cdp.evaluate(
-        `(() => { const t = document.querySelector('[data-btw-toggle]'); if (t) t.click(); return true; })()`,
-      );
+      // 仅认当前会话新写入的测试记录。达到历史上限后总行数不再增长。
+      const file = historyFile(resolveDataRoot(undefined), initial.sessionId);
+      if (!file) throw new Error("无法定位当前会话的旁问历史");
+      const before = new Set((await readRecords(file)).map((row) => row.id));
+      await cdp.evaluate(`document.querySelector('[data-btw-toggle]')?.click()`);
       await sleep(600);
-      await cdp.evaluate(
-        `(() => {
-          const el = document.querySelector('[data-composer-input]');
-          if (!el) return false;
-          el.focus();
-          const sel = window.getSelection();
-          const range = document.createRange();
-          range.selectNodeContents(el);
-          sel.removeAllRanges();
-          sel.addRange(range);
-          return true;
-        })()`,
-      );
-      await send_text(cdp, "/btw reply with exactly OK");
-      await sleep(800);
-      // 关掉斜杠菜单（开着时 Enter 会被吃掉）
-      for (const type of ["keyDown", "keyUp"]) {
-        await cdp.send("Input.dispatchKeyEvent", {
-          type,
-          key: "Escape",
-          code: "Escape",
-          windowsVirtualKeyCode: 27,
-          nativeVirtualKeyCode: 53,
-        });
-      }
-      await sleep(400);
-      for (const type of ["keyDown", "keyUp"]) {
-        await cdp.send("Input.dispatchKeyEvent", {
-          type,
-          key: "Enter",
-          code: "Enter",
-          windowsVirtualKeyCode: 13,
-          nativeVirtualKeyCode: 36,
-        });
-      }
-      // 轮询 history 直到出现新记录（一次真实模型调用，给足时间）
-      let records = before;
+      await sendTestQuestion(cdp, initial.sessionId);
+      let lastRecord;
       for (let i = 0; i < 40; i += 1) {
         await sleep(2000);
-        records = await countRecords();
-        if (records > before) break;
+        lastRecord = (await readRecords(file)).find(
+          (row) =>
+            row.id &&
+            !before.has(row.id) &&
+            row.parentSessionId === initial.sessionId &&
+            row.question === QUESTION,
+        );
+        if (lastRecord) break;
       }
-      check(
-        "--deep：真实 /btw 在真实数据根落盘",
-        records > before,
-        `记录数 ${before} -> ${records}（目录 ${historyDir}）`,
-      );
-
-      if (records > before) {
-        // 读回最后一条，断言字段齐全
-        const files = (await readdir(historyDir)).filter((f) => f.endsWith(".jsonl"));
-        let lastRecord = /** @type {any} */ (undefined);
-        for (const file of files) {
-          const text = await readFile(join(historyDir, file), "utf8");
-          for (const line of text.split("\n")) {
-            if (line.trim() === "") continue;
-            try {
-              lastRecord = JSON.parse(line);
-            } catch {
-              /* 坏行跳过，与插件行为一致 */
-            }
-          }
-        }
+      check("--deep：当前会话的 /btw 测试记录已落盘", Boolean(lastRecord));
+      if (lastRecord) {
         check(
           "--deep：record 状态为 done 且有答案",
           lastRecord?.status === "done" && String(lastRecord?.answer ?? "").trim() !== "",
           JSON.stringify({
             status: lastRecord?.status,
-            answer: String(lastRecord?.answer ?? "").slice(0, 40),
+            answerLength: String(lastRecord?.answer ?? "").length,
           }),
         );
         check(
@@ -604,6 +528,9 @@ const main = async () => {
           `(() => { document.querySelector('[data-btw-toggle]')?.click(); return true; })()`,
         );
         await sleep(900);
+      }
+      if (!canWriteDraft(await cdp.evaluate(STATE), initial.sessionId)) {
+        throw new Error("当前会话或草稿已变化，停止转正测试");
       }
       const promotePick = await cdp.evaluate(`(() => {
         const threads = [...document.querySelectorAll('[data-btw-thread]')];
@@ -644,7 +571,7 @@ const main = async () => {
           return {
             viewport: innerHeight,
             lines: Math.round(rect.height / lineHeight),
-            draftChars: (input.innerText || '').length,
+            draft: (input.innerText || '').trim(),
             seatHeight: seatRect ? Math.round(seatRect.height) : null,
             visibleConversation: seatRect && convRect ? Math.round(seatRect.top - convRect.top) : null,
             truncated: /完整内容见右侧|side-question panel/.test(input.innerText || ''),
@@ -653,7 +580,7 @@ const main = async () => {
         check(
           "--deep：转正后主 composer 不超过 6 行（长线程回退成摘要）",
           draftLen > 0 && geometry !== null && Number(geometry.lines) <= 6,
-          JSON.stringify({ pick: promotePick, geometry }),
+          JSON.stringify({ pick: promotePick, lines: geometry?.lines, draftLen }),
         );
         console.log(
           `  转正 composer 高度：${JSON.stringify({
@@ -664,38 +591,36 @@ const main = async () => {
               ? Math.round((Number(geometry.seatHeight) / Number(geometry.viewport)) * 100)
               : null,
             visibleConversation: geometry?.visibleConversation,
-            draftChars: geometry?.draftChars,
+            draftChars: geometry?.draft.length,
             truncated: geometry?.truncated,
           })}`,
         );
         // 清掉草稿：绝不把测试内容留在用户输入框里
-        await clearComposerDraft(cdp);
+        check(
+          "--deep：转正后清空测试草稿",
+          Boolean(geometry?.draft) &&
+            isPromotion(geometry.draft) &&
+            (await clearTestDraft(cdp, initial.sessionId, geometry.draft)),
+        );
       }
 
       // 关掉浮层，避免留下打开的面板
-      for (const type of ["keyDown", "keyUp"]) {
-        await cdp.send("Input.dispatchKeyEvent", {
-          type,
-          key: "Escape",
-          code: "Escape",
-          windowsVirtualKeyCode: 27,
-          nativeVirtualKeyCode: 53,
-        });
-      }
+      await pressEscape(cdp);
       await sleep(400);
     }
 
     try {
+      await mkdir(shots, { recursive: true, mode: 0o700 });
       await cdp.screenshot(join(shots, "after.png"));
       console.log(`截图：${join(shots, "after.png")}`);
-    } catch {
-      /* 截图失败不影响结论 */
+    } catch (error) {
+      console.warn("旁问回归截图未保存", error instanceof Error ? error.message : String(error));
     }
-    console.log(`\n${passed} PASS / ${skipped} SKIP / ${failed} FAIL`);
   } catch (error) {
-    fail(error instanceof Error ? error.message : String(error));
+    check("旁问桌面回归异常", false, error instanceof Error ? error.message : String(error));
   } finally {
     cdp?.close();
+    console.log(`\n${passed} PASS / ${skipped} SKIP / ${failed} FAIL`);
   }
 };
 
