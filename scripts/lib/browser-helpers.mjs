@@ -19,7 +19,7 @@
 export const NOTICE_DISMISS_SOURCE = `
 const noticeDialogOn = (target) => target.evaluate(() => {
   const dialogs = [...document.querySelectorAll('[role="dialog"],[aria-modal="true"]')];
-  const dialog = dialogs.find((d) => /预览版说明|Preview notes|开始使用|Get started/i.test(d.textContent || ""));
+  const dialog = dialogs.find((d) => /预览版说明|Preview notes|Preview Notice|开始使用|Get started/i.test(d.textContent || ""));
   return dialog ? (dialog.textContent || "").slice(0, 120) : "";
 });
 const dismissNoticesOn = async (target) => {
@@ -27,7 +27,7 @@ const dismissNoticesOn = async (target) => {
     if ((await noticeDialogOn(target).catch(() => "")) === "") return true;
     await target.evaluate(() => {
       const dialogs = [...document.querySelectorAll('[role="dialog"],[aria-modal="true"]')];
-      const dialog = dialogs.find((d) => /预览版说明|Preview notes|开始使用|Get started/i.test(d.textContent || ""));
+      const dialog = dialogs.find((d) => /预览版说明|Preview notes|Preview Notice|开始使用|Get started/i.test(d.textContent || ""));
       if (!dialog) return false;
       const buttons = [...dialog.querySelectorAll("button,[role=button]")];
       const label = (b) => ((b.getAttribute("aria-label") || "") + " " + (b.textContent || "")).trim();

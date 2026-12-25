@@ -35,14 +35,34 @@ if (typeof page === "object" && page) {
 // The Linux port's keyboard.press installs a probe and may synthesize a second
 // keydown when the trusted probe is missed, which moves the composer history
 // two steps at once. Dispatch these discrete keys directly instead.
-const __egoDirectKeys = new Set(["ArrowUp", "ArrowDown", "Enter", "Escape", "Tab"]);
+const __egoDirectKeys = {
+  ArrowUp: { vk: 38, key: "ArrowUp", code: "ArrowUp", text: "" },
+  ArrowDown: { vk: 40, key: "ArrowDown", code: "ArrowDown", text: "" },
+  Enter: { vk: 13, key: "Enter", code: "Enter", text: "\\r" },
+  Escape: { vk: 27, key: "Escape", code: "Escape", text: "" },
+  Tab: { vk: 9, key: "Tab", code: "Tab", text: "\\t" },
+};
 if (page && page.keyboard && typeof page.keyboard.press === "function") {
   const __egoOriginalPress = page.keyboard.press.bind(page.keyboard);
   page.keyboard.press = async (keyCombo) => {
-    if (__egoDirectKeys.has(keyCombo)) {
-      await page.keyboard.down(keyCombo);
+    const meta = __egoDirectKeys[keyCombo];
+    if (meta) {
+      await cdp("Input.dispatchKeyEvent", {
+        type: "keyDown",
+        key: meta.key,
+        code: meta.code,
+        windowsVirtualKeyCode: meta.vk,
+        nativeVirtualKeyCode: meta.vk,
+        ...(meta.text ? { text: meta.text, unmodifiedText: meta.text } : {}),
+      });
       await new Promise((resolve) => setTimeout(resolve, 30));
-      await page.keyboard.up(keyCombo);
+      await cdp("Input.dispatchKeyEvent", {
+        type: "keyUp",
+        key: meta.key,
+        code: meta.code,
+        windowsVirtualKeyCode: meta.vk,
+        nativeVirtualKeyCode: meta.vk,
+      });
       return;
     }
     return __egoOriginalPress(keyCombo);
