@@ -109,7 +109,7 @@ atlas 的对话），装当前源码打的包，启动真实宿主后用 ego-bro
 
 ## 2. 端到端 GUI 冒烟（每次提交，改客户端后必跑）
 
-[GitHub Nightly](../../.github/workflows/nightly.yml) 检查 `dsh` 和 `ego-browser`，缺少工具时在摘要中标明跳过原因。工具齐全但没有测试会话时，冒烟脚本输出 `0 PASS / 1 SKIP / 0 FAIL`，Nightly 和本地门禁都会判失败。脚本从 `$HOME/.dsh` 复制桌面配置、会话与工作区记录。在隔离的 `HOME` 中准备合成会话时，至少提供两条可召回的用户输入。
+[GitHub Nightly](../../.github/workflows/nightly.yml) 检查 `dsh` 和 `ego-browser`，缺少工具时在摘要中标明跳过原因。脚本从 `$HOME/.dsh` 只复制宿主自带的 `web` / `desktop` profile 作为模板，在临时 `DSH_HOME` 中自建一个合成工作区与两个各含 3 轮对话的合成会话（不复制 live 会话或输入历史），因此工具齐全时可直接运行。
 
 ```bash
 pnpm smoke:session-rewind

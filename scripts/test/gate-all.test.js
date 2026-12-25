@@ -32,6 +32,7 @@ import {
   DEEP_GATE_PLUGINS,
   DEEP_MANUAL_ONLY,
   deepSkipNote,
+  desktopSmokeEnv,
   failedResults,
   formatCounts,
   GateAllUsageError,
@@ -189,6 +190,20 @@ test("parseGateAllOptions：默认值与旧行为完全一致（不规划任何 
   assert.equal(options.skipDeep, false);
   assert.equal(options.workspace, null);
   assert.equal(typeof options.port, "number");
+});
+
+test("desktopSmokeEnv：--port 解析结果覆盖子进程 DSH_CDP_PORT，保留其它环境", () => {
+  const options = parseGateAllOptions(["--port", "9260"]);
+  const env = desktopSmokeEnv(options.port, {
+    HOME: "/tmp/gate-home",
+    PATH: "/usr/bin",
+    DSH_CDP_PORT: "9222",
+  });
+  assert.equal(options.port, 9260);
+  assert.equal(env.DSH_CDP_PORT, "9260");
+  assert.equal(env.HOME, "/tmp/gate-home");
+  assert.equal(env.PATH, "/usr/bin");
+  assert.equal(desktopSmokeEnv(parseGateAllOptions(["--port", "9333"]).port).DSH_CDP_PORT, "9333");
 });
 
 test("parseGateAllOptions：--deep / --workspace / --skip-deep / --plugins 解析", () => {

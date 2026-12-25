@@ -184,6 +184,29 @@ export function parseGateAllOptions(argv) {
 }
 
 /**
+ * 传给桌面冒烟子进程的环境：--port 解析后的端口必须覆盖 DSH_CDP_PORT，
+ * 否则子脚本会继续连默认 9222（主进程连的是 options.port）。
+ * @param {number} port
+ * @param {NodeJS.ProcessEnv} [base]
+ * @returns {NodeJS.ProcessEnv}
+ */
+export function desktopSmokeEnv(port, base = process.env) {
+  return { ...base, DSH_CDP_PORT: String(port) };
+}
+
+/**
+ * @param {string} plugin
+ * @param {number} port
+ * @param {string[]} [extraArgs]
+ */
+function runDesktopSmoke(plugin, port, extraArgs = []) {
+  return runPnpm([`smoke:${plugin}-desktop`, "--require", ...extraArgs], {
+    cwd: REPO,
+    env: desktopSmokeEnv(port),
+  });
+}
+
+/**
  * 解析 DSH 数据根（桌面 `workspace.json` 所在目录）：`DSH_HOME` 优先，否则 `~/.dsh`。
  * 只用于**只读**检测与打印可复制命令；测试可注入。
  * @param {NodeJS.ProcessEnv} [env]
@@ -973,7 +996,7 @@ const main = async () => {
       for (let runIndex = 1; runIndex <= repeat; runIndex += 1) {
         const suffix = repeat > 1 ? `（第 ${runIndex}/${repeat} 次）` : "";
         console.log(`\n▶ [4.${index}] pnpm smoke:${plugin}-desktop --require${suffix}`);
-        const desktop = await runPnpm([`smoke:${plugin}-desktop`, "--require"], { cwd: REPO });
+        const desktop = await runDesktopSmoke(plugin, options.port);
         const counts = parseCounts(desktop.output);
         const verdict = desktopGateVerdict(counts);
         const countsText =
@@ -1021,16 +1044,11 @@ const main = async () => {
         console.log(
           `\n▶ [4.${index}-deep] pnpm smoke:${plugin}-desktop --require --deep --workspace ${deepPlan.workspace}`,
         );
-        const deep = await runPnpm(
-          [
-            `smoke:${plugin}-desktop`,
-            "--require",
-            "--deep",
-            "--workspace",
-            String(deepPlan.workspace),
-          ],
-          { cwd: REPO },
-        );
+        const deep = await runDesktopSmoke(plugin, options.port, [
+          "--deep",
+          "--workspace",
+          String(deepPlan.workspace),
+        ]);
         const counts = parseCounts(deep.output);
         const countsText = formatCounts(counts);
         const verdict = classifyDeepStage({ code: deep.code, counts });
