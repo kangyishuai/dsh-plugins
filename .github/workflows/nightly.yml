@@ -70,8 +70,11 @@ jobs:
             cat "$HOME/.local/share/ego-lite/chromium.log" >&2 || true
             exit 1
           fi
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/bin:$PATH"
+          mkdir -p "$RUNNER_TEMP/gui-bin"
+          cp "$GITHUB_WORKSPACE/.github/ci/ego-browser-linux-compat.mjs" "$RUNNER_TEMP/gui-bin/ego-browser"
+          chmod +x "$RUNNER_TEMP/gui-bin/ego-browser"
+          echo "$RUNNER_TEMP/gui-bin" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/gui-bin:$PATH"
           command -v ego-browser
       - name: Check GUI prerequisites
         id: gui
