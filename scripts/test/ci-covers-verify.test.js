@@ -195,7 +195,7 @@ test("nightly 的 runtime 体检必须带 --surface（无宿主面时探针会 S
   );
 });
 
-test("Nightly 把两项会话冒烟的输出和实际步骤状态交给摘要检查", () => {
+test("Nightly 把四项网页冒烟的输出和实际步骤状态交给摘要检查", () => {
   const yaml = githubConfigBlocks(
     readFileSync(join(root, ".github", "workflows", "nightly.yml"), "utf8"),
   ).join("\n");
@@ -206,6 +206,16 @@ test("Nightly 把两项会话冒烟的输出和实际步骤状态交给摘要检
       commands.includes(`node scripts/smoke-${plugin}.mjs | tee "$RUNNER_TEMP/${plugin}.log"`),
       plugin,
     );
+  }
+  for (const [step, script] of [
+    ["casefile_ui", "casefile-ui"],
+    ["projects_artifacts", "projects-artifacts"],
+  ]) {
+    assert.ok(
+      commands.includes(`node scripts/smoke-${script}.mjs | tee "$RUNNER_TEMP/${script}.log"`),
+      script,
+    );
+    assert.ok(yaml.includes(`${step.toUpperCase()}_RESULT: \${{ steps.${step}.outcome }}`), step);
   }
   for (const step of ["verify", "probe", "delete", "rewind"]) {
     assert.ok(yaml.includes(`${step.toUpperCase()}_RESULT: \${{ steps.${step}.outcome }}`), step);

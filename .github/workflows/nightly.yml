@@ -52,6 +52,16 @@ jobs:
         if: "!cancelled() && steps.gui.outcome == 'success' && steps.gui.outputs.missing == ''"
         shell: bash
         run: node scripts/smoke-session-rewind.mjs | tee "$RUNNER_TEMP/session-rewind.log"
+      - name: Casefile UI web smoke
+        id: casefile_ui
+        if: "!cancelled() && steps.gui.outcome == 'success' && steps.gui.outputs.missing == ''"
+        shell: bash
+        run: node scripts/smoke-casefile-ui.mjs | tee "$RUNNER_TEMP/casefile-ui.log"
+      - name: Projects artifacts web smoke
+        id: projects_artifacts
+        if: "!cancelled() && steps.gui.outcome == 'success' && steps.gui.outputs.missing == ''"
+        shell: bash
+        run: node scripts/smoke-projects-artifacts.mjs | tee "$RUNNER_TEMP/projects-artifacts.log"
       - name: Summarize checks and validate smoke counts
         if: "!cancelled() && steps.node.outcome == 'success'"
         env:
@@ -60,4 +70,6 @@ jobs:
           MISSING_TOOLS: ${{ steps.gui.outputs.missing }}
           DELETE_RESULT: ${{ steps.delete.outcome }}
           REWIND_RESULT: ${{ steps.rewind.outcome }}
+          CASEFILE_UI_RESULT: ${{ steps.casefile_ui.outcome }}
+          PROJECTS_ARTIFACTS_RESULT: ${{ steps.projects_artifacts.outcome }}
         run: node scripts/nightly-summary.mjs
