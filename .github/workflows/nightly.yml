@@ -12,6 +12,8 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      EGO_LITE_HEADLESS: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -33,6 +35,30 @@ jobs:
       - name: Probe DSH runtime
         id: probe
         run: node scripts/probe-runtime.mjs --surface "$RUNNER_TEMP/dsh-surface/node_modules"
+      - name: Expose npm-installed DSH CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          cli="$RUNNER_TEMP/dsh-surface/node_modules/.bin/dsh"
+          test -x "$cli"
+          "$cli" --version
+          echo "$RUNNER_TEMP/dsh-surface/node_modules/.bin" >> "$GITHUB_PATH"
+      # Official ego lite has no Linux app; this pinned Linux port drives stock Chrome
+      # over CDP. Pinning the commit keeps the CI dependency reproducible.
+      - name: Install headless Linux ego-browser
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
+            sudo apt-get update
+            curl -fsSL -o "$RUNNER_TEMP/google-chrome.deb" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+            sudo apt-get install -y "$RUNNER_TEMP/google-chrome.deb"
+          fi
+          curl -fsSL https://github.com/wjb127/ego-lite-linux/archive/027cab0051ad1799dc5dff442eddc9e6f90f545e.tar.gz | tar -xz -C "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP/ego-lite-linux-027cab0051ad1799dc5dff442eddc9e6f90f545e" && sh skills/ego-browser/scripts/install.sh)
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          command -v ego-browser
       - name: Check GUI prerequisites
         id: gui
         shell: bash
