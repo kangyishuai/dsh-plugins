@@ -32,6 +32,8 @@ function nightlySummary(env) {
   for (const [plugin, result] of Object.entries({
     "session-delete": env.DELETE_RESULT,
     "session-rewind": env.REWIND_RESULT,
+    "casefile-ui": env.CASEFILE_UI_RESULT,
+    "projects-artifacts": env.PROJECTS_ARTIFACTS_RESULT,
   })) {
     if (result === "skipped") {
       if (prerequisitesFailed) add(plugin, "blocked", "前置步骤未完成");
