@@ -32,6 +32,22 @@ if (typeof page === "object" && page) {
     try { await browser.closeTab(); } catch {}
   };
 }
+// The Linux port's keyboard.press installs a probe and may synthesize a second
+// keydown when the trusted probe is missed, which moves the composer history
+// two steps at once. Dispatch these discrete keys directly instead.
+const __egoDirectKeys = new Set(["ArrowUp", "ArrowDown", "Enter", "Escape", "Tab"]);
+if (page && page.keyboard && typeof page.keyboard.press === "function") {
+  const __egoOriginalPress = page.keyboard.press.bind(page.keyboard);
+  page.keyboard.press = async (keyCombo) => {
+    if (__egoDirectKeys.has(keyCombo)) {
+      await page.keyboard.down(keyCombo);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      await page.keyboard.up(keyCombo);
+      return;
+    }
+    return __egoOriginalPress(keyCombo);
+  };
+}
 let __egoActiveTarget = null;
 const __egoUseTarget = async (targetId) => {
   if (targetId && targetId !== __egoActiveTarget) {
