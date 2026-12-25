@@ -35,14 +35,23 @@ jobs:
       - name: Probe DSH runtime
         id: probe
         run: node scripts/probe-runtime.mjs --surface "$RUNNER_TEMP/dsh-surface/node_modules"
-      - name: Expose npm-installed DSH CLI
+      - name: Install DSH CLI for web smokes
         shell: bash
         run: |
           set -euo pipefail
-          cli="$RUNNER_TEMP/dsh-surface/node_modules/.bin/dsh"
-          test -x "$cli"
-          "$cli" --version
-          echo "$RUNNER_TEMP/dsh-surface/node_modules/.bin" >> "$GITHUB_PATH"
+          version=$(node -p "require('$RUNNER_TEMP/dsh-surface/node_modules/@deepseek-ai/dsh/package.json').version")
+          npm install --prefix "$RUNNER_TEMP/dsh-cli" --no-audit --no-fund --loglevel=error "@deepseek-ai/dsh@$version"
+          "$RUNNER_TEMP/dsh-cli/node_modules/.bin/dsh" --version
+          echo "$RUNNER_TEMP/dsh-cli/node_modules/.bin" >> "$GITHUB_PATH"
+      # The surface tree is installed with --omit=optional for probing only; the real CLI
+      # needs its native optional packages to boot a host, so install the same version again.
+      - name: Provision minimal stock profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.dsh/profiles/web" "$HOME/.dsh/profiles/desktop"
+          printf '%s\n' '{"name":"dsh-profile-web","private":true,"dsh":{"profile":{"bundles":["@deepseek-ai/dsh-base","@deepseek-ai/dsh-web-app"]}}}' > "$HOME/.dsh/profiles/web/package.json"
+          printf '%s\n' '{"name":"dsh-profile-desktop","private":true,"dsh":{"profile":{"bundles":["@deepseek-ai/dsh-base","@deepseek-ai/dsh-web-app"]}}}' > "$HOME/.dsh/profiles/desktop/package.json"
       # Official ego lite has no Linux app; this pinned Linux port drives stock Chrome
       # over CDP. Pinning the commit keeps the CI dependency reproducible.
       - name: Install headless Linux ego-browser
