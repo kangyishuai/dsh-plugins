@@ -15,6 +15,7 @@ jobs:
     env:
       EGO_LITE_HEADLESS: "1"
       EGO_LITE_LAUNCH_TIMEOUT_MS: "60000"
+      EGO_LITE_CHROMIUM_ARGS_JSON: '["--no-sandbox","--disable-dev-shm-usage","--lang=zh-CN","--accept-lang=zh-CN"]'
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -57,8 +58,6 @@ jobs:
       # over CDP. Pinning the commit keeps the CI dependency reproducible.
       - name: Install headless Linux ego-browser
         shell: bash
-        env:
-          EGO_LITE_CHROMIUM_ARGS_JSON: '["--no-sandbox","--disable-dev-shm-usage"]'
         run: |
           set -euo pipefail
           if ! command -v google-chrome >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
