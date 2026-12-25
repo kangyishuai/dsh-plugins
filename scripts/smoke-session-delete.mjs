@@ -5,18 +5,18 @@
 // 端到端冒烟：临时 DSH_HOME 启动真实宿主 → 浏览器点一遍主链路 → 断言。
 // 需要本机有 dsh 与 ego-browser；缺任意一个就跳过（退出码 0，打印 SKIP），方便在没有浏览器的 CI 上跑。
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
 import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
-import { findSessionDeleteCascadeFixture } from "./lib/session-delete-fixture.mjs";
-import { hasAnySession } from "./lib/session-log.mjs";
+import { seedSessionDeleteCascadeFixture } from "./lib/session-delete-fixture.mjs";
 import { isFailedRun, reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
 import { hasCommand, readIfExists, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 import { findCascadeParent, sessionMenuRow } from "./lib/smoke-session-delete-helpers.mjs";
+import { seedTestWorkspace } from "./lib/workspace-register.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -846,27 +846,24 @@ const main = async () => {
     for (const stale of ["node_modules", "pnpm-lock.yaml", "cordis.yml"]) {
       await rm(join(profile, stale), { recursive: true, force: true }).catch(() => {});
     }
-    // 会话与工作区记账：没有会话就没什么可删的。
-    for (const dir of ["sessions", "storages"]) {
-      await cp(join(process.env.HOME ?? "", ".dsh", dir), join(home, dir), {
-        recursive: true,
-      }).catch(() => {});
-    }
     const profileJson = JSON.parse(await readFile(join(profile, "package.json"), "utf8"));
     profileJson.name = "dsh-profile-sdel-smoke";
     await writeFile(join(profile, "package.json"), JSON.stringify(profileJson, null, 2));
 
-    // 没有会话就没什么可删的，直接跳过而不是误报失败
-    if (!(await hasAnySession(home))) {
-      console.log("SKIP 临时 profile 里没有会话，先随便开一个会话再跑");
-      console.log("0 PASS / 1 SKIP / 0 FAIL");
-      return;
-    }
-    const cascadeFixture = await findSessionDeleteCascadeFixture(home);
+    // 每次都在临时 home 自播种工作区与会话，不复制 live 数据。
+    const workspaceDir = join(work, "workspace");
+    await mkdir(workspaceDir, { recursive: true });
+    const workspacePath = await realpath(workspaceDir);
+    seedTestWorkspace({
+      home,
+      workspaceId: "11111111-2222-4333-8444-555555555555",
+      workspacePath,
+      workspaceTitle: "session-delete-smoke",
+      realHome: process.env.HOME ?? "",
+    });
+    const cascadeFixture = await seedSessionDeleteCascadeFixture(home, workspacePath);
     console.log(
-      cascadeFixture
-        ? `# 父子夹具：${cascadeFixture.parentSessionId} → ${cascadeFixture.childSessionIds.length} 个子会话`
-        : "# 未找到父子会话夹具：需要一个带子会话的父会话（无夹具时级联断言会失败）",
+      `# 父子夹具：${cascadeFixture.parentSessionId} → ${cascadeFixture.childSessionIds.length} 个子会话`,
     );
 
     // 打当前源码的包，装进临时 profile

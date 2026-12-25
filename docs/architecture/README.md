@@ -321,8 +321,9 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `pnpm-run.mjs`                            | 跑一次 pnpm 子命令，边跑边转发输出，回传 code 与完整输出                                |
 | `remote-contracts.mjs`                    | Remote 端点契约静态扫描（`classBodyOf` / `declaredRemotes`）                            |
 | `repo.mjs`                                | 仓库级路径/名称/入口判定（`REPO_ROOT`、`NAME_RE`、`isMain`、`toCamel` 等）              |
-| `session-delete-fixture.mjs`              | 会话删除冒烟从临时 HOME 中寻找父子会话夹具，只读日志头                                  |
-| `session-log.mjs`                         | 会话日志公共件：zstd 多帧解码与临时 home 会话探测                                       |
+| `session-delete-fixture.mjs`              | 会话删除冒烟在临时 HOME 中自建确定性父子会话夹具                                        |
+| `session-rewind-fixture.mjs`              | 会话回溯冒烟在临时 HOME 中自建两个确定性会话夹具                                        |
+| `session-log.mjs`                         | 会话日志公共件：zstd 多帧解码与 v4 项目 key 编码（冒烟合成夹具共用）                    |
 | `smoke-failure.mjs`                       | web 冒烟失败收尾：留现场 + 给可操作的下一步                                             |
 | `smoke-harness.mjs`                       | web 冒烟宿主启动公共件：`hasCommand` / `runEgoBrowser` / `startDshHost` / `waitForBoot` |
 | `smoke-next-step-browser-script.mjs`      | next-step 冒烟的 `browser.mjs` 模板（约 1.2k 行字符串）                                 |

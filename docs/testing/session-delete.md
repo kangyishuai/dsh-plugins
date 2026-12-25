@@ -105,9 +105,9 @@ pnpm gate session-delete --skip-desktop         # 明确跳过桌面端（会提
 pnpm smoke:session-delete
 ```
 
-脚本用 `$HOME/.dsh/profiles/web` 作为模板，把会话与工作区记录复制到临时 `DSH_HOME`，打包安装当前源码后启动宿主，由 ego-browser 操作界面。截图保存在系统临时目录的 `dsh-smoke-shots/`，请勿提交。
+脚本用宿主自带的 `$HOME/.dsh/profiles/web` 作为模板，在临时 `DSH_HOME` 中自建一个合成工作区与多帧 zstd 父/子/普通会话夹具（不复制 live 的会话或工作区记录），打包安装当前源码后启动宿主，由 ego-browser 操作界面。截图保存在系统临时目录的 `dsh-smoke-shots/`，请勿提交。
 
-没有测试会话时，脚本说明原因并打印 `0 PASS / 1 SKIP / 0 FAIL`，门禁拒绝通过。脚本在临时 home 中自动寻找已有父子会话关系，并把父会话显式加入级联预览（不再只依赖侧栏前 4 条碰运气）；开头的“删第一行”步骤会避开夹具的父/子会话行，防止把夹具自己先删掉。本机实测 34 PASS / 0 SKIP，勾选框真实通过。找不到父子关系时级联断言会明确失败并提示先在测试 profile 准备一个带子会话的父会话（不会静默 PASS）；预览失败、返回错误的会话或应有的勾选框缺失均判失败。Nightly 的环境与统计规则见 [测试规范 §6.1](../plugin-conventions.md#61-桌面端自动化测试是硬性要求)。
+夹具父会话显式加入级联预览，开头的“删第一行”步骤会避开夹具的父/子会话行，防止把夹具自己先删掉。实测 34 PASS / 0 SKIP，勾选框真实通过；预览失败、返回错误的会话或应有的勾选框缺失均判失败。Nightly 的环境与统计规则见 [测试规范 §6.1](../plugin-conventions.md#61-桌面端自动化测试是硬性要求)。
 
 1. 无 `[data-slot-error]`（锁住 slot 漏注入类回归）
 2. 页脚存在入口、hover 背景变化
