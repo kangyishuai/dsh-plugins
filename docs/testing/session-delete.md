@@ -107,7 +107,7 @@ pnpm smoke:session-delete
 
 脚本用宿主自带的 `$HOME/.dsh/profiles/web` 作为模板，在临时 `DSH_HOME` 中自建一个合成工作区与多帧 zstd 父/子/普通会话夹具（不复制 live 的会话或工作区记录），打包安装当前源码后启动宿主，由 ego-browser 操作界面。截图保存在系统临时目录的 `dsh-smoke-shots/`，请勿提交。
 
-夹具父会话显式加入级联预览，开头的“删第一行”步骤会避开夹具的父/子会话行，防止把夹具自己先删掉。实测 34 PASS / 0 SKIP，勾选框真实通过；预览失败、返回错误的会话或应有的勾选框缺失均判失败。Nightly 的环境与统计规则见 [测试规范 §6.1](../plugin-conventions.md#61-桌面端自动化测试是硬性要求)。GitHub Linux runner 上，插件按设计不声明 `web:linux` 的 primary+alt+Backspace 默认快捷键（宿主保留该组合），Nightly 会记录 1 个带原因的 SKIP，同时仍断言会话菜单的删除项存在可用。
+夹具父会话显式加入级联预览，开头的“删第一行”步骤会避开夹具的父/子会话行，防止把夹具自己先删掉。实测 34 PASS / 0 SKIP，勾选框真实通过；预览失败、返回错误的会话或应有的勾选框缺失均判失败。Nightly 的环境与统计规则见 [测试规范 §6.1](../plugin-conventions.md#61-桌面端自动化测试是硬性要求)。GitHub Linux runner 上，插件按设计不声明 `web:linux` 的 primary+alt+Backspace 默认快捷键（宿主保留该组合），因此两个 macOS 专属快捷键断言记为带原因的 SKIP；会话菜单的删除项仍单独断言可用。Linux 实测为 33 PASS / 2 SKIP / 0 FAIL。
 
 1. 无 `[data-slot-error]`（锁住 slot 漏注入类回归）
 2. 页脚存在入口、hover 背景变化
