@@ -1,7 +1,6 @@
 // @ts-check
-// 会话删除的网页冒烟需要一个“父会话带子会话”的确定性数据条件。
-// 临时 HOME 复制了真实会话后，优先找一个**已存在的**父子关系并把父会话显式纳入级联检查；
-// 不拿现场“前 4 条”碰运气，也不写回合法会话日志之外的结构。
+// 会话删除的网页冒烟需要一个“父会话带子会话”的测试条件。
+// 从临时 HOME 里寻找已有的父子关系，并把父会话显式纳入级联预览；找不到时由脚本明确失败。
 import { open, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
@@ -35,7 +34,6 @@ async function readHeader(path, name) {
       await handle.close().catch(() => {});
     }
   }
-  // 老格式（未压缩）很少见：只读开头一小段。
   try {
     const raw = await readFile(path);
     if (raw.length > 2 * 1024 * 1024) return null;
@@ -49,7 +47,7 @@ async function readHeader(path, name) {
  * @param {string} home
  * @returns {Promise<{ parentSessionId: string, childSessionIds: string[] } | null>}
  */
-export async function seedSessionDeleteCascadeFixture(home) {
+export async function findSessionDeleteCascadeFixture(home) {
   const storePath = join(home, "storages", "workspace.json");
   /** @type {any} */
   let store;
@@ -61,6 +59,7 @@ export async function seedSessionDeleteCascadeFixture(home) {
   const workspaces = store?.tables?.workspaces;
   if (!workspaces || typeof workspaces !== "object") return null;
 
+  /** @type {Map<string, any>} */
   const headers = new Map();
   const projectDirs = await readdir(join(home, "sessions"), { withFileTypes: true }).catch(
     () => [],

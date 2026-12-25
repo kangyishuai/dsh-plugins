@@ -70,19 +70,26 @@ try {
   ${AUTH_BOOTSTRAP_SOURCE}
   await gotoWithAuthCookie(${JSON.stringify(url)});
   const openCasefile = async () => {
-    await page.evaluate(() => {
-      const dialog = document.querySelector("[role=dialog], dialog");
-      if (!dialog) return;
-      const primary = dialog.querySelector("[data-modal-autofocus]") || [...dialog.querySelectorAll("button")].pop();
-      primary?.click();
-    });
-    await page.evaluate(() => {
-      const buttons = [...document.querySelectorAll("button, [role=button]")];
-      const hit = buttons.find((button) => /^(案卷|Casefile)$/iu.test((button.getAttribute("aria-label") || "").trim()) || /^(案卷|Casefile)$/iu.test((button.textContent || "").trim()));
-      hit?.click();
-      return Boolean(hit);
-    });
-    return Boolean(await waitFor(() => page.evaluate(() => Boolean(document.querySelector("[data-casefile-page]"))), 20000));
+    const deadline = Date.now() + 20000;
+    let lastClick = 0;
+    while (Date.now() < deadline) {
+      if (await page.evaluate(() => Boolean(document.querySelector("[data-casefile-page]")))) return true;
+      if (Date.now() - lastClick >= 1200) {
+        await page.evaluate(() => {
+          const dialog = document.querySelector("[role=dialog], dialog");
+          if (dialog) {
+            const primary = dialog.querySelector("[data-modal-autofocus]") || [...dialog.querySelectorAll("button")].pop();
+            primary?.click();
+          }
+          const buttons = [...document.querySelectorAll("button, [role=button]")];
+          const hit = buttons.find((button) => /^(案卷|Casefile)$/iu.test((button.getAttribute("aria-label") || "").trim()) || /^(案卷|Casefile)$/iu.test((button.textContent || "").trim()));
+          hit?.click();
+        });
+        lastClick = Date.now();
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return false;
   };
   const openedEmpty = await openCasefile();
   check("案卷面板打开（空项目）", openedEmpty === true);
@@ -274,7 +281,7 @@ const main = async () => {
       }
     }
     console.log(`${checks.length - failed} PASS / 0 SKIP / ${failed} FAIL`);
-    ok = failed === 0;
+    ok = checks.length > 0 && failed === 0;
     if (!ok) process.exitCode = 1;
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));

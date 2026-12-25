@@ -11,7 +11,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
 import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
-import { seedSessionDeleteCascadeFixture } from "./lib/session-delete-fixture.mjs";
+import { findSessionDeleteCascadeFixture } from "./lib/session-delete-fixture.mjs";
 import { hasAnySession } from "./lib/session-log.mjs";
 import { isFailedRun, reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
 import { hasCommand, readIfExists, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
@@ -73,7 +73,7 @@ if (parent) {
   await shot("10-cascade-checkbox");
   await page.keyboard.press("Escape");
 } else {
-  checks.push({ name: "抽查的 " + keys.length + " 条会话均无子会话（级联分支由父子夹具运行覆盖）", ok: keys.length > 0, detail: "本环境没有可检验的父会话；见 docs/testing/session-delete.md" });
+  checks.push({ name: cascadeCheck, ok: false, detail: "抽查范围内没有父子会话夹具；请先在临时 HOME 对应的 profile 里准备一个带子会话的父会话（见 docs/testing/session-delete.md）" });
 }
 `;
 }
@@ -862,11 +862,11 @@ const main = async () => {
       console.log("0 PASS / 1 SKIP / 0 FAIL");
       return;
     }
-    const cascadeFixture = await seedSessionDeleteCascadeFixture(home);
+    const cascadeFixture = await findSessionDeleteCascadeFixture(home);
     console.log(
       cascadeFixture
         ? `# 父子夹具：${cascadeFixture.parentSessionId} → ${cascadeFixture.childSessionIds.length} 个子会话`
-        : "# 未找到带标题的现有会话来派生父子夹具（沿用现场数据）",
+        : "# 未找到父子会话夹具：需要一个带子会话的父会话（无夹具时级联断言会失败）",
     );
 
     // 打当前源码的包，装进临时 profile

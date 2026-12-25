@@ -250,7 +250,7 @@ const main = async () => {
       }
     }
     console.log(`${checks.length - failed} PASS / 0 SKIP / ${failed} FAIL`);
-    ok = failed === 0;
+    ok = checks.length > 0 && failed === 0;
     if (!ok) process.exitCode = 1;
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));
