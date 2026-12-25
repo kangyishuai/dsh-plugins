@@ -1,6 +1,6 @@
 name: Nightly
 
-# 仓库验证和 npm 宿主探针必跑。缺少 GUI 工具时，两个网页冒烟步骤明确显示为跳过。
+# 仓库验证和 npm 宿主探针必跑。缺少 GUI 工具时，四项网页冒烟（casefile-ui、projects-artifacts、session-delete、session-rewind）明确显示为跳过。
 on:
   schedule:
     - cron: "0 3 * * *"
