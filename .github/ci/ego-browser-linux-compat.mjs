@@ -11,6 +11,13 @@ code = code.replace(
   /^import\s+\{\s*appendFileSync as __appendProgressFile\s*\}\s+from\s+["']node:fs["'];?\s*$/mu,
   'const { appendFileSync: __appendProgressFile } = await import("node:fs");',
 );
+// Linux ego-browser evaluates the heredoc inside AsyncFunction and awaits its
+// return value; an unawaited `(async () => { ... })();` would let the CLI exit
+// before the smoke finishes. Return the IIFE promise so the CLI waits for it.
+const trimmed = code.trim();
+if (/^\(async \(\) => \{/u.test(trimmed) && /\}\)\(\);$/u.test(trimmed)) {
+  code = `return await ${trimmed}`;
+}
 const prelude = `
 // macOS Ego 0.6 compatibility for the Linux ego-browser port.
 if (typeof page === "object" && page) {
@@ -25,12 +32,19 @@ if (typeof page === "object" && page) {
     try { await browser.closeTab(); } catch {}
   };
 }
+let __egoActiveTarget = null;
+const __egoUseTarget = async (targetId) => {
+  if (targetId && targetId !== __egoActiveTarget) {
+    await browser.switchTab(targetId);
+    __egoActiveTarget = targetId;
+  }
+};
 const __egoBindPage = (targetId) => new Proxy(page, {
   get(target, prop) {
     if (prop === "then") return undefined;
     const value = target[prop];
     if (typeof value === "function") return async (...args) => {
-      if (targetId) await browser.switchTab(targetId);
+      await __egoUseTarget(targetId);
       return await value.apply(target, args);
     };
     if (value && typeof value === "object") return new Proxy(value, {
@@ -38,7 +52,7 @@ const __egoBindPage = (targetId) => new Proxy(page, {
         const inner = obj[prop2];
         if (typeof inner !== "function") return inner;
         return async (...args) => {
-          if (targetId) await browser.switchTab(targetId);
+          await __egoUseTarget(targetId);
           return await inner.apply(obj, args);
         };
       },
@@ -53,7 +67,8 @@ const taskSpace = async (name) => {
       .map((tab) => __egoBindPage(tab.targetId)),
     newPage: async () => {
       const tab = await browser.openOrReuseTab("about:blank", { wait: false });
-      await browser.switchTab(tab.targetId).catch(() => {});
+      await __egoUseTarget(tab.targetId);
+      __egoActiveTarget = tab.targetId;
       return __egoBindPage(tab.targetId);
     },
     finish: async (options = {}) => {
