@@ -714,12 +714,15 @@ await page.evaluate(() => {
       if (isOpen()) return true;
       const settingsItem = () => [...document.querySelectorAll(
         '[role="menu"] [role="menuitem"], [role="menu"] button, [role="menuitem"]',
-      )].find((el) => /^(设置|Settings)$/.test((el.textContent || "").trim()));
+      )].find((el) => /设置|Settings/i.test((el.textContent || "").trim()));
       let item = settingsItem();
       if (!item) {
-        const more = [...document.querySelectorAll("button")].find((b) =>
+        const moreButtons = [...document.querySelectorAll("button")].filter((b) =>
           /^(更多|More)$/.test((b.textContent || "").trim()) ||
           /更多操作和设置|More actions/i.test(b.getAttribute("aria-label") || ""));
+        // The sidebar has a top "More" (plugin browser) and a bottom "More"
+        // (settings/feedback/login); the settings entry lives in the latter.
+        const more = moreButtons[moreButtons.length - 1];
         if (more) {
           more.click();
           await sleepMs(600);
