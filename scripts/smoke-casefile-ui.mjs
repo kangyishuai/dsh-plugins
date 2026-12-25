@@ -11,7 +11,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { AUTH_BOOTSTRAP_SOURCE } from "./lib/browser-helpers.mjs";
 import { reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
-import { hasCommand, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
+import { hasCommand, runEgoBrowser, startDshHost, stopDshHost } from "./lib/smoke-harness.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 import { seedTestWorkspace } from "./lib/workspace-register.mjs";
@@ -287,14 +287,10 @@ const main = async () => {
     fail(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   } finally {
-    try {
-      host?.kill("SIGTERM");
-    } catch {
-      /* ignore */
-    }
+    await stopDshHost(host);
     if (!ok) await reportFailureScene(logPath);
     if (process.env.SMOKE_KEEP === "1" || !ok) console.log(`# 临时目录：${work}`);
-    else await rm(work, { recursive: true, force: true });
+    else await rm(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 };
 

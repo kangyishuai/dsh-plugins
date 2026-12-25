@@ -109,6 +109,7 @@ export const ENTRIES = [
       "/tmp/dsh-smoke-check/shots",
       "/tmp/dsh-smoke-check/home",
       false,
+      [],
     ],
   },
   {

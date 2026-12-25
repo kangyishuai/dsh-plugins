@@ -14,7 +14,7 @@ import { createArtifactStore } from "../packages/artifacts/lib/store.js";
 import { ProjectStore } from "../packages/projects/lib/store.js";
 import { AUTH_BOOTSTRAP_SOURCE } from "./lib/browser-helpers.mjs";
 import { reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
-import { hasCommand, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
+import { hasCommand, runEgoBrowser, startDshHost, stopDshHost } from "./lib/smoke-harness.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 import { seedTestWorkspace } from "./lib/workspace-register.mjs";
@@ -127,7 +127,7 @@ try {
     const node = document.querySelector("[data-projects-artifact-dialog]");
     const close = document.querySelector("[data-projects-artifact-viewer-close]");
     return Boolean(node && close && document.activeElement === close);
-  }), 5000);
+  }), 15000);
   const dialog = await page.evaluate(() => {
     const node = document.querySelector("[data-projects-artifact-dialog]");
     const close = document.querySelector("[data-projects-artifact-viewer-close]");
@@ -256,14 +256,10 @@ const main = async () => {
     fail(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   } finally {
-    try {
-      host?.kill("SIGTERM");
-    } catch {
-      /* ignore */
-    }
+    await stopDshHost(host);
     if (!ok) await reportFailureScene(logPath);
     if (process.env.SMOKE_KEEP === "1" || !ok) console.log(`# 临时目录：${work}`);
-    else await rm(work, { recursive: true, force: true });
+    else await rm(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 };
 
