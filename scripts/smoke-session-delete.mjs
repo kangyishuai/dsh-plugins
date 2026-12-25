@@ -84,9 +84,9 @@ if (parent) {
  * @param {string} shots
  * @param {string} home
  * @param {boolean} [demo] 演示模式：截图前把工作区名、会话标题、UUID 换成演示数据（只改 DOM，用于公开截图）
- * @param {string} [fixtureParentSessionId]
+ * @param {string[]} [fixtureSessionIds] 夹具父/子会话 id；开头删第一行时避开它们
  */
-function browserScript(url, shots, home, demo = false, fixtureParentSessionId = "") {
+function browserScript(url, shots, home, demo = false, fixtureSessionIds = []) {
   return `
 import { appendFileSync as __appendProgressFile } from "node:fs";
 // 失败/超时也必须关掉 TaskSpace：漏掉的 Page 会占满页面额度，把后续所有 web 冒烟卡到超时。
@@ -477,7 +477,7 @@ await page.waitForTimeout(500);
 
 // 5) 执行删除 → 行消失 + toast
 const beforeRows = await rows();
-const deletedRowKey = beforeRows[0];
+const deletedRowKey = beforeRows.find((key) => !${JSON.stringify(fixtureSessionIds.map((id) => `session:${id}`))}.includes(key)) ?? beforeRows[0];
 await openConfirm();
 // ② 回车即生效：焦点已经在破坏性按钮上，敲 Enter 就应该直接执行，无需鼠标。
 await page.keyboard.press("Enter");
@@ -797,7 +797,7 @@ await page.waitForTimeout(600);
 await page.keyboard.press("Escape");
 await page.waitForTimeout(600);
 
-${cascadeSection(fixtureParentSessionId)}
+${cascadeSection(fixtureSessionIds[0] ?? "")}
 } catch (error) {
 fatal = String((error && error.stack) || error).slice(0, 1200);
 } finally {
@@ -901,7 +901,7 @@ const main = async () => {
       shotsDir,
       home,
       process.env.SMOKE_DEMO === "1",
-      cascadeFixture?.parentSessionId ?? "",
+      cascadeFixture ? [cascadeFixture.parentSessionId, ...cascadeFixture.childSessionIds] : [],
     );
     await writeFile(browserFile, browserSource);
     await writeFile(join(shotsDir, "browser.mjs"), browserSource);
