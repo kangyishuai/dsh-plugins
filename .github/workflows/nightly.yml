@@ -47,6 +47,8 @@ jobs:
       # over CDP. Pinning the commit keeps the CI dependency reproducible.
       - name: Install headless Linux ego-browser
         shell: bash
+        env:
+          EGO_LITE_CHROMIUM_ARGS_JSON: '["--no-sandbox","--disable-dev-shm-usage"]'
         run: |
           set -euo pipefail
           if ! command -v google-chrome >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
@@ -55,7 +57,10 @@ jobs:
             sudo apt-get install -y "$RUNNER_TEMP/google-chrome.deb"
           fi
           curl -fsSL https://github.com/wjb127/ego-lite-linux/archive/027cab0051ad1799dc5dff442eddc9e6f90f545e.tar.gz | tar -xz -C "$RUNNER_TEMP"
-          (cd "$RUNNER_TEMP/ego-lite-linux-027cab0051ad1799dc5dff442eddc9e6f90f545e" && sh skills/ego-browser/scripts/install.sh)
+          if ! (cd "$RUNNER_TEMP/ego-lite-linux-027cab0051ad1799dc5dff442eddc9e6f90f545e" && sh skills/ego-browser/scripts/install.sh); then
+            cat "$HOME/.local/share/ego-lite/chromium.log" >&2 || true
+            exit 1
+          fi
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$PATH"
           command -v ego-browser
