@@ -141,8 +141,8 @@
     ],
     "scripts/smoke-session-delete.mjs::browserScript": [
       {
-        "delta": 30,
-        "reason": "Linux Nightly web 冒烟兼容：平台感知的快捷键断言、恢复后侧栏轮询展开",
+        "delta": 42,
+        "reason": "Linux Nightly web 冒烟兼容：平台感知的快捷键断言、设置入口兜底、恢复后侧栏轮询展开",
         "adr": "docs/testing/session-delete.md（GitHub Linux web 冒烟）",
         "at": "2026-12-26"
       }

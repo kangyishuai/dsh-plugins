@@ -711,20 +711,32 @@ await page.evaluate(() => {
     const opener = '[data-shortcut-modal="settings"]';
     const isOpen = () => Boolean(document.querySelector(opener));
     const openOutline = async () => {
-      for (const needle of ["设置", "账号菜单", "Settings"]) {
-        if (isOpen()) return true;
-        const btn = [...document.querySelectorAll("button")].find((b) =>
-          (b.getAttribute("aria-label") || "").includes(needle));
-        if (!btn) continue;
-        btn.click();
-        await sleepMs(900);
+      if (isOpen()) return true;
+      const settingsItem = () => [...document.querySelectorAll(
+        '[role="menu"] [role="menuitem"], [role="menu"] button, [role="menuitem"]',
+      )].find((el) => /^(设置|Settings)$/.test((el.textContent || "").trim()));
+      let item = settingsItem();
+      if (!item) {
+        const more = [...document.querySelectorAll("button")].find((b) =>
+          /^(更多|More)$/.test((b.textContent || "").trim()) ||
+          /更多操作和设置|More actions/i.test(b.getAttribute("aria-label") || ""));
+        if (more) {
+          more.click();
+          await sleepMs(600);
+          item = settingsItem();
+        }
+      }
+      if (item) {
+        item.click();
+        for (let i = 0; i < 25 && !isOpen(); i += 1) await sleepMs(120);
       }
       if (!isOpen()) {
-        // Web 默认键位：primary+alt+Comma（macOS 上是 ⌘⌥,）
+        // Web 默认键位：primary+alt+Comma（macOS 上是 ⌘⌥,，其他平台是 Ctrl+Alt+,）
+        const primaryIsMeta = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "");
         window.dispatchEvent(new KeyboardEvent("keydown", {
-          key: ",", code: "Comma", metaKey: true, altKey: true, ctrlKey: false, bubbles: true,
+          key: ",", code: "Comma", metaKey: primaryIsMeta, altKey: true, ctrlKey: !primaryIsMeta, bubbles: true,
         }));
-        await sleepMs(1000);
+        for (let i = 0; i < 25 && !isOpen(); i += 1) await sleepMs(120);
       }
       return isOpen();
     };
