@@ -40,6 +40,7 @@ window.__ModuleLoader__.load({
       var runBatch = deps.runBatch;
       var createPanelLoader = deps.createPanelLoader;
       var SETTINGS_SAVE_TIMING = deps.SETTINGS_SAVE_TIMING;
+      var footerFormForFacts = deps.footerFormForFacts;
       function DeleteConfirm(/** @type {any} */ props) {
         var requestState = useStore(props.requestStore);
         var request = requestState[0];
@@ -1633,8 +1634,69 @@ window.__ModuleLoader__.load({
         );
       }
 
+      /**
+       * 共享侧栏 footer 的实测事实（与 dsh-mobile 同一条容量契约 v1）：
+       * 宿主只给 wide；占位数与行宽由本按钮只读测量，不修改宿主 DOM。
+       * @param {any} button
+       * @returns {{ row: any, lane: boolean, wrapped: boolean, count: number, rowWidth: number }}
+       */
+      function measureFooterSeat(button) {
+        const noFacts = { row: null, lane: false, wrapped: false, count: 0, rowWidth: NaN };
+        if (!button || typeof window.getComputedStyle !== "function") return noFacts;
+        const styleOf = window.getComputedStyle.bind(window);
+        let node = button;
+        while (node?.parentElement) {
+          const row = node.parentElement;
+          const style = styleOf(row);
+          if (style.display === "contents") {
+            node = row;
+            continue;
+          }
+          if (style.display !== "flex" && style.display !== "inline-flex") {
+            if (row.children.length === 1) {
+              node = row;
+              continue;
+            }
+            return noFacts;
+          }
+          const facts = {
+            row: row,
+            lane: String(style.flexDirection || "").indexOf("row") === 0,
+            wrapped: (style.flexWrap || "nowrap") !== "nowrap",
+            count: 1,
+            rowWidth: row.clientWidth,
+          };
+          if (!facts.lane) return facts;
+          const collect = (/** @type {any} */ container) => {
+            for (let index = 0; index < container.children.length; index += 1) {
+              const child = container.children[index];
+              const childStyle = styleOf(child);
+              if (childStyle.display === "contents") {
+                collect(child);
+                continue;
+              }
+              if (child.contains(button)) continue;
+              if (childStyle.position === "fixed" || childStyle.position === "absolute") continue;
+              const rect = child.getBoundingClientRect();
+              if (!(rect.width > 0 && rect.height > 0)) continue;
+              facts.count += 1;
+            }
+          };
+          collect(row);
+          return facts;
+        }
+        return noFacts;
+      }
+
       /** 侧栏底部的固定入口（slot: sidebar.footer.action，list，props 带 wide）。 */
       function TrashFooterButton(/** @type {any} */ props) {
+        var buttonRef = React.useRef(null);
+        var seatState = React.useState(props.wide ? "label" : "icon");
+        var seatForm = seatState[0];
+        var setSeatForm = seatState[1];
+        var sharedState = React.useState(false);
+        var shared = sharedState[0];
+        var setShared = sharedState[1];
         var panelState = useStore(props.panelStore);
         var tickState = useStore(props.tickStore);
         var countState = React.useState(null);
@@ -1661,6 +1723,62 @@ window.__ModuleLoader__.load({
           document.addEventListener("visibilitychange", onVisible);
           return () => document.removeEventListener("visibilitychange", onVisible);
         }, []);
+        React.useEffect(() => {
+          const button = buttonRef.current;
+          if (!button) return;
+          if (!props.wide) {
+            setSeatForm("icon");
+            setShared(false);
+            return;
+          }
+          /** @type {any} */
+          let observed = null;
+          /** @type {any} */
+          let resize;
+          /** @type {any} */
+          let mutations;
+          let applying = false;
+          const check = () => {
+            if (applying) return;
+            applying = true;
+            try {
+              const facts = measureFooterSeat(button);
+              const nextForm = footerFormForFacts(facts, true);
+              setSeatForm(nextForm);
+              setShared(nextForm === "label" && facts.count > 1);
+              if (facts.row === observed) return;
+              if (resize) resize.disconnect();
+              if (mutations) mutations.disconnect();
+              resize = undefined;
+              mutations = undefined;
+              observed = facts.row;
+              if (!observed) return;
+              if (typeof ResizeObserver === "function") {
+                resize = new ResizeObserver(check);
+                resize.observe(observed);
+                resize.observe(button);
+              }
+              if (typeof MutationObserver === "function") {
+                mutations = new MutationObserver(check);
+                mutations.observe(observed, {
+                  childList: true,
+                  subtree: true,
+                  attributes: true,
+                  attributeFilter: ["style", "class", "hidden"],
+                });
+              }
+            } finally {
+              applying = false;
+            }
+          };
+          check();
+          window.addEventListener("resize", check);
+          return () => {
+            window.removeEventListener("resize", check);
+            if (resize) resize.disconnect();
+            if (mutations) mutations.disconnect();
+          };
+        }, [props.wide]);
 
         var label =
           props.t("footer.trash") + (typeof count === "number" && count > 0 ? ` (${count})` : "");
@@ -1671,30 +1789,28 @@ window.__ModuleLoader__.load({
             title: label,
             "aria-label": label,
             onClick: () => props.openPanel(),
-            className: "dsh-sdel-footer",
+            ref: buttonRef,
+            className:
+              "dsh-sdel-footer" +
+              (seatForm === "icon" ? " is-icon" : "") +
+              (shared ? " is-shared" : ""),
             "data-session-delete-footer": "",
-            style: {
-              display: "flex",
-              alignItems: "center",
-              gap: "6px",
-              width: props.wide ? "100%" : "32px",
-              height: "32px",
-              justifyContent: props.wide ? "flex-start" : "center",
-              padding: props.wide ? "0 8px" : 0,
-              cursor: "pointer",
-              fontSize: "12px",
-            },
+            "data-session-delete-footer-form": seatForm,
           },
-          typeof IconTrash === "function" ? h(IconTrash, { size: 16 }) : h("span", null, "Trash"),
-          props.wide ? h("span", null, props.t("footer.trash")) : null,
-          typeof count === "number" && count > 0
+          typeof IconTrash === "function"
+            ? h(IconTrash, { size: seatForm === "icon" ? 18 : 16 })
+            : h("span", null, "Trash"),
+          seatForm === "label"
+            ? h("span", { className: "dsh-sdel-footer-label" }, props.t("footer.trash"))
+            : null,
+          seatForm === "label" && typeof count === "number" && count > 0
             ? h(
                 "span",
                 {
                   "data-session-delete-count": "",
                   "data-session-delete-count-value": String(count),
                   style: {
-                    marginLeft: props.wide ? "auto" : 0,
+                    marginLeft: "auto",
                     minWidth: "16px",
                     padding: "0 4px",
                     borderRadius: "8px",

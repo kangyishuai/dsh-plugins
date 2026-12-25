@@ -162,6 +162,69 @@ describe("theme tokens", () => {
 });
 
 // ---------------------------------------------------------------------------
+// 共享侧栏 footer 契约（issue #559）：标签态 42px/12px、图标态 36×36，
+// 由占位数量与行宽统一决定；与同排的 dsh-mobile 保持同一容量公式。
+// ---------------------------------------------------------------------------
+describe("footer seat geometry", () => {
+  function footer() {
+    const helpers = client.__test;
+    assert.equal(typeof helpers.footerRequiredWidth, "function");
+    assert.equal(typeof helpers.resolveFooterForm, "function");
+    assert.equal(typeof helpers.footerFormForFacts, "function");
+    return helpers;
+  }
+
+  it("computes the shared capacity width: count*112 + (count-1)*4 + 16", () => {
+    const { footerRequiredWidth } = footer();
+    assert.equal(footerRequiredWidth(0), 0);
+    assert.equal(footerRequiredWidth(1), 128);
+    assert.equal(footerRequiredWidth(2), 244);
+    assert.equal(footerRequiredWidth(3), 360);
+  });
+
+  it("keeps the label form only when the measured row is wide enough and count <= 2", () => {
+    const { resolveFooterForm } = footer();
+    assert.equal(resolveFooterForm(1, 128), "label");
+    assert.equal(resolveFooterForm(1, 127), "icon");
+    assert.equal(resolveFooterForm(2, 244), "label");
+    assert.equal(resolveFooterForm(2, 243), "icon");
+    assert.equal(resolveFooterForm(3, 9999), "icon");
+    assert.equal(resolveFooterForm(1, Number.NaN), "icon");
+    assert.equal(resolveFooterForm(0, 0), "label");
+  });
+
+  it("maps measured facts: collapsed -> icon, unknown row -> label, vertical/wrapped -> label", () => {
+    const { footerFormForFacts } = footer();
+    const facts = { row: {}, lane: true, wrapped: false, count: 2, rowWidth: 244 };
+    assert.equal(footerFormForFacts(facts, false), "icon");
+    assert.equal(footerFormForFacts(null, true), "label");
+    assert.equal(footerFormForFacts({ ...facts, row: null }, true), "label");
+    assert.equal(footerFormForFacts({ ...facts, lane: false }, true), "label");
+    assert.equal(footerFormForFacts({ ...facts, wrapped: true }, true), "label");
+    assert.equal(footerFormForFacts({ ...facts, rowWidth: 200 }, true), "icon");
+    assert.equal(footerFormForFacts(facts, true), "label");
+  });
+
+  it("uses host sidebar tokens and the shared label/icon classes instead of fixed 32px geometry", () => {
+    const source = fs.readFileSync(clientPath, "utf8");
+    const views = fs.readFileSync(
+      path.join(path.dirname(clientPath), "client.sd-views.js"),
+      "utf8",
+    );
+    assert.match(source, /\.dsh-sdel-footer\{[^}]*height:42px/u);
+    assert.match(source, /\.dsh-sdel-footer\{[^}]*var\(--dsh-sidebar-row-padding/u);
+    assert.match(source, /\.dsh-sdel-footer\{[^}]*var\(--dsh-sidebar-paint-inset/u);
+    assert.match(source, /\.dsh-sdel-footer\.is-icon\{[^}]*width:36px/u);
+    assert.match(source, /\.dsh-sdel-footer\.is-icon\{[^}]*height:36px/u);
+    assert.match(source, /\.dsh-sdel-footer\.is-shared\{/u);
+    assert.match(views, /data-session-delete-footer-form/u);
+    assert.ok(views.includes("ResizeObserver"));
+    assert.ok(views.includes("MutationObserver"));
+    assert.ok(!views.includes('height: "32px"'), "the old fixed 32px geometry must be gone");
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 确认框 / 批量执行用到的纯函数
 //
 // 这三条不变量是这次 UI 精简的骨架：

@@ -19,6 +19,12 @@ from one of them, the corresponding notice and license text will be added to thi
 | [DDDMUC/dsh-delete-session](https://github.com/DDDMUC/dsh-delete-session) | MIT | The problem framing: prove that no writer is active before touching session files, and treat `EBUSY` / `EPERM` on the directory as a retryable state. We deliberately did **not** adopt its write-lease probe (`open(id, "write")`): that call publishes a new log generation on historical sessions (see [`docs/adr/0004-session-delete-architecture.md`](docs/adr/0004-session-delete-architecture.md) §6), so this plugin uses read-only liveness signals and retries the move on busy instead. |
 | [Lzcdebear/better-dsh-session-deletetool](https://github.com/Lzcdebear/better-dsh-session-deletetool) | MIT | Lineage-based identification of sub-sessions and forks (subagent catalog plus `SessionHeader.parentSession`), used to count related sessions in the delete plan. |
 
+## Design credits（共享侧栏 footer 契约）
+
+| Project | License | Design we borrowed |
+| ------- | ------- | ------------------ |
+| [dsh-mobile](https://www.npmjs.com/package/dsh-mobile) | Apache-2.0 | The shared sidebar footer capacity contract v1 referenced by issue #559: 42px label row / 12px radius with host `--dsh-sidebar-*` tokens, 36×36 icon form, the `count * 112 + (count - 1) * 4 + 16` width threshold, and the approach of measuring the host flex row's occupant count and width from the button itself. The session-delete implementation here is independent plain JavaScript, using host `wide` props and read-only ResizeObserver/MutationObserver measurement; only the contract and design approach were referenced. |
+
 ## Design credits（session-rewind）
 
 | Project | License | Design we borrowed |
