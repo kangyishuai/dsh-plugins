@@ -53,6 +53,7 @@
     "smoke:btw": "node scripts/smoke-btw.mjs",
     "smoke:btw-desktop": "node scripts/smoke-btw-desktop.mjs",
     "smoke:casefile": "node scripts/smoke-casefile.mjs",
+    "smoke:casefile-ui": "node scripts/smoke-casefile-ui.mjs",
     "smoke:casefile-desktop": "node scripts/smoke-casefile-desktop.mjs",
     "smoke:index": "node scripts/smoke-index.mjs",
     "smoke:next-step": "node scripts/smoke-next-step.mjs",

@@ -69,6 +69,7 @@ export const ENTRIES = [
       "/tmp/dsh-smoke-check/shots",
       "/tmp/dsh-smoke-check/home",
       false,
+      "",
     ],
   },
   {
@@ -92,6 +93,12 @@ export const ENTRIES = [
       "projects-artifact-viewer-smoke",
       "smoke projects artifacts check",
     ],
+  },
+  {
+    name: "casefile-ui",
+    file: "smoke-casefile-ui.mjs",
+    render: "browserScript",
+    args: ["http://127.0.0.1:65535/?token=check", "smoke casefile ui check"],
   },
   {
     name: "session-delete",

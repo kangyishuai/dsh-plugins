@@ -17,6 +17,17 @@
  */
 
 /**
+ * 每个插件额外的确定性 web 冒烟。它们和主 smoke 一样属于必需 web 阶段：
+ * - casefile-ui：临时 home 里从空态到项目详情/危险操作 dry-run 的浏览器级联；
+ * - projects-artifacts：同时装 projects + artifacts，播种真实项目/工件验证查看器。
+ * @type {Readonly<Record<string, readonly string[]>>}
+ */
+export const EXTRA_WEB_SMOKES = Object.freeze({
+  casefile: ["smoke:casefile-ui"],
+  projects: ["smoke:projects-artifacts"],
+});
+
+/**
  * @typedef {object} PlanInput
  * @property {string} plugin
  * @property {Record<string, string>} scripts 根 `package.json` 的 scripts
@@ -64,6 +75,23 @@ export function buildStages({ plugin, scripts, skipDesktop, deep, workspace, has
       kind: "web",
       required: true,
     });
+  }
+  for (const extraWebSmoke of EXTRA_WEB_SMOKES[plugin] ?? []) {
+    if (scripts[extraWebSmoke] !== undefined) {
+      stages.push({
+        title: `联动 web 冒烟（pnpm ${extraWebSmoke}）`,
+        args: [extraWebSmoke],
+        kind: "web",
+        required: true,
+      });
+    } else {
+      stages.push({
+        title: `联动 web 冒烟（pnpm ${extraWebSmoke}）—— 未定义（结构不合格）`,
+        args: [],
+        kind: "web",
+        required: true,
+      });
+    }
   }
   if (skipDesktop) return stages;
   const hasDesktop = scripts[desktopSmoke] !== undefined;

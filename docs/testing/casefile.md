@@ -2,7 +2,7 @@
 
 面向 `packages/casefile`。全部命令在仓库根目录执行。
 
-**DSH 0.3.0-rc.5 复核（2026-12-25）**：桌面只读脚本不再用 SKIP 处理互斥数据分支。无项目 home 为 **28 PASS / 0 SKIP / 0 FAIL**（空态引导 + 断言不渲染项目行/详情/危险操作区）；有项目为 **32 PASS / 0 SKIP / 0 FAIL**（项目行 + 断言不渲染空态 + 完整危险操作 dry-run/取消）。两次互补运行覆盖全部数据分支；详见 [rc.5 实测](../runtime/0.3.0-rc.5.md)。
+**DSH 0.3.0-rc.5 复核（2026-12-25）**：新增确定性浏览器冒烟 `pnpm smoke:casefile-ui`（临时 web home：空态 → Remote 播种项目 → 项目行/危险操作 dry-run/取消，**8 PASS / 0 SKIP / 0 FAIL**，已接入 `gate:casefile` / `gate:all`）。桌面只读脚本不再用 SKIP 处理互斥数据分支：无项目 home **28 PASS / 0 SKIP / 0 FAIL**；有项目 **32 PASS / 0 SKIP / 0 FAIL**。详见 [rc.5 实测](../runtime/0.3.0-rc.5.md)。
 
 ## 分层
 
@@ -219,7 +219,7 @@ await page.evaluate(`(() => { ... })()`);
 
 ### 2026-12-25 互斥状态改为状态断言（取代 A6 的 SKIP 方案）
 
-根因是测试把当前 desktop profile 恰好有没有项目当成隐式 fixture，再用 SKIP 结束不适用分支。修复后：
+根因是测试把当前 desktop profile 恰好有没有项目当成隐式 fixture，再用 SKIP 结束不适用分支。真正确定性的两种数据集现在由 `pnpm smoke:casefile-ui` 在临时 web home 中自动覆盖（并接进 gate），桌面脚本自身只断言当前状态：
 
 - 无项目：断言空态文案「第一步」+ 高级折叠，并断言项目行、项目详情、危险操作区都不渲染；
 - 有项目：断言项目行可见 + 空态不渲染，再走完整详情与危险操作 dry-run/取消；
