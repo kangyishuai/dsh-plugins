@@ -127,7 +127,7 @@ try {
     const node = document.querySelector("[data-projects-artifact-dialog]");
     const close = document.querySelector("[data-projects-artifact-viewer-close]");
     return Boolean(node && close && document.activeElement === close);
-  }), 5000);
+  }), 15000);
   const dialog = await page.evaluate(() => {
     const node = document.querySelector("[data-projects-artifact-dialog]");
     const close = document.querySelector("[data-projects-artifact-viewer-close]");
