@@ -9,7 +9,7 @@ import { spawn } from "node:child_process";
 
 /**
  * @param {string[]} args 传给 pnpm 的参数（如 `["verify"]`）
- * @param {{ cwd: string }} options `cwd` 是仓库根，子进程在里面跑
+ * @param {{ cwd: string, env?: NodeJS.ProcessEnv }} options `cwd` 是仓库根，子进程在里面跑；`env` 可选覆盖项
  * @returns {Promise<{ code: number, output: string }>}
  */
 export function runPnpm(args, options) {
@@ -17,7 +17,7 @@ export function runPnpm(args, options) {
     const child = spawn("pnpm", args, {
       cwd: options.cwd,
       stdio: ["inherit", "pipe", "pipe"],
-      env: process.env,
+      env: options.env ? { ...process.env, ...options.env } : process.env,
     });
     /** @type {string[]} */
     const chunks = [];
