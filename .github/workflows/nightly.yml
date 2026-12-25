@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       EGO_LITE_HEADLESS: "1"
+      EGO_LITE_LAUNCH_TIMEOUT_MS: "60000"
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -66,10 +67,17 @@ jobs:
             sudo apt-get install -y "$RUNNER_TEMP/google-chrome.deb"
           fi
           curl -fsSL https://github.com/wjb127/ego-lite-linux/archive/027cab0051ad1799dc5dff442eddc9e6f90f545e.tar.gz | tar -xz -C "$RUNNER_TEMP"
-          if ! (cd "$RUNNER_TEMP/ego-lite-linux-027cab0051ad1799dc5dff442eddc9e6f90f545e" && sh skills/ego-browser/scripts/install.sh); then
+          (cd "$RUNNER_TEMP/ego-lite-linux-027cab0051ad1799dc5dff442eddc9e6f90f545e" && sh skills/ego-browser/scripts/install.sh) || true
+          launched=0
+          for attempt in 1 2 3; do
+            if "$HOME/.local/bin/ego-lite" --launch; then
+              launched=1
+              break
+            fi
             cat "$HOME/.local/share/ego-lite/chromium.log" >&2 || true
-            exit 1
-          fi
+            sleep 2
+          done
+          test "$launched" = 1
           mkdir -p "$RUNNER_TEMP/gui-bin"
           cp "$GITHUB_WORKSPACE/.github/ci/ego-browser-linux-compat.mjs" "$RUNNER_TEMP/gui-bin/ego-browser"
           chmod +x "$RUNNER_TEMP/gui-bin/ego-browser"
