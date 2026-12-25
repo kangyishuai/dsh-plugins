@@ -10,7 +10,7 @@ Unofficial plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/de
 
 ## What it does
 
-In DSH 0.3.0-rc.3, choose **Standard mode** to let the model call `artifact`. Chat mode excludes this tool.
+In DSH 0.3.0-rc.5, choose **Standard mode** to let the model call `artifact`. Chat mode excludes this tool.
 
 - **One tool, four verbs.** `artifact` with `action` = `publish` (new artifact), `append` (new version of the same id), `list`, `read`. The body is passed as `content` (or `html` for HTML) and stored under the DSH data root — nothing is uploaded.
 - **Five kinds, one library.** `kind` = `html` (default), `markdown`, `json`, `csv`, `image`. Text kinds are stored as UTF-8 and previewed as `<pre>` in the panel; images (PNG / JPEG / GIF / WebP / SVG) are passed as a `data:` URL or bare base64, stored as raw bytes, and previewed with `<img>` through the read-only route. Every list row carries `kind`.
@@ -100,6 +100,7 @@ The panel follows the DSH language setting and supports Chinese and English. It 
 
 | Plugin | Verified on DSH | Notes                                                                                                         |
 | ------ | --------------- | ------------------------------------------------------------------------------------------------------------- |
+| 0.6.0  | 0.3.0-rc.5      | No plugin code change needed. Web smoke 18 PASS; desktop read-only 4 PASS.                                    |
 | 0.6.0  | 0.3.0-rc.3      | Published Markdown in Standard mode and opened a pre-upgrade artifact in Projects.                            |
 | 0.6.0  | 0.3.0-rc.2      | Opened a Markdown preview from Projects, checked initial focus on Close and pressed Esc to dismiss it.        |
 | 0.6.0  | 0.3.0-rc.1      | Verified the library, previews, annotations, version comparison, access checks and integration with Projects. |

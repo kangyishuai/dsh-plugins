@@ -377,7 +377,9 @@ async function waitForCommandText(sessionId, predicate, timeoutMs) {
   let last = { texts: [], files: [], events: 0, tail: "", error: "" };
   while (Date.now() < deadline) {
     last = await commandLog(sessionId);
-    for (const text of last.texts) {
+    // 会话可能带着旧版本的命令回执：优先取最新一条，否则会命中历史里格式较旧的那条。
+    for (let i = last.texts.length - 1; i >= 0; i -= 1) {
+      const text = last.texts[i];
       if (predicate(text)) return { ok: true, text, log: last };
     }
     await sleep(400);
@@ -385,7 +387,8 @@ async function waitForCommandText(sessionId, predicate, timeoutMs) {
   // 超时重试一次：不降低断言，只给「日志晚到一拍」留窗口。
   await sleep(800);
   const retry = await commandLog(sessionId);
-  for (const text of retry.texts) {
+  for (let i = retry.texts.length - 1; i >= 0; i -= 1) {
+    const text = retry.texts[i];
     if (predicate(text)) return { ok: true, text, log: retry };
   }
   return {
@@ -1633,7 +1636,7 @@ const main = async () => {
           const expanded = await toggleAdviceTurn(cdp, true);
           const body = String(expanded.value?.body ?? "");
           // 用量形如「910 in / 354 out / 4.2s」；formatTokens 会把上万缩成 9.1k，所以允许 k 后缀。
-          const usage = /\d+(?:\.\d+)?k?\s*in\s*\/\s*\d+(?:\.\d+)?k?\s*out/u.test(body);
+          const usage = /\d+(?:\.\d+)?[kK]?\s*in\s*\/\s*\d+(?:\.\d+)?[kK]?\s*out/u.test(body);
           check(
             "--advice：点开顾问线看到 model · usage",
             expanded.ok && usage,

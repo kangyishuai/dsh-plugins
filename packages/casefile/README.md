@@ -97,7 +97,7 @@ A settings section shows the data root, project count and REA connection state. 
 
 Every tool returns `{ ok, data?, error?{code,message,hint}, summary }`; errors carry a stable code, so the model can correct itself instead of guessing.
 
-In DSH 0.3.0-rc.3, **Standard mode sends the model all 12 tool definitions**. The `description` and `parameters` fields total about 13.6 KB of JSON. Token counts depend on the model. Chat mode omits these tools.
+In DSH 0.3.0-rc.5, **Standard mode sends the model all 12 tool definitions**. The `description` and `parameters` fields total about 13.6 KB of JSON. Token counts depend on the model. Chat mode omits these tools.
 
 Obligations may carry `featureIds`, so a **scoped replica** can report coverage per feature: an obligation tagged with a feature only counts toward that feature's ratio; untagged ones count only globally.
 
@@ -182,12 +182,13 @@ Config is read from the `casefile` row in `cordis.patch.yml`. Do not edit the pr
 
 ## Compatibility
 
-| Plugin      | Verified on DSH                   | What was run                                                                                                                                                                                            |
-| ----------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.11.0      | 0.3.0-rc.3                        | Existing cases remained readable after the upgrade. Standard mode exposed all 12 `case_*` tools. Chat mode exposed none.                                                                                |
-| 0.11.0      | 0.3.0-rc.2                        | Opened an existing case after upgrading DSH. Also checked the empty state, project details and deletion preview.                                                                                        |
-| 0.10.0      | 0.3.0-rc.1                        | Verified the web case workflow and the desktop empty state, project details and deletion preview.                                                                                                       |
-| 0.1.x–0.2.x | 0.2.2-rc.3 (macOS, desktop + web) | 138 → 177 unit tests; 52-assertion web end-to-end smoke on a throwaway DSH home; **14-assertion desktop read-only regression on a real Electron renderer (CDP)**; `pnpm gate casefile` 4/4 steps green. |
+| Plugin      | Verified on DSH                   | What was run                                                                                                                                                                                                                                     |
+| ----------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0.11.0      | 0.3.0-rc.5                        | No plugin code change needed. Web smoke 69 PASS. Desktop read-only now asserts both data states instead of skipping: project-free home 28 PASS / 0 SKIP; with projects 32 PASS / 0 SKIP. Each state also asserts that the other state is absent. |
+| 0.11.0      | 0.3.0-rc.3                        | Existing cases remained readable after the upgrade. Standard mode exposed all 12 `case_*` tools. Chat mode exposed none.                                                                                                                         |
+| 0.11.0      | 0.3.0-rc.2                        | Opened an existing case after upgrading DSH. Also checked the empty state, project details and deletion preview.                                                                                                                                 |
+| 0.10.0      | 0.3.0-rc.1                        | Verified the web case workflow and the desktop empty state, project details and deletion preview.                                                                                                                                                |
+| 0.1.x–0.2.x | 0.2.2-rc.3 (macOS, desktop + web) | 138 → 177 unit tests; 52-assertion web end-to-end smoke on a throwaway DSH home; **14-assertion desktop read-only regression on a real Electron renderer (CDP)**; `pnpm gate casefile` 4/4 steps green.                                          |
 
 | 0.9.3 | 0.2.2-rc.5 | localized metadata/icons, settings-save status, overview from structured facts, read-only data root / newer-pointer downgrade no longer breaks pure reads. Verified: **285 unit tests**; `pnpm gate:all` green — web **69 PASS**, desktop **31 PASS / 1 SKIP**. |
 | 0.3.x–0.5.x | same | 172 → 177 unit tests; adds `case_access` (sign-in wait), `case_app` (app-bundle first hop), artifact archiving, and project `archive`/`drop`; **exercised on 8 real projects** (local macOS app, sign-in-gated page, external-collector ingestion). |

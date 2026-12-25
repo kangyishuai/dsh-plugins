@@ -484,7 +484,7 @@ pnpm smoke:session-rewind-desktop -- --require --recall --deep \
 
 ## 4. DSH 升级时要重点看的宿主事实
 
-本轮的升级与文件回滚结果见 [0.3.0-rc.3](../runtime/0.3.0-rc.3.md)。模型调用 `session_rewind_candidates` 时要选标准模式。验证输入召回时，先确认目标会话的草稿为空。输入历史的宿主行为见 [0.3.0-rc.1](../runtime/0.3.0-rc.1.md)，早期接口记录见 [0.2.2-rc.1 §9](../runtime/0.2.2-rc.1.md)。
+0.3.0-rc.5 的只读回归（网页 65 项、桌面 35 项）与桌面 `--deep` 文件回滚（62 PASS / 0 SKIP）见 [0.3.0-rc.5](../runtime/0.3.0-rc.5.md)。升级后若旧会话含宿主压缩（compaction）的 surface replace，回归脚本的可见性判断必须回放 surface 折叠，不能只按回溯 marker 的区间过滤。模型调用 `session_rewind_candidates` 时要选标准模式。验证输入召回时，先确认目标会话的草稿为空。输入历史的宿主行为见 [0.3.0-rc.1](../runtime/0.3.0-rc.1.md)，早期接口记录见 [0.2.2-rc.1 §9](../runtime/0.2.2-rc.1.md)。
 
 1. `Session.append` 的 surface `replace` 约束有没有变（`sourceEventSeqs` 完整覆盖被遮蔽节点）；
    同时确认会话加载的 surface fold 仍会应用 `replace`（决定重启后模型上下文是否截断），以及 v4

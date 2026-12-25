@@ -83,6 +83,17 @@ export const ENTRIES = [
     ],
   },
   {
+    name: "projects-artifacts",
+    file: "smoke-projects-artifacts.mjs",
+    render: "browserScript",
+    args: [
+      "http://127.0.0.1:65535/?token=check",
+      "projects-artifacts-smoke",
+      "projects-artifact-viewer-smoke",
+      "smoke projects artifacts check",
+    ],
+  },
+  {
     name: "session-delete",
     file: "smoke-session-delete.mjs",
     render: "browserScript",

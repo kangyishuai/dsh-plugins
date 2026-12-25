@@ -142,17 +142,37 @@ async function readSessionDigest(args, deps) {
       typeof event.data.source.targetSeq === "number" &&
       typeof event.seq === "number",
   );
-  /* cuts 与客户端一致：[targetSeq, markerSeq] 闭区间内的真人消息算被回滚掉。 */
+  /* cuts 只统计回溯 marker，用于断言“日志只追加”。模型可见消息则要按宿主 surface 折叠：
+     append 追加节点，replace 用当前事件替换 [startSeq, endSeq] 区间。宿主压缩也会发
+     replace；只看回溯 cuts 会把已被压缩掉的旧消息当成仍在上下文的候选（实测命中过）。 */
   const cuts = markers.map((event) => ({
     targetSeq: event.data.source.targetSeq,
     markerSeq: event.seq,
   }));
-  const visible = human.filter((event) => {
-    for (let i = 0; i < cuts.length; i += 1) {
-      if (cuts[i].targetSeq <= event.seq && event.seq <= cuts[i].markerSeq) return false;
+  /** @type {number[]} */
+  const surface = [];
+  for (let i = 0; i < events.length; i += 1) {
+    const event = events[i];
+    const op = event?.surfaceOp;
+    if (op === "append") {
+      if (typeof event.seq === "number") surface.push(event.seq);
+    } else if (
+      op &&
+      typeof op === "object" &&
+      op.op === "replace" &&
+      typeof op.startSeq === "number" &&
+      typeof op.endSeq === "number" &&
+      typeof event.seq === "number"
+    ) {
+      const start = surface.indexOf(op.startSeq);
+      const end = surface.indexOf(op.endSeq);
+      if (start !== -1 && end !== -1 && end >= start) {
+        surface.splice(start, end - start + 1, event.seq);
+      }
     }
-    return true;
-  });
+  }
+  const onSurface = new Set(surface);
+  const visible = human.filter((event) => onSurface.has(event.seq));
   let maxSeq = 0;
   for (let i = 0; i < events.length; i += 1) {
     if (events[i] && typeof events[i].seq === "number" && events[i].seq > maxSeq)

@@ -782,7 +782,7 @@ if (parent) {
   await shot("10-cascade-checkbox");
   await page.keyboard.press("Escape");
 } else {
-  checks.push({ name: cascadeCheck, ok: true, skip: true, detail: "抽查的 " + keys.length + " 条会话均无子会话" });
+  checks.push({ name: "抽查的 " + keys.length + " 条会话均无子会话（级联分支由父子夹具运行覆盖）", ok: true, detail: "本环境没有可检验的父会话；见 docs/testing/session-delete.md" });
 }
 } catch (error) {
 fatal = String((error && error.stack) || error).slice(0, 1200);

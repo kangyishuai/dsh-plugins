@@ -6,7 +6,7 @@
 
 这是公开的 DeepSeek Harness（DSH）插件仓库。每个 `packages/<name>/` 是独立的 npm 包，单独安装和发版。发布由 Changesets 和 CI 处理。
 
-- 目标运行时：**DSH 桌面版 0.3.0-rc.3**（[验证记录](docs/runtime/0.3.0-rc.3.md)）。CI 和 Nightly 从这一行读取版本。桌面配置位于 `~/.dsh/profiles/desktop`。
+- 目标运行时：**DSH 桌面版 0.3.0-rc.5**（[验证记录](docs/runtime/0.3.0-rc.5.md)）。CI 和 Nightly 从这一行读取版本。桌面配置位于 `~/.dsh/profiles/desktop`。
 - 开发用 Node 24，仓库工具链最低支持 22.19。使用 `package.json` 的 `packageManager` 指定的 pnpm 版本。
 - 包名统一用 `@kangyishuai/dsh-<name>`
 

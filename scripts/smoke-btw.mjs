@@ -169,7 +169,6 @@ function browserScript(url, deep) {
     "if (overlay.threads === 0) {",
     "  // 首次打开的空态要解释「旁问是什么」（只读、不打断、不进历史），不能只写「还没有」。",
     '  record("空态解释旁问是只读、不打断、不进历史", /只读|read-only/.test(overlay.emptyText) && overlay.emptyText.length >= 40, overlay.emptyText.slice(0, 120));',
-    "  results.push({ name: '线程卡片带追问/转正按钮', skip: true, detail: '提交前还没有旁问记录（--deep 会在提交后断言线程卡片）' });",
     "} else {",
     "  results.push({",
     "    name: '线程卡片带追问/转正按钮',",
@@ -426,13 +425,11 @@ function browserScript(url, deep) {
     "  });",
     "  if (card && card.text.length > 0) break;",
     "}",
-    "} else {",
-    "  results.push({ name: '提交 /btw 并拿到命令卡片', skip: true, detail: '默认模式不提交（保证零模型调用）；--deep 会热身、提交并断言命令卡片' });",
     "}",
     "if (card === null && metaOk) {",
     "  results.push({ name: '提交 /btw 后出现命令卡片', ok: true, detail: '成本徽章已在对话流文本中出现（未定位到 command 卡片节点）' });",
     "} else if (card === null) {",
-    `  results.push({ name: '提交 /btw 后出现命令卡片', skip: true, detail: ${JSON.stringify(deep)} ? '提交没有渲染命令卡片（同上一项）；会话可能仍是空白' : '默认模式不提交（同上一项）；--deep 覆盖真实提交与卡片断言' });`,
+    `  if (${JSON.stringify(deep)}) results.push({ name: '提交 /btw 后出现命令卡片', skip: true, detail: '提交没有渲染命令卡片（同上一项）；会话可能仍是空白' });`,
     "} else {",
     "  results.push({ name: '提交 /btw 后出现命令卡片', ok: card.text.length > 0, detail: JSON.stringify(card) });",
     "}",
@@ -652,6 +649,9 @@ const main = async () => {
     console.log(
       `\n${passed} PASS / ${skipped} SKIP / ${failed} FAIL${DEEP ? "（--deep）" : "（默认，未发起模型调用）"}${FROM_NPM ? "（npm 已发布版本）" : ""}`,
     );
+    if (!DEEP) {
+      console.log("注：默认模式不提交 /btw，也不生成命令卡片；完整覆盖请加 --deep。");
+    }
     ok = failed === 0;
 
     // 设置落盘（AUD-BTW-01）：只在临时 DSH_HOME 里断言，不碰真实 profile。

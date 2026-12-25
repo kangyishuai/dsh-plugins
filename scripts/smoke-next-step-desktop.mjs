@@ -868,8 +868,8 @@ const main = async () => {
       if (workspaceOk && typeof workspacePath === "string") {
         const workspaceTitle = basename(workspacePath);
         const repoRootBefore = readdirSync(process.cwd()).sort();
-        const prompt = "用一句话解释什么是二分查找。不要使用任何工具，直接回答。";
-
+        const prompt =
+          "用一句话解释什么是二分查找。先只给一句话定义，不要写代码，也不要分析复杂度；稍后我可能选择继续看代码示例或分析复杂度。";
         const opened = await cdp.evaluate(`(() => {
           const title = ${JSON.stringify(workspaceTitle)};
           const buttons = [...document.querySelectorAll("button")];

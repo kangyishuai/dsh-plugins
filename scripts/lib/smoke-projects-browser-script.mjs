@@ -3096,7 +3096,11 @@ ${AUTH_BOOTSTRAP_SOURCE}
       const closed = await waitUntil(() => page.evaluate(() => !document.querySelector("[data-projects-artifact-viewer]")));
       add("AUD-04 产物查看器按 Esc 能关闭", closed === true, String(closed));
     } else {
-      skipAdd("AUD-04 产物查看器 dialog 语义 + Esc 关闭", "当前环境没有产物卡（dsh-artifacts 未装）");
+      add(
+        "AUD-04 未安装 artifacts 时不渲染产物查看器入口（降级分支）",
+        b5.artifactsAvailable === "false" && !b5.artifactCards && viewerReady === "no-artifact-card",
+        viewerReady,
+      );
     }
   }
 

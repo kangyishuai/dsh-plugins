@@ -15,7 +15,8 @@
 
 ```bash
 pnpm verify                     # lint / typecheck / 规范 / 文档 / 公开边界 / 全部单测
-pnpm smoke:projects             # web 端到端（临时 DSH_HOME + 真实宿主 + ego-browser）
+pnpm smoke:projects             # web 端到端（临时 DSH_HOME + 真实宿主 + ego-browser，未装 artifacts 的降级分支）
+pnpm smoke:projects-artifacts   # projects + artifacts 联动：查看器（临时 DSH_HOME，播种真实项目和 Markdown 工件）
 pnpm smoke:projects-desktop     # 桌面只读回归（需要 --remote-debugging-port=9222）
 pnpm gate projects              # 发版门禁：上面三项 + 宿主能力体检
 ```
@@ -347,7 +348,7 @@ pnpm gate:all --plugins projects --idle-session "<任一空闲会话标题的子
 
 以脚本结尾的通过、跳过、失败计数为准。只读回归不创建审批记录。没有项目时，列表与策略区都显示空态才跳过项目级授权控件。首启引导只核对文案，用临时样式隐藏，退出时恢复；不要直接删除 React 管理的节点，也不要点掉引导写入 `firstRunDone`。
 
-[DSH 0.3.0-rc.2](../runtime/0.3.0-rc.2.md) 和 [0.3.0-rc.3](../runtime/0.3.0-rc.3.md) 沿用 [rc.1 的联动检查](../runtime/0.3.0-rc.1.md)。同时安装 projects 和 artifacts，给测试项目创建一个带 `projectId` 的 Markdown 工件。从项目打开 Library，核对标题、大小和版本。点击卡片的「查看」，确认正文有内容、关闭按钮初始聚焦，按 Esc 后查看器消失，仍能看到原项目的卡片。等一次详情轮询后检查没有渲染异常。单独安装 projects 的网页冒烟专门覆盖降级路径。
+[DSH 0.3.0-rc.2](../runtime/0.3.0-rc.2.md) 和 [0.3.0-rc.3](../runtime/0.3.0-rc.3.md) 沿用 [rc.1 的联动检查](../runtime/0.3.0-rc.1.md)。同时安装 projects 和 artifacts，给测试项目创建一个带 `projectId` 的 Markdown 工件。从项目打开 Library，核对标题、大小和版本。点击卡片的「查看」，确认正文有内容、关闭按钮初始聚焦，按 Esc 后查看器消失，仍能看到原项目的卡片。等一次详情轮询后检查没有渲染异常。单独安装 projects 的网页冒烟专门覆盖降级路径；`pnpm smoke:projects-artifacts` 在独立临时 home 同时安装 projects 与 artifacts，用真实 `ProjectStore` 和 `createArtifactStore` 播种项目与 Markdown 工件，自动走项目 → Library → 产物卡 → 查看器并断言 dialog 语义、正文块、初始焦点与 Esc 关闭。0.3.0-rc.5：`pnpm smoke:projects` 274 PASS / 0 SKIP（AUD-04 安装缺失时改记负向断言），`pnpm smoke:projects-artifacts` 9 PASS / 0 SKIP，桌面只读播种待审批记录后 25 PASS / 0 SKIP，见 [rc.5 实测](../runtime/0.3.0-rc.5.md)。
 
 ### 9.2 真实 GitHub 上的远端写入（2026-11-21 已做）
 

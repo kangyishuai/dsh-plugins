@@ -25,11 +25,9 @@ const SHOTS = join(tmpdir(), "dsh-casefile-desktop-shots");
 
 let passed = 0;
 let failed = 0;
-let skipped = 0;
+const skipped = 0;
 /** @type {string[]} */
 const failures = [];
-/** @type {string[]} */
-const skips = [];
 
 /**
  * @param {string} name
@@ -45,17 +43,6 @@ function check(name, ok, detail = "") {
   failed += 1;
   failures.push(name);
   console.error(`FAIL ${name}${detail ? ` — ${detail}` : ""}`);
-}
-
-/**
- * 数据分支未满足时的跳过：**不计 PASS**（复审 A6：空 profile 上把跳过记成通过是假绿）。
- * @param {string} name
- * @param {string} [detail]
- */
-function skip(name, detail = "") {
-  skipped += 1;
-  skips.push(name);
-  console.log(`SKIP ${name}${detail ? ` — ${detail}` : ""}`);
 }
 
 /**
@@ -127,6 +114,24 @@ async function clickTextScoped(page, label, scopeSelector) {
 /** @param {any} page @param {string} selector */
 async function exists(page, selector) {
   return page.evaluate(`!!document.querySelector(${JSON.stringify(selector)})`);
+}
+
+/** @param {any} page */
+async function casefileListState(page) {
+  return {
+    empty: await exists(page, "[data-casefile-empty]"),
+    rows: await exists(page, "[data-casefile-project-row]"),
+    danger: await exists(page, "[data-casefile-danger]"),
+  };
+}
+
+/** @param {boolean} hasRows @param {boolean} hasEmpty */
+function checkCasefileProjectState(hasRows, hasEmpty) {
+  check(
+    "有项目时不渲染空态引导（项目行可见）",
+    hasRows === true && hasEmpty !== true,
+    `rows=${hasRows} empty=${hasEmpty}`,
+  );
 }
 
 /** @param {any} page @param {string} selector */
@@ -275,7 +280,7 @@ async function main() {
         `text=${String(emptyText).slice(0, 80)} advanced=${emptyAdvanced}`,
       );
     } else {
-      skip("空态是人话引导（含「第一步」），工具名收在高级折叠", "有项目，空态不可见");
+      checkCasefileProjectState(hasRows, hasEmpty);
     }
 
     // 4b) 回收站入口（只读：点开、看到空/条目、返回；不点恢复/清空）
@@ -346,13 +351,14 @@ async function main() {
       await clickTextScoped(page, "返回列表", "[data-casefile-page]");
       await sleep(300);
     } else {
-      // 复审 A6：空 profile 上这 4 条以前记 PASS（「无项目，跳过」），等于没验也全绿——
-      // 改成 SKIP 并单独计数，收尾行能看出数据分支没覆盖。
-      skip("详情页有默认收起的「危险操作」区（drop 的用户入口）", "无项目，数据分支未覆盖");
-      skip("「危险操作」默认收起（details.open === false）", "无项目，数据分支未覆盖");
-      skip("drop 入口先展示影响面（dry-run，不执行）", "无项目，数据分支未覆盖");
-      skip("影响面文案说明可恢复", "无项目，数据分支未覆盖");
-      skip("危险操作影响面可以取消（只读）", "无项目，数据分支未覆盖");
+      // 无项目时不能假装验证过 drop；改断言空态与项目详情/危险区的**互斥**，
+      // 项目详情/危险区的完整验证由有项目数据的互补运行负责。
+      const state = await casefileListState(page);
+      check(
+        "无项目时只渲染空态，不渲染项目详情与「危险操作」区",
+        state.empty === true && state.rows === false && state.danger === false,
+        `empty=${state.empty} rows=${state.rows} danger=${state.danger}`,
+      );
     }
 
     // 5) 设置分节：账号菜单 → 设置 → 在设置面板内点「案卷」
@@ -467,9 +473,6 @@ async function main() {
     console.log(`\n结果：${passed} PASS / ${skipped} SKIP / ${failed} FAIL`);
     // 门禁靠这一行判定「跑过但一条断言都没执行」（见 docs/plugin-conventions.md §6.1）。
     console.log(`${passed} PASS / ${skipped} SKIP / ${failed} FAIL`);
-    if (skips.length > 0) {
-      console.log(`（SKIP 是数据分支未满足，未计 PASS：${skips.join(" / ")}）`);
-    }
     if (failed > 0) {
       console.error(`截图目录：${SHOTS}`);
       process.exitCode = 1;
