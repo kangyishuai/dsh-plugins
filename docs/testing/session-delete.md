@@ -65,7 +65,7 @@ pnpm gate session-delete --skip-desktop         # 明确跳过桌面端（会提
 1. `pnpm verify`（lint + 类型 + 规范 + 公开边界 + 全部单测）
 2. `pnpm probe:runtime`（含本插件依赖的私有 seam：`archiveSession`/`unarchiveSession`、
    后端 `locate()`、`sessions.detachEntered`、会话「…」菜单槽、页脚 action 槽）
-3. `pnpm smoke:session-delete`（临时 DSH_HOME 的 web 端到端，33 项）
+3. `pnpm smoke:session-delete`（临时 DSH_HOME 的 web 端到端，34 项）
 4. 桌面只读回归（`pnpm smoke:session-delete-desktop`，**永远带 `--require`**：没开调试端口就是失败）——
    2026-11-28 起全部用插件声明的稳定 `data-session-delete-*` 锚点定位（面板 / 工具条 / 条目行 / 影响面 / 设置分节），
    不再依赖 `.dsh-sdel-*` CSS class，断言数从 18 增到 20（另加「面板根锚点」「设置分节根锚点」两条）
@@ -95,7 +95,7 @@ pnpm gate session-delete --skip-desktop         # 明确跳过桌面端（会提
 >    但全新的 Electron userData 没有登录态，页面停在 welcome/登录页，主界面根本不挂载（插件的样式/入口都看不到）。
 >    这是当时的登录状态所致。
 
-[DSH 0.3.0-rc.3](../runtime/0.3.0-rc.3.md) 已在独立桌面实例上完成测试。分别隔离 `HOME`、`DSH_HOME` 和 Electron 的 `--user-data-dir`，使用单独的回环调试端口。先核对测试工作区、插件数据根和界面入口，确认进入主界面后再跑脚本。仅能连上 CDP 无法证明插件已加载。
+[DSH 0.3.0-rc.3](../runtime/0.3.0-rc.3.md) 和 [0.3.0-rc.5](../runtime/0.3.0-rc.5.md) 均已在独立桌面实例上完成只读测试。隔离 `DSH_HOME` 和 Electron 的 `--user-data-dir`，使用单独的回环调试端口。先核对测试工作区、插件数据根和界面入口，确认进入主界面后再跑脚本。仅能连上 CDP 无法证明插件已加载。0.3.0-rc.5 的隔离实例通过 22 项只读回归；网页回归在临时 home 中自动寻找已有父子会话夹具并显式纳入级联预览，默认数据为 34 PASS / 0 SKIP（真实级联勾选框通过）。
 
 **操作回执。** 在「设置 → 会话回收站」展开「操作回执」，等待按钮显示已展开，且按钮计数与实际行数一致。明确显示 0 条时只跳过明细检查。计数未加载、展开超时或条数不符都要判为失败。回执非空时核对引用或校验的明细项。
 
@@ -107,7 +107,7 @@ pnpm smoke:session-delete
 
 脚本用 `$HOME/.dsh/profiles/web` 作为模板，把会话与工作区记录复制到临时 `DSH_HOME`，打包安装当前源码后启动宿主，由 ego-browser 操作界面。截图保存在系统临时目录的 `dsh-smoke-shots/`，请勿提交。
 
-没有测试会话时，脚本说明原因并打印 `0 PASS / 1 SKIP / 0 FAIL`，门禁拒绝通过。级联检查只预览侧栏前 4 条已命名的会话。抽查范围内没有父会话时，跳过勾选框断言。预览失败、返回错误的会话或应有的勾选框缺失均判失败。Nightly 的环境与统计规则见 [测试规范 §6.1](../plugin-conventions.md#61-桌面端自动化测试是硬性要求)。
+没有测试会话时，脚本说明原因并打印 `0 PASS / 1 SKIP / 0 FAIL`，门禁拒绝通过。脚本在临时 home 中自动寻找已有父子会话关系，并把父会话显式加入级联预览（不再只依赖侧栏前 4 条碰运气）；本机实测 34 PASS / 0 SKIP，勾选框真实通过。找不到父子关系时级联断言会明确失败并提示先在测试 profile 准备一个带子会话的父会话（不会静默 PASS）；预览失败、返回错误的会话或应有的勾选框缺失均判失败。Nightly 的环境与统计规则见 [测试规范 §6.1](../plugin-conventions.md#61-桌面端自动化测试是硬性要求)。
 
 1. 无 `[data-slot-error]`（锁住 slot 漏注入类回归）
 2. 页脚存在入口、hover 背景变化

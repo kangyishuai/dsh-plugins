@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/kangyishuai/dsh-plugins/actions/workflows/ci.yml"><img src="https://github.com/kangyishuai/dsh-plugins/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://www.npmjs.com/search?q=%40kangyishuai%2Fdsh-"><img src="https://img.shields.io/badge/npm-%40kangyishuai-cb3837?logo=npm" alt="npm scope"></a>
-  <a href="docs/runtime/0.3.0-rc.3.md"><img src="https://img.shields.io/badge/verified%20on%20DSH-0.3.0--rc.3-4b6bfb" alt="Verified on DSH 0.3.0-rc.3"></a>
+  <a href="docs/runtime/0.3.0-rc.5.md"><img src="https://img.shields.io/badge/verified%20on%20DSH-0.3.0--rc.5-4b6bfb" alt="Verified on DSH 0.3.0-rc.5"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 </p>
 
@@ -27,7 +27,7 @@
 | [**projects**](packages/projects/README.zh-CN.md)                                                                                | 把会话、工作区、记忆和任务放在同一个项目里。可为线程创建独立 Git 工作树。按需启用定时任务、协调器和 GitHub 操作。合并按钮会授权当次操作，具体权限见插件说明。                                                                                                                                                                                                                                                                                                                                                                                                       | [![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-projects?label=)](https://www.npmjs.com/package/@kangyishuai/dsh-projects)             |
 | [**casefile**](packages/casefile/README.zh-CN.md)<br><sub>[界面](packages/casefile/README.zh-CN.md#工作台)</sub>                 | REA 之上的循证逆向工作台：观察落成可引用的证据、引用它的结论、以及「必须挂新鲜 PASS 检查且与实现 digest 一致」才能关闭的义务。真跑五类检查（构建 / CLI / 网页截图相似度 / 进程副作用 / 项目自测 JSON），实现一变就把已关闭的义务自动重开；覆盖率、未知项、检查新鲜度没有全部对齐就不许关闭项目。导出脱敏规格包、验收报告（Markdown 或可离线归档的单文件 HTML）与确定性的机器可读 bundle；支持**仅限 `scope=selected`** 的 L3 无人值守（按义务种类解锁 + 预算上限），并能按稳定契约摄入外部 agent 的报告（只记录、不背书）。不做 MCP 桥、不带分析引擎、无 DRM 绕过。 | [![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-casefile?label=)](https://www.npmjs.com/package/@kangyishuai/dsh-casefile)             |
 
-**让模型调用插件工具时，请选择标准模式。** 从 [DSH 0.3.0-rc.3](docs/runtime/0.3.0-rc.3.md) 起，内置聊天模式只允许网页搜索和读取链接。顾问、工件、案卷、会话删除和回滚候选工具在该模式下不可用。聊天模式下仍可使用下一步建议卡、`/btw` 和已配置的 `/advisor ask`。
+**让模型调用插件工具时，请选择标准模式。** 从 [DSH 0.3.0-rc.5](docs/runtime/0.3.0-rc.5.md) 起，内置聊天模式只允许网页搜索和读取链接。顾问、工件、案卷、会话删除和回滚候选工具在该模式下不可用。聊天模式下仍可使用下一步建议卡、`/btw` 和已配置的 `/advisor ask`。
 
 ## 安装
 

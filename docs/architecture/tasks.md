@@ -48,7 +48,7 @@
 | R-9  | `packages/casefile/lib/client.js`               | 1,246 | 已降至通用上限内 | 已完成 |
 | R-10 | `scripts/smoke-projects.mjs`                    | 1,553 | 已降至通用上限内 | 已完成 |
 | R-11 | `scripts/smoke-next-step.mjs`                   | 616   | 已降至通用上限内 | 已完成 |
-| R-13 | `scripts/lib/smoke-projects-browser-script.mjs` | 4,993 | 按基线限制增长   | 已完成 |
+| R-13 | `scripts/lib/smoke-projects-browser-script.mjs` | 4,997 | 按基线限制增长   | 已完成 |
 
 R-10 的浏览器脚本已分离，R-13 单列该模板。R-12 的会话回滚测试已拆到多个文件，原始测量见轮次记录。禁止为满足行数限制压缩注释。修改超限模块前先读 [ADR 0026](../adr/0026-oversize-file-ratchet-vs-decomposition.md) 与 [ADR 0031](../adr/0031-function-size-ratchet.md)。
 

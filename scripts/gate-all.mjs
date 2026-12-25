@@ -49,6 +49,7 @@ import { join, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
 import { connectDesktopCdp } from "./lib/desktop-cdp.mjs";
+import { EXTRA_WEB_SMOKES } from "./lib/gate-plan.mjs";
 import { desktopGateVerdict, gateVerdict, parseCounts } from "./lib/gate-verdict.mjs";
 import { runPnpm } from "./lib/pnpm-run.mjs";
 import { isMain } from "./lib/repo.mjs";
@@ -587,6 +588,9 @@ export function missingScripts(plugins, scripts, skipDesktop) {
   const missing = [];
   for (const plugin of plugins) {
     if (typeof scripts[`smoke:${plugin}`] !== "string") missing.push(`smoke:${plugin}`);
+    for (const extra of EXTRA_WEB_SMOKES[plugin] ?? []) {
+      if (typeof scripts[extra] !== "string") missing.push(extra);
+    }
     if (!skipDesktop && typeof scripts[`smoke:${plugin}-desktop`] !== "string") {
       missing.push(`smoke:${plugin}-desktop`);
     }
@@ -634,7 +638,10 @@ export function buildPlan(options) {
   const plan = [
     skipVerify ? "- verify（已按 --skip-verify 跳过）" : "1. pnpm verify",
     "2. pnpm probe:runtime",
-    ...plugins.map((plugin, index) => `3.${index + 1} pnpm smoke:${plugin}`),
+    ...plugins.flatMap((plugin, index) => [
+      `3.${index + 1} pnpm smoke:${plugin}`,
+      ...(EXTRA_WEB_SMOKES[plugin] ?? []).map((extra) => `3.${index + 1}-extra pnpm ${extra}`),
+    ]),
   ];
   if (skipDesktop) {
     plan.push("- 桌面端（已按 --skip-desktop 跳过）");
@@ -773,6 +780,33 @@ const switchToId = async (cdp, id) => {
  * @property {boolean} [deepOk] deep 阶段结果；未跑时 undefined
  * @property {string} [detail]
  */
+
+/**
+ * 跑插件额外的确定性 web 冒烟（全 SKIP、缺计数行同样按假绿判失败）。
+ * @param {string} plugin @param {number} index @param {any} result
+ */
+async function runExtraWebSmokes(plugin, index, result) {
+  for (const extra of EXTRA_WEB_SMOKES[plugin] ?? []) {
+    console.log(`\n▶ [3.${index}-extra] pnpm ${extra}`);
+    const extraResult = await runPnpm([extra], { cwd: REPO });
+    const extraCounts = parseCounts(extraResult.output);
+    const extraVerdict = gateVerdict(extraCounts);
+    const extraCountsText = formatCounts(extraCounts);
+    if (extraResult.code !== 0) {
+      console.error(`FAIL web 冒烟失败：${plugin} / ${extra}（${extraCountsText}）`);
+      result.webOk = false;
+      result.detail = `web 冒烟失败（${extra}）`;
+    } else if (extraVerdict !== "ok") {
+      console.error(
+        `FAIL web 冒烟判定：${plugin} / ${extra} → ${extraVerdict === "missing-counts" ? "脚本没打印计数行" : "全 SKIP/零断言"}（${extraCountsText}）`,
+      );
+      result.webOk = false;
+      result.detail = `web 冒烟判定失败（${extra}，${extraCountsText}）`;
+    } else {
+      console.log(`✓ web 冒烟：${plugin} / ${extra}（${extraCountsText}）`);
+    }
+  }
+}
 
 const main = async () => {
   /** @type {ReturnType<typeof parseGateAllOptions>} */
@@ -929,7 +963,7 @@ const main = async () => {
     } else {
       console.log(`✓ web 冒烟：${plugin}（${webCountsText}）`);
     }
-
+    await runExtraWebSmokes(plugin, index, result);
     if (desktopEnabled) {
       if (cdp !== undefined && idleTitle !== null) {
         await switchToTitle(cdp, idleTitle).catch(() => false);

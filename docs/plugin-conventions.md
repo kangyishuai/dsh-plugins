@@ -2,7 +2,7 @@
 
 面向在本仓库开发 DSH 插件的人和 AI agent。这里只写**稳定的工程约定**；跟具体 DSH 版本绑定的勘察结果（可用的 slot、`ctx` 服务、磁盘布局、已知的坑）放在 [`docs/runtime/`](runtime/)：
 
-- 当前目标运行时：[DSH 0.3.0-rc.3](runtime/0.3.0-rc.3.md)（旧版本记录保留在同目录）
+- 当前目标运行时：[DSH 0.3.0-rc.5](runtime/0.3.0-rc.5.md)（旧版本记录保留在同目录）
 
 重要决策的来龙去脉记在 [`docs/adr/`](adr/)。
 
@@ -141,7 +141,7 @@ packages/<name>/
 
 - 批量 `--deep --workspace <目录>` 只对 `scripts/gate-all.mjs` 中 `DEEP_GATE_PLUGINS` 列出的插件执行一次。目前仅包含会话回滚。目录须位于仓库外，且已在目标桌面实例注册。门禁只读检查注册状态，不代为注册。测试工作区名称应与目录名一致。
 - 下一步建议和旁问的深度测试需要单独运行。前者会发起模型请求并点击建议，后者可能写入实际旁问数据。操作前检查数据根和模型费用。
-- [GitHub Nightly](../.github/workflows/nightly.yml) 不运行桌面深度测试。文件恢复、外部修改冲突及模拟模型的覆盖范围见 [rc.3 实测](runtime/0.3.0-rc.3.md)。缺少 `apply_patch` 时删除重建分支可能跳过，需核对原因。
+- [GitHub Nightly](../.github/workflows/nightly.yml) 不运行桌面深度测试。文件恢复、外部修改冲突及模拟模型的覆盖范围见 [rc.3 实测](runtime/0.3.0-rc.3.md)（rc.5 的只读复跑见 [rc.5 实测](runtime/0.3.0-rc.5.md)）。缺少 `apply_patch` 时删除重建分支可能跳过，需核对原因。
 
 为什么必须做：client 半大量依赖宿主**私有 seam**（slot、`extraActions`、`views` 接管、`commandUi.decorate`…），
 这些没有类型、没有契约，单测和 web 冒烟都覆盖不到**真实 Electron 渲染进程**里的行为。

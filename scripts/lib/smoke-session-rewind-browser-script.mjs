@@ -1020,7 +1020,7 @@ if (otherRows.length === 0) {
 await shot("08-after-switch");
 
 // 4) /rewind 命令 + 候选搜索 + 设置偏好（放在最后，避免影响主链路）
-const candidateRows = (await sessionRows()).filter((key) => key !== picked.rowKey);
+const candidateRows = [picked.rowKey, ...(await sessionRows()).filter((key) => key !== picked.rowKey)];
 let commandSession = null;
 // 不假设「前 6 个会话里一定有空草稿」：临时 home 是从真实 profile 复制的，会话数量和草稿
 // 状态都会随使用变化。这里遍历全部会话，必要时先把草稿清空再按 Esc。

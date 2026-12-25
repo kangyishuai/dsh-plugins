@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { sleep } from "./lib/async-utils.mjs";
 import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
+import { findSessionDeleteCascadeFixture } from "./lib/session-delete-fixture.mjs";
 import { hasAnySession } from "./lib/session-log.mjs";
 import { isFailedRun, reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
 import { hasCommand, readIfExists, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
@@ -28,14 +29,64 @@ async function run(cmd, args, opts = {}) {
   return { stdout: String(stdout), stderr: String(stderr) };
 }
 
+/** @param {string} fixtureParentSessionId */
+function cascadeSection(fixtureParentSessionId) {
+  return `
+// 12) 级联勾选框。只读预览和 UI 使用同一个会话，菜单或控件缺失不能算作无数据。
+await page.keyboard.press("Escape");
+await page.evaluate(() => {
+  for (const el of document.querySelectorAll('[data-row-key^="workspace:"][aria-expanded="false"]')) el.click();
+  for (const el of document.querySelectorAll('[data-row-key^="overflow:"][aria-expanded="false"]')) el.click();
+});
+await page.waitForTimeout(1200);
+const fixtureParentKey = ${JSON.stringify(fixtureParentSessionId === "" ? "" : `session:${fixtureParentSessionId}`)};
+const fixtureRowVisible = fixtureParentKey === "" ? true : await page.evaluate((key) => Boolean(document.querySelector('[data-row-key="' + key + '"]')), fixtureParentKey);
+if (fixtureParentKey !== "") check("父子夹具的父会话在侧栏可见", fixtureRowVisible === true, fixtureParentKey);
+// 只探测前 4 条已命名会话，限制大工作区的预览开销；种子化夹具的父会话额外纳入。
+const keys = (await rows()).slice(0, 4);
+if (fixtureParentKey !== "" && fixtureRowVisible && !keys.includes(fixtureParentKey)) keys.push(fixtureParentKey);
+const findCascadeParent = ${findCascadeParent.toString()};
+const parent = await findCascadeParent(keys, async (sessionId) => {
+  const method = "sessionDelete/plan";
+  const response = await page.fetch("/api/" + method, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      type: "client-request", rpcId: "cascade-preview", method,
+      payload: { args: { request: { sessionId } } },
+    }),
+  });
+  if (!response.ok) throw new Error("删除预览失败 HTTP " + response.status);
+  const { result } = JSON.parse(response.body);
+  if (!result?.ok) throw new Error("删除预览失败 " + (result?.error?.code || "unknown"));
+  return result.value;
+});
+const cascadeCheck = "有子会话的确认框出现级联勾选框";
+if (parent) {
+  const detail = await openConfirm(parent.key);
+  const found = await page.evaluate((count) => {
+    const dialog = document.querySelector("[data-session-delete-impact]")?.closest('[role="dialog"]');
+    const box = dialog?.querySelector('input[type="checkbox"]');
+    return Boolean(box && box.closest("label")?.textContent.includes("同时删除这 " + count + " 个子会话"));
+  }, parent.count);
+  check(cascadeCheck, found, found ? "" : detail.slice(0, 140));
+  await shot("10-cascade-checkbox");
+  await page.keyboard.press("Escape");
+} else {
+  checks.push({ name: cascadeCheck, ok: false, detail: "抽查范围内没有父子会话夹具；请先在临时 HOME 对应的 profile 里准备一个带子会话的父会话（见 docs/testing/session-delete.md）" });
+}
+`;
+}
+
 /**
  * ego-browser 里跑的脚本：返回 { ok, checks }，并把关键状态截图存到 SHOTS。
  * @param {string} url
  * @param {string} shots
  * @param {string} home
  * @param {boolean} [demo] 演示模式：截图前把工作区名、会话标题、UUID 换成演示数据（只改 DOM，用于公开截图）
+ * @param {string} [fixtureParentSessionId]
  */
-function browserScript(url, shots, home, demo = false) {
+function browserScript(url, shots, home, demo = false, fixtureParentSessionId = "") {
   return `
 import { appendFileSync as __appendProgressFile } from "node:fs";
 // 失败/超时也必须关掉 TaskSpace：漏掉的 Page 会占满页面额度，把后续所有 web 冒烟卡到超时。
@@ -746,44 +797,7 @@ await page.waitForTimeout(600);
 await page.keyboard.press("Escape");
 await page.waitForTimeout(600);
 
-// 12) 级联勾选框。只读预览和 UI 使用同一个会话，菜单或控件缺失不能算作无数据。
-await page.keyboard.press("Escape");
-await page.evaluate(() => {
-  for (const el of document.querySelectorAll('[data-row-key^="workspace:"][aria-expanded="false"]')) el.click();
-});
-await page.waitForTimeout(900);
-// 只探测前 4 条已命名会话，限制大工作区的预览开销。
-const keys = (await rows()).slice(0, 4);
-const findCascadeParent = ${findCascadeParent.toString()};
-const parent = await findCascadeParent(keys, async (sessionId) => {
-  const method = "sessionDelete/plan";
-  const response = await page.fetch("/api/" + method, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      type: "client-request", rpcId: "cascade-preview", method,
-      payload: { args: { request: { sessionId } } },
-    }),
-  });
-  if (!response.ok) throw new Error("删除预览失败 HTTP " + response.status);
-  const { result } = JSON.parse(response.body);
-  if (!result?.ok) throw new Error("删除预览失败 " + (result?.error?.code || "unknown"));
-  return result.value;
-});
-const cascadeCheck = "有子会话的确认框出现级联勾选框";
-if (parent) {
-  const detail = await openConfirm(parent.key);
-  const found = await page.evaluate((count) => {
-    const dialog = document.querySelector("[data-session-delete-impact]")?.closest('[role="dialog"]');
-    const box = dialog?.querySelector('input[type="checkbox"]');
-    return Boolean(box && box.closest("label")?.textContent.includes("同时删除这 " + count + " 个子会话"));
-  }, parent.count);
-  check(cascadeCheck, found, found ? "" : detail.slice(0, 140));
-  await shot("10-cascade-checkbox");
-  await page.keyboard.press("Escape");
-} else {
-  checks.push({ name: cascadeCheck, ok: true, skip: true, detail: "抽查的 " + keys.length + " 条会话均无子会话" });
-}
+${cascadeSection(fixtureParentSessionId)}
 } catch (error) {
 fatal = String((error && error.stack) || error).slice(0, 1200);
 } finally {
@@ -848,6 +862,12 @@ const main = async () => {
       console.log("0 PASS / 1 SKIP / 0 FAIL");
       return;
     }
+    const cascadeFixture = await findSessionDeleteCascadeFixture(home);
+    console.log(
+      cascadeFixture
+        ? `# 父子夹具：${cascadeFixture.parentSessionId} → ${cascadeFixture.childSessionIds.length} 个子会话`
+        : "# 未找到父子会话夹具：需要一个带子会话的父会话（无夹具时级联断言会失败）",
+    );
 
     // 打当前源码的包，装进临时 profile
     await run("pnpm", ["pack", "--pack-destination", work], { cwd: PKG_DIR });
@@ -876,7 +896,13 @@ const main = async () => {
     const shotsDir = join(work, "shots");
     await mkdir(shotsDir, { recursive: true });
     const browserFile = join(work, "browser.mjs");
-    const browserSource = browserScript(url, shotsDir, home, process.env.SMOKE_DEMO === "1");
+    const browserSource = browserScript(
+      url,
+      shotsDir,
+      home,
+      process.env.SMOKE_DEMO === "1",
+      cascadeFixture?.parentSessionId ?? "",
+    );
     await writeFile(browserFile, browserSource);
     await writeFile(join(shotsDir, "browser.mjs"), browserSource);
 

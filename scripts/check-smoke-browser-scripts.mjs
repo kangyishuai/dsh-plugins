@@ -69,6 +69,7 @@ export const ENTRIES = [
       "/tmp/dsh-smoke-check/shots",
       "/tmp/dsh-smoke-check/home",
       false,
+      "",
     ],
   },
   {
@@ -81,6 +82,23 @@ export const ENTRIES = [
       "/tmp/dsh-smoke-check/ws",
       "/tmp/dsh-smoke-check/ws2",
     ],
+  },
+  {
+    name: "projects-artifacts",
+    file: "smoke-projects-artifacts.mjs",
+    render: "browserScript",
+    args: [
+      "http://127.0.0.1:65535/?token=check",
+      "projects-artifacts-smoke",
+      "projects-artifact-viewer-smoke",
+      "smoke projects artifacts check",
+    ],
+  },
+  {
+    name: "casefile-ui",
+    file: "smoke-casefile-ui.mjs",
+    render: "browserScript",
+    args: ["http://127.0.0.1:65535/?token=check", "smoke casefile ui check"],
   },
   {
     name: "session-delete",

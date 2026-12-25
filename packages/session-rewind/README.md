@@ -2,7 +2,7 @@
 
 > In-place conversation rewind for DeepSeek Harness: send the conversation back to before any user message, withdraw everything after it from the model context and the transcript, optionally restore the workspace files those turns changed, and put the message back into the composer.
 
-[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-session-rewind?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-session-rewind) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.3.0--rc.3-4b6bfb)](#compatibility) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-session-rewind?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-session-rewind) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.3.0--rc.5-4b6bfb)](#compatibility) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 [中文](./README.zh-CN.md)
 
@@ -28,7 +28,7 @@ Long conversations drift. A few turns later you wish you had answered a prompt d
 
 ## Read-only agent tool
 
-In DSH 0.3.0-rc.3, choose **Standard mode** to let the model check which messages you can rewind to and what would change. Chat mode excludes the read-only `session_rewind_candidates` tool.
+In DSH 0.3.0-rc.5, choose **Standard mode** to let the model check which messages you can rewind to and what would change. Chat mode excludes the read-only `session_rewind_candidates` tool.
 
 | Call                                       | Result                                                                                                                                         |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -127,6 +127,7 @@ On startup the plugin also removes data for sessions that no longer exist (they 
 
 | DSH version | Status                                                                                                                                                                                                                                                                                                                                                                                     |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0.3.0-rc.5  | **0.8.6** · No plugin code change needed. Web smoke 65 PASS; desktop read-only 35 PASS; desktop --deep file rollback 62 PASS.                                                                                                                                                                                                                                                              |
 | 0.3.0-rc.3  | **0.8.6** · Verified pre-upgrade rewind candidates, prompt recall, recovery of overwritten and deleted files, and protection of external edits.                                                                                                                                                                                                                                            |
 | 0.3.0-rc.2  | **0.8.6** · Verified prompt recall and recovery of overwritten and deleted files. Rewind preserved external edits when it detected a conflict.                                                                                                                                                                                                                                             |
 | 0.3.0-rc.1  | Uses the session root exports and skips withdrawn prompts on recall. Verified tool delivery, overwrite recovery, deleted file recovery and conflict protection.                                                                                                                                                                                                                            |

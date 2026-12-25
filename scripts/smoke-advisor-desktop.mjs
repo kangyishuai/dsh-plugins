@@ -370,14 +370,18 @@ async function commandLog(sessionId) {
  * 等会话日志里出现满足 predicate 的新命令输出。
  * 超时后再读一次（日志是异步 flush 的，常常在超时后一拍才写完）。
  * @param {string} sessionId @param {(text: string) => boolean} predicate @param {number} timeoutMs
+ * @param {number} [baselineCount] 发命令前已有的 command/done 回执数；只检查其后的新增回执
  */
-async function waitForCommandText(sessionId, predicate, timeoutMs) {
+async function waitForCommandText(sessionId, predicate, timeoutMs, baselineCount = 0) {
   const deadline = Date.now() + timeoutMs;
+  const baseline = Math.max(0, Number(baselineCount) || 0);
   /** @type {Awaited<ReturnType<typeof commandLog>>} */
   let last = { texts: [], files: [], events: 0, tail: "", error: "" };
   while (Date.now() < deadline) {
     last = await commandLog(sessionId);
-    for (const text of last.texts) {
+    // 只检查本次命令新增的回执；旧会话里的历史命令也能命中同样的 predicate。
+    for (let i = baseline; i < last.texts.length; i += 1) {
+      const text = last.texts[i];
       if (predicate(text)) return { ok: true, text, log: last };
     }
     await sleep(400);
@@ -385,7 +389,8 @@ async function waitForCommandText(sessionId, predicate, timeoutMs) {
   // 超时重试一次：不降低断言，只给「日志晚到一拍」留窗口。
   await sleep(800);
   const retry = await commandLog(sessionId);
-  for (const text of retry.texts) {
+  for (let i = baseline; i < retry.texts.length; i += 1) {
+    const text = retry.texts[i];
     if (predicate(text)) return { ok: true, text, log: retry };
   }
   return {
@@ -1406,9 +1411,9 @@ const main = async () => {
       // Escape 不消费 token：清掉可能残留的 `/advisor` 草稿再跑命令。
       await clearComposer(cdp);
       await sleep(300);
-
       // ---------- F. `/advisor status` ----------
       const desktopSessionId = String((await cdp.evaluate(SESSION_ID).catch(() => "")) ?? "");
+      const statusBaseline = (await commandLog(desktopSessionId)).texts.length;
       const typedStatus = await typeIntoComposer(cdp, "/advisor status");
       const statusEntered = await waitForComposerText(cdp, "/advisor status", 5000);
       check(
@@ -1422,6 +1427,7 @@ const main = async () => {
         desktopSessionId,
         (text) => /模式[:：]|Mode:/u.test(text) && /顾问[:：]|Advisor:/u.test(text),
         12_000,
+        statusBaseline,
       );
       check(
         "/advisor status 输出「模式：」「顾问：」（会话日志）",
@@ -1520,7 +1526,6 @@ const main = async () => {
         );
       }
       await cdp.screenshot(join(SHOTS, "04-status.png"));
-
       // ---------- G. `/advisor doctor` ----------
       await clearComposer(cdp);
       await sleep(300);
@@ -1531,12 +1536,14 @@ const main = async () => {
         doctorEntered.ok,
         JSON.stringify({ typed: typedDoctor, draft: doctorEntered.value }),
       );
+      const doctorBaseline = (await commandLog(desktopSessionId)).texts.length;
       await pressEnter(cdp);
 
       const doctor = await waitForCommandText(
         desktopSessionId,
         (text) => /(?:✅|⚠️|❌)\s/u.test(text),
         12_000,
+        doctorBaseline,
       );
       const doctorText = String(doctor.text ?? "");
       check(
@@ -1633,7 +1640,7 @@ const main = async () => {
           const expanded = await toggleAdviceTurn(cdp, true);
           const body = String(expanded.value?.body ?? "");
           // 用量形如「910 in / 354 out / 4.2s」；formatTokens 会把上万缩成 9.1k，所以允许 k 后缀。
-          const usage = /\d+(?:\.\d+)?k?\s*in\s*\/\s*\d+(?:\.\d+)?k?\s*out/u.test(body);
+          const usage = /\d+(?:\.\d+)?[kK]?\s*in\s*\/\s*\d+(?:\.\d+)?[kK]?\s*out/u.test(body);
           check(
             "--advice：点开顾问线看到 model · usage",
             expanded.ok && usage,

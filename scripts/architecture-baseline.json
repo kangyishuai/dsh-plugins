@@ -119,7 +119,7 @@
     "scripts/smoke-projects-desktop.mjs::main": 941,
     "scripts/smoke-projects.mjs::main": 1344,
     "scripts/smoke-session-delete-desktop.mjs::main": 484,
-    "scripts/smoke-session-delete.mjs::browserScript": 757,
+    "scripts/smoke-session-delete.mjs::browserScript": 720,
     "scripts/smoke-session-rewind-desktop.mjs::main": 1202
   },
   "functionSizeAdjustments": {
