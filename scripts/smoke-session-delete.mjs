@@ -171,11 +171,11 @@ const anonymize = async () => { demoMap = await page.evaluate((saved) => {
 // 不脱敏、立刻截：用于必须在某个 DOM 状态还活着时捕捉的画面
 // （DEMO 的脱敏会做一次全页文本改写，宿主的浮层会被重渲染收掉）。
 const shotRaw = async (name) => {
-  await page.screenshot({ path: SHOTS + "/" + name + ".png" });
+  await page.screenshot({ path: SHOTS + "/" + name + ".png" }).catch((error) => console.log("WARN screenshot failed " + name + " :: " + String(error).slice(0, 160)));
 };
 const shot = async (name) => {
   if (DEMO) await anonymize().catch((error) => console.log("DEBUG anonymize", String(error).slice(0, 160)));
-  await page.screenshot({ path: SHOTS + "/" + name + ".png" });
+  await page.screenshot({ path: SHOTS + "/" + name + ".png" }).catch((error) => console.log("WARN screenshot failed " + name + " :: " + String(error).slice(0, 160)));
 };
 ${NOTICE_DISMISS_SOURCE}
 const dismiss = async () => {

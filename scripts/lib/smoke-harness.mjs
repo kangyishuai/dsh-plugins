@@ -154,3 +154,36 @@ export async function startDshHost(options) {
   const boot = await waitForBoot(logPath, timeoutMs);
   return { host, boot };
 }
+
+/**
+ * 停掉临时冒烟宿主并等待退出，避免 finally 里 rm 临时 home 时与宿主落盘竞态。
+ * @param {import("node:child_process").ChildProcess | null | undefined} host
+ */
+export async function stopDshHost(host) {
+  if (!host || host.exitCode !== null || host.signalCode !== null) return;
+  await new Promise((resolve) => {
+    let done = false;
+    /** @type {NodeJS.Timeout | undefined} */
+    let timer;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      resolve(undefined);
+    };
+    timer = setTimeout(() => {
+      try {
+        host.kill("SIGKILL");
+      } catch {
+        /* ignore */
+      }
+      finish();
+    }, 5000);
+    host.once("exit", finish);
+    try {
+      host.kill("SIGTERM");
+    } catch {
+      finish();
+    }
+  });
+}
