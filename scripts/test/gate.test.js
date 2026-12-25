@@ -20,7 +20,7 @@ import { REPO_ROOT } from "../lib/repo.mjs";
 
 // 静态扫描只能证明文件中有计数行。要让两个脚本真正走到每个早退分支，
 // 用隔离的 HOME 和 PATH 逐个提供命令，绝不读取真实会话或启动浏览器。
-test("会话删除和回滚在缺工具或无会话时都报告一次跳过，门禁仍然拒绝全跳过", async (t) => {
+test("会话删除和回滚在缺工具时都报告一次跳过，门禁仍然拒绝全跳过", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "dsh-smoke-empty-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const bin = join(home, "bin");
@@ -36,7 +36,6 @@ test("会话删除和回滚在缺工具或无会话时都报告一次跳过，�
   for (const [tool, reason] of [
     ["", "未找到 dsh"],
     ["dsh", "未找到 ego-browser"],
-    ["ego-browser", "临时 profile 里没有会话"],
   ]) {
     if (tool) writeFileSync(join(bin, tool), "#!/bin/sh\nexit 99\n", { mode: 0o755 });
     for (const plugin of ["session-delete", "session-rewind"]) {

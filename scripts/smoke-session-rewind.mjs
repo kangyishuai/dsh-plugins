@@ -10,18 +10,20 @@
 // 需要本机有 dsh 与 ego-browser；缺任意一个就跳过（退出码 0，打印 SKIP）。
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, zstdDecompressSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
-import { decodeZstdFrames, hasAnySession } from "./lib/session-log.mjs";
+import { decodeZstdFrames } from "./lib/session-log.mjs";
+import { seedSessionRewindFixture } from "./lib/session-rewind-fixture.mjs";
 import { isFailedRun, reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
 import { hasCommand, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
 import { fail } from "./lib/smoke-report.mjs";
 import { renderSessionRewindBrowserScript } from "./lib/smoke-session-rewind-browser-script.mjs";
+import { seedTestWorkspace } from "./lib/workspace-register.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -370,16 +372,18 @@ const main = async () => {
       realProfileDir: join(realHome, ".dsh", "profiles", "desktop"),
       profileName: "srw",
     });
-    for (const dir of ["sessions", "storages"]) {
-      await cp(join(realHome, ".dsh", dir), join(home, dir), { recursive: true }).catch(() => {});
-    }
-
-    // 没有会话就没东西可回溯，直接跳过而不是误报失败
-    if (!(await hasAnySession(home))) {
-      console.log("SKIP 临时 profile 里没有会话，先随便开一个会话再跑");
-      console.log("0 PASS / 1 SKIP / 0 FAIL");
-      return;
-    }
+    // 每次都在临时 home 自播种工作区与两个合成会话，不复制 live 会话/输入历史。
+    const workspaceDir = join(work, "workspace");
+    await mkdir(workspaceDir, { recursive: true });
+    const workspacePath = await realpath(workspaceDir);
+    seedTestWorkspace({
+      home,
+      workspaceId: "11111111-2222-4333-8444-666666666666",
+      workspacePath,
+      workspaceTitle: "session-rewind-smoke",
+      realHome,
+    });
+    await seedSessionRewindFixture(home, workspacePath);
 
     // 打当前源码的包，装进临时 profile
     await run("pnpm", ["pack", "--pack-destination", work], { cwd: PKG_DIR });
