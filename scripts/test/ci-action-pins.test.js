@@ -18,6 +18,7 @@ const ALLOWED_PINS = new Map([
   ["actions/checkout", "v7"],
   ["actions/setup-node", "v7"],
   ["actions/cache", "v6"],
+  ["actions/upload-artifact", "v4"],
   ["actions/labeler", "v7"],
   ["pnpm/action-setup", "v6"],
   ["changesets/action", "v2"],
