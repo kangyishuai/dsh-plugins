@@ -124,3 +124,12 @@ jobs:
           CASEFILE_UI_RESULT: ${{ steps.casefile_ui.outcome }}
           PROJECTS_ARTIFACTS_RESULT: ${{ steps.projects_artifacts.outcome }}
         run: node scripts/nightly-summary.mjs
+      - name: Upload smoke screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-smoke-shots
+          path: |
+            /tmp/dsh-smoke-shots
+            /tmp/dsh-smoke-rewind-shots
+          if-no-files-found: ignore
