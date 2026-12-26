@@ -1,5 +1,11 @@
 # @kangyishuai/dsh-session-delete
 
+## 0.6.5
+
+### Patch Changes
+
+- [#567](https://github.com/kangyishuai/dsh-plugins/pull/567) [`10f4d4f`](https://github.com/kangyishuai/dsh-plugins/commit/10f4d4f665ee3a6fa4ff7cec7c644b7912bd16bd) Thanks [@kangyishuai](https://github.com/kangyishuai)! - Align the sidebar footer Trash button with the shared footer capacity contract: 42px/12px label geometry, 36×36 icon form, measured row width/capacity so it matches sibling footer actions such as dsh-mobile.
+
 ## 0.6.4
 
 ### Patch Changes
