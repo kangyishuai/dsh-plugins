@@ -1,6 +1,7 @@
 name: Nightly
 
-# 仓库验证和 npm 宿主探针必跑。缺少 GUI 工具时，四项网页冒烟（casefile-ui、projects-artifacts、session-delete、session-rewind）明确显示为跳过。
+# 仓库验证、npm 宿主探针与四项网页冒烟（casefile-ui、projects-artifacts、session-delete、session-rewind）必跑。
+# 工作流自动安装 DSH CLI、最小 profile 与无头 Linux ego-browser；仍缺 GUI 工具时显式跳过并列出缺失项。
 on:
   schedule:
     - cron: "0 3 * * *"
@@ -125,7 +126,7 @@ jobs:
         run: node scripts/nightly-summary.mjs
       - name: Upload smoke screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-smoke-shots
           path: |
