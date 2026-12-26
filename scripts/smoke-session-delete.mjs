@@ -101,6 +101,7 @@ const finishTask = async () => {
   await task?.finish({ keep: [] }).catch(() => {});
 };
 const check = (name, ok, detail) => checks.push({ name, ok: !!ok, detail: detail === undefined ? "" : String(detail) });
+const skipCheck = (name, detail) => checks.push({ name, ok: true, skip: true, detail: String(detail) });
 try {
 task = await taskSpace("dsh smoke: session-delete");
 // ego-browser 0.6.3.17 起 task.page(label) 只引用已存在的页；复用的空 space 没有 p1。
@@ -417,27 +418,43 @@ check("Esc 可关闭确认框", !(await dialogOpen("移入回收站")));
 
 // 4b) 菜单项来自官方 contextMenus 贡献：应显示快捷键；快捷键能直接打开同一个确认框
 const menuInfo = await page.evaluate(async () => window.__sdsOpenMenu("session"));
-check(
-  "会话菜单的删除项显示快捷键",
-  menuInfo.status === "ok" && /⌘|Ctrl|Alt|\u232B/u.test(menuInfo.itemText || ""),
-  JSON.stringify(menuInfo).slice(0, 200),
-);
+const IS_LINUX_WEB = /Linux/i.test(navigator.platform || navigator.userAgent || "");
+if (IS_LINUX_WEB) {
+  // The plugin deliberately declares no default command shortcut on web:linux:
+  // the host reserves primary+Backspace there. Verify the menu entry itself.
+  check(
+    "Linux 会话菜单的删除项可用（不声明默认快捷键）",
+    menuInfo.status === "ok" && (menuInfo.itemText || "").includes("删除会话"),
+    JSON.stringify(menuInfo).slice(0, 200),
+  );
+  skipCheck("会话菜单的删除项显示快捷键", "web:linux 未声明默认快捷键（宿主保留组合）");
+} else {
+  check(
+    "会话菜单的删除项显示快捷键",
+    menuInfo.status === "ok" && /⌘|Ctrl|Alt|\u232B/u.test(menuInfo.itemText || ""),
+    JSON.stringify(menuInfo).slice(0, 200),
+  );
+}
 // 先把菜单/浮层全部关掉：菜单打开时宿主会把它当成一个 modal，快捷键会被有意忽略。
 await page.evaluate(async () => window.__sdsCloseAll());
 await page.waitForTimeout(400);
 
-// ⌘⌥⌫：Web runtime 的 primary+alt+Backspace。用真实按键（CDP 输入，isTrusted=true），
-// 合成 KeyboardEvent 在部分浏览器里不会走宿主的关键字规范化。
-await page.keyboard.down("Meta");
-await page.keyboard.down("Alt");
-await page.keyboard.press("Backspace");
-await page.keyboard.up("Alt");
-await page.keyboard.up("Meta");
-await page.waitForTimeout(2500);
-const shortcutOpened = await dialogOpen("移入回收站");
-check("⌘⌥⌫ 能直接打开删除确认框", shortcutOpened === true, String(shortcutOpened));
-await page.keyboard.press("Escape");
-await page.waitForTimeout(500);
+if (IS_LINUX_WEB) {
+  skipCheck("⌘⌥⌫ 能直接打开删除确认框", "web:linux 不声明此默认快捷键（宿主保留组合）");
+} else {
+  // ⌘⌥⌫：Web runtime 的 primary+alt+Backspace。用真实按键（CDP 输入，isTrusted=true），
+  // 合成 KeyboardEvent 在部分浏览器里不会走宿主的关键字规范化。
+  await page.keyboard.down("Meta");
+  await page.keyboard.down("Alt");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.up("Alt");
+  await page.keyboard.up("Meta");
+  await page.waitForTimeout(2500);
+  const shortcutOpened = await dialogOpen("移入回收站");
+  check("⌘⌥⌫ 能直接打开删除确认框", shortcutOpened === true, String(shortcutOpened));
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(500);
+}
 
 // 4c) 工作区「…」菜单：删除这个工作区的全部会话（只打开确认框，不执行）
 const workspaceMenu = await page.evaluate(async () => {
@@ -554,7 +571,20 @@ await page.evaluate(async () => {
   }
 });
 await page.waitForTimeout(800);
-const rowsAfterRestore = await rows();
+// Restore refreshes the sidebar asynchronously; the row can land behind
+// "Show N more". Poll for the restored key and expand the fold when present.
+let rowsAfterRestore = [];
+for (let attempt = 0; attempt < 24; attempt += 1) {
+  await page.evaluate(() => {
+    const btn = [...document.querySelectorAll("button")].find((b) =>
+      /展开其余|Show \\d+ more/i.test((b.textContent || "").trim()),
+    );
+    if (btn) btn.click();
+  });
+  rowsAfterRestore = await rows();
+  if (rowsAfterRestore.includes(deletedRowKey)) break;
+  await page.waitForTimeout(300);
+}
 const panelAfterRestore = await openPanel();
 check("恢复后会话回到列表", restored && deletedRowKey !== undefined && rowsAfterRestore.includes(deletedRowKey),
   "restored=" + deletedRowKey + " rows=" + rowsAfterRestore.length + "/" + beforeRows.length);
@@ -681,20 +711,35 @@ await page.evaluate(() => {
     const opener = '[data-shortcut-modal="settings"]';
     const isOpen = () => Boolean(document.querySelector(opener));
     const openOutline = async () => {
-      for (const needle of ["设置", "账号菜单", "Settings"]) {
-        if (isOpen()) return true;
-        const btn = [...document.querySelectorAll("button")].find((b) =>
-          (b.getAttribute("aria-label") || "").includes(needle));
-        if (!btn) continue;
-        btn.click();
-        await sleepMs(900);
+      if (isOpen()) return true;
+      const settingsItem = () => [...document.querySelectorAll(
+        '[role="menu"] [role="menuitem"], [role="menu"] button, [role="menuitem"]',
+      )].find((el) => /设置|Settings/i.test((el.textContent || "").trim()));
+      let item = settingsItem();
+      if (!item) {
+        const moreButtons = [...document.querySelectorAll("button")].filter((b) =>
+          /^(更多|More)$/.test((b.textContent || "").trim()) ||
+          /更多操作和设置|More actions/i.test(b.getAttribute("aria-label") || ""));
+        // The sidebar has a top "More" (plugin browser) and a bottom "More"
+        // (settings/feedback/login); the settings entry lives in the latter.
+        const more = moreButtons[moreButtons.length - 1];
+        if (more) {
+          more.click();
+          await sleepMs(600);
+          item = settingsItem();
+        }
+      }
+      if (item) {
+        item.click();
+        for (let i = 0; i < 25 && !isOpen(); i += 1) await sleepMs(120);
       }
       if (!isOpen()) {
-        // Web 默认键位：primary+alt+Comma（macOS 上是 ⌘⌥,）
+        // Web 默认键位：primary+alt+Comma（macOS 上是 ⌘⌥,，其他平台是 Ctrl+Alt+,）
+        const primaryIsMeta = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "");
         window.dispatchEvent(new KeyboardEvent("keydown", {
-          key: ",", code: "Comma", metaKey: true, altKey: true, ctrlKey: false, bubbles: true,
+          key: ",", code: "Comma", metaKey: primaryIsMeta, altKey: true, ctrlKey: !primaryIsMeta, bubbles: true,
         }));
-        await sleepMs(1000);
+        for (let i = 0; i < 25 && !isOpen(); i += 1) await sleepMs(120);
       }
       return isOpen();
     };

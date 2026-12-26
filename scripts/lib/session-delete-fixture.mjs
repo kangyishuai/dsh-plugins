@@ -30,11 +30,45 @@ async function writeSyntheticSession(home, cwd, session) {
     { type: "permission/preset", seq: 0, time: createdAt, data: { preset: "danger-full-access" } },
     { type: "sandbox/mode", seq: 1, time: createdAt, data: { mode: "danger-full-access" } },
     { type: "approval/policy", seq: 2, time: createdAt, data: { policy: "never" } },
+    { type: "turn/start", seq: 3, time: createdAt, data: { turn: 1 } },
+    { type: "step/start", seq: 4, time: createdAt, data: { turn: 1, step: 1 } },
+    {
+      type: "user/message",
+      seq: 5,
+      time: createdAt,
+      data: {
+        content: [{ type: "text", text: title }],
+        source: { kind: "user", rpcId: randomUUID(), clientTimeZone: "Asia/Shanghai" },
+        role: "user",
+        id: randomUUID(),
+      },
+      surfaceOp: "append",
+    },
+    {
+      type: "assistant/message",
+      seq: 6,
+      time: createdAt,
+      data: {
+        turn: 1,
+        step: 1,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "synthetic fixture reply" }],
+          source: { kind: "model", provider: "synthetic", model: "synthetic" },
+          id: randomUUID(),
+        },
+        stream: [],
+      },
+      surfaceOp: "append",
+    },
+    { type: "step/end", seq: 7, time: createdAt, data: { turn: 1, step: 1 } },
+    { type: "turn/end", seq: 8, time: createdAt, data: { turn: 1, reason: { kind: "completed" } } },
     {
       type: "session/title",
-      seq: 3,
+      seq: 9,
       time: createdAt,
-      data: { title, messageSeqs: [], source: { kind: "fallback" } },
+      // A fallback title must cite an earlier human user/message event.
+      data: { title, messageSeqs: [5], source: { kind: "fallback" } },
     },
   ];
   const dir = join(home, "sessions", encodeSessionProjectKey(cwd), id);

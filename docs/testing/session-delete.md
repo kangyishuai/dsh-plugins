@@ -107,7 +107,7 @@ pnpm smoke:session-delete
 
 脚本用宿主自带的 `$HOME/.dsh/profiles/web` 作为模板，在临时 `DSH_HOME` 中自建一个合成工作区与多帧 zstd 父/子/普通会话夹具（不复制 live 的会话或工作区记录），打包安装当前源码后启动宿主，由 ego-browser 操作界面。截图保存在系统临时目录的 `dsh-smoke-shots/`，请勿提交。
 
-夹具父会话显式加入级联预览，开头的“删第一行”步骤会避开夹具的父/子会话行，防止把夹具自己先删掉。实测 34 PASS / 0 SKIP，勾选框真实通过；预览失败、返回错误的会话或应有的勾选框缺失均判失败。Nightly 的环境与统计规则见 [测试规范 §6.1](../plugin-conventions.md#61-桌面端自动化测试是硬性要求)。
+夹具父会话显式加入级联预览，开头的“删第一行”步骤会避开夹具的父/子会话行，防止把夹具自己先删掉。实测 34 PASS / 0 SKIP，勾选框真实通过；预览失败、返回错误的会话或应有的勾选框缺失均判失败。Nightly 的环境与统计规则见 [测试规范 §6.1](../plugin-conventions.md#61-桌面端自动化测试是硬性要求)。GitHub Linux runner 上，插件按设计不声明 `web:linux` 的 primary+alt+Backspace 默认快捷键（宿主保留该组合），因此两个 macOS 专属快捷键断言记为带原因的 SKIP；会话菜单的删除项仍单独断言可用。Linux 实测为 33 PASS / 2 SKIP / 0 FAIL。
 
 侧栏 footer 的「回收站」入口遵循共享 footer 容量契约（见仓库 `NOTICE` 的 dsh-mobile 设计引用）：宽侧栏标签态为 42px 高 / 12px 圆角 / `--dsh-sidebar-*` token 水平内边距 / 6px 间距，窄侧栏为 36×36 图标态；标签态还是图标态由槽内占位数量与实测行宽统一决定，`client.test.js` 锁住阈值与形态规则。
 

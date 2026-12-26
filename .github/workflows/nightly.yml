@@ -12,6 +12,10 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      EGO_LITE_HEADLESS: "1"
+      EGO_LITE_LAUNCH_TIMEOUT_MS: "60000"
+      EGO_LITE_CHROMIUM_ARGS_JSON: '["--no-sandbox","--disable-dev-shm-usage","--lang=zh-CN","--accept-lang=zh-CN"]'
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -33,6 +37,52 @@ jobs:
       - name: Probe DSH runtime
         id: probe
         run: node scripts/probe-runtime.mjs --surface "$RUNNER_TEMP/dsh-surface/node_modules"
+      - name: Install DSH CLI for web smokes
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('$RUNNER_TEMP/dsh-surface/node_modules/@deepseek-ai/dsh/package.json').version")
+          npm install --prefix "$RUNNER_TEMP/dsh-cli" --no-audit --no-fund --loglevel=error "@deepseek-ai/dsh@$version"
+          "$RUNNER_TEMP/dsh-cli/node_modules/.bin/dsh" --version
+          echo "$RUNNER_TEMP/dsh-cli/node_modules/.bin" >> "$GITHUB_PATH"
+      # The surface tree is installed with --omit=optional for probing only; the real CLI
+      # needs its native optional packages to boot a host, so install the same version again.
+      - name: Provision minimal stock profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.dsh/profiles/web" "$HOME/.dsh/profiles/desktop"
+          printf '%s\n' '{"name":"dsh-profile-web","private":true,"dsh":{"profile":{"bundles":["@deepseek-ai/dsh-base","@deepseek-ai/dsh-web-app"]}}}' > "$HOME/.dsh/profiles/web/package.json"
+          printf '%s\n' '{"name":"dsh-profile-desktop","private":true,"dsh":{"profile":{"bundles":["@deepseek-ai/dsh-base","@deepseek-ai/dsh-web-app"]}}}' > "$HOME/.dsh/profiles/desktop/package.json"
+      # Official ego lite has no Linux app; this pinned Linux port drives stock Chrome
+      # over CDP. Pinning the commit keeps the CI dependency reproducible.
+      - name: Install headless Linux ego-browser
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
+            sudo apt-get update
+            curl -fsSL -o "$RUNNER_TEMP/google-chrome.deb" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+            sudo apt-get install -y "$RUNNER_TEMP/google-chrome.deb"
+          fi
+          curl -fsSL https://github.com/wjb127/ego-lite-linux/archive/027cab0051ad1799dc5dff442eddc9e6f90f545e.tar.gz | tar -xz -C "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP/ego-lite-linux-027cab0051ad1799dc5dff442eddc9e6f90f545e" && sh skills/ego-browser/scripts/install.sh) || true
+          launched=0
+          for attempt in 1 2 3; do
+            if "$HOME/.local/bin/ego-lite" --launch; then
+              launched=1
+              break
+            fi
+            cat "$HOME/.local/share/ego-lite/chromium.log" >&2 || true
+            sleep 2
+          done
+          test "$launched" = 1
+          mkdir -p "$RUNNER_TEMP/gui-bin"
+          cp "$GITHUB_WORKSPACE/.github/ci/ego-browser-linux-compat.mjs" "$RUNNER_TEMP/gui-bin/ego-browser"
+          chmod +x "$RUNNER_TEMP/gui-bin/ego-browser"
+          echo "$RUNNER_TEMP/gui-bin" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/gui-bin:$PATH"
+          command -v ego-browser
       - name: Check GUI prerequisites
         id: gui
         shell: bash
@@ -73,3 +123,12 @@ jobs:
           CASEFILE_UI_RESULT: ${{ steps.casefile_ui.outcome }}
           PROJECTS_ARTIFACTS_RESULT: ${{ steps.projects_artifacts.outcome }}
         run: node scripts/nightly-summary.mjs
+      - name: Upload smoke screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-smoke-shots
+          path: |
+            /tmp/dsh-smoke-shots
+            /tmp/dsh-smoke-rewind-shots
+          if-no-files-found: ignore

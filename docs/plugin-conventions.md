@@ -159,7 +159,7 @@ packages/<name>/
 
 - `pnpm check` 静态检查脚本是否含有计数行。`scripts/test/gate.test.js` 还会在隔离目录里运行两个会话脚本，逐个验证缺工具和无会话的分支。
 - `pnpm gate` 与 `pnpm gate:all` 将缺计数判为 `missing-counts`，零断言判为 `vacuous`，两者都不能通过。部分跳过时要核对具体原因。
-- [Nightly](../.github/workflows/nightly.yml) 必跑 `pnpm verify` 和 npm 宿主探针。缺少 GUI 工具时，GitHub 将四项网页冒烟（会话删除、会话回滚、casefile 面板、projects 产物查看器）标成跳过，摘要列出缺少的工具。具备工具时，四项冒烟分别执行。非零退出、缺失计数、全跳过或出现失败断言都会令工作流失败。汇总逻辑见 [nightly-summary.mjs](../scripts/nightly-summary.mjs)。
+- [Nightly](../.github/workflows/nightly.yml) 必跑 `pnpm verify` 和 npm 宿主探针。工作流按探针版本安装带原生可选依赖的 `dsh` CLI，创建最小 `web` / `desktop` profile 模板，并安装固定 commit 的无头 Linux `ego-browser`（[wjb127/ego-lite-linux](https://github.com/wjb127/ego-lite-linux)，用 runner 自带或临时安装的 Chrome；`.github/ci/ego-browser-linux-compat.mjs` 把 macOS Ego 0.6 的 heredoc API 适配到该 Linux 端口），让四项网页冒烟（会话删除、会话回滚、casefile 面板、projects 产物查看器）在 GitHub 托管 runner 上真实执行。安装步骤失败会直接判红；仅当 runner 仍意外缺工具时，四步才明确跳过并列出缺少的工具。非零退出、缺失计数、全跳过或出现失败断言都会令工作流失败。汇总逻辑见 [nightly-summary.mjs](../scripts/nightly-summary.mjs)。
 
 **「跑过但零断言」必须判失败（2026-11-17 血的教训）**：
 
