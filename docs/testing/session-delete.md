@@ -109,6 +109,8 @@ pnpm smoke:session-delete
 
 夹具父会话显式加入级联预览，开头的“删第一行”步骤会避开夹具的父/子会话行，防止把夹具自己先删掉。实测 34 PASS / 0 SKIP，勾选框真实通过；预览失败、返回错误的会话或应有的勾选框缺失均判失败。Nightly 的环境与统计规则见 [测试规范 §6.1](../plugin-conventions.md#61-桌面端自动化测试是硬性要求)。
 
+侧栏 footer 的「回收站」入口遵循共享 footer 容量契约（见仓库 `NOTICE` 的 dsh-mobile 设计引用）：宽侧栏标签态为 42px 高 / 12px 圆角 / `--dsh-sidebar-*` token 水平内边距 / 6px 间距，窄侧栏为 36×36 图标态；标签态还是图标态由槽内占位数量与实测行宽统一决定，`client.test.js` 锁住阈值与形态规则。
+
 1. 无 `[data-slot-error]`（锁住 slot 漏注入类回归）
 2. 页脚存在入口、hover 背景变化
 3. 点页脚能打开面板、空态正确、Esc 能关闭

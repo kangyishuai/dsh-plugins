@@ -643,6 +643,44 @@ window.__ModuleLoader__.load({
       return out;
     }
 
+    var FOOTER_COUNT_LIMIT = 2;
+
+    /**
+     * 共享侧栏 footer 容量契约（v1）：count 个占位全部保留标签态所需的最小行宽。
+     * @param {number} count
+     * @returns {number}
+     */
+    function footerRequiredWidth(count) {
+      if (!(count > 0)) return 0;
+      return count * 112 + (count - 1) * 4 + 16;
+    }
+
+    /**
+     * 由占位数量与行宽决定标签态/图标态；无法测量宽度时退回不会溢出的图标态。
+     * @param {number} count
+     * @param {number} rowWidth
+     * @returns {"label" | "icon"}
+     */
+    function resolveFooterForm(count, rowWidth) {
+      if (!(count > 0)) return "label";
+      if (count > FOOTER_COUNT_LIMIT) return "icon";
+      if (!Number.isFinite(rowWidth)) return "icon";
+      return rowWidth >= footerRequiredWidth(count) ? "label" : "icon";
+    }
+
+    /**
+     * 把实测的 footer 行事实映射到形态：窄侧栏永远图标；竖排/换行的容器保留标签形态。
+     * @param {{ row: any, lane: boolean, wrapped: boolean, count: number, rowWidth: number } | null} facts
+     * @param {boolean} wide
+     * @returns {"label" | "icon"}
+     */
+    function footerFormForFacts(facts, wide) {
+      if (!wide) return "icon";
+      if (!facts || facts.row === null) return "label";
+      if (!facts.lane || facts.wrapped) return "label";
+      return resolveFooterForm(facts.count, facts.rowWidth);
+    }
+
     /**
      * 确认框正文的一行影响面：只拼成立的事实，用 `·` 分隔。
      * 空值不进数组 —— 这是「不显示占位行」这条规则的单点实现。
@@ -1158,6 +1196,9 @@ window.__ModuleLoader__.load({
         PANEL_POLL_MS,
         runBatch,
         createPanelLoader,
+        footerRequiredWidth,
+        resolveFooterForm,
+        footerFormForFacts,
       });
     });
 
@@ -1193,7 +1234,10 @@ window.__ModuleLoader__.load({
           ".dsh-sdel-btn--danger:hover:enabled{background:var(--dsw-alias-interactive-bg-hover-danger,rgba(217,83,79,.16));}",
           ".dsh-sdel-btn--quiet{border-color:transparent;}",
           ".dsh-sdel-btn--tight{padding:2px 8px;border-radius:6px;font-size:12px;}",
-          ".dsh-sdel-footer{background:transparent;color:var(--dsw-alias-label-secondary,GrayText);border:1px solid transparent;border-radius:8px;transition:background-color 150ms ease,color 150ms ease;}",
+          ".dsh-sdel-footer{box-sizing:border-box;flex:1 1 auto;display:flex;align-items:center;justify-content:flex-start;gap:var(--dsh-sidebar-label-gap,6px);width:100%;height:42px;margin:4px 2px;padding:0 calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,3px));border:0;border-inline:var(--dsh-sidebar-paint-inset,3px) solid transparent;background-clip:padding-box;border-radius:var(--dsw-radius-md,12px);background-color:transparent;color:var(--dsw-alias-label-secondary,GrayText);font-family:inherit;font-size:14px;line-height:22px;cursor:pointer;overflow:hidden;transition:background-color 150ms ease,color 150ms ease;}",
+          ".dsh-sdel-footer.is-shared{flex:0 0 auto;width:auto;max-width:100%;}",
+          ".dsh-sdel-footer.is-icon{flex:0 0 auto;width:36px;min-width:36px;height:36px;margin:4px 2px;padding:0;justify-content:center;gap:0;border-inline:0;}",
+          ".dsh-sdel-footer-label{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}",
           ".dsh-sdel-footer:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.16));color:var(--dsw-alias-label-primary,inherit);}",
           ".dsh-sdel-footer:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4f7cff);outline-offset:1px;}",
           ".dsh-sdel-truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}",
@@ -1876,6 +1920,9 @@ window.__ModuleLoader__.load({
         isPartialFailure: isPartialFailure,
         runBatch: runBatch,
         panelPollMs: PANEL_POLL_MS,
+        footerRequiredWidth: footerRequiredWidth,
+        resolveFooterForm: resolveFooterForm,
+        footerFormForFacts: footerFormForFacts,
         // 词典也暴露出来：单测要比对「内联词典 / locale/*.json」的键集，防止两处漂移。
         zh: zh,
         en: en,
