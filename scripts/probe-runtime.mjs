@@ -427,28 +427,38 @@ const SEAM_CHECKS_ADVISOR = [
  * `workspace/session-stop` 的 0.4 载荷契约：请求体是
  * `{ sessionIds: readonly SessionId[] }`，不再是 0.3 的 `{ sessionId }`。
  *
- * 不绑定压缩后的标点/空格或调用方法名，只认两个稳定信号：
- *   - 派发方（dsh-workspace）：事件字面量后紧跟的对象字面量里有 `sessionIds` 键；
- *   - 真实监听方（dsh-agent）：`.on("workspace/session-stop", ...)` 回调解构或读取 `sessionIds`。
- * 安装版 0.4.0-rc.1 的派发方在 dsh-workspace（归档停止与永久删除各一处），
- * 监听方在 dsh-agent / dsh-jobs / dsh-schedule / dsh-subagent。
+ * 派发方（dsh-workspace）的每一处派发都必须使用 `sessionIds`（0.4.0-rc.1 有归档停止与
+ * 永久删除两处）；监听方覆盖每个真实监听包（dsh-agent / dsh-jobs / dsh-schedule /
+ * dsh-subagent）。匹配容忍引号、空白/换行与 async，不绑定压缩后的标点或调用方法名；
+ * 派发点用全局匹配逐处验证，避免一处正确掩盖另一处仍用旧的单数载荷。
  */
+const WORKSPACE_STOP_LISTENERS = [
+  { pkg: "dsh-agent", stops: "取消被删除/归档会话的运行中回合" },
+  { pkg: "dsh-jobs", stops: "杀掉被停止会话拥有的后台任务" },
+  { pkg: "dsh-schedule", stops: "停掉被停止会话的定时任务" },
+  { pkg: "dsh-subagent", stops: "处置被停止会话的子代理与激活" },
+];
+
 const WORKSPACE_STOP_CHECKS = [
   {
     file: "@deepseek-ai/dsh-workspace/lib/index.js",
-    name: "派发 workspace/session-stop 载荷含 sessionIds",
-    pattern: /["'`]workspace\/session-stop["'`]\s*,\s*\{\s*sessionIds\b/u,
+    name: "派发 workspace/session-stop 的全部载荷含 sessionIds",
     breaks:
-      "session-delete 等调用方依赖宿主按 { sessionIds } 派发停止请求；退回 { sessionId } 会让监听器读不到要停止的会话列表",
+      "session-delete 等调用方依赖宿主按 { sessionIds } 派发停止请求；任一派发点退回 { sessionId } 都会让对应监听器读不到要停止的会话列表",
+    allPayloads: {
+      // 事件字面量后紧跟的对象字面量（group 1 为载荷正文）；注释里的裸事件名不匹配。
+      pattern: /["'`]workspace\/session-stop["'`]\s*,\s*\{([^{}]*)\}/gu,
+      key: "sessionIds",
+      minMatches: 2,
+    },
   },
-  {
-    file: "@deepseek-ai/dsh-agent/lib/index.js",
-    name: "监听 workspace/session-stop 使用 sessionIds",
+  ...WORKSPACE_STOP_LISTENERS.map(({ pkg, stops }) => ({
+    file: `@deepseek-ai/${pkg}/lib/index.js`,
+    name: `监听 ${pkg} workspace/session-stop 使用 sessionIds`,
     pattern:
       /\.on\s*\(\s*["'`]workspace\/session-stop["'`][\s\S]{0,200}?(?:\{\s*sessionIds\b|\.sessionIds\b)/u,
-    breaks:
-      "宿主 agent 监听器按 sessionIds 取消被删除/归档会话的运行回合；旧单数载荷会让停止逻辑失效",
-  },
+    breaks: `宿主 ${pkg} 监听器按 sessionIds ${stops}；旧单数载荷会让停止逻辑失效`,
+  })),
 ];
 
 /**
@@ -729,9 +739,11 @@ async function runServiceCheck(surface, push, check) {
 
 /**
  * 跑一组「宿主事件契约」检查：文件存在 + 契约特征仍在。失败时报告影响面。
+ * `allPayloads` 全局扫描全部派发点，要求至少 minMatches 处且每一处的载荷对象都包含 key；
+ * `pattern` 用于普通单点特征匹配。
  * @param {Surface} surface
  * @param {(kind: "PASS"|"FAIL"|"WARN", name: string, detail: string) => void} push
- * @param {{ file: string, name: string, pattern: RegExp, breaks: string }[]} checks
+ * @param {{ file: string, name: string, breaks: string, pattern?: RegExp, allPayloads?: { pattern: RegExp, key: string, minMatches: number } }[]} checks
  */
 async function runContractChecks(surface, push, checks) {
   for (const check of checks) {
@@ -741,11 +753,24 @@ async function runContractChecks(surface, push, checks) {
       push("FAIL", `contract ${check.name}`, `文件不存在：${file}｜影响：${check.breaks}`);
       continue;
     }
-    const matched = check.pattern.test(buffer.toString("utf8"));
+    const text = buffer.toString("utf8");
+    let matched = false;
+    let reason = "源码里没有匹配到 0.4 的 sessionIds 契约";
+    if (check.allPayloads) {
+      const { pattern, key, minMatches } = check.allPayloads;
+      const payloads = [...text.matchAll(pattern)].map((match) => match[1] ?? "");
+      const missing = payloads.filter((payload) => !new RegExp(`\\b${key}\\b`, "u").test(payload));
+      matched = payloads.length >= minMatches && missing.length === 0;
+      if (!matched) {
+        reason = `需至少 ${minMatches} 处派发且每处载荷含 ${key}；实际 ${payloads.length} 处，缺 ${key} 的 ${missing.length} 处`;
+      }
+    } else if (check.pattern) {
+      matched = check.pattern.test(text);
+    }
     push(
       matched ? "PASS" : "FAIL",
       `contract ${check.name}`,
-      matched ? "" : `源码里没有匹配到 0.4 的 sessionIds 契约｜影响：${check.breaks}`,
+      matched ? "" : `${reason}｜影响：${check.breaks}`,
     );
   }
 }

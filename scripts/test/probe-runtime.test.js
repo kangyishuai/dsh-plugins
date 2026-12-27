@@ -19,6 +19,27 @@ function seed(root, rel, body = "") {
   writeFileSync(file, body);
 }
 
+/** 0.4.0-rc.1 中 workspace/session-stop 的四个真实监听包及其合法监听形状。 */
+const WORKSPACE_STOP_LISTENERS = {
+  "dsh-agent":
+    'class A { constructor(ctx) { super(ctx, "agents"); } }\n' +
+    'ctx.on("workspace/session-stop", ({ sessionIds }) => { for (const id of sessionIds) stop(id); });',
+  "dsh-jobs":
+    'ctx.on("workspace/session-stop", ({ sessionIds }) => { for (const id of sessionIds) kill(id); });',
+  "dsh-schedule":
+    'ctx.on("workspace/session-stop", async ({ sessionIds }) => { await stopTasks(sessionIds); });',
+  "dsh-subagent":
+    'ctx.on("workspace/session-stop", async ({ sessionIds }) => { await dispose(sessionIds); });',
+};
+
+const WORKSPACE_STOP_CHECK_PREFIXES = [
+  "contract 派发 workspace/session-stop",
+  "contract 监听 dsh-agent workspace/session-stop",
+  "contract 监听 dsh-jobs workspace/session-stop",
+  "contract 监听 dsh-schedule workspace/session-stop",
+  "contract 监听 dsh-subagent workspace/session-stop",
+];
+
 /** 建一个最小宿主面：只种探针清单里会被断言的那几条。 */
 function makeSurface() {
   const root = mkdtempSync(join(tmpdir(), "dsh-probe-test-"));
@@ -28,18 +49,16 @@ function makeSurface() {
     "@deepseek-ai/dsh/package.json",
     JSON.stringify({ name: "@deepseek-ai/dsh", version: "0.2.2-rc.5" }),
   );
-  // 服务注册点：宿主用 `super(ctx, "agents")`。
-  seed(
-    root,
-    "@deepseek-ai/dsh-agent/lib/index.js",
-    'class A { constructor(ctx) { super(ctx, "agents"); } }\n' +
-      'ctx.on("workspace/session-stop", async ({ sessionIds }) => { for (const id of sessionIds) stop(id); });',
-  );
-  // workspace/session-stop 的 0.4 载荷：派发方与真实监听方都使用 sessionIds（旧宿主是单数 sessionId）。
+  // 服务注册点（dsh-agent 的 `super(ctx, "agents")`）与四个 session-stop 真实监听包。
+  for (const [pkg, body] of Object.entries(WORKSPACE_STOP_LISTENERS)) {
+    seed(root, `@deepseek-ai/${pkg}/lib/index.js`, body);
+  }
+  // workspace/session-stop 的 0.4 载荷：派发方两处（归档停止 + 永久删除）都使用 sessionIds。
   seed(
     root,
     "@deepseek-ai/dsh-workspace/lib/index.js",
-    "ctx.parallel(`workspace/session-stop`, { sessionIds });",
+    'ctx.parallel("workspace/session-stop", { sessionIds });\n' +
+      'ctx.parallel("workspace/session-stop", { sessionIds: [sessionId] });',
   );
   // client 服务用 `provide(...)`。
   seed(
@@ -133,10 +152,7 @@ test("runProbe：种进去的服务/槽 PASS，缺的必需包 FAIL", async () =
     assert.ok(byName.has(`service ${service}`), `清单应包含 service ${service}`);
   }
   // workspace/session-stop 的 0.4 契约：夹具里种入 sessionIds 形状后必须 PASS。
-  for (const name of [
-    "contract 派发 workspace/session-stop",
-    "contract 监听 workspace/session-stop",
-  ]) {
+  for (const name of WORKSPACE_STOP_CHECK_PREFIXES) {
     const matched = nameOf(name);
     assert.ok(matched !== undefined, `${name} 应出现在清单里`);
     assert.equal(byName.get(matched)?.kind, "PASS", name);
@@ -330,23 +346,95 @@ test("0.4.0 客户端包拆分后 check 命中新路径，commandUi/inputTrigger
 test("workspace/session-stop 契约只认 sessionIds，旧单数载荷或缺少字段都必须 FAIL", async () => {
   const dir = makeSurface();
   const workspaceFile = "@deepseek-ai/dsh-workspace/lib/index.js";
-  const agentFile = "@deepseek-ai/dsh-agent/lib/index.js";
-  const names = ["contract 派发 workspace/session-stop", "contract 监听 workspace/session-stop"];
   try {
     let outcome = await probeOutcomes(dir);
-    for (const name of names) assert.equal(outcome(name), "PASS", name);
+    for (const name of WORKSPACE_STOP_CHECK_PREFIXES) assert.equal(outcome(name), "PASS", name);
 
-    // 0.3 的旧单数载荷：事件名还在也不能算通过。
-    seed(dir, workspaceFile, 'ctx.parallel("workspace/session-stop", { sessionId });');
-    seed(dir, agentFile, 'ctx.on("workspace/session-stop", ({ sessionId }) => stop(sessionId));');
+    // 0.3 的旧单数载荷：事件名还在也不能算通过（两处派发 + 四个监听器）。
+    seed(
+      dir,
+      workspaceFile,
+      'ctx.parallel("workspace/session-stop", { sessionId });\n' +
+        'ctx.parallel("workspace/session-stop", { sessionId });',
+    );
+    for (const pkg of Object.keys(WORKSPACE_STOP_LISTENERS)) {
+      seed(
+        dir,
+        `@deepseek-ai/${pkg}/lib/index.js`,
+        'ctx.on("workspace/session-stop", ({ sessionId }) => stop(sessionId));',
+      );
+    }
     outcome = await probeOutcomes(dir);
-    for (const name of names) assert.equal(outcome(name), "FAIL", `${name}（旧单数载荷）`);
+    for (const name of WORKSPACE_STOP_CHECK_PREFIXES) {
+      assert.equal(outcome(name), "FAIL", `${name}（旧单数载荷）`);
+    }
 
     // 事件名还在但对象里没有 sessionIds / 监听器不读取它，也必须 FAIL。
-    seed(dir, workspaceFile, 'ctx.parallel("workspace/session-stop", { id: sessionId });');
-    seed(dir, agentFile, 'ctx.on("workspace/session-stop", () => {});');
+    seed(
+      dir,
+      workspaceFile,
+      'ctx.parallel("workspace/session-stop", { id: sessionId });\n' +
+        'ctx.parallel("workspace/session-stop", { id: sessionId });',
+    );
+    for (const pkg of Object.keys(WORKSPACE_STOP_LISTENERS)) {
+      seed(dir, `@deepseek-ai/${pkg}/lib/index.js`, 'ctx.on("workspace/session-stop", () => {});');
+    }
     outcome = await probeOutcomes(dir);
-    for (const name of names) assert.equal(outcome(name), "FAIL", `${name}（缺 sessionIds）`);
+    for (const name of WORKSPACE_STOP_CHECK_PREFIXES) {
+      assert.equal(outcome(name), "FAIL", `${name}（缺 sessionIds）`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("workspace/session-stop 全部派发点都要 sessionIds：混合新旧载荷或少一处派发都必须 FAIL", async () => {
+  const dir = makeSurface();
+  const workspaceFile = "@deepseek-ai/dsh-workspace/lib/index.js";
+  const dispatch = "contract 派发 workspace/session-stop";
+  try {
+    assert.equal((await probeOutcomes(dir))(dispatch), "PASS");
+    // 一处新、一处旧：不能因为 RegExp.test 命中第一处就放行。
+    seed(
+      dir,
+      workspaceFile,
+      'ctx.parallel("workspace/session-stop", { sessionIds });\n' +
+        'ctx.parallel("workspace/session-stop", { sessionId });',
+    );
+    assert.equal((await probeOutcomes(dir))(dispatch), "FAIL", "混合新旧派发载荷");
+    // 只有一处派发（少于 0.4 的归档停止 + 永久删除两处）。
+    seed(dir, workspaceFile, 'ctx.parallel("workspace/session-stop", { sessionIds });');
+    assert.equal((await probeOutcomes(dir))(dispatch), "FAIL", "派发点不足两处");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("workspace/session-stop 每个监听包缺失或回退单数时各自 FAIL", async () => {
+  const dir = makeSurface();
+  try {
+    for (const [pkg, body] of Object.entries(WORKSPACE_STOP_LISTENERS)) {
+      const file = `@deepseek-ai/${pkg}/lib/index.js`;
+      const target = `contract 监听 ${pkg} workspace/session-stop`;
+      // 回退为 0.3 的单数 sessionId：只有该包 FAIL，其他监听包保持 PASS。
+      seed(dir, file, 'ctx.on("workspace/session-stop", ({ sessionId }) => stop(sessionId));');
+      let outcome = await probeOutcomes(dir);
+      assert.equal(outcome(target), "FAIL", `${pkg} 回退 sessionId`);
+      for (const other of Object.keys(WORKSPACE_STOP_LISTENERS)) {
+        if (other !== pkg) {
+          assert.equal(
+            outcome(`contract 监听 ${other} workspace/session-stop`),
+            "PASS",
+            `${pkg} 回退不应影响 ${other}`,
+          );
+        }
+      }
+      // 监听文件缺失也必须 FAIL（不能把缺文件当跳过）。
+      rmSync(join(dir, file), { force: true });
+      outcome = await probeOutcomes(dir);
+      assert.equal(outcome(target), "FAIL", `${pkg} 监听文件缺失`);
+      seed(dir, file, body);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
