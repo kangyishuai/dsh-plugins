@@ -34,11 +34,11 @@ A third-party DSH plugin cannot reach a provider adapter through `ctx.llm` (ever
 
 Follow-ups re-fork each turn and replay the thread's own Q&A into the prompt — a fork is single-turn, so keeping one child alive would degenerate into a full side session with its own lifecycle.
 
-Live text never leaves the host process as raw history: an `llm/stream` observer keyed by the child session keeps at most 12k characters in memory, the panel polls `btw/live`, and the buffer is dropped when the run ends. The panel deliberately does not subscribe to the child session from the client: a forked child is seeded with the parent's completed transcript, so retaining it would download that whole history into the browser just to read the tail. Markdown is parsed on the host into a JSON block tree and the client only maps it to React elements — no HTML injection, no bundler, and no import of host UI packages.
+Live text never leaves the host process as raw history: an `llm/stream` observer keyed by the child session keeps at most 12k characters in memory, the panel polls `btw/live`, and the buffer is dropped when the run ends. The panel deliberately does not subscribe to the child session from the client: a forked child is seeded with the parent's current transcript (which may include an unfinished turn and queued input), so retaining it would download that whole history into the browser just to read the tail. Markdown is parsed on the host into a JSON block tree and the client only maps it to React elements — no HTML injection, no bundler, and no import of host UI packages.
 
 Promote only **returns text** from the host and inserts it with the composer's `setDraft`; `submit` is never called. If the composer already has content the action is refused instead of overwriting what you were typing.
 
-Scope is deliberately **advisory**: a fork inherits every completed turn of the parent, and a plugin cannot inherit a subset. The badge says so instead of pretending the context was trimmed.
+Scope is deliberately **advisory**: a fork inherits the parent's current transcript (including events before the first completed turn and queued input), and a plugin cannot inherit a subset. The badge says so instead of pretending the context was trimmed.
 
 ## Install
 
@@ -124,6 +124,7 @@ Removing the plugin removes **code only**; it never deletes data it wrote:
 
 | Plugin | Verified on DSH                                                                                                                                                                                                                                                 |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.6.7  | 0.4.0-rc.1 · No runtime change; fork scope note updated for 0.4.0 transcript inheritance. Default web smoke 24 PASS / 0 SKIP; isolated desktop read-only 21 PASS / 1 data-branch SKIP / 0 FAIL.                                                                 |
 | 0.6.7  | 0.3.0-rc.5 · No plugin code change needed. Default web smoke 24 PASS / 0 SKIP (submission checks only run with --deep); web --deep (real model calls) 41 PASS / 0 SKIP. Desktop read-only with a side-question record 29 PASS; desktop --deep 35 PASS / 0 SKIP. |
 | 0.6.7  | 0.3.0-rc.3 · Used `/btw` in an existing Chat session. Verified follow-ups, history and draft promotion with simulated replies.                                                                                                                                  |
 | 0.6.7  | 0.3.0-rc.2 · With simulated replies, verified side questions, follow-ups, saved history and promotion to the main draft.                                                                                                                                        |

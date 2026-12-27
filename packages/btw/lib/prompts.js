@@ -69,7 +69,7 @@ export function buildSideQuestionPrompt(question, history = [], scope = "") {
       `Earlier side questions in this session (for your reference only):\n\n${lines.join("\n\n")}`,
     );
   }
-  // 范围只作为**建议**写进提示词：fork 继承全部已完成轮次，插件无法裁剪上下文（ADR 0016）。
+  // 范围只作为**建议**写进提示词：fork 继承父会话当前日志（可含未完成事件），插件无法裁剪上下文（ADR 0016）。
   const scopeText = renderScopeInstruction(scope);
   if (scopeText !== "") parts.push(scopeText);
   parts.push(`The user's side question now:\n\n${question}`);
