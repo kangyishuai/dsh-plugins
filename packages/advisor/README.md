@@ -2,7 +2,7 @@
 
 > A separately configured advisor model the main model can consult when _it_ decides to — before committing to an approach, when an error keeps recurring, before declaring a task done. Advisory only: it reads the conversation, returns structured advice, and never approves, blocks or runs anything.
 
-[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-advisor?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-advisor) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.3.0--rc.5-4b6bfb)](#compatibility) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-advisor?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-advisor) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.4.0--rc.1-4b6bfb)](#compatibility) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 [中文](./README.zh-CN.md)
 
@@ -178,8 +178,11 @@ This is the section to read before turning it on.
 
 ## Compatibility
 
+Rows marked **Source 2026-12-27** are the unreleased adaptation; it uses the split 0.4 client-command packages and is not claimed as a drop-in for older hosts (use the matching older row instead).
+
 | DSH version | Status                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0.4.0-rc.1  | **Source 2026-12-27** · Adapted to the 0.4.0 host; removed the obsolete `agent/request-error` branch and added the split `@deepseek-ai/dsh-client-commands` package to the client inject list. Web smoke 16 PASS; isolated desktop read-only 25 PASS / 2 data-branch SKIP / 0 FAIL.                                                                                                                                |
 | 0.3.0-rc.5  | **0.6.9** · No plugin code change needed. Web smoke 16 PASS. Desktop read-only with a configured provider passed the cross-provider confirmation; with a fresh reviewed advice from a real `/advisor ask` + post-answer review, desktop `--advice` was 31 PASS / 0 SKIP / 0 FAIL.                                                                                                                                  |
 | 0.3.0-rc.3  | **0.6.9** · With simulated replies, both the Standard mode tool and the Chat mode `/advisor ask` command returned a review.                                                                                                                                                                                                                                                                                        |
 | 0.3.0-rc.2  | **0.6.9** · Checked settings and command receipts. A simulated response produced a saved report that could be expanded and collapsed.                                                                                                                                                                                                                                                                              |

@@ -437,7 +437,9 @@ export function createDecisionTracker(options) {
         if (current) current.toolCalls += 1;
         return { backfilled: claimFromEvent(sessionId, event, "tool-call") };
       }
-      if (type === "agent/error" || type === "agent/request-error") {
+      // agent/request-error 在 DSH 0.4.0-rc.1 已移除（改为 agent/request-finish waterfall），
+      // 这里统计的是 session/event，不再保留旧事件名。
+      if (type === "agent/error") {
         const current = stats.get(sessionId);
         if (current) current.hadError = true;
         return { backfilled: null };
