@@ -138,7 +138,7 @@ const API_CHECKS = [
     pattern: /super\(\s*ctx,\s*[`"']slots[`"']/u,
   },
   {
-    file: "@deepseek-ai/dsh-client-ui-commands/lib/client.js",
+    file: "@deepseek-ai/dsh-client-commands/lib/client.js",
     name: "commandUi.decorate（/rewind 命令装饰）",
     pattern: /decorate\(decoration\)/u,
   },
@@ -410,7 +410,7 @@ const SEAM_CHECKS_ADVISOR = [
     breaks: "/advisor 命令不存在，只能靠工具与设置文件配置顾问",
   },
   {
-    file: "@deepseek-ai/dsh-client-ui-commands/lib/client.js",
+    file: "@deepseek-ai/dsh-client-commands/lib/client.js",
     name: "commandUi.decorate(decoration)（给 /advisor 挂选择器）",
     pattern: /decorate\(decoration\)/u,
     breaks: "/advisor 无法挂自定义 UI（只能输出纯文本）",
@@ -532,7 +532,14 @@ const CLIENT_SERVICE_CHECKS = [
     breaks: "btw / artifacts 在右栏注册自己的页签（`ctx.sidebarRightTabs.register`）",
   },
   {
-    file: "@deepseek-ai/dsh-client-ui-input-trigger/lib/client.js",
+    file: "@deepseek-ai/dsh-client-ui-commands/lib/client.js",
+    service: "commandUi",
+    pattern: /new CommandUiRuntime\s*\(\s*ctx\s*\)/u,
+    breaks:
+      "advisor / session-rewind 的 /advisor 与 /rewind 命令装饰（服务定义在 dsh-client-commands，由 ui-commands 实例化；缺服务时退化为纯文本）",
+  },
+  {
+    file: "@deepseek-ai/dsh-client-input-trigger/lib/client.js",
     service: "inputTriggers",
     pattern: /super\(\s*ctx\s*,\s*[`"']inputTriggers[`"']/u,
     breaks: "projects 输入框 `@` 提及源（缺服务时该功能明示不可用）",

@@ -98,9 +98,19 @@ export async function seedSessionDeleteCascadeFixture(home, workspacePath) {
   const store = JSON.parse(await readFile(storePath, "utf8"));
   const workspaces = store?.tables?.workspaces;
   if (!workspaces || typeof workspaces !== "object") throw new Error("workspace store malformed");
+  const mainDirectoryOf = (/** @type {any} */ item) => {
+    if (typeof item?.path === "string") return item.path;
+    const environment =
+      typeof item?.defaultEnvironmentId === "string"
+        ? store?.tables?.environments?.[item.defaultEnvironmentId]
+        : undefined;
+    const first = Array.isArray(environment?.resources) ? environment.resources[0] : undefined;
+    return typeof first?.path === "string" ? first.path : "";
+  };
   const workspace =
-    Object.values(workspaces).find((/** @type {any} */ item) => item?.path === workspacePath) ??
-    Object.values(workspaces)[0];
+    Object.values(workspaces).find(
+      (/** @type {any} */ item) => mainDirectoryOf(item) === workspacePath,
+    ) ?? Object.values(workspaces)[0];
   if (!workspace || !Array.isArray(workspace.sessionIds)) {
     throw new Error("workspace store has no usable workspace");
   }

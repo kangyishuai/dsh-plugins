@@ -21,6 +21,7 @@ import { zstdCompressSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
 import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
 import { bootUrlOf, parseBootUrl } from "./lib/host-boot.mjs";
+import { seedTestWorkspace } from "./lib/workspace-register.mjs";
 
 const exec = promisify(execFile);
 const REPO = resolve(import.meta.dirname, "..");
@@ -171,35 +172,14 @@ const main = async () => {
   await writeFile(join(sessionDir, "session.v4.jsonl.zstd"), Buffer.concat(frames));
 
   // 合成工作区（只有这一个，侧栏不会出现真实工作区）
-  await mkdir(join(home, "storages"), { recursive: true });
-  await writeFile(
-    join(home, "storages", "workspace.json"),
-    JSON.stringify(
-      {
-        unit: { name: "workspace", version: 2 },
-        global: {
-          initialized: true,
-          defaultWorkspaceId: "11111111-2222-4333-8444-555555555555",
-          workspaceIds: ["11111111-2222-4333-8444-555555555555"],
-          archivedSessionIds: [],
-          pinnedSessionIds: [],
-        },
-        tables: {
-          workspaces: {
-            "11111111-2222-4333-8444-555555555555": {
-              path: WORKSPACE_PATH,
-              title: "atlas",
-              sessionIds: [SESSION_ID],
-              createdAt: new Date(clock).toISOString(),
-              updatedAt: new Date(clock).toISOString(),
-            },
-          },
-        },
-      },
-      null,
-      1,
-    ),
-  );
+  seedTestWorkspace({
+    home,
+    workspaceId: "11111111-2222-4333-8444-555555555555",
+    workspacePath: WORKSPACE_PATH,
+    workspaceTitle: "atlas",
+    sessionIds: [SESSION_ID],
+    now: new Date(clock).toISOString(),
+  });
 
   // 装当前源码打的包
   await exec("pnpm", ["pack", "--pack-destination", work], { cwd: PKG });

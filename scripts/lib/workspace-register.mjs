@@ -4,8 +4,8 @@
 // CDP 驱动不了，这是 `pnpm gate:session-rewind --deep` 唯一需要改宿主注册表的前置。
 //
 // 安全边界（helper 会直接改宿主的持久化文件，所以宁可拒绝也不猜）：
-// - 只复用/追加 `tables.workspaces` 里的一条记录；已有文件的其它字段原样保留，
-//   结构不认识就直接拒绝（不迁移、不 `rm`、不重建），符合 AGENTS.md 硬性约定 1；
+// - 只复用/追加一个工作区记录；兼容读取 `workspace/2` 与 `workspace/3`，已有文件的
+//   其它字段和版本原样保留（不迁移、不 `rm`、不重建），符合 AGENTS.md 硬性约定 1；
 // - 已有文件先备份 `<file>.bak-<ts>`，再用同目录临时文件 + `rename` 原子写；
 // - 路径按 **realpath** 去重与存储：macOS `/tmp` 是 `/private/tmp` 的软链，宿主按真实路径
 //   绑定会话 cwd，注册软链路径会让「新建会话」attach 失败（见 docs/testing/session-rewind.md §2.6.1）；
@@ -30,8 +30,8 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 
-/** 宿主 workspace 存储的 `unit` 字段；缺了存储校验不过、工作区不会被采纳。 */
-export const WORKSPACE_UNIT = Object.freeze({ name: "workspace", version: 2 });
+/** 宿主 workspace 存储的当前 `unit` 字段；新建测试夹具统一使用 `workspace/3`。 */
+export const WORKSPACE_UNIT = Object.freeze({ name: "workspace", version: 3 });
 
 /**
  * @typedef {{
@@ -40,7 +40,23 @@ export const WORKSPACE_UNIT = Object.freeze({ name: "workspace", version: 2 });
  *   sessionIds: string[],
  *   createdAt: string,
  *   updatedAt: string,
- * }} WorkspaceEntry
+ * }} WorkspaceEntryV2
+ *
+ * @typedef {{
+ *   title: string,
+ *   defaultEnvironmentId: string,
+ *   sessionIds: string[],
+ *   createdAt: string,
+ *   updatedAt: string,
+ * }} WorkspaceEntryV3
+ *
+ * @typedef {{
+ *   resources: { kind: "dir", path: string }[],
+ *   createdAt: string,
+ *   updatedAt: string,
+ * }} EnvironmentEntry
+ *
+ * @typedef {WorkspaceEntryV2 | WorkspaceEntryV3} WorkspaceEntry
  *
  * @typedef {{
  *   unit: { name: string, version: number },
@@ -51,7 +67,10 @@ export const WORKSPACE_UNIT = Object.freeze({ name: "workspace", version: 2 });
  *     pinnedSessionIds: string[],
  *     defaultWorkspaceId: string | null,
  *   },
- *   tables: { workspaces: Record<string, WorkspaceEntry> },
+ *   tables: {
+ *     workspaces: Record<string, WorkspaceEntry>,
+ *     environments?: Record<string, EnvironmentEntry>,
+ *   },
  * }} WorkspaceStore
  *
  * @typedef {{
@@ -97,45 +116,35 @@ export function emptyWorkspaceStore() {
       pinnedSessionIds: [],
       defaultWorkspaceId: null,
     },
-    tables: { workspaces: {} },
+    tables: { workspaces: {}, environments: {} },
   };
 }
 
 /**
- * 在临时 DSH_HOME 里**种一个只有一个工作区**的 workspace.json（冒烟脚本共用）。
+ * 在临时 DSH_HOME 里**种一个只有一个工作区**的 `workspace/3` 存储（冒烟脚本共用）。
  *
  * 为什么抽出来：6 个冒烟脚本各写一遍这段 JSON（结构相同、变量名不同）。它决定两件事：
  *   1. 宿主的「默认工作区」指向本次临时目录（否则冒烟会往用户真实工作区里写东西）；
- *   2. `unit` 尽量沿用用户真实 profile 的版本（宿主升级 workspace 存储格式时，
- *      写死 version 会让冒烟在旧/新宿主上表现不一致）。
+ *   2. 目标宿主是 0.4.0-rc.1，工作区拥有默认环境（`defaultEnvironmentId` + `environments`），
+ *      写旧的 `path` 记录会让 0.4.0-rc.1 拒绝或迁移，测试夹具不应依赖启动时迁移。
  *
  * @param {{
  *   home: string,
  *   workspaceId: string,
  *   workspacePath: string,
  *   workspaceTitle: string,
- *   realHome?: string,
+ *   sessionIds?: string[],
+ *   realHome?: string, // 旧调用方仍可传；目标宿主统一写 workspace/3，不再探测真实 profile 的版本。
  *   now?: string,
  * }} input
  * @returns {string} 写出的文件路径
  */
 export function seedTestWorkspace(input) {
-  const { home, workspaceId, workspacePath, workspaceTitle, realHome, now } = input;
+  const { home, workspaceId, workspacePath, workspaceTitle, sessionIds, now } = input;
   const stamp = now ?? new Date().toISOString();
-  /** @type {{ unit: { name: string, version: number } }} */
-  let unit = { unit: { ...WORKSPACE_UNIT } };
-  if (typeof realHome === "string" && realHome !== "") {
-    try {
-      const real = JSON.parse(
-        readFileSync(join(realHome, ".dsh", "storages", "workspace.json"), "utf8"),
-      );
-      if (real?.unit) unit = { unit: real.unit };
-    } catch {
-      /* 用户没有真实 profile / 读不到：用默认 unit */
-    }
-  }
+  const environmentId = randomUUID();
   const store = {
-    ...unit,
+    unit: { ...WORKSPACE_UNIT },
     global: {
       initialized: true,
       defaultWorkspaceId: workspaceId,
@@ -146,9 +155,16 @@ export function seedTestWorkspace(input) {
     tables: {
       workspaces: {
         [workspaceId]: {
-          path: workspacePath,
           title: workspaceTitle,
-          sessionIds: [],
+          defaultEnvironmentId: environmentId,
+          sessionIds: Array.isArray(sessionIds) ? sessionIds.map(String) : [],
+          createdAt: stamp,
+          updatedAt: stamp,
+        },
+      },
+      environments: {
+        [environmentId]: {
+          resources: [{ kind: "dir", path: workspacePath }],
           createdAt: stamp,
           updatedAt: stamp,
         },
@@ -246,18 +262,19 @@ function validateWorkspaceStore(parsed, file) {
     refuse("根不是对象");
   }
   const store = /** @type {any} */ (parsed);
-  // 宿主存储格式带 `unit` 版本号，helper 只认识 `workspace/2`。别的版本说明宿主改过布局，
-  // 按旧形状追加条目可能写出宿主读不懂的存储——拒绝改写（不备份、不写盘），等人同步 helper。
+  // 宿主存储格式带 `unit` 版本号。当前宿主接受 `workspace/3`，并兼容读取 `workspace/2` 后
+  // 在启动时迁移；别的版本说明宿主改过布局，按旧形状追加条目可能写出宿主读不懂的存储——
+  // 拒绝改写（不备份、不写盘），等人同步 helper。
   if (store.unit !== undefined) {
     if (
       store.unit === null ||
       typeof store.unit !== "object" ||
       Array.isArray(store.unit) ||
       store.unit.name !== WORKSPACE_UNIT.name ||
-      store.unit.version !== WORKSPACE_UNIT.version
+      (store.unit.version !== 2 && store.unit.version !== 3)
     ) {
       refuse(
-        `unit 是 ${JSON.stringify(store.unit) ?? String(store.unit)}，只认识 {"name":"workspace","version":2}`,
+        `unit 是 ${JSON.stringify(store.unit) ?? String(store.unit)}，只认识 {"name":"workspace","version":2|3}`,
       );
     }
   }
@@ -286,7 +303,99 @@ function validateWorkspaceStore(parsed, file) {
   ) {
     refuse("tables.workspaces 不是对象");
   }
-  if (store.unit === undefined) store.unit = { ...WORKSPACE_UNIT };
+  if (
+    store.tables.environments !== undefined &&
+    (store.tables.environments === null ||
+      typeof store.tables.environments !== "object" ||
+      Array.isArray(store.tables.environments))
+  ) {
+    refuse("tables.environments 不是对象");
+  }
+  if (store.unit === undefined) {
+    // 缺 unit 的旧存储：有 v2 形状（workspace 记录带 path）时按 v2 保留；否则补当前 v3。
+    const entries = Object.values(store.tables.workspaces);
+    const legacyShape = entries.some(
+      (entry) =>
+        entry !== null &&
+        typeof entry === "object" &&
+        !Array.isArray(entry) &&
+        typeof (/** @type {any} */ (entry).path) === "string" &&
+        typeof (/** @type {any} */ (entry).defaultEnvironmentId) !== "string",
+    );
+    store.unit = legacyShape ? { name: WORKSPACE_UNIT.name, version: 2 } : { ...WORKSPACE_UNIT };
+  }
+  if (store.unit.version === 3) {
+    if (store.tables.environments === undefined) {
+      if (Object.keys(store.tables.workspaces).length > 0)
+        refuse("workspace/3 缺少 tables.environments");
+      store.tables.environments = {};
+    }
+  }
+  // 镜像宿主 validateStoredState 的一致性约束：坏存储直接拒绝，避免追加后写出宿主启动
+  // 会拒绝的文件（悬空环境、重复/缺失的 workspaceIds、跨工作区重复会话或路径）。
+  const entries = Object.entries(store.tables.workspaces);
+  const order = new Set();
+  for (const id of store.global.workspaceIds) {
+    if (typeof id !== "string" || id === "") refuse("global.workspaceIds 含空或非字符串条目");
+    if (order.has(id)) refuse(`global.workspaceIds 重复工作区 ${id}`);
+    if (!Object.hasOwn(store.tables.workspaces, id)) {
+      refuse(`global.workspaceIds 引用不存在的工作区 ${id}`);
+    }
+    order.add(id);
+  }
+  if (store.global.initialized === true && order.size !== entries.length) {
+    const orphan = entries.find(([id]) => !order.has(id))?.[0] ?? "";
+    refuse(`工作区 ${orphan} 不在 global.workspaceIds 里`);
+  }
+  const sessionOwners = new Set();
+  const environmentOwners = new Set();
+  const paths = new Map();
+  for (const [id, entry] of entries) {
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+      refuse(`工作区 ${id} 不是对象`);
+    }
+    const record = /** @type {any} */ (entry);
+    if (!Array.isArray(record.sessionIds)) refuse(`工作区 ${id} 缺少 sessionIds 数组`);
+    for (const sessionId of record.sessionIds) {
+      if (typeof sessionId !== "string" || sessionId === "") {
+        refuse(`工作区 ${id} 含空或非字符串 sessionIds`);
+      }
+      if (sessionOwners.has(sessionId)) refuse(`会话 ${sessionId} 被多个工作区同时占用`);
+      sessionOwners.add(sessionId);
+    }
+    if (store.unit.version === 3) {
+      const environmentId = record.defaultEnvironmentId;
+      if (typeof environmentId !== "string" || environmentId === "") {
+        refuse(`工作区 ${id} 缺少 defaultEnvironmentId`);
+      }
+      const environment = /** @type {any} */ (store.tables.environments?.[environmentId]);
+      if (environment === undefined) {
+        refuse(`工作区 ${id} 的 defaultEnvironmentId 指向不存在的环境 ${environmentId}`);
+      }
+      if (environmentOwners.has(environmentId)) {
+        refuse(`环境 ${environmentId} 被多个工作区同时引用`);
+      }
+      environmentOwners.add(environmentId);
+      if (
+        !Array.isArray(environment?.resources) ||
+        environment.resources.length === 0 ||
+        environment.resources.some(
+          (/** @type {any} */ resource) =>
+            resource === null ||
+            typeof resource !== "object" ||
+            resource.kind !== "dir" ||
+            typeof resource.path !== "string" ||
+            resource.path === "",
+        )
+      ) {
+        refuse(`环境 ${environmentId} 缺少合法的 dir resource`);
+      }
+    } else {
+      if (typeof record.path !== "string" || record.path === "") refuse(`工作区 ${id} 缺少 path`);
+      if (paths.has(record.path)) refuse(`路径 ${record.path} 被多个工作区同时占用`);
+      paths.set(record.path, id);
+    }
+  }
   return /** @type {WorkspaceStore} */ (store);
 }
 
@@ -298,8 +407,17 @@ function validateWorkspaceStore(parsed, file) {
  */
 export function findWorkspaceByPath(store, normalizedPath) {
   for (const [id, entry] of Object.entries(store.tables.workspaces)) {
-    if (entry === null || typeof entry !== "object" || typeof entry.path !== "string") continue;
-    if (canonicalPath(entry.path) === normalizedPath) return { id, entry };
+    if (entry === null || typeof entry !== "object") continue;
+    let directory = "";
+    if (typeof (/** @type {any} */ (entry).path) === "string") {
+      directory = /** @type {any} */ (entry).path;
+    } else if (typeof (/** @type {any} */ (entry).defaultEnvironmentId) === "string") {
+      const environment =
+        store.tables.environments?.[/** @type {any} */ (entry).defaultEnvironmentId];
+      const first = Array.isArray(environment?.resources) ? environment.resources[0] : undefined;
+      if (typeof first?.path === "string") directory = first.path;
+    }
+    if (directory !== "" && canonicalPath(directory) === normalizedPath) return { id, entry };
   }
   return undefined;
 }
@@ -440,13 +558,31 @@ export function registerTestWorkspace(options) {
     );
   }
   const iso = now.toISOString();
-  store.tables.workspaces[id] = {
-    path: target,
-    title,
-    sessionIds: [],
-    createdAt: iso,
-    updatedAt: iso,
-  };
+  if (store.unit.version === 3) {
+    const environmentId = randomUUID();
+    if (store.tables.environments === undefined) store.tables.environments = {};
+    store.tables.environments[environmentId] = {
+      resources: [{ kind: "dir", path: target }],
+      createdAt: iso,
+      updatedAt: iso,
+    };
+    store.tables.workspaces[id] = {
+      title,
+      defaultEnvironmentId: environmentId,
+      sessionIds: [],
+      createdAt: iso,
+      updatedAt: iso,
+    };
+  } else {
+    // 旧存储保持 v2 布局，由目标宿主启动时迁移；helper 不替宿主重写整份文件。
+    store.tables.workspaces[id] = {
+      path: target,
+      title,
+      sessionIds: [],
+      createdAt: iso,
+      updatedAt: iso,
+    };
+  }
   store.global.workspaceIds.push(id);
   // 空存储（刚初始化的测试 home）默认工作区留空会没有「默认工作区」，顺手设成这一条；
   // 已有默认工作区时绝不替换。
