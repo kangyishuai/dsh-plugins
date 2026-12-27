@@ -48,6 +48,7 @@ test("全部齐全时是 api", () => {
       sessions: { get() {}, flush() {}, detachEntered() {}, store: new Map() },
       workspaceRegistry: {
         archiveSession() {},
+        stopSessionActivity() {},
         unarchiveSession() {},
         pinSession() {},
         unpinSession() {},
@@ -69,4 +70,15 @@ test("缺少 workspaceRegistry 时降级为 minimal，而不是禁用", () => {
   );
   assert.equal(caps.tier, "minimal");
   assert.equal(caps.checks["workspace.archive"], false);
+});
+
+test("archiveSession 存在但没有停止路径时，归档不再被当成已停止", () => {
+  const caps = probeCapabilities(
+    ctxWith({
+      sessionPersistence: { stat() {}, locate() {}, list() {} },
+      workspaceRegistry: { archiveSession() {}, unarchiveSession() {} },
+    }),
+  );
+  assert.equal(caps.checks["workspace.archive"], true);
+  assert.equal(caps.checks["workspace.archive-stop"], false);
 });

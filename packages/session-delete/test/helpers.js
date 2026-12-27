@@ -17,7 +17,8 @@ export const SESSION_ID = "session-abc";
  * 比插件启动对账晚挂载，所以第一次能力探测看到的是 undefined。
  * @param {{ live?: boolean, createDir?: boolean, children?: { id: string, title: string | null }[], gate?: () => Promise<void>,
  *   failAttach?: boolean, failAttachTimes?: number, failPin?: boolean, unarchiveFailuresLeft?: number,
- *   lateWorkspace?: boolean }} [options]
+ *   lateWorkspace?: boolean, archived?: boolean, failArchive?: boolean, archiveStops?: boolean,
+ *   legacyStopPayload?: boolean }} [options]
  */
 export async function fixture(options = {}) {
   const {
@@ -30,6 +31,10 @@ export async function fixture(options = {}) {
     failPin = false,
     unarchiveFailuresLeft = 0,
     lateWorkspace = false,
+    archived = false,
+    failArchive = false,
+    archiveStops = true,
+    legacyStopPayload = false,
   } = options;
   const dataRoot = await mkdtemp(join(tmpdir(), "dsh-sdel-ops-"));
   const sessionId = SESSION_ID;
@@ -41,7 +46,7 @@ export async function fixture(options = {}) {
   }
 
   const state = {
-    archived: false,
+    archived: archived === true,
     pinned: false,
     sessionIds: new Set([sessionId]),
     flushed: 0,
@@ -51,6 +56,10 @@ export async function fixture(options = {}) {
     detached: 0,
     /** 归档闸门被调用过几次（删完会 unarchive 清闸门，所以不能用布尔判断「跑过」）。 */
     archiveCalls: 0,
+    /** 宿主侧通过 stopSessionActivity 派发 stop 的次数（与插件显式派发分开计数）。 */
+    hostStops: 0,
+    /** archiveSession 是否应当拒绝（覆盖归档失败时插件仍显式补停的分支）。 */
+    archiveRefused: failArchive,
     /** 解除归档被调用过几次；还有几次失败库存（N6 的失败/重试用例）。 */
     unarchiveCalls: 0,
     unarchiveFailuresLeft: 0,
@@ -87,6 +96,9 @@ export async function fixture(options = {}) {
   }
 
   const workspace = {
+    get archivedSessionIds() {
+      return state.archived ? [sessionId] : [];
+    },
     list: () => [
       {
         id: "ws1",
@@ -105,8 +117,28 @@ export async function fixture(options = {}) {
         },
       },
     ],
-    archiveSession: async () => {
+    // 0.4 宿主：archiveSession({ stopActivity: true }) 在归档落盘后由宿主自己
+    // 派发 workspace/session-stop（payload 为 { sessionIds }）。夹具照此模拟，
+    // 这样「插件又显式派发一次」的回归才会让单测变红。
+    ...(archiveStops
+      ? {
+          stopSessionActivity: async (/** @type {string} */ id) => {
+            state.hostStops += 1;
+            await ctx.parallel(
+              "workspace/session-stop",
+              legacyStopPayload ? { sessionId: id } : { sessionIds: [id] },
+            );
+          },
+        }
+      : {}),
+    archiveSession: async (
+      /** @type {string} */ id,
+      /** @type {{ stopActivity?: boolean }} */ archiveOptions = {},
+    ) => {
       state.archiveCalls += 1;
+      if (state.archiveRefused) throw new Error("archiveSession refused");
+      // 宿主对已归档的会话直接返回：不写、不询问、也不停止。
+      if (state.archived) return;
       // 测试并发时不靠「谁先跑完」猜时序：给一个显式挂起点，
       // 让第一个操作确定地停在 in-flight 状态里（之前这条断言在负载高时会假失败）。
       if (typeof gate === "function") await gate();
@@ -114,6 +146,9 @@ export async function fixture(options = {}) {
       // 宿主真实行为：归档同一次写里清 pin（docs/runtime 0.2.1-rc.5 §6）。
       state.pinned = false;
       await writePinnedFlag(false);
+      if (archiveOptions.stopActivity === true && archiveStops) {
+        await workspace.stopSessionActivity?.(id);
+      }
     },
     unarchiveSession: async () => {
       state.unarchiveCalls += 1;

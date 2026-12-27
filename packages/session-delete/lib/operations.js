@@ -61,6 +61,63 @@ function normalizeActivity(raw) {
 }
 
 /**
+ * 会话是否已在宿主的归档集合里。0.3.0-rc.5 / 0.4.0-rc.1 的 archiveSession
+ * 对已归档会话直接返回（不写、不询问、也不派发 stop），所以删除这类会话时
+ * 必须由插件显式停止。读不到归档集合时按「未归档」处理。
+ * @param {any} workspace
+ * @param {string} sessionId
+ * @returns {boolean}
+ */
+function sessionIsArchived(workspace, sessionId) {
+  try {
+    const archived = workspace?.archivedSessionIds;
+    return Array.isArray(archived) && archived.includes(sessionId);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 归档会话并保证它的活动被停止（删除流程的第 2、3 步）。
+ *
+ * 0.3.0-rc.5 / 0.4.0-rc.1 的 archiveSession({ stopActivity: true }) 都会在归档
+ * 落盘后由宿主调用 stopSessionActivity 派发一次 workspace/session-stop
+ * （0.3 旧载荷 { sessionId }，0.4 新载荷 { sessionIds }）。宿主确实执行了停止时
+ * 不再显式派发第二次；归档能力缺失、宿主没有停止路径、会话已归档（宿主会提前
+ * 返回 no-op）或归档失败时，显式停止兜底仍然保留。
+ * @param {{ ctx: any, caps: import("./capability.js").Capabilities, logger: any, sessionId: string }} options
+ */
+async function archiveAndStopSession({ ctx, caps, logger, sessionId }) {
+  let hostStopped = false;
+  if (caps.checks["workspace.archive"]) {
+    const workspace = caps.services.workspace;
+    const alreadyArchived = sessionIsArchived(workspace, sessionId);
+    try {
+      await workspace.archiveSession(sessionId, { stopActivity: true });
+    } catch (error) {
+      // 归档失败时宿主不保证已经发出停止：补一次显式停止。兜底失败只记日志，
+      // 不覆盖归档错误；随后原样抛出，删除仍按既有失败/回滚语义处理。
+      if (caps.checks["event.session-stop"]) {
+        try {
+          await ctx.parallel("workspace/session-stop", { sessionIds: [sessionId] });
+        } catch (stopError) {
+          logger.warn(
+            `session-delete: explicit stop after archive failure failed: ${messageOf(stopError)}`,
+          );
+        }
+      }
+      throw error;
+    }
+    hostStopped = caps.checks["workspace.archive-stop"] === true && alreadyArchived === false;
+  }
+  // 官方停止通道（跑着的轮次、子代理、后台任务、提醒）：只有宿主归档没有负责
+  // 停止时才由插件显式派发。
+  if (caps.checks["event.session-stop"] && !hostStopped) {
+    await ctx.parallel("workspace/session-stop", { sessionIds: [sessionId] });
+  }
+}
+
+/**
  * @param {{ ctx: any, dataRoot: string, logger: any }} options
  */
 export function createOperations({ ctx, dataRoot, logger }) {
@@ -93,6 +150,7 @@ export function createOperations({ ctx, dataRoot, logger }) {
       value.services.storageDomain,
       value.services.agents,
       value.checks["workspace.archive"],
+      value.checks["workspace.archive-stop"],
       value.checks["workspace.unarchive"],
       value.checks["workspace.pin"],
       value.checks["workspace.unpin"],
@@ -403,14 +461,9 @@ export function createOperations({ ctx, dataRoot, logger }) {
       const snapshots = await snapshotAllRefs(refs, plan.sessionId, logger);
       const pinned = snapshots["workspace-pin"]?.pinned;
 
-      // 2. 归档：归档集合就是 provider 的 agent/pre-step 闸门。
-      if (caps.checks["workspace.archive"]) {
-        await caps.services.workspace.archiveSession(plan.sessionId, { stopActivity: true });
-      }
-      // 3. 官方停止通道（跑着的轮次、子代理、后台任务、提醒）。
-      if (caps.checks["event.session-stop"]) {
-        await ctx.parallel("workspace/session-stop", { sessionIds: [plan.sessionId] });
-      }
+      // 2-3. 归档（归档集合就是 agent/pre-step 闸门）并保证活动被停止；
+      //      宿主归档已负责停止时不重复派发，详见 archiveAndStopSession。
+      await archiveAndStopSession({ ctx, caps, logger, sessionId: plan.sessionId });
       // 4. 落盘并等写入稳定。
       const live = caps.services.sessions?.get?.(plan.sessionId);
       if (live && caps.checks["sessions.flush"]) await caps.services.sessions.flush(live);

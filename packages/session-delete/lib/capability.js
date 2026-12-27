@@ -61,6 +61,11 @@ export function probeCapabilities(ctx) {
     "sessions.detach": callable(sessions, "detachEntered") && Boolean(sessions?.store),
     "agents.detach": callable(agents, "detachEntered") && Boolean(agents?.store),
     "workspace.archive": callable(workspace, "archiveSession"),
+    // 0.3.0-rc.5 / 0.4.0-rc.1 的 archiveSession({ stopActivity: true }) 都会由宿主
+    // 调用 stopSessionActivity 派发 workspace/session-stop；缺这个路径时插件
+    // 必须自己显式派发一次，不能假定归档已经停止了活动。
+    "workspace.archive-stop":
+      callable(workspace, "archiveSession") && callable(workspace, "stopSessionActivity"),
     "workspace.unarchive": callable(workspace, "unarchiveSession"),
     "workspace.pin": callable(workspace, "pinSession"),
     "workspace.unpin": callable(workspace, "unpinSession"),
