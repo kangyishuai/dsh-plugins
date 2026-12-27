@@ -523,7 +523,7 @@ const main = async () => {
     console.log(`PASS 全部 ${checks.length - skipped} 项桌面回归断言通过（SKIP ${skipped} 项）`);
   }
   // 门禁靠这一行判定「跑过但一条断言都没执行」（见 docs/plugin-conventions.md §6.1）。
-  console.log(`${checks.length - skipped} PASS / ${skipped} SKIP / ${failed} FAIL`);
+  console.log(`${checks.length - skipped - failed} PASS / ${skipped} SKIP / ${failed} FAIL`);
 };
 
 await main();

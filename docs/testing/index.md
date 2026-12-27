@@ -32,10 +32,11 @@ https://cdn.jsdelivr.net/npm/@kangyishuai/dsh-plugin-index/index.json
   直接验 jsDelivr 上的真实索引（发版后用它验证 registry → CDN 整条链路）。
   标题与「默认版本」都从**当前索引文档派生**（线上会随时间前进，写死版本号会在发版后误报）；
   坏索引仍由本地服务提供（格式错乱只用于拒收断言）。2026-11-20 线上模式实测 **13/13**（索引 8 个插件）。
+  2026-12-27 在 DSH 0.4.0-rc.1 上以线上 CDN 索引源复跑：**13 PASS / 0 SKIP / 0 FAIL**（索引 8 个插件，含 `projects@0.12.6` 与 `session-delete@0.6.7`）；脚本已兼容 0.4 的「我的」页签。
 
 1. 页面可交互；
 2. **首启「预览版说明」已关闭**（不挡发现页；rc.5 复核新加，见下面的两个坑）；
-3. 侧栏能打开「插件」页（有「已安装」「发现」两个页签）；
+3. 侧栏能打开「插件」页（0.4.0-rc.1 起为「我的」「发现」两个页签；旧宿主为「已安装」「发现」）；
 4. 发现页有空状态与「添加索引源」入口；
 5. 索引源对话框能填 URL；
 6. **坏索引被宿主拒收**（把 `versions[0].version` 改成 `1.0`，要求页面出现「此索引的格式无效」）；
@@ -63,7 +64,7 @@ https://cdn.jsdelivr.net/npm/@kangyishuai/dsh-plugin-index/index.json
 
 ### 发现页图标（来自索引的 `icon`，2026-11-28）
 
-「已安装」页的图标来自插件包 `package.json` 顶层 `icon`（文件路径，默认 `icon.svg`，也可以是 png/jpeg/webp）；**「发现」页不读包内文件**，
+「已安装」/「我的」页的图标来自插件包 `package.json` 顶层 `icon`（文件路径，默认 `icon.svg`，也可以是 png/jpeg/webp）；**「发现」页不读包内文件**，
 只读索引条目的 `icon` 字段。所以只把图标文件放进包里，发现页仍是通用图形——必须重建索引（`index.yml`）。
 
 - **宿主规则**（随包源码 `app.asar/dsh/node_modules/@deepseek-ai/dsh-plugin-market-index/src/index.ts` 的 `icon()`）：
@@ -73,7 +74,7 @@ https://cdn.jsdelivr.net/npm/@kangyishuai/dsh-plugin-index/index.json
   所以坏图标只能靠生成器与 `--check` 提前拦。
 - **生成器**：`scripts/build-index.mjs` 按 `package.json#icon` 找图标文件（默认 `icon.svg`，也支持
   png/jpeg/webp 并按扩展名校验文件头），内联成 `data:<mime>;base64,…` 写进条目 `icon`——跟着宿主的
-  顶层 `icon` 走，避免某插件以后换 png 时「已安装」与「发现」两个页面的图不一致。
+  顶层 `icon` 走，避免某插件以后换 png 时「我的」（旧宿主为「已安装」）与「发现」两个页面的图不一致。
   8 个图标源文件合计 **5 412 B**；索引内 data URL 合计 **7 440 B**（其中 base64 载荷 **7 232 B**，
   其余是 8 个 `data:image/svg+xml;base64,` 前缀）；`build/index.json` **15 019 B → 22 539 B**
   （均含末尾换行）。单个图标解码后超过 32 KiB 或文件头与扩展名不符都直接报错，不生成索引。
@@ -150,7 +151,7 @@ gh run list --workflow=index.yml --branch main --event workflow_dispatch --limit
 
 ## 5. 插件身份与图标
 
-「插件 → 已安装」的标题、描述与图标现在由插件包自己提供：`locale/en.json`、`locale/zh.json` 根对象的 `meta.title` / `meta.description`
+「插件 → 我的」（旧宿主为「已安装」）的标题、描述与图标现在由插件包自己提供：`locale/en.json`、`locale/zh.json` 根对象的 `meta.title` / `meta.description`
 （英文 title + 一句英文短描述，中文 title + `scripts/index-meta.json` 的 `descriptionZh`），以及 `package.json` 顶层的 `icon`。
 8 个插件在 DSH 0.2.2-rc.5 的隔离桌面实例实测：中文标题、中文短描述、8 个互不相同的图标全部渲染（U1-01/U1-19）。
 

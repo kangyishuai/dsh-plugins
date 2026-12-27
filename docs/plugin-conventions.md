@@ -187,7 +187,7 @@ PASS btw 门禁全绿（4 步，24s）        ← 假的
 
 写桌面脚本时的对应义务：
 
-- 收尾**必须**打印 `N PASS / M SKIP / K FAIL`（门禁靠它判定，格式不能改；`pnpm check` 会静态拦 **所有** `smoke-*.mjs`，web 与桌面一视同仁。`smoke-agent-tool` 需要真实模型凭据、不在 gate/gate:all 里，作为诊断脚本豁免）
+- 收尾**必须**打印 `N PASS / M SKIP / K FAIL`（门禁靠它判定，格式不能改；`pnpm check` 会静态拦 **所有** `smoke-*.mjs`，web 与桌面一视同仁。`smoke-agent-tool` 需要真实模型凭据、不在 gate/gate:all 里，作为诊断脚本豁免）；`PASS` 只计实际通过的断言，FAIL 不能计入 PASS，失败路径下三数之和仍应等于断言总数
 - SKIP 只能在「数据相关分支」用（例如「该会话没有可交互卡」），**不能**用来兜住前置失败
 - 一个插件如果所有断言都能被 SKIP 掉，说明脚本设计有问题——至少留一条**无条件**断言
 - **会话是空白（blank）时不要断言命令卡片**：斜杠命令的生命周期事件是 log-only，客户端在

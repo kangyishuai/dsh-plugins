@@ -177,10 +177,12 @@ check("首启「预览版说明」已关闭（不挡发现页）", noticeClosed,
 // 打开侧栏的「插件」页
 const openedPlugins = await click("插件");
 await sleep(1500);
+// 0.4.0-rc.1 把已安装页签改名为「我的」；兼容旧宿主仍显示「已安装」。
+const installedTab = await waitAnyText(["已安装", "我的"], 8000);
 check(
   "侧栏能打开「插件」页",
-  (await waitText("已安装", 8000)) && (await waitText("发现", 5000)),
-  JSON.stringify({ openedPlugins }),
+  installedTab !== "" && (await waitText("发现", 5000)),
+  JSON.stringify({ openedPlugins, installedTab }),
 );
 await shot("01-plugins");
 
@@ -519,7 +521,7 @@ const main = async () => {
         `PASS 全部 ${checks.length - skipped} 项真机断言通过${skipped ? `（另有 ${skipped} 项 SKIP）` : ""}`,
       );
     // 门禁靠这一行判定「跑过但零断言」的假绿（见 docs/plugin-conventions.md §6.1）。
-    console.log(`${checks.length - skipped} PASS / ${skipped} SKIP / ${failed} FAIL`);
+    console.log(`${checks.length - skipped - failed} PASS / ${skipped} SKIP / ${failed} FAIL`);
   } catch (error) {
     if (process.env.SMOKE_DEBUG) console.error(error);
     fail(error instanceof Error ? error.message : String(error));
