@@ -48,6 +48,8 @@ test("全部齐全时是 api", () => {
       sessions: { get() {}, flush() {}, detachEntered() {}, store: new Map() },
       workspaceRegistry: {
         archiveSession() {},
+        archivedSessionIds: [],
+        findByMainDirectory() {},
         stopSessionActivity() {},
         unarchiveSession() {},
         pinSession() {},
@@ -80,5 +82,44 @@ test("archiveSession 存在但没有停止路径时，归档不再被当成已�
     }),
   );
   assert.equal(caps.checks["workspace.archive"], true);
+  assert.equal(caps.checks["workspace.session-stop-current"], false);
+  assert.equal(caps.checks["workspace.archive-stop"], false);
+});
+
+test("旧宿主有 stopSessionActivity 但归档集合不可读时，不信任宿主停止", () => {
+  const withMissingSet = probeCapabilities(
+    ctxWith({
+      sessionPersistence: { stat() {}, locate() {}, list() {} },
+      workspaceRegistry: { archiveSession() {}, stopSessionActivity() {} },
+    }),
+  );
+  assert.equal(withMissingSet.checks["workspace.archive-stop"], false);
+  const withThrowingSet = probeCapabilities(
+    ctxWith({
+      sessionPersistence: { stat() {}, locate() {}, list() {} },
+      workspaceRegistry: {
+        archiveSession() {},
+        stopSessionActivity() {},
+        get archivedSessionIds() {
+          throw new Error("archive set unavailable");
+        },
+      },
+    }),
+  );
+  assert.equal(withThrowingSet.checks["workspace.archive-stop"], false);
+});
+
+test("0.4 的 findByMainDirectory 特征识别当前停止载荷路径", () => {
+  const caps = probeCapabilities(
+    ctxWith({
+      sessionPersistence: { stat() {}, locate() {}, list() {} },
+      workspaceRegistry: {
+        archiveSession() {},
+        findByMainDirectory() {},
+        archivedSessionIds: [],
+      },
+    }),
+  );
+  assert.equal(caps.checks["workspace.session-stop-current"], true);
   assert.equal(caps.checks["workspace.archive-stop"], false);
 });

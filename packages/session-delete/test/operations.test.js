@@ -47,7 +47,7 @@ test("plan 对不存在的会话报 not-found", async () => {
   await rm(dataRoot, { recursive: true, force: true });
 });
 
-test("trash：归档（0.4 宿主负责停止）→ 落盘 → 移动 → 摘引用，并留下审计与回执", async () => {
+test("trash：0.4 归档不让宿主停止，插件单次显式停止后落盘 → 移动 → 摘引用", async () => {
   const { ops, sessionId, sessionDir, state, dataRoot } = await fixture();
   const plan = await ops.plan(sessionId);
   const result = await ops.trash(sessionId, { digest: plan.digest });
@@ -59,8 +59,13 @@ test("trash：归档（0.4 宿主负责停止）→ 落盘 → 移动 → 摘引
   assert.equal(state.archived, false);
   assert.equal(state.detached, 1);
   assert.equal(state.archiveCalls, 1);
-  assert.equal(state.hostStops, 1, "停止由 0.4 宿主的 archiveSession 派发");
-  assert.equal(state.stopped, 1, "workspace/session-stop 只派发一次，插件不再重复派发");
+  assert.deepEqual(
+    state.archiveStopFlags,
+    [false],
+    "0.4 归档必须关闭宿主内部停止，否则 stopSessionActivity 会吞掉监听器失败",
+  );
+  assert.equal(state.hostStops, 0, "宿主内部 stop 未被触发");
+  assert.equal(state.stopped, 1, "workspace/session-stop 由插件单次显式派发");
   assert.deepEqual(state.parallelCalls, [
     { event: "workspace/session-stop", payload: { sessionIds: [sessionId] } },
   ]);
@@ -92,6 +97,7 @@ test("trash：宿主没有 archive 能力时仍显式派发一次 session-stop�
   assert.equal(plan.blockers.length, 0);
   const result = await ops.trash(sessionId, { digest: plan.digest });
   assert.equal(result.ok, true);
+  assert.deepEqual(state.archiveStopFlags, []);
   assert.equal(state.archiveCalls, 0);
   assert.equal(state.hostStops, 0);
   assert.equal(state.stopped, 1);
@@ -101,7 +107,7 @@ test("trash：宿主没有 archive 能力时仍显式派发一次 session-stop�
   await rm(dataRoot, { recursive: true, force: true });
 });
 
-test("trash：archiveSession 失败时仍补发一次停止，并保持失败/回滚语义", async () => {
+test("trash：archiveSession 失败时不再停止活动，并保持失败/回滚语义", async () => {
   const { ops, sessionId, sessionDir, state, dataRoot } = await fixture({ failArchive: true });
   const plan = await ops.plan(sessionId);
   await assert.rejects(ops.trash(sessionId, { digest: plan.digest }), (error) => {
@@ -109,12 +115,11 @@ test("trash：archiveSession 失败时仍补发一次停止，并保持失败/�
     assert.match(/** @type {any} */ (error).message, /archiveSession refused/u);
     return true;
   });
+  assert.deepEqual(state.archiveStopFlags, [false]);
   assert.equal(state.archiveCalls, 1);
   assert.equal(state.hostStops, 0);
-  assert.equal(state.stopped, 1);
-  assert.deepEqual(state.parallelCalls, [
-    { event: "workspace/session-stop", payload: { sessionIds: [sessionId] } },
-  ]);
+  assert.equal(state.stopped, 0, "归档失败不能带出「取消运行活动」这一额外副作用");
+  assert.deepEqual(state.parallelCalls, []);
   assert.ok((await stat(sessionDir)).isDirectory(), "归档失败后会话目录不能被移动");
   assert.equal(state.sessionIds.has(sessionId), true, "引用不能因为失败被清理");
   const audit = await ops.auditLog(20);
@@ -127,6 +132,7 @@ test("trash：宿主只归档不停止时插件显式派发一次 session-stop",
   const plan = await ops.plan(sessionId);
   const result = await ops.trash(sessionId, { digest: plan.digest });
   assert.equal(result.ok, true);
+  assert.deepEqual(state.archiveStopFlags, [false]);
   assert.equal(state.archiveCalls, 1);
   assert.equal(state.hostStops, 0);
   assert.equal(state.stopped, 1);
@@ -141,6 +147,7 @@ test("trash：已归档会话的 archiveSession 是 no-op，插件仍显式停�
   const plan = await ops.plan(sessionId);
   const result = await ops.trash(sessionId, { digest: plan.digest });
   assert.equal(result.ok, true);
+  assert.deepEqual(state.archiveStopFlags, [false]);
   assert.equal(state.archiveCalls, 1, "仍会调用宿主的 archiveSession 闸门（幂等 no-op）");
   assert.equal(state.hostStops, 0, "已归档时宿主不派发 stop");
   assert.equal(state.stopped, 1);
@@ -151,14 +158,76 @@ test("trash：已归档会话的 archiveSession 是 no-op，插件仍显式停�
 });
 
 test("trash：0.3 宿主由 archiveSession 用旧载荷停止，插件不再补发 0.4 载荷", async () => {
-  const { ops, sessionId, state, dataRoot } = await fixture({ legacyStopPayload: true });
+  const { ops, sessionId, state, dataRoot } = await fixture({
+    currentHost: false,
+    legacyStopPayload: true,
+  });
   const plan = await ops.plan(sessionId);
   const result = await ops.trash(sessionId, { digest: plan.digest });
   assert.equal(result.ok, true);
+  assert.deepEqual(state.archiveStopFlags, [true], "旧宿主只能由 archiveSession 内部停止");
+  assert.equal(state.archiveCalls, 1);
   assert.equal(state.hostStops, 1);
   assert.equal(state.stopped, 1);
   assert.deepEqual(state.parallelCalls, [
     { event: "workspace/session-stop", payload: { sessionId } },
+  ]);
+  await rm(dataRoot, { recursive: true, force: true });
+});
+
+test("trash：0.4 活跃会话先显式停止再重试归档，仍只派发一次 stop", async () => {
+  const { ops, sessionId, sessionDir, state, dataRoot } = await fixture({ active: true });
+  const plan = await ops.plan(sessionId);
+  const result = await ops.trash(sessionId, { digest: plan.digest });
+  assert.equal(result.ok, true);
+  assert.equal(state.archiveCalls, 2, "第一次因活动被拒（未写盘），停止后重试一次");
+  assert.deepEqual(state.archiveStopFlags, [false, false]);
+  assert.equal(state.hostStops, 0);
+  assert.equal(state.stopped, 1);
+  assert.deepEqual(state.parallelCalls, [
+    { event: "workspace/session-stop", payload: { sessionIds: [sessionId] } },
+  ]);
+  await assert.rejects(stat(sessionDir));
+  await rm(dataRoot, { recursive: true, force: true });
+});
+
+test("trash：0.4 显式 session-stop 失败会中止删除并回滚归档", async () => {
+  const { ops, sessionId, sessionDir, state, dataRoot } = await fixture({ failStop: true });
+  const plan = await ops.plan(sessionId);
+  await assert.rejects(ops.trash(sessionId, { digest: plan.digest }), (error) => {
+    assert.equal(/** @type {any} */ (error).code, "session-delete/failed");
+    assert.match(/** @type {any} */ (error).message, /session-stop listener failed/u);
+    return true;
+  });
+  assert.deepEqual(state.archiveStopFlags, [false]);
+  assert.equal(state.archiveCalls, 1);
+  assert.equal(state.hostStops, 0);
+  assert.equal(state.stopped, 1);
+  assert.equal(state.archived, false, "停止失败后归档闸门已回滚");
+  assert.equal(state.unarchiveCalls, 1);
+  assert.ok((await stat(sessionDir)).isDirectory(), "停止失败会中止删除，会话目录不动");
+  assert.equal(state.sessionIds.has(sessionId), true, "引用不能因为失败被清理");
+  const audit = await ops.auditLog(20);
+  assert.ok(audit.entries.some((entry) => entry.action === "trash" && entry.result === "failed"));
+  await rm(dataRoot, { recursive: true, force: true });
+});
+
+test("trash：旧宿主缺 archivedSessionIds 时不信任宿主内部停止，仍显式 stop", async () => {
+  const { ops, sessionId, state, dataRoot } = await fixture({
+    currentHost: false,
+    archiveStops: true,
+    legacyStopPayload: true,
+    archivedSessionIdsReadable: false,
+  });
+  const plan = await ops.plan(sessionId);
+  const result = await ops.trash(sessionId, { digest: plan.digest });
+  assert.equal(result.ok, true);
+  assert.deepEqual(state.archiveStopFlags, [false], "停止路径不可验证时不让宿主内部停止");
+  assert.equal(state.archiveCalls, 1);
+  assert.equal(state.hostStops, 0);
+  assert.equal(state.stopped, 1);
+  assert.deepEqual(state.parallelCalls, [
+    { event: "workspace/session-stop", payload: { sessionIds: [sessionId] } },
   ]);
   await rm(dataRoot, { recursive: true, force: true });
 });
