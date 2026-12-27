@@ -668,7 +668,7 @@ const main = async () => {
         `PASS 全部 ${checks.length - skipped} 项 web 冒烟断言通过${skipped ? `（另有 ${skipped} 项 SKIP）` : ""}`,
       );
     // 门禁靠这一行判定「跑过但零断言」的假绿（见 docs/plugin-conventions.md §6.1）。
-    console.log(`${checks.length - skipped} PASS / ${skipped} SKIP / ${failed} FAIL`);
+    console.log(`${checks.length - skipped - failed} PASS / ${skipped} SKIP / ${failed} FAIL`);
   } catch (error) {
     if (process.env.SMOKE_DEBUG) console.error(error);
     fail(error instanceof Error ? error.message : String(error));
