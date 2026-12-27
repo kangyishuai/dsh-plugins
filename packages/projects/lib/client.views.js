@@ -36,6 +36,30 @@ window.__ModuleLoader__.load({
       var useModalLayer = deps.useModalLayer;
 
       /**
+       * 搜索 partial 的未搜索目录清单（可操作提示：去这些目录开一个会话再重试）。
+       * @param {any} t @param {any[]} skippedDirs
+       * @returns {string}
+       */
+      function skippedDirsNote(t, skippedDirs) {
+        var dirs = (Array.isArray(skippedDirs) ? skippedDirs : [])
+          .map((/** @type {any} */ item) => String(item?.dir ?? ""))
+          .filter((/** @type {string} */ dir) => dir !== "");
+        return dirs.length === 0
+          ? ""
+          : ` ${text(t, "library.filesSkippedDirs", { dirs: dirs.join(", ") })}`;
+      }
+
+      /** Library 降级原因的人话文案（no-dir / no-session / host-unavailable / search-failed）。 */
+      function libraryReasonText(/** @type {any} */ t, /** @type {string} */ reason) {
+        if (reason === "no-dir") return text(t, "library.filesNoDir");
+        if (reason === "no-session") return text(t, "library.filesNoSession");
+        if (reason === "host-unavailable") return text(t, "library.filesHostUnavailable");
+        if (reason === "search-failed") return text(t, "library.searchFailed");
+        if (reason === "loading") return text(t, "detail.loading");
+        return String(reason || "");
+      }
+
+      /**
        * B5 · F33/F34/U15：Library 视图 = 文件面 + 产物面。
        *
        * 视觉对齐 Claude 的 `Artifacts ⌄` 段：小标题 + 计量 + 缩略图列表（标题/类型/版本/时间）。
@@ -131,7 +155,7 @@ window.__ModuleLoader__.load({
         var t = props.t;
         var project = props.project || {};
         var library = props.library || null;
-        var files = library?.files ?? { available: false, reason: "loading", dirs: [] };
+        var files = library?.files ?? { available: false, reason: "loading", dirs: [] }; // 未加载时的降级
         var artifacts = library?.artifacts ?? {
           available: false,
           reason: "loading",
@@ -193,6 +217,7 @@ window.__ModuleLoader__.load({
                     ? {
                         listed: Number(result?.dirsSearched ?? 0),
                         total: Number(result?.dirsTotal ?? 0),
+                        skippedDirs: Array.isArray(result?.skippedDirs) ? result.skippedDirs : [],
                       }
                     : null,
               }));
@@ -248,15 +273,6 @@ window.__ModuleLoader__.load({
             openNoteError: !opened,
           }));
           return opened;
-        };
-
-        var reasonText = (/** @type {string} */ reason) => {
-          if (reason === "no-dir") return text(t, "library.filesNoDir");
-          if (reason === "no-session") return text(t, "library.filesNoSession");
-          if (reason === "host-unavailable") return text(t, "library.filesHostUnavailable");
-          if (reason === "search-failed") return text(t, "library.searchFailed");
-          if (reason === "loading") return text(t, "detail.loading");
-          return String(reason || "");
         };
 
         var artifactCard = (/** @type {any} */ item, /** @type {string} */ keyPrefix) =>
@@ -479,9 +495,12 @@ window.__ModuleLoader__.load({
                     listed: view.partial.listed,
                     total: view.partial.total,
                   }),
+                  skippedDirsNote(t, view.partial.skippedDirs),
                 )
               : null,
-            view.error !== "" ? h("span", { style: styles.error }, reasonText(view.error)) : null,
+            view.error !== ""
+              ? h("span", { style: styles.error }, libraryReasonText(t, view.error))
+              : null,
             files.available === false
               ? h(
                   "div",
@@ -489,7 +508,7 @@ window.__ModuleLoader__.load({
                     style: { ...styles.meta, color: T.faint },
                     "data-projects-library-files-unavailable": String(files.reason || ""),
                   },
-                  reasonText(String(files.reason || "")),
+                  libraryReasonText(t, String(files.reason || "")),
                 )
               : h(
                   "div",
@@ -515,7 +534,7 @@ window.__ModuleLoader__.load({
                         ? h(
                             "span",
                             { style: styles.error },
-                            reasonText(String(dirView.reason || dirView.error || "")),
+                            libraryReasonText(t, String(dirView.reason || dirView.error || "")),
                           )
                         : dirView.entries.length === 0
                           ? h(

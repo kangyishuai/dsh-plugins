@@ -735,6 +735,7 @@
     "detail.routeBlockedLine": "{head} ({reason})",
     "library.unavailableReason": "{label} ({reason})",
     "library.filesPartial": "Some folders were not listed or searched: no authorized session or the budget ran out; processed {listed}/{total} folders.",
+    "library.filesSkippedDirs": "Folders not covered: {dirs}. Open a session whose working directory is in each folder, then retry.",
     "library.filesCountPartial": "{count} files · some folders not listed",
     "routines.railUnavailable": "Host schedule unavailable",
     "routines.railEmpty": "No routines yet",

@@ -28,6 +28,53 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * 弹层的 document 级键盘处理：Esc 关闭、Tab / Shift+Tab 在弹层内循环。
+     * `client.js` 在 chunk 就绪后以 capture 注册，cleanup 时移除；闭包只带 root/doc/onEscape。
+     * @param {any} root
+     * @param {any} doc
+     * @param {() => void} onEscape
+     * @returns {(event: any) => void}
+     */
+    function modalKeyHandler(root, doc, onEscape) {
+      return (event) => {
+        if (!event) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          if (typeof onEscape === "function") onEscape();
+          return;
+        }
+        if (event.key !== "Tab") return;
+        var items = modalFocusables(root);
+        if (items.length === 0) {
+          event.preventDefault();
+          return;
+        }
+        var firstItem = /** @type {any} */ (items[0]);
+        var lastItem = /** @type {any} */ (items[items.length - 1]);
+        var active = doc.activeElement;
+        var inside = false;
+        try {
+          inside = typeof root.contains === "function" && root.contains(active) === true;
+        } catch (_error) {
+          inside = false;
+        }
+        if (!inside) {
+          event.preventDefault();
+          (event.shiftKey ? lastItem : firstItem).focus();
+          return;
+        }
+        if (!event.shiftKey && active === lastItem) {
+          event.preventDefault();
+          firstItem.focus();
+        } else if (event.shiftKey && active === firstItem) {
+          event.preventDefault();
+          lastItem.focus();
+        }
+      };
+    }
+
+    /**
      * 删除例程确认框里的「影响面」一行（纯函数；`text` 由调用方传入，避免把 locale 拷贝搬过来）。
      * @param {any} routine
      * @param {(key: string, params?: Record<string, unknown>) => string} text
@@ -61,6 +108,6 @@ window.__ModuleLoader__.load({
       return parts.join(" · ");
     }
 
-    return { modalFocusables, routineDeleteImpact };
+    return { modalFocusables, modalKeyHandler, routineDeleteImpact };
   },
 });

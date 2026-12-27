@@ -13,6 +13,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
+import { createHooks } from "../../../scripts/lib/client-test-runtime.mjs";
 import { parseArtifactMarkdown } from "./artifact-render-oracle.js";
 import { readClientHalfSource } from "./lib-client-half-source.mjs";
 
@@ -167,6 +168,10 @@ function makeDocument(roots) {
     dispatch(type, event) {
       for (const handler of [...(listeners.get(type) || [])]) handler(event);
     },
+    /** @param {string} type */
+    listenerCount(type) {
+      return (listeners.get(type) || []).length;
+    },
     /** @param {string} selector */
     /** @param {string} selector */
     querySelector(selector) {
@@ -202,9 +207,10 @@ function makeDocument(roots) {
 
 /**
  * @param {any} fakeDocument
- * @returns {Promise<{exports: any, effects: {cleanups: Function[]}}>}
+ * @param {{ react?: any, deferInteraction?: boolean }} [options]
+ * @returns {Promise<{exports: any, effects: {cleanups: Function[]}, resolveInteraction: () => void}>}
  */
-async function loadClient(fakeDocument) {
+async function loadClient(fakeDocument, options = {}) {
   const source = await readFile(CLIENT_URL, "utf8");
   /** @type {any} */
   let definition;
@@ -212,7 +218,7 @@ async function loadClient(fakeDocument) {
   const definitions = new Map();
   /** @type {{cleanups: Function[]}} */
   const effects = { cleanups: [] };
-  const react = {
+  const react = options.react ?? {
     /** @param {any} type @param {any} props @param {...any} children */
     createElement(type, props, ...children) {
       return { type, props: { ...(props ?? {}), children }, children };
@@ -238,6 +244,10 @@ async function loadClient(fakeDocument) {
     /** @param {any} initial */
     useMemo(initial) {
       return typeof initial === "function" ? initial() : initial;
+    },
+    /** @param {any} _subscribe @param {() => any} getSnapshot */
+    useSyncExternalStore(_subscribe, getSnapshot) {
+      return getSnapshot();
     },
   };
   const window = {
@@ -280,6 +290,8 @@ async function loadClient(fakeDocument) {
     assert.equal(id, "react", "client.js 只应 require react");
     return react;
   };
+  /** @type {null | (() => void)} */
+  let resolveInteraction = null;
   /**
    * 同包 chunk（ADR 0030）：与真机一致，chunk 在首帧前就绪——这里返回同步 thenable。
    * @param {string} spec
@@ -291,6 +303,20 @@ async function loadClient(fakeDocument) {
     const chunkDefinition = definitions.get(`${definition.id}/${rel}`);
     assert.ok(chunkDefinition, `chunk ${rel} 必须调用 window.__ModuleLoader__.load`);
     const chunkExports = chunkDefinition.factory(baseRequire);
+    // 可延迟 interaction chunk：用来复现「弹层先渲染、chunk 后到」的竞态。
+    if (options.deferInteraction === true && rel === "client.interaction.js") {
+      /** @type {any} */
+      const pending = {
+        // biome-ignore lint/suspicious/noThenProperty: 故意做成延迟 thenable（复现 chunk 晚到）
+        then(/** @type {(value: any) => void} */ onOk) {
+          resolveInteraction = () => onOk(chunkExports);
+          // biome-ignore lint/suspicious/noThenProperty: 同上
+          return { catch: () => undefined, then: () => undefined };
+        },
+        catch: () => undefined,
+      };
+      return pending;
+    }
     /** @type {any} */
     const thenable = {
       // biome-ignore lint/suspicious/noThenProperty: 故意做成同步 thenable（见 ADR 0030）
@@ -309,7 +335,15 @@ async function loadClient(fakeDocument) {
   requireFn.async = asyncRequire;
   const exports = definition.factory(requireFn);
   assert.ok(exports?.__test, "client.js 必须暴露 exports.__test 供单测使用");
-  return { exports, effects };
+  return {
+    exports,
+    effects,
+    resolveInteraction: () => {
+      const run = resolveInteraction;
+      resolveInteraction = null;
+      if (run) run();
+    },
+  };
 }
 
 /** 所有已加载 client 的 cleanups 都跑一遍，避免用例互相串。 */
@@ -457,7 +491,7 @@ test("AUD-04/16/19：弹层打开时接管初始焦点，Esc 关闭，关闭后�
   const fixture = modalFixture();
   /** @type {string[]} */
   const closed = [];
-  await withClient(fixture.doc, (api, effects) => {
+  await withClient(fixture.doc, (api) => {
     fixture.doc.activeElement = fixture.opener;
     api.useModalLayer({
       open: true,
@@ -467,7 +501,7 @@ test("AUD-04/16/19：弹层打开时接管初始焦点，Esc 关闭，关闭后�
     });
     // 打开即聚焦 [data-modal-autofocus]（不是 BODY、也不是背景）
     assert.equal(fixture.doc.activeElement, fixture.first, "初始焦点应落在 data-modal-autofocus");
-    assert.equal(effects.cleanups.length, 1, "应挂了一个 document 级监听");
+    assert.equal(fixture.doc.listenerCount("keydown"), 1, "应挂了一个 document 级监听");
 
     // Esc 关闭（document 级 capture 生效）
     let prevented = false;
@@ -529,15 +563,112 @@ test("AUD-04/05/16：弹层关闭（open=false）时不挂监听、不抢焦点"
   const fixture = modalFixture();
   const active = fixture.opener;
   fixture.doc.activeElement = active;
-  await withClient(fixture.doc, (api, effects) => {
+  await withClient(fixture.doc, (api) => {
     api.useModalLayer({
       open: false,
       selector: "[data-projects-firstrun-dialog]",
       onClose: () => {},
     });
-    assert.equal(effects.cleanups.length, 0, "关闭状态不应注册 document 监听");
+    assert.equal(fixture.doc.listenerCount("keydown"), 0, "关闭状态不应注册 document 监听");
     assert.equal(fixture.doc.activeElement, active, "关闭状态不应移动焦点");
   });
+});
+
+test("AUD-04/05/16：interaction chunk 晚到后弹层获得初始焦点与 Esc/Tab 监听，卸载归还焦点", async () => {
+  const fixture = modalFixture();
+  const hooks = createHooks();
+  documentElement = fixture.doc;
+  const loaded = await loadClient(fixture.doc, {
+    react: hooks.React,
+    deferInteraction: true,
+  });
+  /** @type {string[]} */
+  const closed = [];
+  function Dialog() {
+    loaded.exports.__test.useModalLayer({
+      open: true,
+      selector: "[data-projects-firstrun-dialog]",
+      onClose: () => closed.push("esc"),
+      restoreSelector: "[data-panel-settings-open]",
+    });
+    return null;
+  }
+  fixture.doc.activeElement = fixture.opener;
+  const fiber = hooks.mount(Dialog, {});
+  // chunk 未到：弹层照常渲染，但不抢焦点、不装 document 级监听。
+  assert.equal(fixture.doc.activeElement, fixture.opener, "chunk 未到不应移动焦点");
+  fixture.doc.dispatch("keydown", {
+    key: "Escape",
+    preventDefault: () => {},
+    stopPropagation: () => {},
+  });
+  assert.deepEqual(closed, [], "chunk 未到不应注册 Esc 监听");
+
+  // chunk 晚到：就绪通知触发重渲染与 effect 重跑。
+  loaded.resolveInteraction();
+  hooks.flush();
+  assert.equal(fixture.doc.activeElement, fixture.first, "chunk 到达后应接管初始焦点");
+
+  let escaped = 0;
+  fixture.doc.dispatch("keydown", {
+    key: "Escape",
+    preventDefault: () => {
+      escaped += 1;
+    },
+    stopPropagation: () => {},
+  });
+  assert.deepEqual(closed, ["esc"], "chunk 到达后 Esc 应关闭弹层");
+  assert.equal(escaped, 1);
+
+  fixture.doc.activeElement = fixture.last;
+  let tabbed = 0;
+  fixture.doc.dispatch("keydown", {
+    key: "Tab",
+    shiftKey: false,
+    preventDefault: () => {
+      tabbed += 1;
+    },
+    stopPropagation: () => {},
+  });
+  assert.equal(fixture.doc.activeElement, fixture.first, "chunk 到达后 Tab 应循环到首项");
+  assert.equal(tabbed, 1);
+
+  hooks.unmount(fiber);
+  assert.equal(fixture.doc.activeElement, fixture.opener, "关闭/卸载后焦点应归还触发按钮");
+  documentElement = null;
+});
+
+test("AUD-04/19：effect 重跑（切换 selector）不覆盖 opener，关闭仍归还原触发按钮", async () => {
+  const fixture = modalFixture();
+  const secondFirst = makeElement("button", { "data-modal-autofocus": "", __text: "第二个关闭" });
+  const secondDialog = makeElement("div", { "data-projects-second-dialog": "", role: "dialog" }, [
+    secondFirst,
+  ]);
+  const doc = makeDocument([fixture.opener, fixture.dialog, secondDialog]);
+  const hooks = createHooks();
+  documentElement = doc;
+  const loaded = await loadClient(doc, { react: hooks.React });
+  const api = loaded.exports.__test;
+  /** @param {{ selector: string }} props */
+  function Dialog(props) {
+    api.useModalLayer({
+      open: true,
+      selector: props.selector,
+      onClose: () => {},
+      restoreSelector: "[data-panel-settings-open]",
+    });
+    return null;
+  }
+  doc.activeElement = fixture.opener;
+  const fiber = hooks.mount(Dialog, { selector: "[data-projects-firstrun-dialog]" });
+  assert.equal(doc.activeElement, fixture.first);
+  // 切换 selector 会清理旧监听并重跑 effect；此时 activeElement 在弹层内部，
+  // 不能把它记成新的 opener。
+  hooks.update(fiber, { selector: "[data-projects-second-dialog]" });
+  assert.equal(doc.activeElement, secondFirst);
+  hooks.unmount(fiber);
+  assert.equal(doc.activeElement, fixture.opener, "opener 不应被 effect 重跑覆盖为弹层内部焦点");
+  documentElement = null;
 });
 
 /* ------------------------------------------------------------------ */
@@ -597,16 +728,34 @@ test("AUD-10：tabListKeyDown 左右移动选中项并把焦点交给新页签",
 
 test("AUD-06：files.partial 会翻译成「部分目录未列出」并带上已列/总目录数", async () => {
   await withClient(makeDocument([]), (api) => {
-    const t = (/** @type {string} */ key) =>
-      key === "library.filesPartial"
-        ? "部分目录未列出或未搜索（授权/预算），已处理 {listed}/{total} 个。"
-        : key;
+    const t = (/** @type {string} */ key) => {
+      if (key === "library.filesPartial")
+        return "部分目录未列出或未搜索（授权/预算），已处理 {listed}/{total} 个。";
+      if (key === "library.filesSkippedDirs") return "未覆盖的目录：{dirs}。";
+      return key;
+    };
     assert.equal(
       api.libraryFilesPartialNote(t, { partial: true, dirs: [{}, {}] }, 5),
       "部分目录未列出或未搜索（授权/预算），已处理 2/5 个。",
     );
     assert.equal(api.libraryFilesPartialNote(t, { partial: false, dirs: [] }, 5), "");
     assert.equal(api.libraryFilesPartialNote(t, null, 5), "");
+    // 多目录项目列出未覆盖的目录，而不只给计数（可操作提示）。
+    assert.equal(
+      api.libraryFilesPartialNote(
+        t,
+        {
+          partial: true,
+          dirs: [
+            { dir: "/a", ok: true },
+            { dir: "/b", ok: false, reason: "no-session" },
+            { dir: "/c", ok: false, reason: "no-session" },
+          ],
+        },
+        3,
+      ),
+      "部分目录未列出或未搜索（授权/预算），已处理 3/3 个。 未覆盖的目录：/b, /c。",
+    );
   });
 });
 

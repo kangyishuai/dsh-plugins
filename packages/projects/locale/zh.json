@@ -735,6 +735,7 @@
     "detail.routeBlockedLine": "{head}（{reason}）",
     "library.unavailableReason": "{label}（{reason}）",
     "library.filesPartial": "部分目录未列出或未搜索（授权/预算），已处理 {listed}/{total} 个。",
+    "library.filesSkippedDirs": "未覆盖的目录：{dirs}。在这些目录各准备一个会话（会话 cwd 落在该目录）后可重试。",
     "library.filesCountPartial": "{count} 个文件 · 部分目录未列出",
     "routines.railUnavailable": "宿主 schedule 不可用",
     "routines.railEmpty": "还没有定时任务",
