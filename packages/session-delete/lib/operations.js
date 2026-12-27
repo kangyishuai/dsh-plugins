@@ -409,7 +409,7 @@ export function createOperations({ ctx, dataRoot, logger }) {
       }
       // 3. 官方停止通道（跑着的轮次、子代理、后台任务、提醒）。
       if (caps.checks["event.session-stop"]) {
-        await ctx.parallel("workspace/session-stop", { sessionId: plan.sessionId });
+        await ctx.parallel("workspace/session-stop", { sessionIds: [plan.sessionId] });
       }
       // 4. 落盘并等写入稳定。
       const live = caps.services.sessions?.get?.(plan.sessionId);

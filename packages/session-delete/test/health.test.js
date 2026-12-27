@@ -20,7 +20,7 @@ async function fixture(options = {}) {
   await writeFile(
     join(dataRoot, "storages", "workspace.json"),
     JSON.stringify({
-      unit: { name: "workspace", version: 2 },
+      unit: { name: "workspace", version: 3 },
       global: {
         workspaceIds: ["ws1"],
         archivedSessionIds: ["ghost-archived", "session-known"],
@@ -28,7 +28,14 @@ async function fixture(options = {}) {
       },
       tables: {
         workspaces: {
-          ws1: { path: "/w", title: "w", sessionIds: ["session-known", "ghost-workspace"] },
+          ws1: {
+            title: "w",
+            defaultEnvironmentId: "env1",
+            sessionIds: ["session-known", "ghost-workspace"],
+          },
+        },
+        environments: {
+          env1: { resources: [{ kind: "dir", path: "/w" }] },
         },
       },
     }),
