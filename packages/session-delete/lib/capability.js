@@ -33,6 +33,20 @@ function callable(target, key) {
 }
 
 /**
+ * 能否可靠读出宿主的归档集合。读不出（缺失/抛错/非数组）时不能把
+ * 「未归档」当成事实：宿主对已归档会话的 archiveSession 是 no-op，不会停止。
+ * @param {any} workspace
+ * @returns {boolean}
+ */
+function readableArchivedSet(workspace) {
+  try {
+    return Array.isArray(workspace?.archivedSessionIds);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * 探测本插件依赖的全部宿主能力，并按四档给出结论：
  * - api：官方文档里有的一等公民能力齐全；
  * - internal：核心可用，但有依赖社区契约的部件（会降级执行并告警）；
@@ -61,6 +75,18 @@ export function probeCapabilities(ctx) {
     "sessions.detach": callable(sessions, "detachEntered") && Boolean(sessions?.store),
     "agents.detach": callable(agents, "detachEntered") && Boolean(agents?.store),
     "workspace.archive": callable(workspace, "archiveSession"),
+    // 0.4.0-rc.1 的工作区记录按 id + environments 组织（findByMainDirectory 是该版
+    // 新增特征）；它的 session-stop 载荷是 { sessionIds }，插件可以在无 stopActivity
+    // 的归档成功后自己 await 单次显式停止，让监听器失败能中止删除。
+    "workspace.session-stop-current":
+      callable(workspace, "archiveSession") && callable(workspace, "findByMainDirectory"),
+    // 0.3.0-rc.5 旧宿主只能由 archiveSession({ stopActivity: true }) 内部停止（旧载荷
+    // { sessionId }，监听器失败由宿主吞掉）。只有宿主有停止路径且归档集合可读时才可
+    // 依赖它：已归档会话的 archiveSession 是 no-op，不会派发停止。
+    "workspace.archive-stop":
+      callable(workspace, "archiveSession") &&
+      callable(workspace, "stopSessionActivity") &&
+      readableArchivedSet(workspace),
     "workspace.unarchive": callable(workspace, "unarchiveSession"),
     "workspace.pin": callable(workspace, "pinSession"),
     "workspace.unpin": callable(workspace, "unpinSession"),
