@@ -636,4 +636,771 @@ describe("F33 DSH 0.4.0 workspaceFiles 授权坐标", () => {
     assert.equal(search.available, true);
     assert.equal(search.matches.length, 1);
   });
+
+  it("多目录项目复用 cwd 落在第二目录的现有会话，仍逐会话走 scopeOf 与宿主校验", async () => {
+    const project = {
+      id: "p1",
+      dirs: ["/project", "/other"],
+      coordinatorSessionId: "coord",
+    };
+    const threads = [{ sessionId: "wt1", dir: "/project", worktree: "/project/.worktrees/t1" }];
+    /** @type {string[]} */
+    const scoped = [];
+    /** @type {{ sessionId: string, path: string }[]} */
+    const listed = [];
+    /** @type {{ sessionId: string, path: string }[]} */
+    const searched = [];
+    let listCalls = 0;
+    const hostService = (/** @type {string} */ name) => {
+      if (name === "sessionController") {
+        return {
+          /** @param {any} request @param {AbortSignal} signal */
+          async list(request, signal) {
+            listCalls += 1;
+            assert.deepEqual(request, {});
+            assert.equal(signal.aborted, false);
+            return {
+              items: [
+                { sessionId: "coord", cwd: "/project" },
+                {
+                  sessionId: "other-projected",
+                  cwd: "/stale-header",
+                  projections: { values: { workingDirectory: "/other" } },
+                },
+                {
+                  sessionId: "other-live",
+                  cwd: "/other",
+                  projections: { values: { workingDirectory: "/other" } },
+                },
+                { sessionId: "outside", cwd: "/outside" },
+                { sessionId: "evil-prefix", cwd: "/project-evil" },
+              ],
+            };
+          },
+        };
+      }
+      if (name === "workspaceFiles") {
+        return {
+          /** @param {string} sessionId */
+          async scopeOf(sessionId) {
+            scoped.push(sessionId);
+            const rootDir =
+              sessionId === "coord"
+                ? "/project"
+                : sessionId === "other-projected"
+                  ? "/elsewhere"
+                  : "/other";
+            if (sessionId === "wt1") {
+              return {
+                sessionId,
+                roots: [{ host: { kind: "local" }, rootDir: "/project/.worktrees/t1" }],
+              };
+            }
+            return {
+              sessionId,
+              roots: [{ host: { kind: "local" }, rootDir: rootDir }],
+            };
+          },
+          /** @param {any} scope @param {any} location */
+          async list(scope, location) {
+            listed.push({ sessionId: scope.sessionId, path: location.path });
+            if (scope.roots[0].rootDir !== location.path) {
+              throw new Error(`"${location.path}" is outside the workspace`);
+            }
+            return {
+              entries: [{ name: `${scope.sessionId}.txt`, type: "file", size: 1 }],
+              truncated: false,
+            };
+          },
+          /** @param {any} scope @param {any} location @param {any} request */
+          async search(scope, location, request) {
+            searched.push({ sessionId: scope.sessionId, path: location.path });
+            if (scope.roots[0].rootDir !== location.path) {
+              throw new Error(`"${location.path}" is outside the workspace`);
+            }
+            assert.equal(request.query, "seed");
+            return { matches: [{ path: "seed.txt", type: "file" }], truncated: false };
+          },
+        };
+      }
+      return undefined;
+    };
+    const store = {
+      getProject: () => project,
+      listArtifactRefs: () => [],
+      listThreads: () => threads,
+    };
+    const library = createLibraryView({ getStore: () => store, hostService });
+    const { files } = await library.libraryView("p1");
+    assert.equal(listCalls, 1, "一次 Library 调用最多查一次宿主会话列表");
+    assert.equal(files.available, true);
+    assert.equal(files.partial, false);
+    assert.deepEqual(
+      files.dirs.map((/** @type {any} */ dir) => ({ dir: dir.dir, ok: dir.ok })),
+      [
+        { dir: "/project", ok: true },
+        { dir: "/other", ok: true },
+      ],
+    );
+    assert.equal(files.dirs[1].entries[0].name, "other-live.txt");
+    // 只把 cwd 落在项目目录内的会话当候选；目录前缀相近或无关的会话不会拿到 scope。
+    assert.ok(scoped.includes("other-live"));
+    assert.ok(scoped.includes("other-projected"));
+    assert.ok(!scoped.includes("outside"));
+    assert.ok(!scoped.includes("evil-prefix"));
+    assert.deepEqual(
+      listed.map((call) => call.sessionId),
+      ["coord", "other-projected", "other-live"],
+    );
+
+    const search = await library.searchLibraryFiles("p1", "seed");
+    assert.equal(listCalls, 2, "搜索是独立调用，最多再查一次会话列表");
+    assert.equal(search.available, true);
+    assert.equal(search.partial, false);
+    assert.equal(search.dirsSearched, 2);
+    assert.deepEqual(
+      search.skippedDirs.map((/** @type {any} */ item) => item.dir),
+      [],
+    );
+    assert.ok(searched.some((call) => call.sessionId === "other-live" && call.path === "/other"));
+  });
+
+  it("目录关系按路径边界判断：/project-evil、祖先目录与内外方向都正确分层", async () => {
+    const project = { id: "p1", dirs: ["/project/sub"], coordinatorSessionId: "" };
+    /** @type {any[]} */
+    const threads = [];
+    /** @type {string[]} */
+    const scoped = [];
+    let listCalls = 0;
+    const { files } = await createLibraryView({
+      getStore: () => ({
+        getProject: () => project,
+        listArtifactRefs: () => [],
+        listThreads: () => threads,
+      }),
+      hostService: (/** @type {string} */ name) => {
+        if (name === "sessionController") {
+          return {
+            async list() {
+              listCalls += 1;
+              return {
+                items: [
+                  { sessionId: "evil", cwd: "/project/sub-evil" },
+                  { sessionId: "parent", cwd: "/project" },
+                  { sessionId: "inside", cwd: "/project/sub/deep" },
+                  { sessionId: "exact", cwd: "/project/sub" },
+                ],
+              };
+            },
+          };
+        }
+        if (name === "workspaceFiles") {
+          return {
+            /** @param {string} sessionId */
+            async scopeOf(sessionId) {
+              scoped.push(sessionId);
+              if (sessionId === "parent") {
+                return {
+                  sessionId,
+                  roots: [{ host: { kind: "local" }, rootDir: "/project" }],
+                };
+              }
+              return {
+                sessionId,
+                roots: [{ host: { kind: "local" }, rootDir: "/project/sub" }],
+              };
+            },
+            /** @param {any} scope */
+            async list(scope) {
+              // 让前两个候选都失败，观察候选顺序确实按 exact → ancestor → inside 继续回退。
+              if (scope.sessionId !== "inside") throw new Error("scope rejected");
+              return { entries: [], truncated: false };
+            },
+          };
+        }
+        return undefined;
+      },
+    }).libraryView("p1");
+    assert.equal(listCalls, 1);
+    assert.equal(files.available, true);
+    assert.equal(files.dirs[0].ok, true);
+    assert.ok(!scoped.includes("evil"), "/project/sub-evil 不能匹配 /project/sub");
+    // 精确匹配 → 祖先（授权根覆盖目标）→ 目标目录内；失败后继续换候选。
+    assert.deepEqual(scoped, ["exact", "parent", "inside"]);
+  });
+
+  it("权限负向：会话摘要声称 cwd 在项目目录但 scope 解析到别处时仍由宿主拒绝，最终如实 no-session", async () => {
+    const project = { id: "p1", dirs: ["/project"], coordinatorSessionId: "" };
+    /** @type {string[]} */
+    const scoped = [];
+    const { files } = await createLibraryView({
+      getStore: () => ({
+        getProject: () => project,
+        listArtifactRefs: () => [],
+        listThreads: () => [
+          { sessionId: "wt1", dir: "/project", worktree: "/project/.worktrees/t1" },
+        ],
+      }),
+      hostService: (/** @type {string} */ name) => {
+        if (name === "sessionController") {
+          return {
+            async list() {
+              return {
+                items: [
+                  { sessionId: "liar", cwd: "/project" },
+                  { sessionId: "outside", cwd: "/outside" },
+                ],
+              };
+            },
+          };
+        }
+        if (name === "workspaceFiles") {
+          return {
+            /** @param {string} sessionId */
+            async scopeOf(sessionId) {
+              scoped.push(sessionId);
+              return {
+                sessionId,
+                roots: [
+                  {
+                    host: { kind: "local" },
+                    rootDir: sessionId === "liar" ? "/elsewhere" : "/project/.worktrees/t1",
+                  },
+                ],
+              };
+            },
+            async list() {
+              throw new Error('"/project" is outside the workspace');
+            },
+            async search() {
+              throw new Error('"/project" is outside the workspace');
+            },
+          };
+        }
+        return undefined;
+      },
+    }).libraryView("p1");
+    assert.ok(scoped.includes("liar"), "摘要只负责把会话列为候选");
+    assert.ok(!scoped.includes("outside"), "无关会话不能被列为候选");
+    assert.equal(files.available, false);
+    assert.equal(files.reason, "no-session");
+    assert.equal(files.dirs[0].ok, false);
+    assert.equal(files.dirs[0].reason, "no-session");
+  });
+
+  it("已有直接覆盖目录的线程/协调者时不查询宿主会话列表", async () => {
+    const project = { id: "p1", dirs: ["/project"], coordinatorSessionId: "" };
+    let listCalls = 0;
+    const { files } = await createLibraryView({
+      getStore: () => ({
+        getProject: () => project,
+        listArtifactRefs: () => [],
+        listThreads: () => [{ sessionId: "plain", dir: "/project", worktree: null }],
+      }),
+      hostService: (/** @type {string} */ name) => {
+        if (name === "sessionController") {
+          return {
+            async list() {
+              listCalls += 1;
+              return { items: [] };
+            },
+          };
+        }
+        if (name === "workspaceFiles") {
+          return {
+            async scopeOf(/** @type {string} */ sessionId) {
+              return {
+                sessionId,
+                roots: [{ host: { kind: "local" }, rootDir: "/project" }],
+              };
+            },
+            async list() {
+              return { entries: [], truncated: false };
+            },
+          };
+        }
+        return undefined;
+      },
+    }).libraryView("p1");
+    assert.equal(files.available, true);
+    assert.equal(listCalls, 0);
+  });
+
+  it("会话列表失败/超时只退回旧候选，不把 no-session 改写成异常", async () => {
+    const project = { id: "p1", dirs: ["/project"], coordinatorSessionId: "" };
+    const { files } = await createLibraryView({
+      getStore: () => ({
+        getProject: () => project,
+        listArtifactRefs: () => [],
+        listThreads: () => [
+          { sessionId: "wt1", dir: "/project", worktree: "/project/.worktrees/t1" },
+        ],
+      }),
+      hostService: (/** @type {string} */ name) => {
+        if (name === "sessionController") {
+          return {
+            async list() {
+              throw new Error("session list timed out");
+            },
+          };
+        }
+        if (name === "workspaceFiles") {
+          return {
+            /** @param {string} sessionId */
+            async scopeOf(sessionId) {
+              return {
+                sessionId,
+                roots: [{ host: { kind: "local" }, rootDir: "/project/.worktrees/t1" }],
+              };
+            },
+            async list() {
+              throw new Error('"/project" is outside the workspace');
+            },
+          };
+        }
+        return undefined;
+      },
+    }).libraryView("p1");
+    assert.equal(files.available, false);
+    assert.equal(files.reason, "no-session");
+  });
+
+  it("已回收 worktree（worktree=null）线程不会阻止发现 cwd 真正落在项目目录的现有会话", async () => {
+    const project = { id: "p1", dirs: ["/project"], coordinatorSessionId: "" };
+    let listCalls = 0;
+    /** @type {string[]} */
+    const scoped = [];
+    const { files } = await createLibraryView({
+      getStore: () => ({
+        getProject: () => project,
+        listArtifactRefs: () => [],
+        listThreads: () => [{ sessionId: "merged", dir: "/project", worktree: null }],
+      }),
+      hostService: (/** @type {string} */ name) => {
+        if (name === "sessionController") {
+          return {
+            async list() {
+              listCalls += 1;
+              return { items: [{ sessionId: "real-project-session", cwd: "/project" }] };
+            },
+          };
+        }
+        if (name === "workspaceFiles") {
+          return {
+            /** @param {string} sessionId */
+            async scopeOf(sessionId) {
+              scoped.push(sessionId);
+              return {
+                sessionId,
+                roots: [
+                  {
+                    host: { kind: "local" },
+                    rootDir: sessionId === "merged" ? "/project/.worktrees/old" : "/project",
+                  },
+                ],
+              };
+            },
+            /** @param {any} scope @param {any} location */
+            async list(scope, location) {
+              if (scope.roots[0].rootDir !== location.path) {
+                throw new Error(`"${location.path}" is outside the workspace`);
+              }
+              return { entries: [{ name: "found.txt", type: "file" }], truncated: false };
+            },
+          };
+        }
+        return undefined;
+      },
+    }).libraryView("p1");
+    assert.equal(listCalls, 1);
+    assert.equal(files.available, true);
+    assert.equal(files.dirs[0].entries[0].name, "found.txt");
+    assert.deepEqual(scoped, ["merged", "real-project-session"]);
+  });
+
+  it("会话列表明确签名错误时才回退 list(signal)，成功返回现有会话候选", async () => {
+    const project = { id: "p1", dirs: ["/project"], coordinatorSessionId: "" };
+    let listCalls = 0;
+    const { files } = await createLibraryView({
+      getStore: () => ({
+        getProject: () => project,
+        listArtifactRefs: () => [],
+        listThreads: () => [],
+      }),
+      hostService: (/** @type {string} */ name) => {
+        if (name === "sessionController") {
+          return {
+            /** @param {any} request @param {any} signal */
+            async list(request, signal) {
+              listCalls += 1;
+              if (listCalls === 1) {
+                assert.deepEqual(request, {});
+                assert.ok(signal instanceof AbortSignal);
+                throw new TypeError("list expects an AbortSignal");
+              }
+              assert.ok(request instanceof AbortSignal);
+              assert.equal(signal, undefined);
+              return { items: [{ sessionId: "legacy", cwd: "/project" }] };
+            },
+          };
+        }
+        if (name === "workspaceFiles") {
+          return {
+            /** @param {string} sessionId */
+            async scopeOf(sessionId) {
+              return {
+                sessionId,
+                roots: [{ host: { kind: "local" }, rootDir: "/project" }],
+              };
+            },
+            async list() {
+              return { entries: [{ name: "legacy.txt", type: "file" }], truncated: false };
+            },
+          };
+        }
+        return undefined;
+      },
+    }).libraryView("p1");
+    assert.equal(listCalls, 2);
+    assert.equal(files.available, true);
+    assert.equal(files.dirs[0].entries[0].name, "legacy.txt");
+  });
+
+  it("会话列表不响应时 discovery 在 2 秒级硬截止且不重试第二签名", async () => {
+    const project = { id: "p1", dirs: ["/project"], coordinatorSessionId: "" };
+    let listCalls = 0;
+    const started = Date.now();
+    const { files } = await createLibraryView({
+      getStore: () => ({
+        getProject: () => project,
+        listArtifactRefs: () => [],
+        listThreads: () => [],
+      }),
+      hostService: (/** @type {string} */ name) => {
+        if (name === "sessionController") {
+          return {
+            /** @param {any} request @param {any} signal */
+            list(request, signal) {
+              listCalls += 1;
+              assert.deepEqual(request, {});
+              assert.ok(signal instanceof AbortSignal);
+              return new Promise(() => {});
+            },
+          };
+        }
+        if (name === "workspaceFiles") {
+          return {
+            /** @param {string} sessionId */
+            async scopeOf(sessionId) {
+              return {
+                sessionId,
+                roots: [{ host: { kind: "local" }, rootDir: "/project" }],
+              };
+            },
+            async list() {
+              return { entries: [], truncated: false };
+            },
+          };
+        }
+        return undefined;
+      },
+    }).libraryView("p1");
+    const elapsed = Date.now() - started;
+    assert.equal(listCalls, 1, "超时后不能再尝试第二签名");
+    assert.equal(files.available, false);
+    assert.equal(files.reason, "no-session");
+    assert.ok(elapsed >= 1500, `不应提前放弃（${elapsed}ms）`);
+    assert.ok(elapsed < 3500, `2 秒硬截止不应拖到 ${elapsed}ms`);
+  });
+
+  it("大量 cwd 在目标目录内的会话不会抢在 ancestor 会话前耗尽预算", async () => {
+    const project = { id: "p1", dirs: ["/code/app"], coordinatorSessionId: "" };
+    /** @type {{ sessionId: string, cwd: string }[]} */
+    const items = [];
+    for (let index = 0; index < 30; index += 1) {
+      items.push({ sessionId: `inside-${index}`, cwd: `/code/app/sub-${index}` });
+    }
+    items.push({ sessionId: "ancestor", cwd: "/code" });
+    /** @type {string[]} */
+    const scoped = [];
+    const { files } = await createLibraryView({
+      getStore: () => ({
+        getProject: () => project,
+        listArtifactRefs: () => [],
+        listThreads: () => [],
+      }),
+      hostService: (/** @type {string} */ name) => {
+        if (name === "sessionController") {
+          return {
+            async list() {
+              return { items };
+            },
+          };
+        }
+        if (name === "workspaceFiles") {
+          return {
+            /** @param {string} sessionId */
+            async scopeOf(sessionId) {
+              scoped.push(sessionId);
+              return {
+                sessionId,
+                roots: [
+                  {
+                    host: { kind: "local" },
+                    rootDir: sessionId === "ancestor" ? "/code" : "/code/app",
+                  },
+                ],
+              };
+            },
+            /** @param {any} scope @param {any} location */
+            async list(scope, location) {
+              if (scope.sessionId !== "ancestor") {
+                throw new Error(`"${location.path}" is outside the workspace`);
+              }
+              return { entries: [{ name: "ok.txt", type: "file" }], truncated: false };
+            },
+          };
+        }
+        return undefined;
+      },
+    }).libraryView("p1");
+    assert.deepEqual(scoped, ["ancestor"], "ancestor 应在 inside 之前尝试并用 1 次预算成功");
+    assert.equal(files.available, true);
+    assert.equal(files.dirs[0].entries[0].name, "ok.txt");
+  });
+
+  it("多个 worktree 线程不会在 hostSessions 查询前耗尽第二目录预算", async () => {
+    const project = { id: "p1", dirs: ["/project", "/other"], coordinatorSessionId: "coord" };
+    const threads = Array.from({ length: 20 }, (_, index) => ({
+      sessionId: `wt-${index}`,
+      dir: "/project",
+      worktree: `/project/.worktrees/t-${index}`,
+    }));
+    let listCalls = 0;
+    /** @type {string[]} */
+    const scoped = [];
+    const { files } = await createLibraryView({
+      getStore: () => ({
+        getProject: () => project,
+        listArtifactRefs: () => [],
+        listThreads: () => threads,
+      }),
+      hostService: (/** @type {string} */ name) => {
+        if (name === "sessionController") {
+          return {
+            async list() {
+              listCalls += 1;
+              return { items: [{ sessionId: "other-host", cwd: "/other" }] };
+            },
+          };
+        }
+        if (name === "workspaceFiles") {
+          return {
+            /** @param {string} sessionId */
+            async scopeOf(sessionId) {
+              scoped.push(sessionId);
+              return {
+                sessionId,
+                roots: [
+                  {
+                    host: { kind: "local" },
+                    rootDir:
+                      sessionId === "coord"
+                        ? "/project"
+                        : sessionId === "other-host"
+                          ? "/other"
+                          : "/project/.worktrees/x",
+                  },
+                ],
+              };
+            },
+            /** @param {any} scope @param {any} location */
+            async list(scope, location) {
+              if (scope.roots[0].rootDir !== location.path) {
+                throw new Error(`"${location.path}" is outside the workspace`);
+              }
+              return { entries: [], truncated: false };
+            },
+          };
+        }
+        return undefined;
+      },
+    }).libraryView("p1");
+    assert.equal(listCalls, 1);
+    assert.equal(files.available, true);
+    assert.equal(files.partial, false);
+    assert.deepEqual(
+      files.dirs.map((/** @type {any} */ dir) => dir.ok),
+      [true, true],
+    );
+    assert.ok(scoped.includes("other-host"));
+    assert.ok(
+      !scoped.some((sessionId) => sessionId.startsWith("wt-")),
+      "host 候选应在 20 个 worktree 线程前尝试",
+    );
+  });
+
+  it("search 预算耗尽时 skippedDirs 标 budget-exhausted，不误报 no-session", async () => {
+    const project = {
+      id: "p1",
+      dirs: Array.from({ length: 10 }, (_, index) => `/dir-${index}`),
+      coordinatorSessionId: "",
+    };
+    const threads = Array.from({ length: 30 }, (_, index) => ({
+      sessionId: `wt-${index}`,
+      dir: "/dir-0",
+      worktree: `/wt-${index}`,
+    }));
+    const result = await createLibraryView({
+      getStore: () => ({
+        getProject: () => project,
+        listArtifactRefs: () => [],
+        listThreads: () => threads,
+      }),
+      hostService: (/** @type {string} */ name) => {
+        if (name === "workspaceFiles") {
+          return {
+            /** @param {string} sessionId */
+            async scopeOf(sessionId) {
+              return {
+                sessionId,
+                roots: [{ host: { kind: "local" }, rootDir: `/elsewhere/${sessionId}` }],
+              };
+            },
+            async search() {
+              throw new Error('"/dir-0" is outside the workspace');
+            },
+          };
+        }
+        return undefined;
+      },
+    }).searchLibraryFiles("p1", "seed");
+    const skippedDirs = Array.isArray(result.skippedDirs) ? result.skippedDirs : [];
+    assert.equal(result.available, false);
+    assert.equal(result.reason, "budget-exhausted");
+    assert.ok(skippedDirs.length > 0);
+    assert.ok(skippedDirs.every((/** @type {any} */ item) => item.reason === "budget-exhausted"));
+    assert.ok(!skippedDirs.some((/** @type {any} */ item) => item.reason === "no-session"));
+  });
+
+  it("宿主摘要超过 500 条时暴露 hostLookupTruncated，不静默当完整", async () => {
+    const project = { id: "p1", dirs: ["/project"], coordinatorSessionId: "" };
+    const items = Array.from({ length: 600 }, (_, index) => ({
+      sessionId: `s-${index}`,
+      cwd: index === 599 ? "/project" : `/outside/${index}`,
+    }));
+    let listCalls = 0;
+    const { files } = await createLibraryView({
+      getStore: () => ({
+        getProject: () => project,
+        listArtifactRefs: () => [],
+        listThreads: () => [],
+      }),
+      hostService: (/** @type {string} */ name) => {
+        if (name === "sessionController") {
+          return {
+            async list() {
+              listCalls += 1;
+              return { items };
+            },
+          };
+        }
+        if (name === "workspaceFiles") {
+          return {
+            /** @param {string} sessionId */
+            async scopeOf(sessionId) {
+              return {
+                sessionId,
+                roots: [{ host: { kind: "local" }, rootDir: "/outside" }],
+              };
+            },
+            async list() {
+              throw new Error('"/project" is outside the workspace');
+            },
+          };
+        }
+        return undefined;
+      },
+    }).libraryView("p1");
+    assert.equal(listCalls, 1);
+    assert.equal(files.hostLookupTruncated, true);
+    assert.equal(files.available, false);
+    assert.equal(files.reason, "no-session");
+  });
+
+  it("9/10 目录项目只在主目录试协调者，其余目录各用精确 host 会话，不出现 budget-exhausted", async () => {
+    for (const count of [9, 10]) {
+      const dirs = Array.from({ length: count }, (_, index) => `/p${index}`);
+      const items = dirs.map((dir, index) => ({
+        sessionId: index === 0 ? "coord" : `s-${index}`,
+        cwd: dir,
+      }));
+      let listCalls = 0;
+      /** @type {string[]} */
+      const listedPaths = [];
+      /** @type {string[]} */
+      const searchedPaths = [];
+      const library = createLibraryView({
+        getStore: () => ({
+          getProject: () => ({ id: "p1", dirs, coordinatorSessionId: "coord" }),
+          listArtifactRefs: () => [],
+          listThreads: () => [],
+        }),
+        hostService: (/** @type {string} */ name) => {
+          if (name === "sessionController") {
+            return {
+              async list() {
+                listCalls += 1;
+                return { items };
+              },
+            };
+          }
+          if (name === "workspaceFiles") {
+            return {
+              /** @param {string} sessionId */
+              async scopeOf(sessionId) {
+                const row = items.find((item) => item.sessionId === sessionId);
+                return {
+                  sessionId,
+                  roots: [{ host: { kind: "local" }, rootDir: row?.cwd ?? "/none" }],
+                };
+              },
+              /** @param {any} scope @param {any} location */
+              async list(scope, location) {
+                listedPaths.push(location.path);
+                if (scope.roots[0].rootDir !== location.path) {
+                  throw new Error(`"${location.path}" is outside the workspace`);
+                }
+                return { entries: [{ name: "ok.txt", type: "file" }], truncated: false };
+              },
+              /** @param {any} scope @param {any} location */
+              async search(scope, location) {
+                searchedPaths.push(location.path);
+                if (scope.roots[0].rootDir !== location.path) {
+                  throw new Error(`"${location.path}" is outside the workspace`);
+                }
+                return { matches: [{ path: "ok.txt", type: "file" }], truncated: false };
+              },
+            };
+          }
+          return undefined;
+        },
+      });
+      const { files } = await library.libraryView("p1");
+      assert.equal(files.available, true);
+      assert.equal(files.partial, false);
+      assert.equal(files.dirs.length, count);
+      assert.ok(files.dirs.every((/** @type {any} */ dir) => dir.ok === true));
+      assert.ok(!files.dirs.some((/** @type {any} */ dir) => dir.reason === "budget-exhausted"));
+      assert.equal(listCalls, 1);
+      assert.deepEqual(listedPaths.slice().sort(), dirs.slice().sort());
+      const search = await library.searchLibraryFiles("p1", "seed");
+      assert.equal(search.available, true);
+      assert.equal(search.partial, false);
+      assert.equal(search.dirsSearched, count);
+      assert.deepEqual(search.skippedDirs, []);
+      assert.equal(listCalls, 2);
+      assert.deepEqual(searchedPaths.slice().sort(), dirs.slice().sort());
+    }
+  });
 });

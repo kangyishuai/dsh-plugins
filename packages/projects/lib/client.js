@@ -960,6 +960,13 @@ window.__ModuleLoader__.load({
       "detail.routeBlockedLine": "{head}（{reason}）",
       "library.unavailableReason": "{label}（{reason}）",
       "library.filesPartial": "部分目录未列出或未搜索（授权/预算），已处理 {listed}/{total} 个。",
+      "library.filesSkippedDirs":
+        "未覆盖的目录：{dirs}。在这些目录各准备一个会话（会话 cwd 落在该目录）后可重试。",
+      "library.hostLookupTruncated":
+        "会话发现只检查了最近的部分会话摘要（最多 500 条），较早的会话未参与；若目录仍未授权，请在该目录打开会话后重试。",
+      "library.budgetExhausted": "搜索预算已用尽，部分目录没有完整尝试；请稍后重试或减少项目目录。",
+      "library.noSessionTruncated":
+        "没有找到能访问项目目录的会话；会话发现只检查了最近的部分会话摘要（最多 500 条）。可先创建协调器或项目目录中的会话，或稍后重试。",
       "library.filesCountPartial": "{count} 个文件 · 部分目录未列出",
       "routines.railUnavailable": "宿主 schedule 不可用",
       "routines.railEmpty": "还没有定时任务",
@@ -1888,6 +1895,14 @@ window.__ModuleLoader__.load({
       "library.unavailableReason": "{label} ({reason})",
       "library.filesPartial":
         "Some folders were not listed or searched: no authorized session or the budget ran out; processed {listed}/{total} folders.",
+      "library.filesSkippedDirs":
+        "Folders not covered: {dirs}. Open a session whose working directory is in each folder, then retry.",
+      "library.hostLookupTruncated":
+        "Session discovery checked only the most recent session summaries (up to 500); older sessions were not considered. If a folder is still unauthorized, open a session in that folder and retry.",
+      "library.budgetExhausted":
+        "The search budget ran out before every folder was tried; retry later or reduce the project folders.",
+      "library.noSessionTruncated":
+        "No session could access the project folders; session discovery checked only the most recent session summaries (up to 500). Create the coordinator or a session in the project folder, or retry later.",
       "library.filesCountPartial": "{count} files · some folders not listed",
       "routines.railUnavailable": "Host schedule unavailable",
       "routines.railEmpty": "No routines yet",
@@ -3108,17 +3123,13 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Library 文件面的 partial 说明（AUD-projects-ui-06）：service 已经算好
-     * `files.partial`（预算用尽时后续目录一个都不列），client 以前零引用，
-     * 界面显示成完整列表。这里把它翻译成一句人话；未 partial 时返回空串。
+     * Library 文件面提示（实现随 views chunk 装载；chunk 未到返回空串，降级不影响渲染）。
      * @param {any} t @param {any} files @param {number} totalDirs
      * @returns {string}
      */
     function libraryFilesPartialNote(t, files, totalDirs) {
-      if (files?.partial !== true) return "";
-      var listed = Array.isArray(files.dirs) ? files.dirs.length : 0;
-      var total = Number(totalDirs) > 0 ? Number(totalDirs) : listed;
-      return text(t, "library.filesPartial", { listed: listed, total: total });
+      var injected = ensureViews();
+      return injected === null ? "" : injected.libraryFilesPartialNote(t, files, totalDirs);
     }
 
     /**
@@ -3399,25 +3410,20 @@ window.__ModuleLoader__.load({
      * @param {(next: string) => void} select @param {string} attribute
      */
     function tabListKeyDown(ids, currentId, select, attribute) {
-      return (/** @type {any} */ event) => {
-        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-        if (ids.length === 0) return;
-        event.preventDefault();
-        var index = ids.indexOf(currentId);
-        var delta = event.key === "ArrowRight" ? 1 : -1;
-        var nextId = ids[(index + delta + ids.length) % ids.length];
-        select(nextId);
-        setTimeout(() => {
-          var doc = typeof document === "undefined" ? null : document;
-          var node = /** @type {any} */ (
-            doc ? doc.querySelector(`[${attribute}="${nextId}"]`) : null
-          );
-          if (node && typeof node.focus === "function") node.focus();
-        }, 0);
-      };
+      if (typeof interaction.tabListKeyDown === "function")
+        return interaction.tabListKeyDown(ids, currentId, select, attribute);
+      return () => undefined;
     }
 
     // 弹层里的可聚焦元素查询已搬到 lib/client.interaction.js（ADR 0030）；调用点用 interaction.modalFocusables。
+    /** 弹层根节点是否已在 DOM 中；`useModalLayer` 在 post-commit effect 里用它检测根节点晚到。 */
+    function modalRootPresent(
+      /** @type {any} */ doc,
+      /** @type {boolean} */ open,
+      /** @type {string} */ selector,
+    ) {
+      return open && selector !== "" && Boolean(doc?.querySelector(selector));
+    }
     /**
      * 弹层焦点契约（AUD-projects-ui-04/05/16/19）：打开时把初始焦点移进弹层、
      * Esc 关闭、Tab 在弹层内循环；关闭后把焦点还给打开前的元素（或指定触发器）。
@@ -3431,65 +3437,60 @@ window.__ModuleLoader__.load({
       var selector = String(options.selector || "");
       var restoreSelector = String(options.restoreSelector || "");
       var closeRef = useRef(options.onClose);
-      // 每次渲染都刷新回调，但 effect 只依赖 open/selector：避免父组件重渲染把焦点反复抢走。
       closeRef.current = options.onClose;
       var previousRef = useRef(/** @type {any} */ (null));
+      var restoreSelectorRef = useRef(restoreSelector);
+      restoreSelectorRef.current = restoreSelector;
+      var modalDoc = typeof document === "undefined" ? null : document;
+      var rootState = useState(() => modalRootPresent(modalDoc, open, selector));
+      var rootPresent = rootState[0];
+      var setRootPresent = rootState[1];
+      // 订阅 chunk 就绪：interaction 或承载弹层根节点的 chunk 晚到时都要重渲染。
+      useChunkReady();
+      // 根节点可能在 render 之后才提交进 DOM：每次提交后重新检测，只有状态真变化才重渲染。
+      useEffect(() => {
+        var next = modalRootPresent(modalDoc, open, selector);
+        if (next !== rootPresent) setRootPresent(next);
+      });
+      // 把焦点还给打开前的元素；只在关闭或卸载时调用，effect 重跑时不能误还。
+      var restoreFocus = () => {
+        var previous = previousRef.current;
+        if (previous === null) return;
+        previousRef.current = null;
+        if (!modalDoc) return;
+        var target =
+          restoreSelectorRef.current !== ""
+            ? /** @type {any} */ (modalDoc.querySelector(restoreSelectorRef.current))
+            : null;
+        if (!target) target = previous;
+        if (target && typeof target.focus === "function") target.focus();
+      };
       useEffect(() => {
         if (!open) return undefined;
-        const doc = typeof document === "undefined" ? null : document;
+        const doc = modalDoc;
         if (!doc || selector === "") return undefined;
         var root = /** @type {any} */ (doc.querySelector(selector));
         if (!root) return undefined;
-        previousRef.current = doc.activeElement || null;
+        // 只在本次打开会话第一次装上时记下打开前的焦点；重跑 effect 不能把它覆盖成弹层内部当前焦点。
+        if (previousRef.current === null) previousRef.current = doc.activeElement || null;
+        if (!interactionReady) return undefined; // chunk 未到：弹层可用，就绪后重跑再装焦点陷阱。
         var marked = /** @type {any} */ (root.querySelector("[data-modal-autofocus]"));
-        if (!interactionReady) return undefined; // chunk 未到：不装焦点陷阱（不影响弹层本身）
         var initial = marked || interaction.modalFocusables(root)[0] || root;
         if (initial && typeof initial.focus === "function") initial.focus();
-        var onKeyDown = (/** @type {any} */ event) => {
-          if (!event) return;
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            if (typeof closeRef.current === "function") closeRef.current();
-            return;
-          }
-          if (event.key !== "Tab") return;
-          var items = interaction.modalFocusables(root);
-          if (items.length === 0) {
-            event.preventDefault();
-            return;
-          }
-          var firstItem = /** @type {any} */ (items[0]);
-          var lastItem = /** @type {any} */ (items[items.length - 1]);
-          var active = doc.activeElement;
-          var inside = false;
-          try {
-            inside = typeof root.contains === "function" && root.contains(active) === true;
-          } catch (_error) {
-            inside = false;
-          }
-          if (!inside) {
-            event.preventDefault();
-            (event.shiftKey ? lastItem : firstItem).focus();
-            return;
-          }
-          if (!event.shiftKey && active === lastItem) {
-            event.preventDefault();
-            firstItem.focus();
-          } else if (event.shiftKey && active === firstItem) {
-            event.preventDefault();
-            lastItem.focus();
-          }
-        };
+        var onKeyDown = interaction.modalKeyHandler(root, doc, () => {
+          if (typeof closeRef.current === "function") closeRef.current();
+        });
         doc.addEventListener("keydown", onKeyDown, true);
-        return () => {
-          doc.removeEventListener("keydown", onKeyDown, true);
-          var restore =
-            restoreSelector !== "" ? /** @type {any} */ (doc.querySelector(restoreSelector)) : null;
-          if (!restore) restore = previousRef.current;
-          if (restore && typeof restore.focus === "function") restore.focus();
-        };
-      }, [open, selector, restoreSelector]);
+        return () => doc.removeEventListener("keydown", onKeyDown, true);
+      }, [open, selector, interactionReady, rootPresent]);
+      // 关闭时归还焦点；上面 effect 重跑（chunk / selector / 根节点变化）时不触发这里。
+      useEffect(() => {
+        if (open) return undefined;
+        restoreFocus();
+        return undefined;
+      }, [open, restoreSelector]);
+      // 卸载（面板被关掉等）也要归还焦点。
+      useEffect(() => () => restoreFocus(), []);
     }
 
     var menuItemStyle = {
@@ -4455,7 +4456,6 @@ window.__ModuleLoader__.load({
           formatBytes,
           formatWhen,
           isImeConfirmKey,
-          libraryFilesPartialNote,
           routineDeleteCloseAllowed,
           RoutineDeleteDialog,
           routineDraftAfterCreate,
