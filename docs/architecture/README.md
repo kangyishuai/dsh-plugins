@@ -243,11 +243,11 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 36         | `row-subtitle.js`                       | 线程行的副标题/工具态投影（纯函数）                                                                                                                                                                                                |
 | 125        | `session-scope.js`                      | 项目目录 ↔ 会话作用域的映射（**纯函数**）：目录关系（exact/ancestor/inside）+ 直接候选/宿主会话的分阶段候选择序                                                                                                                    |
 
-### session-delete（19 个领域模块 / 4768 行）
+### session-delete（19 个领域模块 / 4820 行）
 
 | 行数 | 模块                 | 职责                                                                                          |
 | ---- | -------------------- | --------------------------------------------------------------------------------------------- |
-| 1253 | `operations.js`      | 操作编排层：不依赖 typert，可在单元测试里用假 ctx 跑（真实宿主交互全部经 capability.js 探测） |
+| 1284 | `operations.js`      | 操作编排层：不依赖 typert，可在单元测试里用假 ctx 跑（真实宿主交互全部经 capability.js 探测） |
 | 25   | `errors.js`          | 错误原语（`messageOf` / `failure`）：把宿主异常归一成可展示的失败行                           |
 | 461  | `service.js`         | Typert Remote 包装层：把 operations 的方法暴露给浏览器，一条 /api 通道                        |
 | 478  | `recovery.js`        | 启动对账（AUD-SD-01）：journal 里的 intent 只说明「打算做什么」，真相在磁盘上                 |
@@ -259,7 +259,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 187  | `restore.js`         | 恢复之后的校验（AUD-SD-02）：光把目录搬回来不算「恢复成功」——                                 |
 | 176  | `journal.js`         | 两阶段提交日志：先写 intent（打算做什么），执行，最后标记 done                                |
 | 129  | `locate.js`          | 定位一个会话在磁盘上的目录。优先用后端的 locate()（官方给出的路径），                         |
-| 117  | `capability.js`      | 宿主能力探测。整个插件对宿主内部契约的依赖只在这里出现一次，                                  |
+| 138  | `capability.js`      | 宿主能力探测。整个插件对宿主内部契约的依赖只在这里出现一次，                                  |
 | 116  | `audit.js`           | 审计日志：append-only JSONL，一次操作一行。进程内串行写入，单行保持在 4KB 内，                |
 | 92   | `preferences.js`     | 界面偏好的持久化：目前只有一项 —— 删除确认框里「同时删除子会话」的初值                        |
 | 91   | `restore-finish.js`  | 「一次恢复做完收尾」的共享实现：快照 → 引用恢复（可选重试）→ 回执形状                         |
