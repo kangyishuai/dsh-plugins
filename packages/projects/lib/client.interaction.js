@@ -75,6 +75,30 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * ARIA tabs 的键盘行为（AUD-projects-ui-10）：roving tabindex 下左右方向键在页签间移动。
+     * @param {string[]} ids @param {string} currentId
+     * @param {(next: string) => void} select @param {string} attribute
+     */
+    function tabListKeyDown(ids, currentId, select, attribute) {
+      return (/** @type {any} */ event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        if (ids.length === 0) return;
+        event.preventDefault();
+        var index = ids.indexOf(currentId);
+        var delta = event.key === "ArrowRight" ? 1 : -1;
+        var nextId = ids[(index + delta + ids.length) % ids.length];
+        select(nextId);
+        setTimeout(() => {
+          var doc = typeof document === "undefined" ? null : document;
+          var node = /** @type {any} */ (
+            doc ? doc.querySelector(`[${attribute}="${nextId}"]`) : null
+          );
+          if (node && typeof node.focus === "function") node.focus();
+        }, 0);
+      };
+    }
+
+    /**
      * 删除例程确认框里的「影响面」一行（纯函数；`text` 由调用方传入，避免把 locale 拷贝搬过来）。
      * @param {any} routine
      * @param {(key: string, params?: Record<string, unknown>) => string} text
@@ -108,6 +132,6 @@ window.__ModuleLoader__.load({
       return parts.join(" · ");
     }
 
-    return { modalFocusables, modalKeyHandler, routineDeleteImpact };
+    return { modalFocusables, modalKeyHandler, routineDeleteImpact, tabListKeyDown };
   },
 });

@@ -750,7 +750,7 @@ describe("F33 DSH 0.4.0 workspaceFiles 授权坐标", () => {
     assert.ok(!scoped.includes("evil-prefix"));
     assert.deepEqual(
       listed.map((call) => call.sessionId),
-      ["coord", "coord", "other-projected", "other-live"],
+      ["coord", "other-projected", "other-live"],
     );
 
     const search = await library.searchLibraryFiles("p1", "seed");
@@ -1326,5 +1326,81 @@ describe("F33 DSH 0.4.0 workspaceFiles 授权坐标", () => {
     assert.equal(files.hostLookupTruncated, true);
     assert.equal(files.available, false);
     assert.equal(files.reason, "no-session");
+  });
+
+  it("9/10 目录项目只在主目录试协调者，其余目录各用精确 host 会话，不出现 budget-exhausted", async () => {
+    for (const count of [9, 10]) {
+      const dirs = Array.from({ length: count }, (_, index) => `/p${index}`);
+      const items = dirs.map((dir, index) => ({
+        sessionId: index === 0 ? "coord" : `s-${index}`,
+        cwd: dir,
+      }));
+      let listCalls = 0;
+      /** @type {string[]} */
+      const listedPaths = [];
+      /** @type {string[]} */
+      const searchedPaths = [];
+      const library = createLibraryView({
+        getStore: () => ({
+          getProject: () => ({ id: "p1", dirs, coordinatorSessionId: "coord" }),
+          listArtifactRefs: () => [],
+          listThreads: () => [],
+        }),
+        hostService: (/** @type {string} */ name) => {
+          if (name === "sessionController") {
+            return {
+              async list() {
+                listCalls += 1;
+                return { items };
+              },
+            };
+          }
+          if (name === "workspaceFiles") {
+            return {
+              /** @param {string} sessionId */
+              async scopeOf(sessionId) {
+                const row = items.find((item) => item.sessionId === sessionId);
+                return {
+                  sessionId,
+                  roots: [{ host: { kind: "local" }, rootDir: row?.cwd ?? "/none" }],
+                };
+              },
+              /** @param {any} scope @param {any} location */
+              async list(scope, location) {
+                listedPaths.push(location.path);
+                if (scope.roots[0].rootDir !== location.path) {
+                  throw new Error(`"${location.path}" is outside the workspace`);
+                }
+                return { entries: [{ name: "ok.txt", type: "file" }], truncated: false };
+              },
+              /** @param {any} scope @param {any} location */
+              async search(scope, location) {
+                searchedPaths.push(location.path);
+                if (scope.roots[0].rootDir !== location.path) {
+                  throw new Error(`"${location.path}" is outside the workspace`);
+                }
+                return { matches: [{ path: "ok.txt", type: "file" }], truncated: false };
+              },
+            };
+          }
+          return undefined;
+        },
+      });
+      const { files } = await library.libraryView("p1");
+      assert.equal(files.available, true);
+      assert.equal(files.partial, false);
+      assert.equal(files.dirs.length, count);
+      assert.ok(files.dirs.every((/** @type {any} */ dir) => dir.ok === true));
+      assert.ok(!files.dirs.some((/** @type {any} */ dir) => dir.reason === "budget-exhausted"));
+      assert.equal(listCalls, 1);
+      assert.deepEqual(listedPaths.slice().sort(), dirs.slice().sort());
+      const search = await library.searchLibraryFiles("p1", "seed");
+      assert.equal(search.available, true);
+      assert.equal(search.partial, false);
+      assert.equal(search.dirsSearched, count);
+      assert.deepEqual(search.skippedDirs, []);
+      assert.equal(listCalls, 2);
+      assert.deepEqual(searchedPaths.slice().sort(), dirs.slice().sort());
+    }
   });
 });

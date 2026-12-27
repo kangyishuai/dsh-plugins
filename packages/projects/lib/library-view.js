@@ -176,12 +176,14 @@ function createLibrarySearch(input) {
     };
     // 多目录项目逐个目录搜；授权根不覆盖该目录的会话记失败并换下一个候选。
     for (const [index, dir] of targetDirs.entries()) {
+      // 协调者的 cwd 是项目主目录 dirs[0]：只给主目录传它，避免非主目录重复失败消耗预算。
+      const dirCoordinator = index === 0 ? coordinator : "";
       // 第一阶段只试直接候选（协调者 + 非隔离精确线程）；全部失败后才惰性查 host，
       // 再把 host 候选放在旧兜底与其余 worktree 线程之前尝试，避免预算先被旧线程吃光。
       const directCandidates = sessionDirectCandidatesForProjectDir(
         threads,
         String(dir),
-        coordinator,
+        dirCoordinator,
       );
       let candidates = directCandidates;
       let cursor = 0;
@@ -205,7 +207,7 @@ function createLibrarySearch(input) {
               threads,
               String(dir),
               fallbackSession,
-              coordinator,
+              dirCoordinator,
               hostSessions,
             );
             if (cursor >= candidates.length) break;
@@ -357,10 +359,11 @@ async function buildLibraryFiles(input) {
   const listDirWithFallback = async (
     /** @type {string} */ dir,
     /** @type {number} */ maxAttempts,
+    /** @type {string} */ dirCoordinator,
   ) => {
     // 直接候选（协调者 + 非隔离精确线程）先试；全部失败才查一次 hostSessions，
     // 并让 hostSessions 排在旧兜底与其余 worktree 线程之前。
-    let candidates = sessionDirectCandidatesForProjectDir(threads, dir, coordinator);
+    let candidates = sessionDirectCandidatesForProjectDir(threads, dir, dirCoordinator);
     let cursor = 0;
     let hostStageTried = false;
     /** @type {any} */
@@ -386,7 +389,7 @@ async function buildLibraryFiles(input) {
               threads,
               dir,
               String(sessionId ?? ""),
-              coordinator,
+              dirCoordinator,
               hostSessions,
             );
             if (cursor >= candidates.length) break;
@@ -476,7 +479,12 @@ async function buildLibraryFiles(input) {
       }
       // 给后面的目录至少留一次尝试，避免前面的目录用多个候选把预算吃光。
       const remainingDirs = dirs.length - index - 1;
-      const listed = await listDirWithFallback(dir, Math.max(1, budget.left - remainingDirs));
+      const dirCoordinator = index === 0 ? coordinator : "";
+      const listed = await listDirWithFallback(
+        dir,
+        Math.max(1, budget.left - remainingDirs),
+        dirCoordinator,
+      );
       files.dirs.push(listed);
       files.total += listed.entries.length;
     }

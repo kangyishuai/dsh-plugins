@@ -3410,25 +3410,20 @@ window.__ModuleLoader__.load({
      * @param {(next: string) => void} select @param {string} attribute
      */
     function tabListKeyDown(ids, currentId, select, attribute) {
-      return (/** @type {any} */ event) => {
-        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-        if (ids.length === 0) return;
-        event.preventDefault();
-        var index = ids.indexOf(currentId);
-        var delta = event.key === "ArrowRight" ? 1 : -1;
-        var nextId = ids[(index + delta + ids.length) % ids.length];
-        select(nextId);
-        setTimeout(() => {
-          var doc = typeof document === "undefined" ? null : document;
-          var node = /** @type {any} */ (
-            doc ? doc.querySelector(`[${attribute}="${nextId}"]`) : null
-          );
-          if (node && typeof node.focus === "function") node.focus();
-        }, 0);
-      };
+      if (typeof interaction.tabListKeyDown === "function")
+        return interaction.tabListKeyDown(ids, currentId, select, attribute);
+      return () => undefined;
     }
 
     // 弹层里的可聚焦元素查询已搬到 lib/client.interaction.js（ADR 0030）；调用点用 interaction.modalFocusables。
+    /** 弹层根节点是否已在 DOM 中；`useModalLayer` 在 post-commit effect 里用它检测根节点晚到。 */
+    function modalRootPresent(
+      /** @type {any} */ doc,
+      /** @type {boolean} */ open,
+      /** @type {string} */ selector,
+    ) {
+      return open && selector !== "" && Boolean(doc?.querySelector(selector));
+    }
     /**
      * 弹层焦点契约（AUD-projects-ui-04/05/16/19）：打开时把初始焦点移进弹层、
      * Esc 关闭、Tab 在弹层内循环；关闭后把焦点还给打开前的元素（或指定触发器）。
@@ -3447,10 +3442,16 @@ window.__ModuleLoader__.load({
       var restoreSelectorRef = useRef(restoreSelector);
       restoreSelectorRef.current = restoreSelector;
       var modalDoc = typeof document === "undefined" ? null : document;
+      var rootState = useState(() => modalRootPresent(modalDoc, open, selector));
+      var rootPresent = rootState[0];
+      var setRootPresent = rootState[1];
       // 订阅 chunk 就绪：interaction 或承载弹层根节点的 chunk 晚到时都要重渲染。
       useChunkReady();
-      // 根节点出现也要触发 effect 重跑（如 projectOverlays chunk 晚到）；无关 chunk 到达时它不变，不抢焦点。
-      var rootPresent = open && selector !== "" && Boolean(modalDoc?.querySelector(selector));
+      // 根节点可能在 render 之后才提交进 DOM：每次提交后重新检测，只有状态真变化才重渲染。
+      useEffect(() => {
+        var next = modalRootPresent(modalDoc, open, selector);
+        if (next !== rootPresent) setRootPresent(next);
+      });
       // 把焦点还给打开前的元素；只在关闭或卸载时调用，effect 重跑时不能误还。
       var restoreFocus = () => {
         var previous = previousRef.current;

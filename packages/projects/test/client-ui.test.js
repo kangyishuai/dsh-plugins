@@ -695,6 +695,7 @@ test("AUD-04/05/16：根节点 chunk 晚到后安装初始焦点与监听，无�
   const api = loaded.exports.__test;
   /** @type {string[]} */
   const closed = [];
+  let renders = 0;
   function Dialog() {
     api.useModalLayer({
       open: true,
@@ -702,6 +703,9 @@ test("AUD-04/05/16：根节点 chunk 晚到后安装初始焦点与监听，无�
       onClose: () => closed.push("esc"),
       restoreSelector: "[data-panel-settings-open]",
     });
+    renders += 1;
+    // 真实时序：chunk 到达触发的 render 开始时根节点还不存在；提交阶段子树才把它写进 DOM。
+    if (renders === 2 && roots.length === 1) roots.push(fixture.dialog);
     return null;
   }
   doc.activeElement = fixture.opener;
@@ -709,8 +713,7 @@ test("AUD-04/05/16：根节点 chunk 晚到后安装初始焦点与监听，无�
   assert.equal(doc.activeElement, fixture.opener, "根节点未出现时不应抢焦点");
   assert.equal(doc.listenerCount("keydown"), 0, "根节点未出现时不应注册监听");
 
-  // 弹层根节点随 chunk 到达而出现：useChunkReady 触发重渲染，根节点就绪态变化重跑 effect。
-  roots.push(fixture.dialog);
+  // 弹层根节点随 chunk 到达而出现：这次 render 里查询 DOM 时它还不存在，提交后才出现。
   loaded.resolveChunk("client.misc.js");
   hooks.flush();
   assert.equal(doc.activeElement, fixture.first, "根节点 chunk 晚到后应接管初始焦点");
