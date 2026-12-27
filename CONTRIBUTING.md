@@ -317,6 +317,7 @@ Version Packages PR 的凭据与补跑步骤见[分支保护](#分支保护main)
 它把全部发布插件的 `pnpm gate` 合成一条，`verify` 和 `probe:runtime` 只跑一次，再逐插件串行
 web 冒烟 + 桌面只读回归（桌面步骤永远带 `--require`；web 与桌面**都**按 `gateVerdict()` 拦「缺计数行 /
 全 SKIP」的假绿）。发版前显式传入 `--idle-session`，选择空闲会话的唯一标题片段。脚本会在桌面步骤前尝试切换，结束后切回。找不到标题时会告警并沿用当前会话，需先核实会话确实空闲。顾问和下一步建议会在回合运行时拒绝交互。
+从 DSH Agent 的 shell 运行时，按[验证规范](docs/plugin-conventions.md#61-桌面端自动化测试是硬性要求)清理继承的 `DSH_*` 环境变量，并让 `DSH_HOME` 指向隔离桌面实例的数据根。
 只想复跑一个插件仍用 `pnpm gate <plugin>`；跳过部分步骤用 `--skip-verify` / `--skip-desktop`
 （结束时会提示门禁不完整）。**幂等自检**用 `--repeat 2`：桌面回归连跑两次，任何一次 FAIL 都判红；
 两次计数不同（数据相关 SKIP 分支）只打印提示、不判失败。

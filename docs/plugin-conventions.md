@@ -139,6 +139,8 @@ packages/<name>/
 
 **发版前的本地批量回归**使用 `pnpm gate:all --idle-session "<空闲会话标题片段>"`。只有传入这个参数才会尝试切换会话。找不到标题时脚本会告警并沿用当前会话。使用 `--repeat 2` 复查连续执行的结果。
 
+从 DSH Agent 的 shell 运行 `gate:all` 时，要让 `DSH_HOME` 指向隔离桌面实例的数据根、`HOME` 保持普通用户目录，并清掉父会话继承的 `DSH_PROFILE`、`DSH_PROFILE_DIR`、`DSH_SESSION_ID`、`DSH_SHELL`、`DSH_WEB_URL`、`DSH_INSTALL_DIR`、`DSH_NODE_EXECUTABLE`、`DSH_CDP_PORT`（端口用 `--port` 传）。否则临时 web 宿主会继承现场环境，出现与代码无关的大面积假失败（2026-12-26 实测）。
+
 - 批量 `--deep --workspace <目录>` 只对 `scripts/gate-all.mjs` 中 `DEEP_GATE_PLUGINS` 列出的插件执行一次。目前仅包含会话回滚。目录须位于仓库外，且已在目标桌面实例注册。门禁只读检查注册状态，不代为注册。测试工作区名称应与目录名一致。
 - 下一步建议和旁问的深度测试需要单独运行。前者会发起模型请求并点击建议，后者可能写入实际旁问数据。操作前检查数据根和模型费用。
 - [GitHub Nightly](../.github/workflows/nightly.yml) 不运行桌面深度测试。文件恢复、外部修改冲突及模拟模型的覆盖范围见 [rc.3 实测](runtime/0.3.0-rc.3.md)（rc.5 的只读复跑见 [rc.5 实测](runtime/0.3.0-rc.5.md)）。缺少 `apply_patch` 时删除重建分支可能跳过，需核对原因。
