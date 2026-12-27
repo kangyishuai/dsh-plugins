@@ -1,5 +1,11 @@
 # @kangyishuai/dsh-projects
 
+## 0.12.5
+
+### Patch Changes
+
+- [#572](https://github.com/kangyishuai/dsh-plugins/pull/572) [`a953eea`](https://github.com/kangyishuai/dsh-plugins/commit/a953eea52850520486a98799de9ef2e446c10d0a) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 适配 DSH 0.4.0-rc.1：projects 的 Library 文件面改用 `workspaceFiles.scopeOf` 与绝对坐标，routine/提醒在可确定唯一工作区时改用 `workspaceId`；session-delete 的 `workspace/session-stop` 载荷改为 `sessionIds`；advisor 移除已删除的 `agent/request-error` 统计分支，并在 `dsh.client.inject` 补上拆分后的 `@deepseek-ai/dsh-client-commands`。
+
 ## 0.12.4
 
 ### Patch Changes
