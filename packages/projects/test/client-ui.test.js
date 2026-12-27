@@ -599,11 +599,11 @@ test("AUD-06：files.partial 会翻译成「部分目录未列出」并带上已
   await withClient(makeDocument([]), (api) => {
     const t = (/** @type {string} */ key) =>
       key === "library.filesPartial"
-        ? "部分目录未列出：预算用尽，已列出 {listed}/{total} 个目录。"
+        ? "部分目录未列出或未搜索（授权/预算），已处理 {listed}/{total} 个。"
         : key;
     assert.equal(
       api.libraryFilesPartialNote(t, { partial: true, dirs: [{}, {}] }, 5),
-      "部分目录未列出：预算用尽，已列出 2/5 个目录。",
+      "部分目录未列出或未搜索（授权/预算），已处理 2/5 个。",
     );
     assert.equal(api.libraryFilesPartialNote(t, { partial: false, dirs: [] }, 5), "");
     assert.equal(api.libraryFilesPartialNote(t, null, 5), "");

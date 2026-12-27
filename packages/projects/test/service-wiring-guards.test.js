@@ -134,7 +134,10 @@ describe("审查 P1 回归防线", () => {
     const region = libraryViewSource.slice(start, start + 9000);
     assert.match(region, /budget\.left <= 0/u);
     assert.match(region, /partial: false/u);
-    assert.match(region, /const pathCandidates = \["\.", dir\]/u);
+    assert.match(region, /const pathCandidates = \[dir\]/u);
+    assert.match(region, /workspaceFiles\.scopeOf\(/u);
+    assert.match(region, /workspaceFiles\.list\(scope, \{ path: String\(listPath\) \}, signal\)/u);
+    assert.doesNotMatch(region, /workspaceRoot\s*:/u);
   });
 
   it("threadStates 与 progress 共用 liveSessionFacts / pendingInput", () => {
@@ -290,12 +293,21 @@ describe("审查 P2 回归防线（第三批）", () => {
     assert.match(create, /promptFailed/u);
   });
 
-  it("searchLibraryFiles 遍历多个 dirs（不再只看 dirs[0]）", () => {
-    const start = serviceSource.indexOf("async searchLibraryFiles(");
+  it("searchLibraryFiles 遍历多个 dirs、按候选会话回退并把实现收在 library-view", () => {
+    const serviceStart = serviceSource.indexOf("async searchLibraryFiles(");
+    assert.ok(serviceStart >= 0);
+    const serviceRegion = serviceSource.slice(serviceStart, serviceStart + 300);
+    assert.match(serviceRegion, /this\.library\.searchLibraryFiles\(projectId, query\)/u);
+    const start = libraryViewSource.indexOf("async function searchLibraryFiles(");
     assert.ok(start >= 0);
-    const region = serviceSource.slice(start, start + 4000);
-    assert.match(region, /for \(const dir of dirs/u);
+    const region = libraryViewSource.slice(start, start + 5000);
+    assert.match(region, /const targetDirs = dirs\.slice\(0, 10\)/u);
+    assert.match(region, /for \(const \[index, dir\] of targetDirs\.entries\(\)\)/u);
     assert.match(region, /dirsSearched/u);
+    assert.match(region, /sessionCandidatesForProjectDir\(/u);
+    assert.match(region, /workspaceFiles\.scopeOf\(/u);
+    assert.match(region, /workspaceFiles\.search\(\s*scope,\s*\{ path: String\(dir\) \}/u);
+    assert.doesNotMatch(region, /workspaceRoot\s*:/u);
   });
 
   it("写盘失败会通知（lastSaveError/onSaveError）", () => {

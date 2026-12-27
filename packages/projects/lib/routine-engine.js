@@ -31,6 +31,7 @@ import {
   classifyHostScheduleResult,
   hostActivePatch,
   reconcileHostSchedules,
+  scheduleTargetForDirectory,
 } from "./schedules.js";
 
 /**
@@ -39,6 +40,7 @@ import {
  *   dataRoot: string,
  *   hostTimeZone: () => string,
  *   scheduleHost: () => any,
+ *   workspaceRegistry: () => any,
  *   ensureCoordinator: (projectId: string) => Promise<any>,
  *   promptThread: (sessionId: string, text: string) => Promise<any>,
  * }} input
@@ -186,7 +188,7 @@ export function createRoutineEngine(input) {
           title: `[${String(project.name ?? projectId)}] ${value.name}`.slice(0, 120),
           prompt: value.instructions,
           timing: timing.timing,
-          target: { kind: "new", create: { cwd } },
+          target: await scheduleTargetForDirectory(cwd, input.workspaceRegistry),
         });
         scheduleId = String(created?.id ?? "");
       } catch (error) {
@@ -379,7 +381,7 @@ export function createRoutineEngine(input) {
           ),
           prompt: String(planned.local.instructions),
           timing: planned.hostPatch.timing,
-          target: { kind: "new", create: { cwd } },
+          target: await scheduleTargetForDirectory(cwd, input.workspaceRegistry),
         });
         // 宿主 `create` 失败是**抛错**（契约里没有 {ok:false}）；返回形状是任务条目。
         // 拿不到 id 就当创建没落地，别继续写本地记录（否则本地/宿主漂移）。

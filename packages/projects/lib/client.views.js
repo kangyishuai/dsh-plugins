@@ -162,6 +162,7 @@ window.__ModuleLoader__.load({
           busy: false,
           matches: null,
           error: "",
+          partial: null,
           openNote: "",
           openNoteError: false,
         });
@@ -171,10 +172,15 @@ window.__ModuleLoader__.load({
         var runSearch = () => {
           var query = String(view.query || "").trim();
           if (query === "") {
-            setView((/** @type {any} */ prev) => ({ ...prev, matches: null, error: "" }));
+            setView((/** @type {any} */ prev) => ({
+              ...prev,
+              matches: null,
+              error: "",
+              partial: null,
+            }));
             return;
           }
-          setView((/** @type {any} */ prev) => ({ ...prev, busy: true, error: "" }));
+          setView((/** @type {any} */ prev) => ({ ...prev, busy: true, error: "", partial: null }));
           call(api.ctx, "searchLibraryFiles", { projectId: project.id, query: query }).then(
             (/** @type {any} */ result) => {
               setView((/** @type {any} */ prev) => ({
@@ -182,6 +188,13 @@ window.__ModuleLoader__.load({
                 busy: false,
                 matches: Array.isArray(result?.matches) ? result.matches : [],
                 error: result?.available === false ? String(result.reason || "unavailable") : "",
+                partial:
+                  result?.available === true && result?.partial === true
+                    ? {
+                        listed: Number(result?.dirsSearched ?? 0),
+                        total: Number(result?.dirsTotal ?? 0),
+                      }
+                    : null,
               }));
             },
             (/** @type {any} */ error) => {
@@ -190,6 +203,7 @@ window.__ModuleLoader__.load({
                 busy: false,
                 matches: [],
                 error: String(error?.message ?? error).slice(0, 160),
+                partial: null,
               }));
             },
           );
@@ -454,6 +468,19 @@ window.__ModuleLoader__.load({
                       ),
                 )
               : null,
+            view.partial
+              ? h(
+                  "span",
+                  {
+                    style: { ...styles.meta, color: T.danger },
+                    "data-projects-library-search-partial": "",
+                  },
+                  text(t, "library.filesPartial", {
+                    listed: view.partial.listed,
+                    total: view.partial.total,
+                  }),
+                )
+              : null,
             view.error !== "" ? h("span", { style: styles.error }, reasonText(view.error)) : null,
             files.available === false
               ? h(
@@ -488,7 +515,7 @@ window.__ModuleLoader__.load({
                         ? h(
                             "span",
                             { style: styles.error },
-                            reasonText(String(dirView.error || "")),
+                            reasonText(String(dirView.reason || dirView.error || "")),
                           )
                         : dirView.entries.length === 0
                           ? h(

@@ -25,6 +25,34 @@ export function hostActivePatch(op) {
 }
 
 /**
+ * 创建「新会话」定时目标的宿主请求。
+ *
+ * DSH 0.4.0-rc.1 起 `create.cwd` 不再把会话归入该目录的工作区，且与 `workspaceId` 互斥。
+ * 0.3.0 的宿主只认 `create.cwd`（它自己用 resolveByPath 取第一个同目录工作区，不检查唯一性）；
+ * 0.4.0 的 schedule v3 迁移才要求「恰好一个从该目录开始的工作区」，这里沿用该判据。
+ * @param {string} cwd
+ * @param {(() => any) | any} workspaceRegistry 宿主 workspaceRegistry（或取值函数）
+ * @returns {Promise<{ kind: "new", create: { workspaceId?: string, cwd?: string } }>}
+ */
+export async function scheduleTargetForDirectory(cwd, workspaceRegistry) {
+  try {
+    const registry =
+      typeof workspaceRegistry === "function" ? workspaceRegistry() : workspaceRegistry;
+    const starting =
+      typeof registry?.findByMainDirectory === "function"
+        ? await registry.findByMainDirectory(cwd)
+        : [];
+    const workspace = Array.isArray(starting) && starting.length === 1 ? starting[0] : undefined;
+    if (workspace && typeof workspace.id === "string" && workspace.id !== "") {
+      return { kind: "new", create: { workspaceId: workspace.id } };
+    }
+  } catch {
+    // 工作区解析失败不阻断定时创建：退回 directory 目标，与 0.4.0 的 cwd 语义一致。
+  }
+  return { kind: "new", create: { cwd } };
+}
+
+/**
  * 这个宿主错误是不是**终止态**（复审 N3）。
  *
  * 对「规则已耗尽的一次性任务」发 `active:true` 恢复，宿主会抛

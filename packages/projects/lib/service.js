@@ -108,8 +108,7 @@ import {
 import { createRoutineEngine } from "./routine-engine.js";
 import { decideRoute } from "./routing.js";
 import { deriveSubtitle, deriveToolState } from "./row-subtitle.js";
-import { checkProjectAcceptsAutomation } from "./schedules.js";
-import { sessionForProjectDir } from "./session-scope.js";
+import { checkProjectAcceptsAutomation, scheduleTargetForDirectory } from "./schedules.js";
 import { APPROVAL_CLAIM_TTL_MS, localDateKey, ProjectStore } from "./store.js";
 import {
   MANAGED_BEGIN,
@@ -387,6 +386,7 @@ export class ProjectsService extends TypertRemoteService {
       dataRoot: this.dataRoot,
       hostTimeZone: () => this.hostTimeZone(),
       scheduleHost: () => this.scheduleHost(),
+      workspaceRegistry: () => this.workspaceRegistry,
       ensureCoordinator: (projectId) => this.ensureCoordinator(projectId),
       promptThread: (sessionId, text) => this.promptThread(sessionId, text),
     });
@@ -3732,70 +3732,7 @@ export class ProjectsService extends TypertRemoteService {
    * @param {string} projectId @param {string} query
    */
   async searchLibraryFiles(projectId, query) {
-    const store = this.requireStore();
-    const project = store.getProject(String(projectId ?? ""));
-    if (!project) throw new Error(`projects: unknown project ${projectId}`);
-    const text = String(query ?? "").trim();
-    const threads = store.listThreads(project.id);
-    const fallbackSession =
-      threads.find((/** @type {any} */ thread) => String(thread.sessionId ?? "") !== "")
-        ?.sessionId ?? "";
-    const dirs = Array.isArray(project.dirs) ? project.dirs.filter(Boolean) : [];
-    if (dirs.length === 0) return { available: false, reason: "no-dir", query: text, matches: [] };
-    const workspaceFiles = this.hostService("workspaceFiles");
-    if (workspaceFiles === undefined || typeof workspaceFiles.search !== "function")
-      return { available: false, reason: "host-unavailable", query: text, matches: [] };
-    if (text === "") return { available: true, reason: "", query: "", matches: [], nameOnly: true };
-    /** @type {any[]} */
-    const matches = [];
-    let searched = 0;
-    let lastError = "";
-    // 多目录项目以前只搜 dirs[0]：其它目录里的文件永远搜不到（审查指出）
-    for (const dir of dirs.slice(0, 10)) {
-      const sessionId = sessionForProjectDir(threads, String(dir), fallbackSession);
-      if (String(sessionId) === "") continue;
-      try {
-        const page = await workspaceFiles.search(
-          { sessionId: String(sessionId), workspaceRoot: String(dir) },
-          {
-            query: text,
-            excludedPaths: [],
-            includeHidden: true,
-            respectGitignore: true,
-          },
-          new AbortController().signal,
-        );
-        searched += 1;
-        for (const match of Array.isArray(page?.matches) ? page.matches : []) {
-          if (matches.length >= 50) break;
-          matches.push({
-            path: String(match?.path ?? ""),
-            type: String(match?.type ?? "file"),
-            dir: String(dir),
-          });
-        }
-      } catch (error) {
-        lastError = String(error instanceof Error ? error.message : error).slice(0, 200);
-      }
-      if (matches.length >= 50) break;
-    }
-    if (searched === 0) {
-      return {
-        available: false,
-        reason: "search-failed",
-        query: text,
-        matches: [],
-        error: lastError,
-      };
-    }
-    return {
-      available: true,
-      reason: "",
-      query: text,
-      matches,
-      nameOnly: true,
-      dirsSearched: searched,
-    };
+    return this.library.searchLibraryFiles(projectId, query);
   }
 
   /**
@@ -4266,11 +4203,12 @@ export class ProjectsService extends TypertRemoteService {
         /* 目录问题由宿主 create 报出真正原因 */
       }
       try {
+        const target = await scheduleTargetForDirectory(cwd, this.workspaceRegistry);
         const created = await schedule.create({
           title: `提醒：${String(project.name ?? projectId)}`.slice(0, 120),
           prompt: `提醒（${new Date(value.at).toLocaleString()}）：${value.text}`,
           timing: scheduleTimingFor(value.at, Date.now(), this.hostTimeZone()),
-          target: { kind: "new", create: { cwd } },
+          target,
         });
         scheduleId = String(created?.id ?? "");
         if (scheduleId === "") return { ok: false, reason: "schedule/no-id" };
