@@ -109,7 +109,7 @@ atlas 的对话），装当前源码打的包，启动真实宿主后用 ego-bro
 
 ## 2. 端到端 GUI 冒烟（每次提交，改客户端后必跑）
 
-[GitHub Nightly](../../.github/workflows/nightly.yml) 检查 `dsh` 和 `ego-browser`，缺少工具时在摘要中标明跳过原因。脚本从 `$HOME/.dsh` 只复制宿主自带的 `web` / `desktop` profile 作为模板，在临时 `DSH_HOME` 中自建一个合成工作区与两个各含 3 轮对话的合成会话（不复制 live 会话或输入历史），因此工具齐全时可直接运行。
+[GitHub Nightly](../../.github/workflows/nightly.yml) 会自动安装 `dsh` CLI、最小 `web` / `desktop` profile 模板与无头 Linux `ego-browser`，并在托管 runner 上执行四条网页冒烟；仅当仍缺工具时摘要才标明跳过原因。脚本从 `$HOME/.dsh` 只复制宿主自带的 `web` / `desktop` profile 作为模板，在临时 `DSH_HOME` 中自建一个合成工作区与两个各含 3 轮对话的合成会话（不复制 live 会话或输入历史），因此工具齐全时可直接运行。
 
 ```bash
 pnpm smoke:session-rewind
@@ -389,7 +389,7 @@ pnpm smoke:session-rewind-desktop -- --require --recall --deep \
 上分开运行，`--recall` 通过 42 项，`--deep` 通过 62 项，两组都包含 35 项只读检查。召回段会切换会话，
 `--deep` 段会新建会话，两段都会清空各自的草稿。
 
-默认桌面回归只读。需要写入文件的 `--deep` 在本地单独执行，使用真实模型时会消耗额度。GitHub Nightly 只在具备条件时运行网页冒烟。
+默认桌面回归只读。需要写入文件的 `--deep` 在本地单独执行，使用真实模型时会消耗额度。GitHub Nightly 会自动安装 GUI 工具并运行网页冒烟，不运行桌面回归。
 
 1. 注册测试工作区（live 数据根要先**退出桌面版**再注册）：`node scripts/register-test-workspace.mjs --home ~/.dsh --path ~/Workspace/dsh-rewind-ui-smoke --allow-live`；
 2. 带调试端口启动桌面版：`open -a "DeepSeek Harness" --args --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1`；
