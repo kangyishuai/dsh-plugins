@@ -264,3 +264,49 @@ test("工具钩子只查入口引用的共享文件，顺序可变，缺少任�
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("0.4.0 客户端包拆分后 check 命中新路径，commandUi/inputTriggers 服务仍可探测", async () => {
+  const dir = makeSurface();
+  try {
+    seed(
+      dir,
+      "@deepseek-ai/dsh-client-commands/lib/client.js",
+      "class CommandUi { constructor(ctx) { super(ctx, `commandUi`); } decorate(decoration) {} }",
+    );
+    seed(
+      dir,
+      "@deepseek-ai/dsh-client-input-trigger/lib/client.js",
+      "class InputTriggerService { constructor(ctx) { super(ctx, `inputTriggers`); } }",
+    );
+    seed(
+      dir,
+      "@deepseek-ai/dsh-client-ui-commands/lib/client.js",
+      "function apply(ctx) { const command = new CommandUiRuntime(ctx); return command; }",
+    );
+    const outcome = await probeOutcomes(dir);
+    for (const name of [
+      "service commandUi",
+      "service inputTriggers",
+      "commandUi.decorate（/rewind",
+      "seam commandUi.decorate(decoration)",
+    ])
+      assert.equal(outcome(name), "PASS", name);
+
+    // 旧位置不再承载服务定义：只保留旧文件时必须 FAIL，防止探针退回旧路径。
+    const old = makeSurface();
+    try {
+      seed(
+        old,
+        "@deepseek-ai/dsh-client-ui-commands/lib/client.js",
+        "class CommandUi { constructor(ctx) { super(ctx, `commandUi`); } decorate(decoration) {} }",
+      );
+      const oldOutcome = await probeOutcomes(old);
+      assert.equal(oldOutcome("service commandUi"), "FAIL");
+      assert.equal(oldOutcome("commandUi.decorate（/rewind"), "FAIL");
+    } finally {
+      rmSync(old, { recursive: true, force: true });
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

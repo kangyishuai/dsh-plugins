@@ -100,6 +100,7 @@ The panel follows the DSH language setting and supports Chinese and English. It 
 
 | Plugin | Verified on DSH | Notes                                                                                                         |
 | ------ | --------------- | ------------------------------------------------------------------------------------------------------------- |
+| 0.6.0  | 0.4.0-rc.1      | No plugin code change needed. Web smoke 18 PASS / 0 SKIP; isolated desktop read-only 4 PASS / 0 SKIP.         |
 | 0.6.0  | 0.3.0-rc.5      | No plugin code change needed. Web smoke 18 PASS; desktop read-only 4 PASS.                                    |
 | 0.6.0  | 0.3.0-rc.3      | Published Markdown in Standard mode and opened a pre-upgrade artifact in Projects.                            |
 | 0.6.0  | 0.3.0-rc.2      | Opened a Markdown preview from Projects, checked initial focus on Close and pressed Esc to dismiss it.        |

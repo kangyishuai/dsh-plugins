@@ -90,7 +90,7 @@ test("空 home：按宿主格式初始化 workspace.json，并按 realpath 登�
   const now = new Date("2026-11-28T00:00:00.000Z");
 
   assert.deepEqual(emptyWorkspaceStore(), {
-    unit: { name: "workspace", version: 2 },
+    unit: { name: "workspace", version: 3 },
     global: {
       initialized: true,
       workspaceIds: [],
@@ -98,7 +98,7 @@ test("空 home：按宿主格式初始化 workspace.json，并按 realpath 登�
       pinnedSessionIds: [],
       defaultWorkspaceId: null,
     },
-    tables: { workspaces: {} },
+    tables: { workspaces: {}, environments: {} },
   });
   assert.deepEqual(emptyWorkspaceStore().unit, { ...WORKSPACE_UNIT });
 
@@ -115,26 +115,25 @@ test("空 home：按宿主格式初始化 workspace.json，并按 realpath 登�
   assert.equal(summary.storeFile, storeFile(realpathSync(home)));
 
   const store = readStore(home);
-  assert.deepEqual(store, {
-    unit: { name: "workspace", version: 2 },
-    global: {
-      initialized: true,
-      workspaceIds: [summary.id],
-      archivedSessionIds: [],
-      pinnedSessionIds: [],
-      defaultWorkspaceId: summary.id,
-    },
-    tables: {
-      workspaces: {
-        [summary.id]: {
-          path: realpathSync(workspace),
-          title: "workspace",
-          sessionIds: [],
-          createdAt: "2026-11-28T00:00:00.000Z",
-          updatedAt: "2026-11-28T00:00:00.000Z",
-        },
-      },
-    },
+  assert.deepEqual(store.unit, { name: "workspace", version: 3 });
+  assert.deepEqual(store.global, {
+    initialized: true,
+    workspaceIds: [summary.id],
+    archivedSessionIds: [],
+    pinnedSessionIds: [],
+    defaultWorkspaceId: summary.id,
+  });
+  const entry = store.tables.workspaces[summary.id];
+  assert.equal(entry.path, undefined, "workspace/3 的工作区记录不再直接带 path");
+  assert.equal(entry.title, "workspace");
+  assert.deepEqual(entry.sessionIds, []);
+  assert.equal(entry.createdAt, "2026-11-28T00:00:00.000Z");
+  assert.equal(entry.updatedAt, "2026-11-28T00:00:00.000Z");
+  assert.match(entry.defaultEnvironmentId, UUID_RE);
+  assert.deepEqual(store.tables.environments[entry.defaultEnvironmentId], {
+    resources: [{ kind: "dir", path: realpathSync(workspace) }],
+    createdAt: "2026-11-28T00:00:00.000Z",
+    updatedAt: "2026-11-28T00:00:00.000Z",
   });
   // 原子写不残留临时文件；首次初始化没有旧文件，不该有备份。
   assert.deepEqual(readdirSync(join(home, "storages")), ["workspace.json"]);
@@ -175,7 +174,7 @@ test("按 realpath 去重：软链写法与真实路径只登记一次", () => {
   assert.equal(Object.keys(readStore(home).tables.workspaces).length, 1);
 });
 
-test("保留既有字段：只追加一条工作区，其它字段与默认工作区原样不动", () => {
+test("保留既有字段：v2 存储只追加一条工作区，其它字段与默认工作区原样不动", () => {
   const root = makeRoot();
   const home = makeHome(root);
   const workspace = makeWorkspace(root, "new-workspace");
@@ -217,12 +216,183 @@ test("保留既有字段：只追加一条工作区，其它字段与默认工�
   assert.deepEqual(store.tables.workspaces["old-id"], legacy.tables.workspaces["old-id"]);
   assert.deepEqual(store.tables.extraTable, { keep: true });
   assert.deepEqual(store.futureField, { doNotDrop: 1 });
+  assert.equal(store.unit.version, 2, "旧存储不迁移，交给目标宿主启动时迁移");
+  assert.deepEqual(store.tables.workspaces[summary.id], {
+    path: realpathSync(workspace),
+    title: "new-workspace",
+    sessionIds: [],
+    createdAt: "2026-11-28T00:00:00.000Z",
+    updatedAt: "2026-11-28T00:00:00.000Z",
+  });
 
   // 已有文件必须先备份，且备份是**写前**的原样字节。
   assert.ok(summary.backupFile !== null);
   assert.equal(readFileSync(summary.backupFile, "utf8"), legacyText);
   assert.ok(summary.backupFile.startsWith(`${summary.storeFile}.bak-`));
   assert.ok(summary.backupFile.includes("2026-11-28T00-00-00-000Z"), "备份名带时间戳");
+});
+
+test("保留既有字段：v3 存储追加工作区和默认环境，原有环境/额外字段原样不动", () => {
+  const root = makeRoot();
+  const home = makeHome(root);
+  const workspace = makeWorkspace(root, "new-workspace");
+  mkdirSync(join(home, "storages"), { recursive: true });
+  const legacy = {
+    unit: { name: "workspace", version: 3 },
+    global: {
+      initialized: true,
+      workspaceIds: ["old-id"],
+      archivedSessionIds: ["arch-1"],
+      pinnedSessionIds: ["pin-1"],
+      defaultWorkspaceId: "old-id",
+    },
+    tables: {
+      workspaces: {
+        "old-id": {
+          title: "Old",
+          defaultEnvironmentId: "old-env",
+          sessionIds: ["session-1"],
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-02T00:00:00.000Z",
+        },
+      },
+      environments: {
+        "old-env": {
+          resources: [{ kind: "dir", path: "/tmp/old-workspace" }],
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-02T00:00:00.000Z",
+        },
+      },
+      extraTable: { keep: true },
+    },
+    futureField: { doNotDrop: 1 },
+  };
+  const legacyText = `${JSON.stringify(legacy, null, 2)}\n`;
+  writeFileSync(storeFile(home), legacyText);
+
+  const now = new Date("2026-11-28T00:00:00.000Z");
+  const summary = registerTestWorkspace({ home, path: workspace, now });
+  const store = readStore(home);
+  assert.deepEqual(store.unit, { name: "workspace", version: 3 });
+  assert.deepEqual(store.global.workspaceIds, ["old-id", summary.id]);
+  assert.equal(store.global.defaultWorkspaceId, "old-id");
+  assert.deepEqual(store.tables.workspaces["old-id"], legacy.tables.workspaces["old-id"]);
+  assert.deepEqual(store.tables.environments["old-env"], legacy.tables.environments["old-env"]);
+  assert.deepEqual(store.tables.extraTable, { keep: true });
+  assert.deepEqual(store.futureField, { doNotDrop: 1 });
+
+  const entry = store.tables.workspaces[summary.id];
+  assert.equal(entry.path, undefined);
+  assert.match(entry.defaultEnvironmentId, UUID_RE);
+  assert.deepEqual(store.tables.environments[entry.defaultEnvironmentId], {
+    resources: [{ kind: "dir", path: realpathSync(workspace) }],
+    createdAt: "2026-11-28T00:00:00.000Z",
+    updatedAt: "2026-11-28T00:00:00.000Z",
+  });
+  assert.ok(summary.backupFile !== null);
+  assert.equal(readFileSync(summary.backupFile, "utf8"), legacyText);
+});
+
+test("损坏的 v3 存储一致性（悬空环境 / 重复工作区 / 重复会话归属 / 孤儿记录）拒绝改写", () => {
+  const root = makeRoot();
+  const home = makeHome(root);
+  const target = makeWorkspace(root, "target");
+  const other = makeWorkspace(root, "other");
+  const stamp = "2026-01-01T00:00:00.000Z";
+  /** @returns {any} */
+  const validStore = () => ({
+    unit: { name: "workspace", version: 3 },
+    global: {
+      initialized: true,
+      workspaceIds: ["w1"],
+      archivedSessionIds: [],
+      pinnedSessionIds: [],
+      defaultWorkspaceId: "w1",
+    },
+    tables: {
+      workspaces: {
+        w1: {
+          title: "One",
+          defaultEnvironmentId: "e1",
+          sessionIds: ["s1"],
+          createdAt: stamp,
+          updatedAt: stamp,
+        },
+      },
+      environments: {
+        e1: {
+          resources: [{ kind: "dir", path: other }],
+          createdAt: stamp,
+          updatedAt: stamp,
+        },
+      },
+    },
+  });
+  /** @param {any} store */
+  const addSecond = (store) => {
+    store.global.workspaceIds.push("w2");
+    store.tables.workspaces.w2 = {
+      title: "Two",
+      defaultEnvironmentId: "e2",
+      sessionIds: ["s2"],
+      createdAt: stamp,
+      updatedAt: stamp,
+    };
+    store.tables.environments.e2 = {
+      resources: [{ kind: "dir", path: other }],
+      createdAt: stamp,
+      updatedAt: stamp,
+    };
+  };
+  /** @type {[string, (store: any) => void][]} */
+  const cases = [
+    [
+      "悬空 defaultEnvironmentId",
+      (store) => {
+        store.tables.workspaces.w1.defaultEnvironmentId = "missing";
+      },
+    ],
+    [
+      "重复 workspaceIds",
+      (store) => {
+        store.global.workspaceIds.push("w1");
+      },
+    ],
+    [
+      "多个工作区占用同一会话",
+      (store) => {
+        addSecond(store);
+        store.tables.workspaces.w2.sessionIds = ["s1"];
+      },
+    ],
+    [
+      "工作区未列入 workspaceIds",
+      (store) => {
+        addSecond(store);
+        store.global.workspaceIds.pop();
+      },
+    ],
+    [
+      "环境缺少 dir 资源",
+      (store) => {
+        store.tables.environments.e1.resources = [];
+      },
+    ],
+  ];
+  mkdirSync(join(home, "storages"), { recursive: true });
+  for (const [label, mutate] of cases) {
+    const store = validStore();
+    mutate(store);
+    const text = `${JSON.stringify(store, null, 2)}\n`;
+    writeFileSync(storeFile(home), text);
+    assert.throws(
+      () => registerTestWorkspace({ home, path: target }),
+      (error) => error instanceof WorkspaceRegisterError && error.code === "state",
+      label,
+    );
+    assert.equal(readFileSync(storeFile(home), "utf8"), text, `${label}：拒绝时原文件必须原样`);
+    assert.deepEqual(readdirSync(join(home, "storages")), ["workspace.json"], `${label}：不留备份`);
+  }
 });
 
 test("live home：默认拒绝 $HOME/.dsh 与其 profiles 子目录，--allow-live 才放行", () => {
@@ -367,14 +537,15 @@ test("--deep 未注册提示：命令行可整行复制，中文括注不紧贴 
   assert.ok(hint.endsWith("用 --sidebar-workspace 指定工作区标题"));
 });
 
-test("unit 版本未知（version=3 / name 不是 workspace / 非对象）拒绝改写，不备份不写盘", () => {
+test("unit 版本未知（version=4 / name 不是 workspace / 非对象）拒绝改写，不备份不写盘", () => {
   const root = makeRoot();
   const home = makeHome(root);
   const workspace = makeWorkspace(root);
   mkdirSync(join(home, "storages"), { recursive: true });
 
   for (const unit of [
-    { name: "workspace", version: 3 },
+    { name: "workspace", version: 4 },
+    { name: "workspace", version: 1 },
     { name: "something-else", version: 2 },
     null,
     3,
@@ -394,7 +565,7 @@ test("unit 版本未知（version=3 / name 不是 workspace / 非对象）拒绝
   }
 });
 
-test("缺 unit 的旧存储会补上 workspace/2（不误拒）", () => {
+test("缺 unit 的空存储会补上当前 workspace/3（不误拒）", () => {
   const root = makeRoot();
   const home = makeHome(root);
   const workspace = makeWorkspace(root);
@@ -405,7 +576,41 @@ test("缺 unit 的旧存储会补上 workspace/2（不误拒）", () => {
 
   const summary = registerTestWorkspace({ home, path: workspace });
   assert.equal(summary.written, true);
-  assert.deepEqual(readStore(home).unit, { name: "workspace", version: 2 });
+  assert.deepEqual(readStore(home).unit, { name: "workspace", version: 3 });
+});
+
+test("缺 unit 且仍是 v2 形状的存储会按 workspace/2 保留", () => {
+  const root = makeRoot();
+  const home = makeHome(root);
+  const workspace = makeWorkspace(root);
+  mkdirSync(join(home, "storages"), { recursive: true });
+  const legacy = {
+    global: {
+      initialized: true,
+      workspaceIds: ["old-id"],
+      archivedSessionIds: [],
+      pinnedSessionIds: [],
+      defaultWorkspaceId: "old-id",
+    },
+    tables: {
+      workspaces: {
+        "old-id": {
+          path: "/tmp/old-workspace",
+          title: "Old",
+          sessionIds: [],
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      },
+    },
+  };
+  writeFileSync(storeFile(home), `${JSON.stringify(legacy, null, 2)}\n`);
+
+  const summary = registerTestWorkspace({ home, path: workspace });
+  assert.equal(summary.written, true);
+  const store = readStore(home);
+  assert.deepEqual(store.unit, { name: "workspace", version: 2 });
+  assert.equal(store.tables.workspaces[summary.id].path, realpathSync(workspace));
 });
 
 test("storages/ 是符号链接时拒绝写入（写盘目标不能逃出 home）", () => {

@@ -2,7 +2,7 @@
 
 > DeepSeek Harness 的「就地回溯」：把会话退回到任意一条用户消息之前，目标消息及其后的内容同时从模型上下文和渲染对话中撤回；可选择一并还原这些轮次改过的工作区文件；目标消息文本（和图片）自动回填输入框。
 
-[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-session-rewind?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-session-rewind) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.3.0--rc.5-4b6bfb)](#兼容性) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-session-rewind?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-session-rewind) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.4.0--rc.1-4b6bfb)](#兼容性) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 [English](./README.md)
 
@@ -127,6 +127,7 @@ dsh plugin --profile desktop add /tmp/kangyishuai-dsh-session-rewind-*.tgz
 
 | DSH 版本   | 状态                                                                                                                                                                                                                                                                                                                                       |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0.4.0-rc.1 | **0.8.6** · 运行时无需改动；commandUi 探针改查新宿主包。网页冒烟 65 项通过；隔离桌面只读 35 项通过 / 0 项跳过。                                                                                                                                                                                                                            |
 | 0.3.0-rc.5 | **0.8.6** · 无需改动插件代码。网页冒烟 65 项通过（临时 home 自播种两个 3 轮合成会话，不复制 live 会话）；桌面只读 35 项通过；桌面 --deep 文件回滚 62 项通过。                                                                                                                                                                              |
 | 0.3.0-rc.3 | **0.8.6** · 可查询升级前的回滚候选，输入召回、文件还原、删除后重建和外部修改冲突检查均通过。                                                                                                                                                                                                                                               |
 | 0.3.0-rc.2 | **0.8.6** · 验证了输入召回、文件覆盖后还原和删除后重建。检测到冲突时，回滚保留了外部修改。                                                                                                                                                                                                                                                 |

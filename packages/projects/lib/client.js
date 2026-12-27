@@ -935,7 +935,7 @@ window.__ModuleLoader__.load({
       "library.filesEmpty": "这个目录里还没有文件。",
       "library.filesNoDir": "这个项目还没有绑定目录：先在「项目目录」里绑定一个文件夹，再看文件。",
       "library.filesNoSession":
-        "还没有项目线程会话：文件面由宿主 workspaceFiles 按会话作用域提供，建一个线程或归属一个会话后才有。",
+        "还没有能访问项目目录的会话：文件面按会话作用域授权；Git 项目先创建协调器（或项目目录中的会话）再看文件。",
       "library.filesHostUnavailable":
         "这个部署没有 workspaceFiles 服务：文件面不可用（不伪造文件列表）。",
       "library.searchByNameOnly": "只按文件名 / 路径搜索，不搜正文。",
@@ -959,7 +959,7 @@ window.__ModuleLoader__.load({
       "detail.conclusionLine": "{label}：{text}",
       "detail.routeBlockedLine": "{head}（{reason}）",
       "library.unavailableReason": "{label}（{reason}）",
-      "library.filesPartial": "部分目录未列出：预算用尽，已列出 {listed}/{total} 个目录。",
+      "library.filesPartial": "部分目录未列出或未搜索（授权/预算），已处理 {listed}/{total} 个。",
       "library.filesCountPartial": "{count} 个文件 · 部分目录未列出",
       "routines.railUnavailable": "宿主 schedule 不可用",
       "routines.railEmpty": "还没有定时任务",
@@ -1861,7 +1861,7 @@ window.__ModuleLoader__.load({
       "library.filesNoDir":
         'This project has no folder bound yet: bind one under "project folders" to see files.',
       "library.filesNoSession":
-        "No project thread session yet: the file view comes from the host workspaceFiles session scope, so create or attach a session first.",
+        "No session can access the project folders yet: the file view is authorized per session scope. Create the coordinator (or a session at the project folder) first in Git projects.",
       "library.filesHostUnavailable":
         "This deployment has no workspaceFiles service: the file view is unavailable (no invented file list).",
       "library.searchByNameOnly": "Searches file names and paths only, not file contents.",
@@ -1887,7 +1887,7 @@ window.__ModuleLoader__.load({
       "detail.routeBlockedLine": "{head} ({reason})",
       "library.unavailableReason": "{label} ({reason})",
       "library.filesPartial":
-        "Some folders were not listed: budget exhausted, listed {listed}/{total} folders.",
+        "Some folders were not listed or searched: no authorized session or the budget ran out; processed {listed}/{total} folders.",
       "library.filesCountPartial": "{count} files · some folders not listed",
       "routines.railUnavailable": "Host schedule unavailable",
       "routines.railEmpty": "No routines yet",

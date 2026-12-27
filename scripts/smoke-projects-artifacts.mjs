@@ -12,7 +12,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { createArtifactStore } from "../packages/artifacts/lib/store.js";
 import { ProjectStore } from "../packages/projects/lib/store.js";
-import { AUTH_BOOTSTRAP_SOURCE } from "./lib/browser-helpers.mjs";
+import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./lib/browser-helpers.mjs";
 import { reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
 import { hasCommand, runEgoBrowser, startDshHost, stopDshHost } from "./lib/smoke-harness.mjs";
 import { prepareSmokeProfile } from "./lib/smoke-profile.mjs";
@@ -69,6 +69,7 @@ const waitFor = async (fn, timeout = 15000) => {
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
 };
+${NOTICE_DISMISS_SOURCE}
 try {
   task = await taskSpace(${JSON.stringify(spaceName)});
   const page = (await task.pages())[0] ?? (await task.newPage());
@@ -76,13 +77,10 @@ try {
   const nav = await gotoWithAuthCookie(${JSON.stringify(url)});
   check("带 token 入口可认证并跳转", Boolean(nav));
   await page.waitForSelector("button[aria-label='项目'], button[aria-label='Projects']", { timeout: 40000 });
-  // 首启预览提醒：先按对话框默认主按钮关闭，避免后面的入口被 modal 遮住。
-  await page.evaluate(() => {
-    const dialog = document.querySelector("[role=dialog], dialog");
-    if (!dialog) return;
-    const primary = dialog.querySelector("[data-modal-autofocus]") || [...dialog.querySelectorAll("button")].pop();
-    primary?.click();
-  });
+  // 首启「预览版说明」会比页面入口晚出现；它不关掉时焦点停在它的标题上，产物查看器
+  // 即使装了 document 级 Esc 也无法把焦点移进自己的关闭按钮。等它出现并真正关掉。
+  const noticeClosed = await dismissNoticesOn(page, { settleMs: 3000 });
+  check("首启「预览版说明」已关闭（不挡后续聚焦）", noticeClosed === true);
   await page.evaluate(() => {
     const label = document.querySelector("button[aria-label='项目']") || document.querySelector("button[aria-label='Projects']");
     const icon = document.querySelector("[data-projects-nav-icon]");
@@ -118,6 +116,7 @@ try {
     };
   }), 20000);
   check("Library 报告 artifacts 可用并渲染真实产物卡", Boolean(card) && card.available === "true" && card.count >= 1, JSON.stringify(card));
+  await dismissNoticesOn(page);
   await page.evaluate(() => document.querySelector("[data-projects-artifact-card] [data-projects-artifact-view]")?.click());
   const body = await waitFor(() => page.evaluate(() => {
     const node = document.querySelector("[data-projects-artifact-body]");

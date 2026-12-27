@@ -12,6 +12,7 @@ import {
   collectHostSchedules,
   plannedScheduleAction,
   reconcileHostSchedules,
+  scheduleTargetForDirectory,
 } from "../lib/schedules.js";
 
 /**
@@ -98,6 +99,62 @@ describe("宿主定时的收集与计划", () => {
     assert.equal(plannedScheduleAction("resume"), "resume");
     assert.equal(plannedScheduleAction("delete"), "delete");
     assert.equal(plannedScheduleAction("nonsense"), "none");
+  });
+});
+
+describe("DSH 0.4.0 schedule 目标的 workspaceId/cwd 选择", () => {
+  it("唯一从该目录开始的工作区 → 用 workspaceId 保持归属", async () => {
+    const registry = {
+      async findByMainDirectory() {
+        return [{ id: "ws-1" }];
+      },
+    };
+    assert.deepEqual(await scheduleTargetForDirectory("/project", registry), {
+      kind: "new",
+      create: { workspaceId: "ws-1" },
+    });
+  });
+
+  it("多个工作区共用目录、没有工作区或解析失败 → 退回 cwd", async () => {
+    assert.deepEqual(
+      await scheduleTargetForDirectory("/project", {
+        async findByMainDirectory() {
+          return [{ id: "ws-1" }, { id: "ws-2" }];
+        },
+      }),
+      { kind: "new", create: { cwd: "/project" } },
+    );
+    assert.deepEqual(
+      await scheduleTargetForDirectory("/project", {
+        async findByMainDirectory() {
+          return [];
+        },
+      }),
+      { kind: "new", create: { cwd: "/project" } },
+    );
+    assert.deepEqual(
+      await scheduleTargetForDirectory("/project", {
+        async findByMainDirectory() {
+          throw new Error("registry unavailable");
+        },
+      }),
+      { kind: "new", create: { cwd: "/project" } },
+    );
+    assert.deepEqual(await scheduleTargetForDirectory("/project", undefined), {
+      kind: "new",
+      create: { cwd: "/project" },
+    });
+  });
+
+  it("旧宿主没有 findByMainDirectory 时继续传 cwd（0.3 的 schedule 不认 workspaceId）", async () => {
+    assert.deepEqual(
+      await scheduleTargetForDirectory("/project", () => ({
+        async resolveByPath() {
+          return { id: "ws-old" };
+        },
+      })),
+      { kind: "new", create: { cwd: "/project" } },
+    );
   });
 });
 

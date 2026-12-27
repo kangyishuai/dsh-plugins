@@ -46,6 +46,8 @@ export async function fixture(options = {}) {
     sessionIds: new Set([sessionId]),
     flushed: 0,
     stopped: 0,
+    /** @type {{ event: string, payload: any }[]} */
+    parallelCalls: [],
     detached: 0,
     /** 归档闸门被调用过几次（删完会 unarchive 清闸门，所以不能用布尔判断「跑过」）。 */
     archiveCalls: 0,
@@ -172,8 +174,9 @@ export async function fixture(options = {}) {
   const ctx = {
     logger: { info() {}, warn() {}, error() {} },
     get: (/** @type {string} */ name) => services[name],
-    parallel: async () => {
+    parallel: async (/** @type {string} */ event, /** @type {any} */ payload) => {
       state.stopped += 1;
+      state.parallelCalls.push({ event, payload });
     },
     waterfall: async () => [{ kind: "subagent", items: [{ id: "child-1", label: "子代理一" }] }],
   };

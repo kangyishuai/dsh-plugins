@@ -33,7 +33,7 @@ PASS history 文件已生成（session-b0d1cea0-…jsonl）
 
 1. **`dsh plugin add` 建出的 profile 只有 base bundle**，没有 web bundle → `dsh --port 0` 不启 web server、不打印带 token 的 URL。冒烟里显式把 `@deepseek-ai/dsh-web-app` 补上。
 2. **工作区路径必须 `realpath`**：macOS 上 `/var` 是 `/private/var` 的符号链接，存原始路径宿主认不出该工作区，composer 会停在 inert 的「选择一个工作区开始」。
-3. **workspace.json 需要 `unit` 字段**（`{name:"workspace",version:2}`），否则存储校验不过、工作区不被采纳。
+3. **workspace.json 需要 `unit` 字段**（目标宿主使用 `{name:"workspace",version:3}`，记录带 `defaultEnvironmentId`，路径在 `environments[].resources[0].path`），否则存储校验不过、工作区不被采纳；旧 `version:2` 记录由宿主启动时迁移，测试夹具统一走 `seedTestWorkspace`。
 4. **页面会先弹「预览版说明」**，不点「继续」时 composer 是 inert 的。
 5. **斜杠菜单开着时 Enter 会被菜单吃掉**（只清空草稿、不提交）→ 提交前先关菜单。
 6. **contenteditable 用 click 拿不到焦点**：要 `el.focus()` + 把选区设进节点，再 `keyboard.insertText`。
@@ -502,7 +502,7 @@ BADGE {"badge":"基于 1 条旁问记录 · 模型可见完整会话，范围只
        "hasBadge":true,"threads":1}
 ```
 
-**为什么必须这样写**：fork 子代理继承父会话**全部已完成轮次**，第三方插件无法只继承一部分
+**为什么必须这样写**：fork 子代理继承父会话当前日志（0.4.0-rc.1 起可含未完成回合事件与排队输入），第三方插件无法只继承一部分
 （`ctx.llm` 拿不到 adapter，见 ADR 0016）。所以「上下文范围」只能在提示词里声明，
 徽章必须如实告诉用户「模型看得到全部，范围只约束回答」——**不能**声称限制了上下文。
 
@@ -900,7 +900,7 @@ document body because the docked composer contains them**"，而浮层原本就�
   最多留 `LIMITS.liveTextChars`（12k）字符；`btw/live` 返回 `{runs:[{threadId,question,ms,blocks}]}`，
   面板有 run 时 350ms 轮询、空闲 1s。
 - 为什么不走「client `sessions.retain(childId)` + 订阅 `assistant/live-chunk`」：fork 子会话
-  带着父会话**全部已完成轮次**作为种子，retain 会触发历史打开，把整段父会话拉到浏览器；
+  带着父会话当前日志（可含未完成回合事件与排队输入）作为种子，retain 会触发历史打开，把整段父会话拉到浏览器；
   旁问只需要最后几 KB 的增量，轮询内存快照更省，也不额外制造一个 client session scope。
 - 文本只在内存里，run 结束（`finally`）即删；不落盘，不增加历史记录。
 

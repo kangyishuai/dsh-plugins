@@ -218,7 +218,7 @@ export class BtwService extends TypertRemoteService {
    * 流式快照（面板轮询用）：该父会话里正在跑的旁问 + 已解析的 Markdown 块。
    *
    * 为什么走轮询而不是让 client 订阅子会话事件：子会话是 fork 出来的，
-   * 它带着父会话的全部已完成轮次作为种子；client 一旦 retain 它就会把整段历史
+   * 它带着父会话当前日志（可含未完成回合事件与排队输入）作为种子；client 一旦 retain 它就会把整段历史
    * 拉到浏览器里。旁问只需要最后几 KB 的增量文本，host 缓冲 + 短轮询更省。
    * @param {{ sessionId?: string } | undefined} request
    * @returns {Promise<{ runs: any[] }>}

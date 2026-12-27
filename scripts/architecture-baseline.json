@@ -4,7 +4,7 @@
   "oversize": {
     "packages/advisor/lib/client.js": 2424,
     "packages/projects/lib/client.js": 5381,
-    "packages/projects/lib/service.js": 4544,
+    "packages/projects/lib/service.js": 4457,
     "packages/session-rewind/lib/client.js": 3955,
     "scripts/lib/smoke-projects-browser-script.mjs": 4999
   },
@@ -106,7 +106,6 @@
     "scripts/lib/smoke-next-step-browser-script.mjs::renderNextStepBrowserScript": 1209,
     "scripts/lib/smoke-projects-browser-script.mjs::browserScript": 4981,
     "scripts/lib/smoke-session-rewind-browser-script.mjs::renderSessionRewindBrowserScript": 1279,
-    "scripts/readme-shots-session-rewind.mjs::main": 267,
     "scripts/smoke-advisor-desktop.mjs::main": 781,
     "scripts/smoke-advisor.mjs::browserScript": 346,
     "scripts/smoke-artifacts.mjs::makeBrowserScript": 360,
@@ -145,6 +144,14 @@
         "reason": "Linux Nightly web 冒烟兼容：平台感知的快捷键断言、设置入口兜底、恢复后侧栏轮询展开",
         "adr": "docs/testing/session-delete.md（GitHub Linux web 冒烟）",
         "at": "2026-12-26"
+      }
+    ],
+    "packages/projects/lib/client.views.js::LibraryView": [
+      {
+        "delta": 27,
+        "reason": "Library 搜索在部分目录缺少授权会话时显示 partial 提示（DSH 0.4.0-rc.1 授权根适配）",
+        "adr": "docs/runtime/0.4.0-rc.1.md（Library 多目录授权限制）",
+        "at": "2026-12-27"
       }
     ]
   }

@@ -276,3 +276,364 @@ describe("项目与工件库的读接口", () => {
     }
   });
 });
+
+describe("F33 DSH 0.4.0 workspaceFiles 授权坐标", () => {
+  it("先按会话解析 scope，再用绝对 location.path 调用 list", async () => {
+    const project = {
+      id: "p1",
+      dirs: ["/project"],
+      coordinatorSessionId: "",
+    };
+    const store = {
+      getProject: () => project,
+      listArtifactRefs: () => [],
+      listThreads: () => [{ sessionId: "s1", dir: "/project" }],
+    };
+    /** @type {string[]} */
+    const scoped = [];
+    /** @type {{ scope: any, location: any, aborted: boolean }[]} */
+    const listed = [];
+    const { files } = await createLibraryView({
+      getStore: () => store,
+      hostService: (name) =>
+        name === "workspaceFiles"
+          ? {
+              async scopeOf(/** @type {string} */ sessionId) {
+                scoped.push(sessionId);
+                return {
+                  sessionId,
+                  roots: [{ host: { kind: "local" }, rootDir: "/project" }],
+                };
+              },
+              async list(
+                /** @type {any} */ scope,
+                /** @type {any} */ location,
+                /** @type {AbortSignal} */ signal,
+              ) {
+                listed.push({ scope, location, aborted: signal.aborted === false });
+                return {
+                  path: "",
+                  entries: [{ name: "seed.txt", type: "file", size: 4 }],
+                  truncated: false,
+                };
+              },
+            }
+          : undefined,
+    }).libraryView("p1");
+
+    assert.equal(files.available, true);
+    assert.deepEqual(scoped, ["s1"]);
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].scope.sessionId, "s1");
+    assert.deepEqual(listed[0].location, { path: "/project" });
+    assert.equal(listed[0].aborted, true);
+    assert.deepEqual(files.dirs[0].entries, [
+      { name: "seed.txt", path: "seed.txt", type: "file", size: 4, updatedAt: null },
+    ]);
+  });
+
+  it("宿主缺少 scopeOf 时明确降级为 host-unavailable", async () => {
+    const project = { id: "p1", dirs: ["/project"], coordinatorSessionId: "" };
+    const store = {
+      getProject: () => project,
+      listArtifactRefs: () => [],
+      listThreads: () => [{ sessionId: "s1", dir: "/project" }],
+    };
+    const { files } = await createLibraryView({
+      getStore: () => store,
+      hostService: (name) =>
+        name === "workspaceFiles" ? { list: async () => ({ entries: [] }) } : undefined,
+    }).libraryView("p1");
+    assert.equal(files.available, false);
+    assert.equal(files.reason, "host-unavailable");
+  });
+
+  it("searchLibraryFiles 在 worktree 线程授权失败后换候选会话，并跳过多目录里不可达的目录", async () => {
+    const project = {
+      id: "p1",
+      dirs: ["/project", "/other"],
+      coordinatorSessionId: "",
+    };
+    const threads = [
+      { sessionId: "worktree", dir: "/project" },
+      { sessionId: "plain", dir: null },
+    ];
+    const store = {
+      getProject: () => project,
+      listArtifactRefs: () => [],
+      listThreads: () => threads,
+    };
+    /** @type {{ sessionId: string, path: string }[]} */
+    const searched = [];
+    const result = await createLibraryView({
+      getStore: () => store,
+      hostService: (name) =>
+        name === "workspaceFiles"
+          ? {
+              async scopeOf(/** @type {string} */ sessionId) {
+                return {
+                  sessionId,
+                  roots: [
+                    {
+                      host: { kind: "local" },
+                      rootDir: sessionId === "worktree" ? "/project/.worktrees/t1" : "/project",
+                    },
+                  ],
+                };
+              },
+              async search(
+                /** @type {any} */ scope,
+                /** @type {any} */ location,
+                /** @type {any} */ request,
+              ) {
+                searched.push({ sessionId: scope.sessionId, path: location.path });
+                if (scope.roots[0].rootDir !== location.path) {
+                  throw new Error(`"${location.path}" is outside the workspace`);
+                }
+                assert.equal(request.query, "seed");
+                return { matches: [{ path: "seed.txt", type: "file" }], truncated: false };
+              },
+            }
+          : undefined,
+    }).searchLibraryFiles("p1", "seed");
+
+    assert.equal(result.available, true);
+    assert.equal(result.nameOnly, true);
+    assert.equal(result.dirsSearched, 1);
+    assert.equal(result.dirsTotal, 2);
+    assert.equal(result.partial, true);
+    assert.deepEqual(
+      result.skippedDirs.map((/** @type {any} */ item) => ({
+        dir: item.dir,
+        reason: item.reason,
+      })),
+      [{ dir: "/other", reason: "no-session" }],
+    );
+    assert.deepEqual(result.matches, [{ path: "seed.txt", type: "file", dir: "/project" }]);
+    assert.deepEqual(searched.slice(0, 2), [
+      { sessionId: "worktree", path: "/project" },
+      { sessionId: "plain", path: "/project" },
+    ]);
+    assert.ok(
+      searched.some((call) => call.path === "/other"),
+      "不可达的第二个目录仍会尝试并被明确跳过",
+    );
+  });
+
+  it("多个隔离 worktree 线程时先试协调者（不能两个候选都落在 worktree 授权根上）", async () => {
+    const project = { id: "p1", dirs: ["/project"], coordinatorSessionId: "coord" };
+    const threads = [
+      { sessionId: "wt1", dir: "/project", worktree: "/project/.worktrees/t1" },
+      { sessionId: "wt2", dir: "/project", worktree: "/project/.worktrees/t2" },
+      // worktree 被回收后记录里的 worktree 变回 null，但会话 cwd 仍是旧 worktree
+      { sessionId: "reclaimed", dir: "/project", worktree: null },
+    ];
+    /** @type {string[]} */
+    const scoped = [];
+    const { files } = await createLibraryView({
+      getStore: () => ({
+        getProject: () => project,
+        listArtifactRefs: () => [],
+        listThreads: () => threads,
+      }),
+      hostService: (name) =>
+        name === "workspaceFiles"
+          ? {
+              async scopeOf(/** @type {string} */ sessionId) {
+                scoped.push(sessionId);
+                return {
+                  sessionId,
+                  roots: [
+                    {
+                      host: { kind: "local" },
+                      rootDir:
+                        sessionId === "coord" ? "/project" : `/project/.worktrees/${sessionId}`,
+                    },
+                  ],
+                };
+              },
+              async list(/** @type {any} */ scope, /** @type {any} */ location) {
+                if (scope.roots[0].rootDir !== location.path)
+                  throw new Error("outside the workspace");
+                return { entries: [{ name: "seed.txt", type: "file", size: 4 }], truncated: false };
+              },
+            }
+          : undefined,
+    }).libraryView("p1");
+    assert.equal(files.available, true);
+    assert.deepEqual(scoped, ["coord"]);
+    assert.equal(files.dirs[0].entries[0].name, "seed.txt");
+  });
+
+  it("首个候选失败、第二个候选成功列出空目录时，返回成功而不是首个候选的错误", async () => {
+    const project = { id: "p1", dirs: ["/project"], coordinatorSessionId: "coord" };
+    const threads = [{ sessionId: "plain", dir: "/project" }];
+    const { files } = await createLibraryView({
+      getStore: () => ({
+        getProject: () => project,
+        listArtifactRefs: () => [],
+        listThreads: () => threads,
+      }),
+      hostService: (name) =>
+        name === "workspaceFiles"
+          ? {
+              async scopeOf(/** @type {string} */ sessionId) {
+                return {
+                  sessionId,
+                  roots: [{ host: { kind: "local" }, rootDir: "/project" }],
+                };
+              },
+              async list(/** @type {any} */ scope) {
+                if (scope.sessionId === "coord") throw new Error("stale session scope");
+                return { entries: [], truncated: false };
+              },
+            }
+          : undefined,
+    }).libraryView("p1");
+    assert.equal(files.available, true);
+    assert.equal(files.dirs[0].ok, true);
+    assert.deepEqual(files.dirs[0].entries, []);
+  });
+
+  it("只有隔离 worktree 线程且没有协调者时，文件面与搜索都明确报 no-session", async () => {
+    const project = { id: "p1", dirs: ["/project"], coordinatorSessionId: "" };
+    const threads = [{ sessionId: "wt1", dir: "/project", worktree: "/project/.worktrees/t1" }];
+    const library = createLibraryView({
+      getStore: () => ({
+        getProject: () => project,
+        listArtifactRefs: () => [],
+        listThreads: () => threads,
+      }),
+      hostService: (name) =>
+        name === "workspaceFiles"
+          ? {
+              async scopeOf(/** @type {string} */ sessionId) {
+                return {
+                  sessionId,
+                  roots: [{ host: { kind: "local" }, rootDir: "/project/.worktrees/t1" }],
+                };
+              },
+              async list() {
+                throw new Error("/project is outside the workspace");
+              },
+              async search() {
+                throw new Error("/project is outside the workspace");
+              },
+            }
+          : undefined,
+    });
+    const { files } = await library.libraryView("p1");
+    assert.equal(files.available, false);
+    assert.equal(files.reason, "no-session");
+    assert.equal(files.dirs[0].reason, "no-session");
+    const search = await library.searchLibraryFiles("p1", "seed");
+    assert.equal(search.available, false);
+    assert.equal(search.reason, "no-session");
+    assert.deepEqual(
+      (search.skippedDirs ?? []).map((/** @type {any} */ item) => item.reason),
+      ["no-session"],
+    );
+  });
+
+  it("前面的目录用尽多个候选时仍给后面的目录保留一次尝试", async () => {
+    const project = { id: "p1", dirs: ["/a", "/b", "/c"], coordinatorSessionId: "" };
+    const threads = [
+      { sessionId: "wt1", dir: "/c", worktree: "/c/.wt1" },
+      { sessionId: "wt2", dir: "/c", worktree: "/c/.wt2" },
+      { sessionId: "wt3", dir: "/c", worktree: "/c/.wt3" },
+      { sessionId: "plain-c", dir: "/c" },
+    ];
+    /** @type {{ sessionId: string, path: string }[]} */
+    const calls = [];
+    const { files } = await createLibraryView({
+      getStore: () => ({
+        getProject: () => project,
+        listArtifactRefs: () => [],
+        listThreads: () => threads,
+      }),
+      hostService: (name) =>
+        name === "workspaceFiles"
+          ? {
+              async scopeOf(/** @type {string} */ sessionId) {
+                return {
+                  sessionId,
+                  roots: [
+                    {
+                      host: { kind: "local" },
+                      rootDir: sessionId === "plain-c" ? "/c" : `/c/.wt${sessionId.slice(2)}`,
+                    },
+                  ],
+                };
+              },
+              async list(/** @type {any} */ scope, /** @type {any} */ location) {
+                calls.push({ sessionId: scope.sessionId, path: location.path });
+                if (scope.roots[0].rootDir !== location.path) {
+                  throw new Error(`${location.path} is outside the workspace`);
+                }
+                return { entries: [{ name: "hit.txt", type: "file" }], truncated: false };
+              },
+            }
+          : undefined,
+    }).libraryView("p1");
+    assert.equal(files.available, true);
+    assert.equal(files.partial, false);
+    assert.deepEqual(
+      files.dirs.map((/** @type {any} */ dir) => dir.dir),
+      ["/a", "/b", "/c"],
+    );
+    assert.equal(files.dirs[2].ok, true);
+    assert.equal(files.dirs[2].entries[0].name, "hit.txt");
+    assert.equal(calls.filter((call) => call.path === "/c").length, 1);
+  });
+
+  it("多个已回收 worktree（worktree=null）排在前面时，仍会继续尝试后面的项目目录会话", async () => {
+    const project = { id: "p1", dirs: ["/repo"], coordinatorSessionId: "" };
+    const threads = [
+      ...[1, 2, 3, 4].map((n) => ({ sessionId: `merged${n}`, dir: "/repo", worktree: null })),
+      { sessionId: "plain", dir: "/repo", worktree: null },
+    ];
+    /** @type {string[]} */
+    const scoped = [];
+    const library = createLibraryView({
+      getStore: () => ({
+        getProject: () => project,
+        listArtifactRefs: () => [],
+        listThreads: () => threads,
+      }),
+      hostService: (name) =>
+        name === "workspaceFiles"
+          ? {
+              async scopeOf(/** @type {string} */ sessionId) {
+                scoped.push(sessionId);
+                return {
+                  sessionId,
+                  roots: [
+                    {
+                      host: { kind: "local" },
+                      rootDir: sessionId === "plain" ? "/repo" : `/repo/.wt-${sessionId}`,
+                    },
+                  ],
+                };
+              },
+              async list(/** @type {any} */ scope, /** @type {any} */ location) {
+                if (scope.roots[0].rootDir !== location.path)
+                  throw new Error("outside the workspace");
+                return { entries: [{ name: "seed.txt", type: "file" }], truncated: false };
+              },
+              async search(/** @type {any} */ scope, /** @type {any} */ location) {
+                if (scope.roots[0].rootDir !== location.path)
+                  throw new Error("outside the workspace");
+                return { matches: [{ path: "seed.txt", type: "file" }], truncated: false };
+              },
+            }
+          : undefined,
+    });
+    const { files } = await library.libraryView("p1");
+    assert.equal(files.available, true);
+    assert.equal(files.dirs[0].ok, true);
+    assert.deepEqual(scoped, ["merged1", "merged2", "merged3", "merged4", "plain"]);
+    const search = await library.searchLibraryFiles("p1", "seed");
+    assert.equal(search.available, true);
+    assert.equal(search.matches.length, 1);
+  });
+});

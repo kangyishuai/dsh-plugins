@@ -59,6 +59,9 @@ test("trash：归档 → 停止 → 落盘 → 移动 → 摘引用，并留下�
   assert.equal(state.archived, false);
   assert.equal(state.detached, 1);
   assert.equal(state.stopped, 1);
+  assert.deepEqual(state.parallelCalls, [
+    { event: "workspace/session-stop", payload: { sessionIds: [sessionId] } },
+  ]);
   // 冷会话没有 live 句柄，不应触发 flush
   assert.equal(state.flushed, 0);
   assert.equal(state.sessionIds.size, 0);

@@ -11,7 +11,8 @@
 /**
  * 在 ego-browser 脚本里定义：
  * - `noticeDialogOn(target)`：返回当前「预览版说明」弹窗的文本（没有则空串）；
- * - `dismissNoticesOn(target)`：轮询点击关闭按钮直到弹窗真正消失，返回是否已关闭；
+ * - `dismissNoticesOn(target, { settleMs })`：轮询点击关闭按钮直到弹窗真正消失，返回是否已关闭；
+ *   `settleMs` 在首个弹窗尚未出现时继续观察一段宽限时间，用来覆盖「比第一次点击晚一拍」；
  * - `dismissNotice()`：等价于 `dismissNoticesOn(page)`，供既有调用点少改。
  *
  * 用 `String.raw` 保留正则里的反斜杠（插值进模板字面量时不会被转义吞掉）。
@@ -22,9 +23,23 @@ const noticeDialogOn = (target) => target.evaluate(() => {
   const dialog = dialogs.find((d) => /预览版说明|Preview notes|Preview Notice|开始使用|Get started/i.test(d.textContent || ""));
   return dialog ? (dialog.textContent || "").slice(0, 120) : "";
 });
-const dismissNoticesOn = async (target) => {
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    if ((await noticeDialogOn(target).catch(() => "")) === "") return true;
+const dismissNoticesOn = async (target, options = {}) => {
+  const settleMs = Number(options.settleMs || 0);
+  const startedAt = Date.now();
+  let sawNotice = false;
+  for (
+    let attempt = 0;
+    attempt < 10 || (!sawNotice && Date.now() - startedAt < settleMs);
+    attempt += 1
+  ) {
+    if ((await noticeDialogOn(target).catch(() => "")) === "") {
+      if (!sawNotice && Date.now() - startedAt < settleMs) {
+        await target.waitForTimeout(250);
+        continue;
+      }
+      return true;
+    }
+    sawNotice = true;
     await target.evaluate(() => {
       const dialogs = [...document.querySelectorAll('[role="dialog"],[aria-modal="true"]')];
       const dialog = dialogs.find((d) => /预览版说明|Preview notes|Preview Notice|开始使用|Get started/i.test(d.textContent || ""));
