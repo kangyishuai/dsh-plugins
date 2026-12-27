@@ -424,6 +424,44 @@ const SEAM_CHECKS_ADVISOR = [
 ];
 
 /**
+ * `workspace/session-stop` 的 0.4 载荷契约：请求体是
+ * `{ sessionIds: readonly SessionId[] }`，不再是 0.3 的 `{ sessionId }`。
+ *
+ * 派发方（dsh-workspace）的每一处派发都必须使用 `sessionIds`（0.4.0-rc.1 有归档停止与
+ * 永久删除两处）；监听方覆盖每个真实监听包（dsh-agent / dsh-jobs / dsh-schedule /
+ * dsh-subagent）。匹配容忍引号、空白/换行与 async，不绑定压缩后的标点或调用方法名；
+ * 派发点用全局匹配逐处验证，避免一处正确掩盖另一处仍用旧的单数载荷。
+ */
+const WORKSPACE_STOP_LISTENERS = [
+  { pkg: "dsh-agent", stops: "取消被删除/归档会话的运行中回合" },
+  { pkg: "dsh-jobs", stops: "杀掉被停止会话拥有的后台任务" },
+  { pkg: "dsh-schedule", stops: "停掉被停止会话的定时任务" },
+  { pkg: "dsh-subagent", stops: "处置被停止会话的子代理与激活" },
+];
+
+const WORKSPACE_STOP_CHECKS = [
+  {
+    file: "@deepseek-ai/dsh-workspace/lib/index.js",
+    name: "派发 workspace/session-stop 的全部载荷含 sessionIds",
+    breaks:
+      "session-delete 等调用方依赖宿主按 { sessionIds } 派发停止请求；任一派发点退回 { sessionId } 都会让对应监听器读不到要停止的会话列表",
+    allPayloads: {
+      // 事件字面量后紧跟的对象字面量（group 1 为载荷正文）；注释里的裸事件名不匹配。
+      pattern: /["'`]workspace\/session-stop["'`]\s*,\s*\{([^{}]*)\}/gu,
+      key: "sessionIds",
+      minMatches: 2,
+    },
+  },
+  ...WORKSPACE_STOP_LISTENERS.map(({ pkg, stops }) => ({
+    file: `@deepseek-ai/${pkg}/lib/index.js`,
+    name: `监听 ${pkg} workspace/session-stop 使用 sessionIds`,
+    pattern:
+      /\.on\s*\(\s*["'`]workspace\/session-stop["'`][\s\S]{0,200}?(?:\{\s*sessionIds\b|\.sessionIds\b)/u,
+    breaks: `宿主 ${pkg} 监听器按 sessionIds ${stops}；旧单数载荷会让停止逻辑失效`,
+  })),
+];
+
+/**
  * 宿主服务：**注册点**（`provide("<名字>"` 或服务类构造）还在不在。
  *
  * AUD-XCT-01（2026-11-28）：旧清单只覆盖 session-rewind / session-delete / next-step /
@@ -700,6 +738,44 @@ async function runServiceCheck(surface, push, check) {
 }
 
 /**
+ * 跑一组「宿主事件契约」检查：文件存在 + 契约特征仍在。失败时报告影响面。
+ * `allPayloads` 全局扫描全部派发点，要求至少 minMatches 处且每一处的载荷对象都包含 key；
+ * `pattern` 用于普通单点特征匹配。
+ * @param {Surface} surface
+ * @param {(kind: "PASS"|"FAIL"|"WARN", name: string, detail: string) => void} push
+ * @param {{ file: string, name: string, breaks: string, pattern?: RegExp, allPayloads?: { pattern: RegExp, key: string, minMatches: number } }[]} checks
+ */
+async function runContractChecks(surface, push, checks) {
+  for (const check of checks) {
+    const file = hostFile(surface, check.file);
+    const buffer = await surface.read(`/dsh/node_modules/${file}`);
+    if (!buffer) {
+      push("FAIL", `contract ${check.name}`, `文件不存在：${file}｜影响：${check.breaks}`);
+      continue;
+    }
+    const text = buffer.toString("utf8");
+    let matched = false;
+    let reason = "源码里没有匹配到 0.4 的 sessionIds 契约";
+    if (check.allPayloads) {
+      const { pattern, key, minMatches } = check.allPayloads;
+      const payloads = [...text.matchAll(pattern)].map((match) => match[1] ?? "");
+      const missing = payloads.filter((payload) => !new RegExp(`\\b${key}\\b`, "u").test(payload));
+      matched = payloads.length >= minMatches && missing.length === 0;
+      if (!matched) {
+        reason = `需至少 ${minMatches} 处派发且每处载荷含 ${key}；实际 ${payloads.length} 处，缺 ${key} 的 ${missing.length} 处`;
+      }
+    } else if (check.pattern) {
+      matched = check.pattern.test(text);
+    }
+    push(
+      matched ? "PASS" : "FAIL",
+      `contract ${check.name}`,
+      matched ? "" : `${reason}｜影响：${check.breaks}`,
+    );
+  }
+}
+
+/**
  * 跑完整清单，返回结果数组（导出给单测用，不依赖 process/CLI）。
  * @param {Surface} surface
  * @returns {Promise<{ version: string, results: { kind: "PASS"|"FAIL"|"WARN", name: string, detail: string }[] }>}
@@ -764,9 +840,11 @@ export async function runProbe(surface) {
   await runSeamChecks(surface, push, SEAM_CHECKS_NEXT_STEP);
   // 3.8) advisor 的私有 seam
   await runSeamChecks(surface, push, SEAM_CHECKS_ADVISOR);
-  // 3.9) 宿主服务注册点（btw / artifacts / casefile / projects 的宿主面）
+  // 3.9) workspace/session-stop 的 0.4 载荷契约（宿主派发方 + 真实监听方）
+  await runContractChecks(surface, push, WORKSPACE_STOP_CHECKS);
+  // 3.10) 宿主服务注册点（btw / artifacts / casefile / projects 的宿主面）
   for (const check of HOST_SERVICE_CHECKS) await runServiceCheck(surface, push, check);
-  // 3.10) client 半的宿主服务
+  // 3.11) client 半的宿主服务
   for (const check of CLIENT_SERVICE_CHECKS) await runServiceCheck(surface, push, check);
 
   // 4) slot：扫描所有 client 包的 lib/*.js（含 client.browser.js 这类文件名）
