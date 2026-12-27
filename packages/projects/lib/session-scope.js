@@ -59,9 +59,34 @@ function sessionForProjectDir(threads, dir, fallback) {
 }
 
 /**
+ * 直接候选：协调者 + 非隔离且目录精确匹配的线程。它们先于宿主会话发现与旧兜底尝试，
+ * 决定某个目录是否需要惰性查询宿主会话列表。
+ * @param {any[]} threads @param {string} dir @param {string} [coordinator]
+ * @returns {string[]}
+ */
+export function sessionDirectCandidatesForProjectDir(threads, dir, coordinator = "") {
+  const target = String(dir ?? "");
+  const withSession = (Array.isArray(threads) ? threads : []).filter(
+    (thread) => String(thread?.sessionId ?? "") !== "",
+  );
+  /** @type {string[]} */
+  const candidates = [];
+  const add = (/** @type {unknown} */ value) => {
+    const sessionId = String(value ?? "");
+    if (sessionId !== "" && !candidates.includes(sessionId)) candidates.push(sessionId);
+  };
+  add(coordinator);
+  for (const thread of withSession) {
+    if (!thread?.worktree && String(thread?.dir ?? "") === target) add(thread?.sessionId);
+  }
+  return candidates;
+}
+
+/**
  * 为 Library 的列目录 / 文件搜索准备候选会话：协调者（cwd 通常是项目主目录）优先，
- * 其次是非隔离且目录匹配的线程，再是宿主现有会话里 cwd 与目录匹配/覆盖的（多目录项目
- * 的第二目录常只有这类会话），然后才退回旧启发式与其它线程。这里不截断候选；
+ * 其次是非隔离且目录匹配的线程；随后是宿主现有会话里 cwd 与目录匹配/覆盖的
+ * （多目录项目的第二目录常只有这类会话；惰性发现在直接候选失败后、旧兜底之前插入），
+ * 最后才退回旧启发式与其它线程。这里不截断候选；
  * 调用方按每个目录的尝试预算惰性消费（已回收 worktree 的记录无法仅凭 worktree 字段区分）。
  * @param {any[]} threads @param {string} dir @param {string} fallback @param {string} [coordinator]
  * @param {{ sessionId?: unknown, cwd?: unknown }[]} [hostSessions]
@@ -84,13 +109,11 @@ export function sessionCandidatesForProjectDir(
     const sessionId = String(value ?? "");
     if (sessionId !== "" && !candidates.includes(sessionId)) candidates.push(sessionId);
   };
-  add(coordinator);
-  for (const thread of withSession) {
-    if (!thread?.worktree && String(thread?.dir ?? "") === target) add(thread?.sessionId);
-  }
-  // 只按宿主会话摘要里的当前目录筛选候选（优先精确匹配，其次项目目录内的会话，最后祖先目录）；
+  for (const sessionId of sessionDirectCandidatesForProjectDir(threads, dir, coordinator))
+    add(sessionId);
+  // 只按宿主会话摘要里的当前目录筛选候选（精确匹配 → 祖先目录（授权根覆盖目标）→ 目标目录内的会话）；
   // 不信任它做授权：调用方仍逐个调用 scopeOf 解析授权根，再让 list/search 做宿主侧包含判定。
-  for (const relation of ["exact", "inside", "ancestor"]) {
+  for (const relation of ["exact", "ancestor", "inside"]) {
     for (const row of Array.isArray(hostSessions) ? hostSessions : []) {
       if (directoryRelation(target, String(row?.cwd ?? "")) !== relation) continue;
       add(row?.sessionId);

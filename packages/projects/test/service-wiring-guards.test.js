@@ -129,8 +129,11 @@ describe("生命周期保护：在跑/等你的线程不许被回收/归档清�
 
 describe("审查 P1 回归防线", () => {
   it("libraryView 有总调用预算与 partial 标记（空目录不再打爆宿主）", () => {
-    const start = libraryViewSource.indexOf("async function libraryView(");
-    assert.ok(start >= 0, "libraryView 现在在 lib/library-view.js");
+    const entry = libraryViewSource.indexOf("async function libraryView(");
+    assert.ok(entry >= 0, "libraryView 现在在 lib/library-view.js");
+    assert.match(libraryViewSource.slice(entry, entry + 900), /buildLibraryFiles\(/u);
+    const start = libraryViewSource.indexOf("async function buildLibraryFiles(");
+    assert.ok(start >= 0, "文件面在 lib/library-view.js 的 buildLibraryFiles");
     const region = libraryViewSource.slice(start, start + 9000);
     assert.match(region, /budget\.left <= 0/u);
     assert.match(region, /partial: false/u);
@@ -300,7 +303,7 @@ describe("审查 P2 回归防线（第三批）", () => {
     assert.match(serviceRegion, /this\.library\.searchLibraryFiles\(projectId, query\)/u);
     const start = libraryViewSource.indexOf("async function searchLibraryFiles(");
     assert.ok(start >= 0);
-    const region = libraryViewSource.slice(start, start + 5000);
+    const region = libraryViewSource.slice(start, start + 9000);
     assert.match(region, /const targetDirs = dirs\.slice\(0, 10\)/u);
     assert.match(region, /for \(const \[index, dir\] of targetDirs\.entries\(\)\)/u);
     assert.match(region, /dirsSearched/u);

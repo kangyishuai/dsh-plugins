@@ -962,6 +962,11 @@ window.__ModuleLoader__.load({
       "library.filesPartial": "部分目录未列出或未搜索（授权/预算），已处理 {listed}/{total} 个。",
       "library.filesSkippedDirs":
         "未覆盖的目录：{dirs}。在这些目录各准备一个会话（会话 cwd 落在该目录）后可重试。",
+      "library.hostLookupTruncated":
+        "会话发现只检查了最近的部分会话摘要（最多 500 条），较早的会话未参与；若目录仍未授权，请在该目录打开会话后重试。",
+      "library.budgetExhausted": "搜索预算已用尽，部分目录没有完整尝试；请稍后重试或减少项目目录。",
+      "library.noSessionTruncated":
+        "没有找到能访问项目目录的会话；会话发现只检查了最近的部分会话摘要（最多 500 条）。可先创建协调器或项目目录中的会话，或稍后重试。",
       "library.filesCountPartial": "{count} 个文件 · 部分目录未列出",
       "routines.railUnavailable": "宿主 schedule 不可用",
       "routines.railEmpty": "还没有定时任务",
@@ -1892,6 +1897,12 @@ window.__ModuleLoader__.load({
         "Some folders were not listed or searched: no authorized session or the budget ran out; processed {listed}/{total} folders.",
       "library.filesSkippedDirs":
         "Folders not covered: {dirs}. Open a session whose working directory is in each folder, then retry.",
+      "library.hostLookupTruncated":
+        "Session discovery checked only the most recent session summaries (up to 500); older sessions were not considered. If a folder is still unauthorized, open a session in that folder and retry.",
+      "library.budgetExhausted":
+        "The search budget ran out before every folder was tried; retry later or reduce the project folders.",
+      "library.noSessionTruncated":
+        "No session could access the project folders; session discovery checked only the most recent session summaries (up to 500). Create the coordinator or a session in the project folder, or retry later.",
       "library.filesCountPartial": "{count} files · some folders not listed",
       "routines.railUnavailable": "Host schedule unavailable",
       "routines.railEmpty": "No routines yet",
@@ -3112,24 +3123,13 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Library 文件面的 partial 说明（AUD-projects-ui-06）：service 已经算好
-     * `files.partial`（预算用尽时后续目录一个都不列），client 以前零引用，
-     * 界面显示成完整列表。这里把它翻译成一句人话；未 partial 时返回空串。
+     * Library 文件面提示（实现随 views chunk 装载；chunk 未到返回空串，降级不影响渲染）。
      * @param {any} t @param {any} files @param {number} totalDirs
      * @returns {string}
      */
     function libraryFilesPartialNote(t, files, totalDirs) {
-      if (files?.partial !== true) return "";
-      var listed = Array.isArray(files.dirs) ? files.dirs.length : 0;
-      var total = Number(totalDirs) > 0 ? Number(totalDirs) : listed;
-      var note = text(t, "library.filesPartial", { listed: listed, total: total });
-      var skipped = (Array.isArray(files.dirs) ? files.dirs : [])
-        .filter((/** @type {any} */ entry) => entry && entry.ok === false)
-        .map((/** @type {any} */ entry) => String(entry.dir ?? ""))
-        .filter((/** @type {string} */ dir) => dir !== "");
-      if (skipped.length === 0) return note;
-      // 多目录项目里明确列出没授权到的目录（用户可去这些目录开会话），而不是只给一个计数。
-      return `${note} ${text(t, "library.filesSkippedDirs", { dirs: skipped.join(", ") })}`;
+      var injected = ensureViews();
+      return injected === null ? "" : injected.libraryFilesPartialNote(t, files, totalDirs);
     }
 
     /**
@@ -3442,30 +3442,31 @@ window.__ModuleLoader__.load({
       var selector = String(options.selector || "");
       var restoreSelector = String(options.restoreSelector || "");
       var closeRef = useRef(options.onClose);
-      // 每次渲染都刷新回调，但 effect 只依赖 open/selector：避免父组件重渲染把焦点反复抢走。
       closeRef.current = options.onClose;
       var previousRef = useRef(/** @type {any} */ (null));
       var restoreSelectorRef = useRef(restoreSelector);
       restoreSelectorRef.current = restoreSelector;
-      // 订阅 chunk 就绪：interaction chunk 晚到时也要重渲染，interactionReady 变更才会重跑下面的 effect。
+      var modalDoc = typeof document === "undefined" ? null : document;
+      // 订阅 chunk 就绪：interaction 或承载弹层根节点的 chunk 晚到时都要重渲染。
       useChunkReady();
-      // 把焦点还给打开前的元素；只在关闭或卸载时调用，effect 重跑（chunk 晚到 / selector 变化）时不能误还。
+      // 根节点出现也要触发 effect 重跑（如 projectOverlays chunk 晚到）；无关 chunk 到达时它不变，不抢焦点。
+      var rootPresent = open && selector !== "" && Boolean(modalDoc?.querySelector(selector));
+      // 把焦点还给打开前的元素；只在关闭或卸载时调用，effect 重跑时不能误还。
       var restoreFocus = () => {
         var previous = previousRef.current;
         if (previous === null) return;
         previousRef.current = null;
-        var doc = typeof document === "undefined" ? null : document;
-        if (!doc) return;
+        if (!modalDoc) return;
         var target =
           restoreSelectorRef.current !== ""
-            ? /** @type {any} */ (doc.querySelector(restoreSelectorRef.current))
+            ? /** @type {any} */ (modalDoc.querySelector(restoreSelectorRef.current))
             : null;
         if (!target) target = previous;
         if (target && typeof target.focus === "function") target.focus();
       };
       useEffect(() => {
         if (!open) return undefined;
-        const doc = typeof document === "undefined" ? null : document;
+        const doc = modalDoc;
         if (!doc || selector === "") return undefined;
         var root = /** @type {any} */ (doc.querySelector(selector));
         if (!root) return undefined;
@@ -3480,9 +3481,8 @@ window.__ModuleLoader__.load({
         });
         doc.addEventListener("keydown", onKeyDown, true);
         return () => doc.removeEventListener("keydown", onKeyDown, true);
-      }, [open, selector, interactionReady]);
-      // selector 变化会重跑上面的 effect；归还只在 open 转 false 或卸载时发生，避免把 opener 还错。
-      // 关闭时归还焦点；上面 effect 因 chunk 晚到 / selector 变化重跑时不触发这里。
+      }, [open, selector, interactionReady, rootPresent]);
+      // 关闭时归还焦点；上面 effect 重跑（chunk / selector / 根节点变化）时不触发这里。
       useEffect(() => {
         if (open) return undefined;
         restoreFocus();
@@ -4455,7 +4455,6 @@ window.__ModuleLoader__.load({
           formatBytes,
           formatWhen,
           isImeConfirmKey,
-          libraryFilesPartialNote,
           routineDeleteCloseAllowed,
           RoutineDeleteDialog,
           routineDraftAfterCreate,

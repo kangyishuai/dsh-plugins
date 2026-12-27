@@ -7,45 +7,88 @@
 
 import { artifactsDegradation, refFromArtifactRow, summarizeArtifactRefs } from "./library.js";
 import { sessionListItems } from "./overview.js";
-import { sessionCandidatesForProjectDir } from "./session-scope.js";
+import {
+  sessionCandidatesForProjectDir,
+  sessionDirectCandidatesForProjectDir,
+} from "./session-scope.js";
 
-/** 发现现有会话的宿主列表查询：一次 Library 调用最多一次、2 秒超时、最多检查 500 行。 */
+/** 发现现有会话的宿主列表查询：一次 Library/search 最多一次、整个 discovery 硬截止 2 秒、最多检查 500 行。 */
 const LIBRARY_SESSION_LIST_TIMEOUT_MS = 2000;
 const LIBRARY_SESSION_LIST_LIMIT = 500;
 
 /**
- * 多目录 / 无协调者项目的兜底候选：查宿主现有的会话摘要，找当前目录落在（或覆盖）项目目录的会话。
+ * 只在明确是签名/参数错误时才对老宿主尝试 `list(signal)`；超时、取消或其它错误绝不重试，
+ * 避免把 signal 当 request 再打一次全量扫描。
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+function isSessionListSignatureError(error) {
+  const name = String(/** @type {any} */ (error)?.name ?? "");
+  const code = String(/** @type {any} */ (error)?.code ?? "");
+  const message = String(/** @type {any} */ (error)?.message ?? error ?? "");
+  if (
+    name === "AbortError" ||
+    name === "TimeoutError" ||
+    code === "ABORT_ERR" ||
+    code === "ETIMEDOUT" ||
+    code === "UND_ERR_ABORTED"
+  )
+    return false;
+  if (/\b(aborted|abort error|timed out|timedout|timeout)\b/iu.test(`${name} ${code} ${message}`))
+    return false;
+  if (name === "TypeError" || code === "ERR_INVALID_ARG_TYPE") return true;
+  return /invalid (argument|request)|expected .*object|must be .*object|requires .*signal|bad-request/iu.test(
+    `${code} ${message}`,
+  );
+}
+
+/**
+ * 查宿主现有的会话摘要，找当前目录落在（或覆盖）项目目录的会话。惰性调用方在「某目录的现有候选
+ * 都失败且预算仍允许」时才触发。
  * 只做**候选发现**——不创建/唤醒会话，不伪造 scope；每个候选仍由调用方用
  * `workspaceFiles.scopeOf(sessionId)` 解析授权根，再由 list/search 的宿主校验决定能否读取。
- * 服务缺失、失败、超时或响应形状未知时返回空数组，保持原候选与 no-session 降级。
+ * 服务缺失、失败、超时或响应形状未知时返回空候选；整个 discovery 用 Promise.race 硬截止 2 秒，
+ * 即使宿主忽略 AbortSignal 也会按时返回。超过 500 条摘要时 `truncated: true` 如实暴露，不静默当完整。
  * @param {(name: string) => any} hostService
- * @returns {Promise<{ sessionId: string, cwd: string }[]>}
+ * @returns {Promise<{ sessions: { sessionId: string, cwd: string }[], truncated: boolean }>}
  */
 async function discoverHostSessionCwds(hostService) {
   const controller = hostService("sessionController");
-  if (!controller || typeof controller.list !== "function") return [];
-  try {
-    // typert 的 Remote 签名是 list(request, signal)，也兼容只传 signal 的版本；
-    // 两种各自 try（同 service.recentSessions），各自持有独立超时。
-    const attempts = [
-      () => controller.list({}, AbortSignal.timeout(LIBRARY_SESSION_LIST_TIMEOUT_MS)),
-      () => controller.list(AbortSignal.timeout(LIBRARY_SESSION_LIST_TIMEOUT_MS)),
-    ];
-    let response;
-    for (const attempt of attempts) {
+  const empty = { sessions: [], truncated: false };
+  if (!controller || typeof controller.list !== "function") return empty;
+  /** @type {any} */
+  let timer;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), LIBRARY_SESSION_LIST_TIMEOUT_MS);
+  });
+  const work = (async () => {
+    try {
+      // 0.4 宿主的 typert 签名是 list(request, signal)。
+      return await controller.list({}, AbortSignal.timeout(LIBRARY_SESSION_LIST_TIMEOUT_MS));
+    } catch (firstError) {
+      if (!isSessionListSignatureError(firstError)) return undefined;
       try {
-        response = await attempt();
-        break;
+        // 仅老宿主的 list(signal) 签名（第一个参数不是 request）；错误类型不明确时不重试。
+        return await controller.list(AbortSignal.timeout(LIBRARY_SESSION_LIST_TIMEOUT_MS));
       } catch {
-        /* 换另一种签名 */
+        return undefined;
       }
     }
-    if (response === undefined) return [];
+  })();
+  try {
+    const response = await Promise.race([work, deadline]);
+    if (response === null || response === undefined) return empty;
     const rows = sessionListItems(response);
     /** @type {{ sessionId: string, cwd: string }[]} */
     const out = [];
+    let truncated = false;
+    let checked = 0;
     for (const item of rows) {
-      if (out.length >= LIBRARY_SESSION_LIST_LIMIT) break;
+      if (checked >= LIBRARY_SESSION_LIST_LIMIT) {
+        truncated = true;
+        break;
+      }
+      checked += 1;
       const sessionId = String(item?.sessionId ?? "");
       if (sessionId === "") continue;
       // 列表摘要可能带当前 workingDirectory 投影（会话可能移动过目录）；没有才退回 header cwd。
@@ -55,22 +98,12 @@ async function discoverHostSessionCwds(hostService) {
       );
       if (cwd !== "") out.push({ sessionId, cwd });
     }
-    return out;
+    return { sessions: out, truncated };
   } catch {
-    return [];
+    return empty;
+  } finally {
+    clearTimeout(timer);
   }
-}
-
-/**
- * 何时查宿主会话列表：协调者已覆盖主目录时省掉一次；其余目录都查（每次调用最多一次、有界）。
- * 不拿线程记录当「已覆盖」：已回收 worktree 的线程把 `worktree` 置回 null，无法仅凭记录
- * 与普通项目目录线程区分，跳过查询会让它们继续挡住真正 cwd 落在项目目录的现有会话。
- * @param {string[]} dirs
- * @param {string} coordinator
- * @returns {boolean}
- */
-function needsHostSessionLookup(dirs, coordinator) {
-  return dirs.some((_dir, index) => !(index === 0 && coordinator !== ""));
 }
 
 /**
@@ -129,28 +162,66 @@ function createLibrarySearch(input) {
     let lastError = "";
     const coordinator =
       typeof project.coordinatorSessionId === "string" ? project.coordinatorSessionId : "";
-    const hostSessions = needsHostSessionLookup(dirs, coordinator)
-      ? await discoverHostSessionCwds(hostService)
-      : [];
+    let hostLookupDone = false;
+    let hostLookupTruncated = false;
+    /** @type {{ sessionId: string, cwd: string }[]} */
+    let hostSessions = [];
+    // 某目录的现有候选都失败且仍有预算时才查一次宿主会话列表（整个 search 最多一次）。
+    const lookupHostSessions = async () => {
+      if (hostLookupDone) return;
+      hostLookupDone = true;
+      const result = await discoverHostSessionCwds(hostService);
+      hostSessions = result.sessions;
+      hostLookupTruncated = result.truncated;
+    };
     // 多目录项目逐个目录搜；授权根不覆盖该目录的会话记失败并换下一个候选。
     for (const [index, dir] of targetDirs.entries()) {
-      const candidates = sessionCandidatesForProjectDir(
+      // 第一阶段只试直接候选（协调者 + 非隔离精确线程）；全部失败后才惰性查 host，
+      // 再把 host 候选放在旧兜底与其余 worktree 线程之前尝试，避免预算先被旧线程吃光。
+      const directCandidates = sessionDirectCandidatesForProjectDir(
         threads,
         String(dir),
-        fallbackSession,
         coordinator,
-        hostSessions,
       );
+      let candidates = directCandidates;
+      let cursor = 0;
+      let hostStageTried = false;
       let listed = false;
       let failure = "";
       let dirNonScope = false;
       let attempts = 0;
+      let budgetStopped = false;
       const maxAttempts = Math.max(1, budget.left - (targetDirs.length - index - 1));
-      for (const sessionId of candidates) {
+      while (true) {
+        if (cursor >= candidates.length) {
+          if (!hostStageTried) {
+            if (attempts >= maxAttempts || budget.left <= 0) {
+              budgetStopped = true;
+              break;
+            }
+            hostStageTried = true;
+            if (!hostLookupDone) await lookupHostSessions();
+            candidates = sessionCandidatesForProjectDir(
+              threads,
+              String(dir),
+              fallbackSession,
+              coordinator,
+              hostSessions,
+            );
+            if (cursor >= candidates.length) break;
+            continue;
+          }
+          break;
+        }
+        const sessionId = candidates[cursor++];
         if (String(sessionId) === "") continue;
-        if (attempts >= maxAttempts) break;
+        if (attempts >= maxAttempts) {
+          budgetStopped = true;
+          break;
+        }
         if (budget.left <= 0) {
           budget.exhausted = true;
+          budgetStopped = true;
           break;
         }
         attempts += 1;
@@ -196,24 +267,32 @@ function createLibrarySearch(input) {
       else
         skippedDirs.push({
           dir: String(dir),
-          reason: failure === "" || dirNonScope === false ? "no-session" : "search-failed",
+          reason: budgetStopped
+            ? "budget-exhausted"
+            : failure === "" || dirNonScope === false
+              ? "no-session"
+              : "search-failed",
           error: failure,
         });
       if (matches.length >= 50) break;
     }
     const partial = skippedDirs.length > 0 || searched < dirsTotal;
     if (searched === 0) {
+      const budgetSkipped = skippedDirs.some((item) => item.reason === "budget-exhausted");
       return {
         available: false,
         reason:
-          attempted === 0 || (scopeFailures > 0 && !nonScopeFailure)
-            ? "no-session"
-            : "search-failed",
+          budgetSkipped && !nonScopeFailure
+            ? "budget-exhausted"
+            : attempted === 0 || (scopeFailures > 0 && !nonScopeFailure)
+              ? "no-session"
+              : "search-failed",
         query: text,
         matches: [],
         error: lastError,
         dirsTotal,
         skippedDirs,
+        hostLookupTruncated,
       };
     }
     return {
@@ -226,9 +305,200 @@ function createLibrarySearch(input) {
       dirsTotal,
       partial,
       skippedDirs,
+      hostLookupTruncated,
     };
   }
   return { searchLibraryFiles };
+}
+
+/**
+ * F33 文件面：按目录列项目文件。每个目录先试协调者/非隔离精确线程，直接候选失败后
+ * 才惰性查询一次 hostSessions，并把 host 候选放在旧兜底与其余 worktree 线程之前尝试。
+ * @param {{
+ *   threads: any[],
+ *   sessionId: string,
+ *   dirs: string[],
+ *   coordinator: string,
+ *   hostService: (name: string) => any,
+ * }} input
+ * @returns {Promise<any>}
+ */
+async function buildLibraryFiles(input) {
+  const { threads, sessionId, dirs, coordinator, hostService } = input;
+  let hostLookupDone = false;
+  let hostLookupTruncated = false;
+  /** @type {{ sessionId: string, cwd: string }[]} */
+  let hostSessions = [];
+  const lookupHostSessions = async () => {
+    if (hostLookupDone) return;
+    hostLookupDone = true;
+    const result = await discoverHostSessionCwds(hostService);
+    hostSessions = result.sessions;
+    hostLookupTruncated = result.truncated;
+  };
+
+  // —— 文件面 ——
+  /** @type {any[]} */
+  const fileDirs = [];
+  const files = {
+    available: false,
+    reason: "",
+    sessionId: String(sessionId ?? ""),
+    dirs: fileDirs,
+    total: 0,
+    partial: false,
+    hostLookupTruncated: false,
+  };
+  /** 一个目录可能要换几个会话作用域才列得出内容（worktree 线程 vs 项目目录线程）。 */
+  // 审查实测：空目录 × 10 目录 × 200 线程 × 3 路径能打出 6000 次串行 RPC（6.9s）。
+  // 候选不硬截断（已回收 worktree 的记录无法仅凭 worktree 字段区分），改用每目录预算与
+  // 整次 libraryView 总预算 16，并给后续目录预留至少一次尝试。
+  const budget = { left: 16, exhausted: false };
+  const listDirWithFallback = async (
+    /** @type {string} */ dir,
+    /** @type {number} */ maxAttempts,
+  ) => {
+    // 直接候选（协调者 + 非隔离精确线程）先试；全部失败才查一次 hostSessions，
+    // 并让 hostSessions 排在旧兜底与其余 worktree 线程之前。
+    let candidates = sessionDirectCandidatesForProjectDir(threads, dir, coordinator);
+    let cursor = 0;
+    let hostStageTried = false;
+    /** @type {any} */
+    let firstFailure = null;
+    let nonScopeFailure = false;
+    let attempts = 0;
+    let budgetStopped = false;
+    // DSH 0.4.0-rc.1 起 `location.path` 必须是绝对路径；绝对目录本身就是授权根的
+    // 直接目标时，列出的是该目录的直接子项。
+    const pathCandidates = [dir];
+    for (const listPath of pathCandidates) {
+      while (true) {
+        if (cursor >= candidates.length) {
+          if (!hostStageTried) {
+            if (attempts >= maxAttempts || budget.left <= 0) {
+              if (budget.left <= 0) budget.exhausted = true;
+              budgetStopped = true;
+              break;
+            }
+            hostStageTried = true;
+            if (!hostLookupDone) await lookupHostSessions();
+            candidates = sessionCandidatesForProjectDir(
+              threads,
+              dir,
+              String(sessionId ?? ""),
+              coordinator,
+              hostSessions,
+            );
+            if (cursor >= candidates.length) break;
+            continue;
+          }
+          break;
+        }
+        const candidate = candidates[cursor++];
+        if (String(candidate) === "") continue;
+        if (attempts >= maxAttempts) {
+          budgetStopped = true;
+          break;
+        }
+        if (budget.left <= 0) {
+          budget.exhausted = true;
+          budgetStopped = true;
+          break;
+        }
+        attempts += 1;
+        budget.left -= 1;
+        try {
+          // 宿主方法签名是 (WorkspaceFileScope, WorkspaceLocation, signal)；scope 必须经
+          // `scopeOf(sessionId)` 解析出授权根，不能自己拼 `{ sessionId, workspaceRoot }`。
+          const signal = new AbortController().signal;
+          const scope = await workspaceFiles.scopeOf(candidate, signal);
+          if (!scope) throw new Error(`workspace file scope unavailable for session ${candidate}`);
+          const page = await workspaceFiles.list(scope, { path: String(listPath) }, signal);
+          const entriesOut = (Array.isArray(page?.entries) ? page.entries : [])
+            .slice(0, 200)
+            .map((/** @type {any} */ entry) => ({
+              name: String(entry?.name ?? entry?.path ?? ""),
+              path: String(entry?.path ?? entry?.name ?? ""),
+              type: String(entry?.type ?? entry?.kind ?? "file"),
+              size: Number(entry?.size ?? entry?.bytes ?? 0),
+              updatedAt: Number(entry?.updatedAt ?? entry?.mtimeMs ?? 0) || null,
+            }));
+          const result = {
+            dir,
+            listedPath: listPath,
+            ok: true,
+            truncated: page?.truncated === true,
+            entries: entriesOut,
+          };
+          // 只要是已授权且成功的列表就接受（空目录也是有效结果），不能拿前一个候选的失败覆盖它。
+          return result;
+        } catch (error) {
+          if (!isWorkspaceScopeError(error)) nonScopeFailure = true;
+          firstFailure = firstFailure ?? {
+            dir,
+            listedPath: listPath,
+            ok: false,
+            truncated: false,
+            entries: [],
+            error: String(error instanceof Error ? error.message : error).slice(0, 200),
+          };
+        }
+      }
+    }
+    if (firstFailure) {
+      if (budgetStopped) firstFailure.reason = "budget-exhausted";
+      else if (nonScopeFailure === false) firstFailure.reason = "no-session";
+      return firstFailure;
+    }
+    return {
+      dir,
+      listedPath: dir,
+      ok: false,
+      truncated: false,
+      entries: [],
+      reason: budgetStopped ? "budget-exhausted" : "no-session",
+    };
+  };
+  const workspaceFiles = hostService("workspaceFiles");
+  if (dirs.length === 0) files.reason = "no-dir";
+  else if (
+    workspaceFiles === undefined ||
+    typeof workspaceFiles.list !== "function" ||
+    typeof workspaceFiles.scopeOf !== "function"
+  )
+    files.reason = "host-unavailable";
+  else {
+    files.available = true;
+    for (const [index, dir] of dirs.entries()) {
+      if (budget.left <= 0) {
+        budget.exhausted = true;
+        break;
+      }
+      // 给后面的目录至少留一次尝试，避免前面的目录用多个候选把预算吃光。
+      const remainingDirs = dirs.length - index - 1;
+      const listed = await listDirWithFallback(dir, Math.max(1, budget.left - remainingDirs));
+      files.dirs.push(listed);
+      files.total += listed.entries.length;
+    }
+    files.partial =
+      budget.exhausted === true ||
+      files.dirs.some(
+        (/** @type {any} */ entry) => entry.ok === false && entry.reason === "budget-exhausted",
+      );
+    if (
+      files.partial !== true &&
+      files.dirs.length > 0 &&
+      files.dirs.every(
+        (/** @type {any} */ entry) => entry.ok === false && entry.reason === "no-session",
+      )
+    ) {
+      files.available = false;
+      files.reason = "no-session";
+    }
+    files.hostLookupTruncated = hostLookupTruncated;
+  }
+
+  return files;
 }
 
 /**
@@ -264,143 +534,13 @@ export function createLibraryView(input) {
     const dirs = Array.isArray(project.dirs) ? project.dirs.filter(Boolean) : [];
     const coordinator =
       typeof project.coordinatorSessionId === "string" ? project.coordinatorSessionId : "";
-    /** @type {{ sessionId: string, cwd: string }[]} */
-    let hostSessions = [];
-
-    // —— 文件面 ——
-    /** @type {any[]} */
-    const fileDirs = [];
-    const files = {
-      available: false,
-      reason: "",
+    const files = await buildLibraryFiles({
+      threads,
       sessionId: String(sessionId ?? ""),
-      dirs: fileDirs,
-      total: 0,
-      partial: false,
-    };
-    /** 一个目录可能要换几个会话作用域才列得出内容（worktree 线程 vs 项目目录线程）。 */
-    // 审查实测：空目录 × 10 目录 × 200 线程 × 3 路径能打出 6000 次串行 RPC（6.9s）。
-    // 候选不硬截断（已回收 worktree 的记录无法仅凭 worktree 字段区分），改用每目录预算与
-    // 整次 libraryView 总预算 16，并给后续目录预留至少一次尝试。
-    const budget = { left: 16, exhausted: false };
-    const listDirWithFallback = async (
-      /** @type {string} */ dir,
-      /** @type {number} */ maxAttempts,
-    ) => {
-      const candidates = sessionCandidatesForProjectDir(
-        threads,
-        dir,
-        String(sessionId ?? ""),
-        coordinator,
-        hostSessions,
-      );
-      /** @type {any} */
-      let firstFailure = null;
-      let nonScopeFailure = false;
-      let attempts = 0;
-      // DSH 0.4.0-rc.1 起 `location.path` 必须是绝对路径；绝对目录本身就是授权根的
-      // 直接目标时，列出的是该目录的直接子项。
-      const pathCandidates = [dir];
-      for (const listPath of pathCandidates) {
-        for (const candidate of candidates) {
-          if (attempts >= maxAttempts) break;
-          if (budget.left <= 0) {
-            budget.exhausted = true;
-            break;
-          }
-          attempts += 1;
-          budget.left -= 1;
-          try {
-            // 宿主方法签名是 (WorkspaceFileScope, WorkspaceLocation, signal)；scope 必须经
-            // `scopeOf(sessionId)` 解析出授权根，不能自己拼 `{ sessionId, workspaceRoot }`。
-            const signal = new AbortController().signal;
-            const scope = await workspaceFiles.scopeOf(candidate, signal);
-            if (!scope)
-              throw new Error(`workspace file scope unavailable for session ${candidate}`);
-            const page = await workspaceFiles.list(scope, { path: String(listPath) }, signal);
-            const entriesOut = (Array.isArray(page?.entries) ? page.entries : [])
-              .slice(0, 200)
-              .map((/** @type {any} */ entry) => ({
-                name: String(entry?.name ?? entry?.path ?? ""),
-                path: String(entry?.path ?? entry?.name ?? ""),
-                type: String(entry?.type ?? entry?.kind ?? "file"),
-                size: Number(entry?.size ?? entry?.bytes ?? 0),
-                updatedAt: Number(entry?.updatedAt ?? entry?.mtimeMs ?? 0) || null,
-              }));
-            const result = {
-              dir,
-              listedPath: listPath,
-              ok: true,
-              truncated: page?.truncated === true,
-              entries: entriesOut,
-            };
-            // 只要是已授权且成功的列表就接受（空目录也是有效结果），不能拿前一个候选的失败覆盖它。
-            return result;
-          } catch (error) {
-            if (!isWorkspaceScopeError(error)) nonScopeFailure = true;
-            firstFailure = firstFailure ?? {
-              dir,
-              listedPath: listPath,
-              ok: false,
-              truncated: false,
-              entries: [],
-              error: String(error instanceof Error ? error.message : error).slice(0, 200),
-            };
-          }
-        }
-      }
-      if (firstFailure && nonScopeFailure === false) firstFailure.reason = "no-session";
-      return (
-        firstFailure ?? {
-          dir,
-          listedPath: dir,
-          ok: false,
-          truncated: false,
-          entries: [],
-          reason: "no-session",
-        }
-      );
-    };
-    const workspaceFiles = hostService("workspaceFiles");
-    if (dirs.length === 0) files.reason = "no-dir";
-    else if (
-      workspaceFiles === undefined ||
-      typeof workspaceFiles.list !== "function" ||
-      typeof workspaceFiles.scopeOf !== "function"
-    )
-      files.reason = "host-unavailable";
-    else {
-      hostSessions = needsHostSessionLookup(dirs, coordinator)
-        ? await discoverHostSessionCwds(hostService)
-        : [];
-      if (String(sessionId ?? "") === "" && hostSessions.length === 0) {
-        files.reason = "no-session";
-      } else {
-        files.available = true;
-        for (const [index, dir] of dirs.entries()) {
-          if (budget.left <= 0) {
-            budget.exhausted = true;
-            break;
-          }
-          // 给后面的目录至少留一次尝试，避免前面的目录用多个候选把预算吃光。
-          const remainingDirs = dirs.length - index - 1;
-          const listed = await listDirWithFallback(dir, Math.max(1, budget.left - remainingDirs));
-          files.dirs.push(listed);
-          files.total += listed.entries.length;
-        }
-        files.partial = budget.exhausted === true;
-        if (
-          files.partial !== true &&
-          files.dirs.length > 0 &&
-          files.dirs.every(
-            (/** @type {any} */ entry) => entry.ok === false && entry.reason === "no-session",
-          )
-        ) {
-          files.available = false;
-          files.reason = "no-session";
-        }
-      }
-    }
+      dirs,
+      coordinator,
+      hostService,
+    });
 
     // —— 产物面 ——
     /** @type {any[]} */

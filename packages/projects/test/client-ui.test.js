@@ -207,8 +207,8 @@ function makeDocument(roots) {
 
 /**
  * @param {any} fakeDocument
- * @param {{ react?: any, deferInteraction?: boolean }} [options]
- * @returns {Promise<{exports: any, effects: {cleanups: Function[]}, resolveInteraction: () => void}>}
+ * @param {{ react?: any, deferInteraction?: boolean, deferChunks?: string[] }} [options]
+ * @returns {Promise<{exports: any, effects: {cleanups: Function[]}, resolveInteraction: () => void, resolveChunk: (rel: string) => void}>}
  */
 async function loadClient(fakeDocument, options = {}) {
   const source = await readFile(CLIENT_URL, "utf8");
@@ -290,8 +290,15 @@ async function loadClient(fakeDocument, options = {}) {
     assert.equal(id, "react", "client.js 只应 require react");
     return react;
   };
-  /** @type {null | (() => void)} */
-  let resolveInteraction = null;
+  const deferredChunkRels = new Set(
+    (Array.isArray(options.deferChunks) ? options.deferChunks : []).map((name) => {
+      const rel = String(name);
+      return rel.startsWith("client.") ? rel : `client.${rel}.js`;
+    }),
+  );
+  if (options.deferInteraction === true) deferredChunkRels.add("client.interaction.js");
+  /** @type {Map<string, () => void>} */
+  const deferredResolvers = new Map();
   /**
    * 同包 chunk（ADR 0030）：与真机一致，chunk 在首帧前就绪——这里返回同步 thenable。
    * @param {string} spec
@@ -303,13 +310,13 @@ async function loadClient(fakeDocument, options = {}) {
     const chunkDefinition = definitions.get(`${definition.id}/${rel}`);
     assert.ok(chunkDefinition, `chunk ${rel} 必须调用 window.__ModuleLoader__.load`);
     const chunkExports = chunkDefinition.factory(baseRequire);
-    // 可延迟 interaction chunk：用来复现「弹层先渲染、chunk 后到」的竞态。
-    if (options.deferInteraction === true && rel === "client.interaction.js") {
+    // 可延迟指定 chunk：用来复现「弹层先渲染、interaction 或承载根节点的 chunk 后到」的竞态。
+    if (deferredChunkRels.has(rel)) {
       /** @type {any} */
       const pending = {
         // biome-ignore lint/suspicious/noThenProperty: 故意做成延迟 thenable（复现 chunk 晚到）
         then(/** @type {(value: any) => void} */ onOk) {
-          resolveInteraction = () => onOk(chunkExports);
+          deferredResolvers.set(rel, () => onOk(chunkExports));
           // biome-ignore lint/suspicious/noThenProperty: 同上
           return { catch: () => undefined, then: () => undefined };
         },
@@ -335,14 +342,17 @@ async function loadClient(fakeDocument, options = {}) {
   requireFn.async = asyncRequire;
   const exports = definition.factory(requireFn);
   assert.ok(exports?.__test, "client.js 必须暴露 exports.__test 供单测使用");
+  /** @param {string} rel */
+  const resolveChunk = (rel) => {
+    const run = deferredResolvers.get(rel);
+    deferredResolvers.delete(rel);
+    if (run) run();
+  };
   return {
     exports,
     effects,
-    resolveInteraction: () => {
-      const run = resolveInteraction;
-      resolveInteraction = null;
-      if (run) run();
-    },
+    resolveInteraction: () => resolveChunk("client.interaction.js"),
+    resolveChunk,
   };
 }
 
@@ -671,6 +681,59 @@ test("AUD-04/19：effect 重跑（切换 selector）不覆盖 opener，关闭仍
   documentElement = null;
 });
 
+test("AUD-04/05/16：根节点 chunk 晚到后安装初始焦点与监听，无关 chunk 到达不抢回焦点", async () => {
+  const fixture = modalFixture();
+  /** @type {any[]} */
+  const roots = [fixture.opener];
+  const doc = makeDocument(roots);
+  const hooks = createHooks();
+  documentElement = doc;
+  const loaded = await loadClient(doc, {
+    react: hooks.React,
+    deferChunks: ["client.misc.js", "client.views.js"],
+  });
+  const api = loaded.exports.__test;
+  /** @type {string[]} */
+  const closed = [];
+  function Dialog() {
+    api.useModalLayer({
+      open: true,
+      selector: "[data-projects-firstrun-dialog]",
+      onClose: () => closed.push("esc"),
+      restoreSelector: "[data-panel-settings-open]",
+    });
+    return null;
+  }
+  doc.activeElement = fixture.opener;
+  const fiber = hooks.mount(Dialog, {});
+  assert.equal(doc.activeElement, fixture.opener, "根节点未出现时不应抢焦点");
+  assert.equal(doc.listenerCount("keydown"), 0, "根节点未出现时不应注册监听");
+
+  // 弹层根节点随 chunk 到达而出现：useChunkReady 触发重渲染，根节点就绪态变化重跑 effect。
+  roots.push(fixture.dialog);
+  loaded.resolveChunk("client.misc.js");
+  hooks.flush();
+  assert.equal(doc.activeElement, fixture.first, "根节点 chunk 晚到后应接管初始焦点");
+  assert.equal(doc.listenerCount("keydown"), 1);
+
+  // 用户把焦点移到弹层内输入框后，无关 chunk 到达只能重渲染，不能把焦点抢回首项。
+  doc.activeElement = fixture.input;
+  loaded.resolveChunk("client.views.js");
+  hooks.flush();
+  assert.equal(doc.activeElement, fixture.input, "无关 chunk 到达不应把焦点抢回");
+  assert.equal(doc.listenerCount("keydown"), 1);
+
+  doc.dispatch("keydown", {
+    key: "Escape",
+    preventDefault: () => {},
+    stopPropagation: () => {},
+  });
+  assert.deepEqual(closed, ["esc"]);
+  hooks.unmount(fiber);
+  assert.equal(doc.activeElement, fixture.opener, "关闭/卸载后焦点应归还触发按钮");
+  documentElement = null;
+});
+
 /* ------------------------------------------------------------------ */
 /* AUD-projects-ui-10：ARIA tabs 的方向键 + roving tabindex             */
 /* ------------------------------------------------------------------ */
@@ -732,6 +795,7 @@ test("AUD-06：files.partial 会翻译成「部分目录未列出」并带上已
       if (key === "library.filesPartial")
         return "部分目录未列出或未搜索（授权/预算），已处理 {listed}/{total} 个。";
       if (key === "library.filesSkippedDirs") return "未覆盖的目录：{dirs}。";
+      if (key === "library.hostLookupTruncated") return "会话发现只检查了最近的部分会话摘要。";
       return key;
     };
     assert.equal(
@@ -755,6 +819,27 @@ test("AUD-06：files.partial 会翻译成「部分目录未列出」并带上已
         3,
       ),
       "部分目录未列出或未搜索（授权/预算），已处理 3/3 个。 未覆盖的目录：/b, /c。",
+    );
+    // 预算耗尽的目录不是 scope 授权失败，不能提示用户去开会话。
+    assert.equal(
+      api.libraryFilesPartialNote(
+        t,
+        {
+          partial: true,
+          dirs: [
+            { dir: "/a", ok: true },
+            { dir: "/b", ok: false, reason: "budget-exhausted" },
+            { dir: "/c", ok: false, reason: "no-session" },
+          ],
+        },
+        3,
+      ),
+      "部分目录未列出或未搜索（授权/预算），已处理 3/3 个。 未覆盖的目录：/c。",
+    );
+    // 会话列表截断即使不在 partial 状态也要如实提示。
+    assert.equal(
+      api.libraryFilesPartialNote(t, { partial: false, dirs: [], hostLookupTruncated: true }, 0),
+      "会话发现只检查了最近的部分会话摘要。",
     );
   });
 });

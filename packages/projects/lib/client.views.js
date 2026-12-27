@@ -8,7 +8,7 @@ window.__ModuleLoader__.load({
   factory() {
     /**
      * @param {Record<string, any>} deps 模块级工具与兄弟组件（见 client.js 的调用点）
-     * @returns {{ LibraryView: Function, RoutinesView: Function }}
+     * @returns {{ LibraryView: Function, RoutinesView: Function, libraryFilesPartialNote: Function }}
      */
     return function createViews(deps) {
       var h = deps.h;
@@ -27,7 +27,6 @@ window.__ModuleLoader__.load({
       var formatBytes = deps.formatBytes;
       var formatWhen = deps.formatWhen;
       var isImeConfirmKey = deps.isImeConfirmKey;
-      var libraryFilesPartialNote = deps.libraryFilesPartialNote;
       var routineDeleteCloseAllowed = deps.routineDeleteCloseAllowed;
       var RoutineDeleteDialog = deps.RoutineDeleteDialog;
       var routineDraftAfterCreate = deps.routineDraftAfterCreate;
@@ -42,6 +41,7 @@ window.__ModuleLoader__.load({
        */
       function skippedDirsNote(t, skippedDirs) {
         var dirs = (Array.isArray(skippedDirs) ? skippedDirs : [])
+          .filter((/** @type {any} */ item) => item?.reason === "no-session")
           .map((/** @type {any} */ item) => String(item?.dir ?? ""))
           .filter((/** @type {string} */ dir) => dir !== "");
         return dirs.length === 0
@@ -49,10 +49,53 @@ window.__ModuleLoader__.load({
           : ` ${text(t, "library.filesSkippedDirs", { dirs: dirs.join(", ") })}`;
       }
 
-      /** Library 降级原因的人话文案（no-dir / no-session / host-unavailable / search-failed）。 */
+      /**
+       * Library 文件面的 partial/截断说明：未覆盖目录只列确有 scope 授权失败的（no-session），
+       * 预算耗尽不提示去开会话；会话列表截断时如实附加说明。
+       * @param {any} t @param {any} files @param {number} totalDirs
+       * @returns {string}
+       */
+      function libraryFilesPartialNote(t, files, totalDirs) {
+        if (!files || (files.partial !== true && files.hostLookupTruncated !== true)) return "";
+        var notes = [];
+        if (files.partial === true) {
+          const listed = Array.isArray(files.dirs) ? files.dirs.length : 0;
+          const total = Number(totalDirs) > 0 ? Number(totalDirs) : listed;
+          let note = text(t, "library.filesPartial", { listed: listed, total: total });
+          const skipped = (Array.isArray(files.dirs) ? files.dirs : [])
+            .filter(
+              (/** @type {any} */ entry) =>
+                entry && entry.ok === false && entry.reason === "no-session",
+            )
+            .map((/** @type {any} */ entry) => String(entry.dir ?? ""))
+            .filter((/** @type {string} */ dir) => dir !== "");
+          if (skipped.length > 0)
+            note = `${note} ${text(t, "library.filesSkippedDirs", { dirs: skipped.join(", ") })}`;
+          notes.push(note);
+        }
+        if (files.hostLookupTruncated === true) notes.push(text(t, "library.hostLookupTruncated"));
+        return notes.join(" ");
+      }
+
+      /** 搜索 partial 的会话列表截断提示（与是否 partial 无关，由调用点按需追加）。 */
+      function hostLookupTruncatedNote(/** @type {any} */ t, /** @type {unknown} */ truncated) {
+        return truncated === true ? ` ${text(t, "library.hostLookupTruncated")}` : "";
+      }
+
+      /** 搜索失败原因：no-session 且会话列表截断时改用专门文案，不静默当作完整发现。 */
+      function searchResultError(/** @type {any} */ result) {
+        if (result?.available !== false) return "";
+        if (result?.reason === "no-session" && result?.hostLookupTruncated === true)
+          return "no-session-truncated";
+        return String(result?.reason || "unavailable");
+      }
+
+      /** Library 降级原因的人话文案（no-dir / no-session / host-unavailable / search-failed 等）。 */
       function libraryReasonText(/** @type {any} */ t, /** @type {string} */ reason) {
         if (reason === "no-dir") return text(t, "library.filesNoDir");
         if (reason === "no-session") return text(t, "library.filesNoSession");
+        if (reason === "no-session-truncated") return text(t, "library.noSessionTruncated");
+        if (reason === "budget-exhausted") return text(t, "library.budgetExhausted");
         if (reason === "host-unavailable") return text(t, "library.filesHostUnavailable");
         if (reason === "search-failed") return text(t, "library.searchFailed");
         if (reason === "loading") return text(t, "detail.loading");
@@ -211,13 +254,14 @@ window.__ModuleLoader__.load({
                 ...prev,
                 busy: false,
                 matches: Array.isArray(result?.matches) ? result.matches : [],
-                error: result?.available === false ? String(result.reason || "unavailable") : "",
+                error: searchResultError(result),
                 partial:
                   result?.available === true && result?.partial === true
                     ? {
                         listed: Number(result?.dirsSearched ?? 0),
                         total: Number(result?.dirsTotal ?? 0),
                         skippedDirs: Array.isArray(result?.skippedDirs) ? result.skippedDirs : [],
+                        hostLookupTruncated: result?.hostLookupTruncated === true,
                       }
                     : null,
               }));
@@ -496,6 +540,7 @@ window.__ModuleLoader__.load({
                     total: view.partial.total,
                   }),
                   skippedDirsNote(t, view.partial.skippedDirs),
+                  hostLookupTruncatedNote(t, view.partial.hostLookupTruncated),
                 )
               : null,
             view.error !== ""
@@ -1262,7 +1307,7 @@ window.__ModuleLoader__.load({
       }
 
       // —— B4 · F30 提醒（双模式：timer 免费 / schedule 计费）——
-      return { LibraryView, RoutinesView };
+      return { LibraryView, RoutinesView, libraryFilesPartialNote };
     };
   },
 });
