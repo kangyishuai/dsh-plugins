@@ -32,7 +32,14 @@ function makeSurface() {
   seed(
     root,
     "@deepseek-ai/dsh-agent/lib/index.js",
-    'class A { constructor(ctx) { super(ctx, "agents"); } }',
+    'class A { constructor(ctx) { super(ctx, "agents"); } }\n' +
+      'ctx.on("workspace/session-stop", async ({ sessionIds }) => { for (const id of sessionIds) stop(id); });',
+  );
+  // workspace/session-stop 的 0.4 载荷：派发方与真实监听方都使用 sessionIds（旧宿主是单数 sessionId）。
+  seed(
+    root,
+    "@deepseek-ai/dsh-workspace/lib/index.js",
+    "ctx.parallel(`workspace/session-stop`, { sessionIds });",
   );
   // client 服务用 `provide(...)`。
   seed(
@@ -124,6 +131,15 @@ test("runProbe：种进去的服务/槽 PASS，缺的必需包 FAIL", async () =
     "subprocess",
   ]) {
     assert.ok(byName.has(`service ${service}`), `清单应包含 service ${service}`);
+  }
+  // workspace/session-stop 的 0.4 契约：夹具里种入 sessionIds 形状后必须 PASS。
+  for (const name of [
+    "contract 派发 workspace/session-stop",
+    "contract 监听 workspace/session-stop",
+  ]) {
+    const matched = nameOf(name);
+    assert.ok(matched !== undefined, `${name} 应出现在清单里`);
+    assert.equal(byName.get(matched)?.kind, "PASS", name);
   }
 });
 
@@ -306,6 +322,31 @@ test("0.4.0 客户端包拆分后 check 命中新路径，commandUi/inputTrigger
     } finally {
       rmSync(old, { recursive: true, force: true });
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("workspace/session-stop 契约只认 sessionIds，旧单数载荷或缺少字段都必须 FAIL", async () => {
+  const dir = makeSurface();
+  const workspaceFile = "@deepseek-ai/dsh-workspace/lib/index.js";
+  const agentFile = "@deepseek-ai/dsh-agent/lib/index.js";
+  const names = ["contract 派发 workspace/session-stop", "contract 监听 workspace/session-stop"];
+  try {
+    let outcome = await probeOutcomes(dir);
+    for (const name of names) assert.equal(outcome(name), "PASS", name);
+
+    // 0.3 的旧单数载荷：事件名还在也不能算通过。
+    seed(dir, workspaceFile, 'ctx.parallel("workspace/session-stop", { sessionId });');
+    seed(dir, agentFile, 'ctx.on("workspace/session-stop", ({ sessionId }) => stop(sessionId));');
+    outcome = await probeOutcomes(dir);
+    for (const name of names) assert.equal(outcome(name), "FAIL", `${name}（旧单数载荷）`);
+
+    // 事件名还在但对象里没有 sessionIds / 监听器不读取它，也必须 FAIL。
+    seed(dir, workspaceFile, 'ctx.parallel("workspace/session-stop", { id: sessionId });');
+    seed(dir, agentFile, 'ctx.on("workspace/session-stop", () => {});');
+    outcome = await probeOutcomes(dir);
+    for (const name of names) assert.equal(outcome(name), "FAIL", `${name}（缺 sessionIds）`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

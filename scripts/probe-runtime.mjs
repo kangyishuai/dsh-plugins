@@ -424,6 +424,34 @@ const SEAM_CHECKS_ADVISOR = [
 ];
 
 /**
+ * `workspace/session-stop` 的 0.4 载荷契约：请求体是
+ * `{ sessionIds: readonly SessionId[] }`，不再是 0.3 的 `{ sessionId }`。
+ *
+ * 不绑定压缩后的标点/空格或调用方法名，只认两个稳定信号：
+ *   - 派发方（dsh-workspace）：事件字面量后紧跟的对象字面量里有 `sessionIds` 键；
+ *   - 真实监听方（dsh-agent）：`.on("workspace/session-stop", ...)` 回调解构或读取 `sessionIds`。
+ * 安装版 0.4.0-rc.1 的派发方在 dsh-workspace（归档停止与永久删除各一处），
+ * 监听方在 dsh-agent / dsh-jobs / dsh-schedule / dsh-subagent。
+ */
+const WORKSPACE_STOP_CHECKS = [
+  {
+    file: "@deepseek-ai/dsh-workspace/lib/index.js",
+    name: "派发 workspace/session-stop 载荷含 sessionIds",
+    pattern: /["'`]workspace\/session-stop["'`]\s*,\s*\{\s*sessionIds\b/u,
+    breaks:
+      "session-delete 等调用方依赖宿主按 { sessionIds } 派发停止请求；退回 { sessionId } 会让监听器读不到要停止的会话列表",
+  },
+  {
+    file: "@deepseek-ai/dsh-agent/lib/index.js",
+    name: "监听 workspace/session-stop 使用 sessionIds",
+    pattern:
+      /\.on\s*\(\s*["'`]workspace\/session-stop["'`][\s\S]{0,200}?(?:\{\s*sessionIds\b|\.sessionIds\b)/u,
+    breaks:
+      "宿主 agent 监听器按 sessionIds 取消被删除/归档会话的运行回合；旧单数载荷会让停止逻辑失效",
+  },
+];
+
+/**
  * 宿主服务：**注册点**（`provide("<名字>"` 或服务类构造）还在不在。
  *
  * AUD-XCT-01（2026-11-28）：旧清单只覆盖 session-rewind / session-delete / next-step /
@@ -700,6 +728,29 @@ async function runServiceCheck(surface, push, check) {
 }
 
 /**
+ * 跑一组「宿主事件契约」检查：文件存在 + 契约特征仍在。失败时报告影响面。
+ * @param {Surface} surface
+ * @param {(kind: "PASS"|"FAIL"|"WARN", name: string, detail: string) => void} push
+ * @param {{ file: string, name: string, pattern: RegExp, breaks: string }[]} checks
+ */
+async function runContractChecks(surface, push, checks) {
+  for (const check of checks) {
+    const file = hostFile(surface, check.file);
+    const buffer = await surface.read(`/dsh/node_modules/${file}`);
+    if (!buffer) {
+      push("FAIL", `contract ${check.name}`, `文件不存在：${file}｜影响：${check.breaks}`);
+      continue;
+    }
+    const matched = check.pattern.test(buffer.toString("utf8"));
+    push(
+      matched ? "PASS" : "FAIL",
+      `contract ${check.name}`,
+      matched ? "" : `源码里没有匹配到 0.4 的 sessionIds 契约｜影响：${check.breaks}`,
+    );
+  }
+}
+
+/**
  * 跑完整清单，返回结果数组（导出给单测用，不依赖 process/CLI）。
  * @param {Surface} surface
  * @returns {Promise<{ version: string, results: { kind: "PASS"|"FAIL"|"WARN", name: string, detail: string }[] }>}
@@ -764,9 +815,11 @@ export async function runProbe(surface) {
   await runSeamChecks(surface, push, SEAM_CHECKS_NEXT_STEP);
   // 3.8) advisor 的私有 seam
   await runSeamChecks(surface, push, SEAM_CHECKS_ADVISOR);
-  // 3.9) 宿主服务注册点（btw / artifacts / casefile / projects 的宿主面）
+  // 3.9) workspace/session-stop 的 0.4 载荷契约（宿主派发方 + 真实监听方）
+  await runContractChecks(surface, push, WORKSPACE_STOP_CHECKS);
+  // 3.10) 宿主服务注册点（btw / artifacts / casefile / projects 的宿主面）
   for (const check of HOST_SERVICE_CHECKS) await runServiceCheck(surface, push, check);
-  // 3.10) client 半的宿主服务
+  // 3.11) client 半的宿主服务
   for (const check of CLIENT_SERVICE_CHECKS) await runServiceCheck(surface, push, check);
 
   // 4) slot：扫描所有 client 包的 lib/*.js（含 client.browser.js 这类文件名）
