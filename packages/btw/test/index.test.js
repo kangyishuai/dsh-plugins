@@ -776,6 +776,18 @@ test("service: bounded 只在 eligible 时取事件，不再无条件 snapshotEv
   );
 });
 
+test("service: agent/created 监听从根 ctx 接入并透传给 runSideQuestion", async () => {
+  // service.js 依赖只在宿主里存在的包，不能直接 import；这里锁住三处接线，防止功能静默失效。
+  const service = await readFile(join(import.meta.dirname, "..", "lib", "service.js"), "utf8");
+  const handle = await readFile(join(import.meta.dirname, "..", "lib", "handle.js"), "utf8");
+  assert.ok(
+    service.includes('this.ctx.on("agent/created"'),
+    "bounded 裁剪必须监听根 ctx 的 agent/created（要在子代理首次请求前生效）",
+  );
+  assert.match(service, /observeAgentCreated:\s*\n?\s*typeof this\.ctx\?\.on/u);
+  assert.match(handle, /observeAgentCreated:\s*deps\.observeAgentCreated/u);
+});
+
 test("bounded: threadTurn 透出 mode（老记录为空 = fork）", () => {
   const turn = threadTurn({ id: "x", question: "q", answer: "a", mode: "bounded" });
   assert.equal(turn.mode, "bounded");

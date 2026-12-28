@@ -143,6 +143,10 @@ export class BtwService extends TypertRemoteService {
         scoped: this.scoped,
         dataRoot: this.dataRoot,
         usageBySession: this.usageBySession,
+        observeAgentCreated:
+          typeof this.ctx?.on === "function"
+            ? (/** @type {any} */ listener) => this.ctx.on("agent/created", listener)
+            : undefined,
         logger: this.logger,
         withCostHint: (/** @type {string} */ text, /** @type {any} */ hint) =>
           this.withCostHint(text, hint),

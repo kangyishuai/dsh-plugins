@@ -113,6 +113,73 @@ function fakeRunEnv(options = {}) {
   return { ctx, records, workspaceRegistry };
 }
 
+/**
+ * 构造一个会触发 agent/created 的假环境：匹配标签的子代理可被裁剪，另一个同父子代理不匹配。
+ * @param {{ startFails?: boolean, restrictThrows?: boolean }} [options]
+ */
+function boundedRunEnv(options = {}) {
+  /** @type {((payload: any) => any) | undefined} */
+  let listener;
+  /** @type {{ registered: number, stopped: number, startSawListener: boolean, restrictCalls: { label: string, filter: any }[], released: string[], warnings: string[] }} */
+  const records = {
+    registered: 0,
+    stopped: 0,
+    startSawListener: false,
+    restrictCalls: [],
+    released: [],
+    warnings: [],
+  };
+  /** @param {string} label */
+  const makeChild = (label) => ({
+    session: {
+      header: { origin: "subagent", parentSession: AGENT.id },
+      inheritedEventCount: 0,
+      readEvents: async () => [{ type: "subagent/descriptor", data: { label } }],
+    },
+    ctx: {
+      tools: {
+        guard: () => () => {},
+        restrict: (/** @type {any} */ filter) => {
+          if (options.restrictThrows === true) throw new Error("restrict boom");
+          records.restrictCalls.push({ label, filter });
+          return () => records.released.push(label);
+        },
+      },
+    },
+  });
+  const matching = makeChild("btw: hello");
+  const unrelated = makeChild("other: child");
+  const ctx = {
+    logger: { warn: (/** @type {string} */ message) => records.warnings.push(message) },
+    subagents: {
+      startActivation: async (/** @type {any} */ _spec) => {
+        records.startSawListener = listener !== undefined;
+        if (options.startFails === true) throw new Error("activation aborted");
+        if (listener) {
+          await listener({ agent: unrelated });
+          await listener({ agent: matching });
+        }
+        return {
+          childId: "child-1",
+          result: Promise.resolve({
+            stopReason: "done",
+            output: [{ type: "text", text: "answer" }],
+          }),
+        };
+      },
+    },
+    agents: { get: (/** @type {string} */ id) => (id === "child-1" ? matching : undefined) },
+  };
+  const observeAgentCreated = (/** @type {any} */ fn) => {
+    listener = fn;
+    records.registered += 1;
+    return () => {
+      records.stopped += 1;
+    };
+  };
+  return { ctx, records, observeAgentCreated };
+}
+
 const AGENT = { id: "session-parent", session: { snapshotEvents: () => [] } };
 
 test("subagent: classifySettle 覆盖 done/truncated/空答案/超时/取消", () => {
@@ -162,6 +229,100 @@ test("subagent: guard 只用子代理自己的 ctx，插件 ctx 永不做兜底�
   assert.equal(resolveGuardTools({}), undefined);
   assert.equal(resolveGuardTools({ ctx: {} }), undefined);
   assert.equal(resolveGuardTools({ ctx: { tools: {} } }), undefined, "没有 guard 方法就不是挂载点");
+});
+
+test("subagent: bounded spawn 在 agent/created 按父会话 + descriptor 标签裁剪工具并在结束时释放", async () => {
+  const env = boundedRunEnv();
+  const outcome = await runSideQuestion({
+    ctx: env.ctx,
+    agent: AGENT,
+    question: "hello",
+    provider: "spawn",
+    allowedTools: new Set(),
+    usageBySession: new Map(),
+    observeAgentCreated: env.observeAgentCreated,
+  });
+  assert.equal(outcome.ok, true);
+  assert.equal(env.records.registered, 1);
+  assert.equal(env.records.startSawListener, true, "监听必须在 startActivation 之前注册");
+  assert.deepEqual(
+    env.records.restrictCalls.map((call) => call.label),
+    ["btw: hello"],
+    "只裁剪父会话 + label 都匹配的子代理",
+  );
+  assert.deepEqual(env.records.restrictCalls[0].filter, { allow: [] });
+  assert.deepEqual(env.records.released, ["btw: hello"], "旁问结束必须释放工具裁剪");
+  assert.equal(env.records.stopped, 1, "旁问结束必须注销 agent/created 监听");
+  assert.deepEqual(env.records.warnings, []);
+});
+
+test("subagent: fork、配置 allowedTools 或缺少 observeAgentCreated 时不裁剪工具", async () => {
+  for (const variant of [
+    { provider: "fork", allowedTools: new Set() },
+    { provider: "spawn", allowedTools: new Set(["read"]) },
+  ]) {
+    const env = boundedRunEnv();
+    let registered = 0;
+    const outcome = await runSideQuestion({
+      ctx: env.ctx,
+      agent: AGENT,
+      question: "hello",
+      ...variant,
+      usageBySession: new Map(),
+      observeAgentCreated: (/** @type {any} */ fn) => {
+        registered += 1;
+        return env.observeAgentCreated(fn);
+      },
+    });
+    assert.equal(outcome.ok, true);
+    assert.equal(registered, 0);
+    assert.equal(env.records.restrictCalls.length, 0);
+  }
+  const env = boundedRunEnv();
+  const outcome = await runSideQuestion({
+    ctx: env.ctx,
+    agent: AGENT,
+    question: "hello",
+    provider: "spawn",
+    allowedTools: new Set(),
+    usageBySession: new Map(),
+  });
+  assert.equal(outcome.ok, true);
+  assert.equal(env.records.restrictCalls.length, 0);
+});
+
+test("subagent: 工具裁剪抛错被隔离，不阻塞子代理创建且旁问照常返回", async () => {
+  const env = boundedRunEnv({ restrictThrows: true });
+  const outcome = await runSideQuestion({
+    ctx: env.ctx,
+    agent: AGENT,
+    question: "hello",
+    provider: "spawn",
+    allowedTools: new Set(),
+    usageBySession: new Map(),
+    observeAgentCreated: env.observeAgentCreated,
+  });
+  assert.equal(outcome.ok, true);
+  assert.equal(outcome.guardScope, "child");
+  assert.equal(env.records.warnings.length, 1);
+  assert.match(env.records.warnings[0], /restrict boom/u);
+  assert.equal(env.records.stopped, 1);
+});
+
+test("subagent: 启动失败也会注销 agent/created 监听", async () => {
+  const env = boundedRunEnv({ startFails: true });
+  const outcome = await runSideQuestion({
+    ctx: env.ctx,
+    agent: AGENT,
+    question: "hello",
+    provider: "spawn",
+    allowedTools: new Set(),
+    usageBySession: new Map(),
+    observeAgentCreated: env.observeAgentCreated,
+  });
+  assert.equal(outcome.ok, false);
+  assert.equal(env.records.stopped, 1);
+  assert.equal(env.records.restrictCalls.length, 0);
 });
 
 test("subagent: 正常路径在子代理上挂 guard，结束后释放、归档并清掉用量表", async () => {

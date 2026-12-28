@@ -111,7 +111,7 @@ dsh plugin --profile desktop add @kangyishuai/dsh-btw
 - **会写** `<dataRoot>/btw/<父会话id>.jsonl`（每会话最多 `historyLimit` 条；默认 50，可配 1–200；原子替换）。同一会话的两次旁问不会互相覆盖：host 进程内按文件串行化写入。**绝不**把主对话内容复制到磁盘。
 - **工具限制只对旁问子代理生效。** 在 DSH 0.3.0-rc.3 的网页宿主中，模拟模型请求调用电脑操作工具 `cua_run_code`，旁问在执行前拒绝了该调用。若宿主未提供子代理上下文，插件会记录警告，此时只读限制仅靠提示词约束。
 - **超大上下文会话会给成本量级提示**：父会话上下文超过 250K tokens（宿主 contextPressure）时，面板顶部显示一行警告（预计为上下文的 0.75–1.2 倍）并带上本会话上次旁问的真实 prompt 总量，`/btw` 结果末尾也会追加同一提示；**不阻断**提问。
-- **可选的 bounded 模式（`boundedContext`）**：上下文超过 400K 时，可以让旁问跑在 spawn 子代理上，只带最近 12 条 user/assistant 消息（单条 ≤700 字、总 ≤4000 字）+ 本次问题。成本 = digest + 宿主子代理固定开销（几万 tokens；本机重载 profile 实测约 119K，对比 full fork 的 762K），但会丢较早上下文，答案标记 `bounded`；默认关，且该模式不复用父会话前缀缓存。父会话事件只在真正命中该模式时才读（旧版每次旁问都会先物化整棵事件数组）。若 digest 一条消息都取不到，会写一条 warn 日志并退回 full fork —— 这次就按 fork 的量级计费。
+- **可选的 bounded 模式（`boundedContext`）**：上下文超过 400K 时，可以让旁问跑在 spawn 子代理上，只带最近 12 条 user/assistant 消息（单条 ≤700 字、总 ≤4000 字）+ 本次问题。成本 = digest + 宿主子代理固定开销（几万 tokens；本机重载 profile 实测约 119K，对比 full fork 的 762K，为下面 schema 裁剪优化前的测量），但会丢较早上下文，答案标记 `bounded`；默认关，且该模式不复用父会话前缀缓存。父会话事件只在真正命中该模式时才读（旧版每次旁问都会先物化整棵事件数组）。若 digest 一条消息都取不到，会写一条 warn 日志并退回 full fork —— 这次就按 fork 的量级计费。在 DSH 0.4.0-rc.1 上，未配置 `allowedTools` 时，插件还会在串行 `agent/created` 钩子里、子代理首次请求前用 `tools.restrict({ allow: [] })` 裁掉继承的工具 schema。隔离探针（含一个全局 sentinel 工具）中，首个请求由 46 个工具 / 47,754 字节 schema 降到 1 个工具 / 4,654 字节；剩下的是子代理 scope 自有的 `cua_run_code`，`restrict()` 无法移除它（只读 guard 仍会拒绝调用）。没有这条路径的宿主保持原有行为。
 
 ## 卸载与残留
 
