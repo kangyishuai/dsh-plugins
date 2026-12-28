@@ -1201,3 +1201,14 @@ Enter/Space 触发（`preventDefault`），并加 `:focus-visible` 聚焦环；�
   - `startActivation` 返回后调用 `restrict({ allow: [] })`：首个请求仍为 46 个工具 / 47,754 字节 schema，不可行。
   - `agent/created` 内对匹配子代理调用：首个请求 1 个工具 / 4,654 字节，仅剩 scope 自有的 `cua_run_code`；同父但标签不匹配的子代理保持 46 个工具 / 47,754 字节。
   - 三轮对照与两轮标签匹配结果一致。
+
+**0.6.8 发布后复验（2026-12-28）**：Version Packages PR #584（squash `6521208a`）合并后，Release 工作流成功（run 52233874918）：发布 `@kangyishuai/dsh-btw@0.6.8`、创建 tag `@kangyishuai/dsh-btw@0.6.8` 与 GitHub Release；npm `latest` 已指向 0.6.8。Release 触发的 index 工作流成功（run 52234021514），`pnpm index` 显示 btw 默认版本 0.6.8（15 个版本），默认 CDN 索引与本地生成结果逐字节一致。
+
+| 检查                                          | 结果                                                                                                                     |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm smoke:btw --npm`（发布版 0.6.8）        | **24 PASS / 0 SKIP / 0 FAIL**（默认模式，无模型调用）                                                                    |
+| `pnpm smoke:btw --npm --deep`（发布版 0.6.8） | **41 PASS / 0 SKIP / 0 FAIL**（真实模型；history `status=done`，`totalTokens=15113`）                                    |
+| `SMOKE_INDEX_URL=… pnpm smoke:index`          | **13 PASS / 0 SKIP / 0 FAIL**                                                                                            |
+| live 桌面版回归                               | 本批未运行：本次只改 host 半，`smoke:btw-desktop` 不覆盖 bounded 工具裁剪；发布包加载与 client 半由 `--npm` 网页冒烟验证 |
+
+> `--deep` 走的是普通 fork 旁问路径，不会命中 ≥400K tokens 才启用的 bounded 阈值路径；新增工具裁剪的验证证据是发版前的隔离宿主探针与单测。桌面端若要确认 0.6.8 生效，需要先把发布包装进 desktop profile 并重启桌面版。
