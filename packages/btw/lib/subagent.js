@@ -121,6 +121,32 @@ export function resolveGuardTools(child) {
 }
 
 /**
+ * 读子代理的 descriptor label（用于只裁剪本次 btw 派生的 bounded 子代理）。
+ * `agent/created` 是串行 await 事件：这里用 async `readEvents` 读子代理自有事件，
+ * 在首次模型请求前拿到 label。缺少 API 或事件时返回空串，调用方保守跳过裁剪。
+ * @param {any} session
+ * @returns {Promise<string>}
+ */
+async function descriptorLabelOf(session) {
+  try {
+    const start = Math.max(0, Number(session?.inheritedEventCount) || 0);
+    /** @type {any[]} */
+    let events = [];
+    if (typeof session?.readEvents === "function") events = await session.readEvents(start);
+    else if (typeof session?.snapshotEvents === "function") events = session.snapshotEvents(start);
+    if (!Array.isArray(events)) return "";
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+      const event = events[i];
+      if (event?.type !== "subagent/descriptor") continue;
+      return typeof event?.data?.label === "string" ? event.data.label : "";
+    }
+  } catch {
+    /* 裁剪是优化：读不到事件时跳过，不影响旁问 */
+  }
+  return "";
+}
+
+/**
  * 正常 settle 的分类（纯函数，便于单测；不改动结果里的文本）。
  * @param {{ stopReason?: unknown, outerAborted?: boolean, text?: unknown, truncated?: boolean }} input
  * @returns {{ ok: boolean, status: string, code?: string }}
@@ -163,6 +189,7 @@ export function classifySettleError(input) {
  *   workspaceRegistry?: any,
  *   now?: () => number,
  *   onChild?: (childId: string) => void,
+ *   observeAgentCreated?: (listener: (payload: any) => void | Promise<void>) => any,
  * }} input
  * @returns {Promise<{ ok: boolean, text: string, status: string, childId?: string, usage?: Usage, ms: number, code?: string, guardScope: "child" | "none" }>}
  */
@@ -178,6 +205,7 @@ export async function runSideQuestion(input) {
   } = input;
   const provider =
     typeof input.provider === "string" && input.provider !== "" ? input.provider : "fork";
+  const childLabel = `btw: ${clip(question, 40).text}`;
   const now = input.now ?? (() => Date.now());
   const startedAt = now();
   const subagents = ctx?.subagents;
@@ -205,10 +233,45 @@ export async function runSideQuestion(input) {
   let releaseGuard;
   /** @type {"child" | "none"} */
   let guardScope = "none";
+  /** @type {any} */
+  let stopObserving;
+  /** @type {(() => void)[]} */
+  const toolRestrictions = [];
   try {
+    // bounded spawn（无白名单）在子代理创建阶段、首次请求提交前裁剪继承工具。
+    // 必须挂在 agent/created：startActivation 返回后工具视图已固定，restrict 对首个请求无效。
+    // 只有父会话 + descriptor label 同时匹配才裁剪，避免误伤同父会话的其它子代理。
+    if (
+      provider === "spawn" &&
+      allowedTools.size === 0 &&
+      typeof input.observeAgentCreated === "function"
+    ) {
+      const parentId = String(agent.id ?? "");
+      if (parentId !== "") {
+        try {
+          stopObserving = input.observeAgentCreated(async (/** @type {any} */ payload) => {
+            try {
+              const child = payload?.agent;
+              const header = child?.session?.header;
+              if (header?.origin !== "subagent" || header?.parentSession !== parentId) return;
+              if ((await descriptorLabelOf(child.session)) !== childLabel) return;
+              const childTools = child?.ctx?.tools;
+              if (typeof childTools?.restrict !== "function") return;
+              const release = childTools.restrict({ allow: [] });
+              if (typeof release === "function") toolRestrictions.push(release);
+            } catch (error) {
+              warn(ctx, `[btw] bounded child tool restriction failed: ${String(error)}`);
+            }
+          });
+        } catch (error) {
+          warn(ctx, `[btw] bounded child tool restriction not armed: ${String(error)}`);
+        }
+      }
+    }
+
     activation = await subagents.startActivation({
       provider,
-      label: `btw: ${clip(question, 40).text}`,
+      label: childLabel,
       prompt:
         Array.isArray(input.prompt) && input.prompt.length > 0
           ? input.prompt
@@ -276,6 +339,19 @@ export async function runSideQuestion(input) {
   } finally {
     clearTimeout(timer);
     outer?.removeEventListener("abort", onOuterAbort);
+    try {
+      if (typeof stopObserving === "function") stopObserving();
+      else if (typeof stopObserving?.dispose === "function") stopObserving.dispose();
+    } catch {
+      /* 释放监听失败不影响结果 */
+    }
+    for (const release of toolRestrictions) {
+      try {
+        release();
+      } catch {
+        /* 释放失败不影响结果 */
+      }
+    }
     try {
       releaseGuard?.();
     } catch {

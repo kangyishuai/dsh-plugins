@@ -140,6 +140,7 @@ export function createCommandHandler(input) {
         allowedTools,
         signal: invocation?.signal,
         usageBySession: deps.usageBySession,
+        observeAgentCreated: deps.observeAgentCreated,
         onChild: (childId) => deps.liveTracker.attachChild(run, childId),
       });
     } catch (error) {
