@@ -2,13 +2,13 @@
 
 ## 分层次
 
-| 层                   | 命令                                      | 覆盖                                                                                                                                                                                                |
-| -------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 单测                 | `pnpm --filter @kangyishuai/dsh-btw test` | 路径解析、历史上限与坏行、提示词消毒、只读 guard、locale 摊平/映射、转正行数预算、成本提示纯逻辑、白名单解析、fork 执行体与 settle 分类、执行回执（notice）与 vm 驱动的 client 交互纯函数（118 项） |
-| 规范 + 类型 + 文档   | `pnpm verify`                             | biome / tsc / check-plugins / index-meta / docs 一致性                                                                                                                                              |
-| web 冒烟（不花钱）   | `pnpm smoke:btw`                          | 临时 `DSH_HOME` 起真实宿主：页面可交互、过掉预览版说明、能新建会话、**斜杠菜单列出 btw**                                                                                                            |
-| web 冒烟（真实调用） | `pnpm smoke:btw --deep`                   | 上述 + **真跑一次 `/btw`**，断言 history 落盘与耗时/缓存数字                                                                                                                                        |
-| 桌面回归             | _v0.2 起_                                 | 有 client 半后按约定 §6.1 补 `pnpm smoke:btw-desktop --require`                                                                                                                                     |
+| 层                   | 命令                                      | 覆盖                                                                                                                                                                                                                        |
+| -------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 单测                 | `pnpm --filter @kangyishuai/dsh-btw test` | 路径解析、历史上限与坏行、提示词消毒、只读 guard、locale 摊平/映射、转正行数预算、成本提示纯逻辑、白名单解析、fork 执行体与 settle 分类、bounded 子代理工具裁剪、执行回执（notice）与 vm 驱动的 client 交互纯函数（139 项） |
+| 规范 + 类型 + 文档   | `pnpm verify`                             | biome / tsc / check-plugins / index-meta / docs 一致性                                                                                                                                                                      |
+| web 冒烟（不花钱）   | `pnpm smoke:btw`                          | 临时 `DSH_HOME` 起真实宿主：页面可交互、过掉预览版说明、能新建会话、**斜杠菜单列出 btw**                                                                                                                                    |
+| web 冒烟（真实调用） | `pnpm smoke:btw --deep`                   | 上述 + **真跑一次 `/btw`**，断言 history 落盘与耗时/缓存数字                                                                                                                                                                |
+| 桌面回归             | _v0.2 起_                                 | 有 client 半后按约定 §6.1 补 `pnpm smoke:btw-desktop --require`                                                                                                                                                             |
 
 ## web 冒烟为什么默认不提交
 
@@ -1193,3 +1193,11 @@ Enter/Space 触发（`preventDefault`），并加 `:focus-visible` 聚焦环；�
 | ------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------- |
 | `/btw` 进行中（toast 常驻）     | `.dsh-btw-toast` role=button、tabIndex=0；聚焦后 computed outline 2px solid | `/tmp/dsh-sim-rel/shots/nits-btw-toast.png`          |
 | 聚焦后真实 Enter（非 el.click） | toast 消失、右侧旁问面板打开（`[data-btw-panel]` 出现，含进行中的线程）     | `/tmp/dsh-sim-rel/shots/nits-btw-toast-keyboard.png` |
+
+## 2026-12-28 bounded 工具 schema 裁剪（DSH 0.4.0-rc.1）
+
+- 单测：`test/subagent.test.js` 新增 4 条，覆盖 `agent/created` 按父会话 + descriptor label 裁剪继承工具、fork/白名单/缺钩子不裁剪、`restrict` 抛错隔离、启动失败注销监听；`test/index.test.js` 新增 1 条锁 service/handle 接线；btw 包内 139 项。
+- 隔离宿主探针（临时 web profile + 探针插件 + 全局 sentinel，短接 `llm/stream`，无真实模型请求）：
+  - `startActivation` 返回后调用 `restrict({ allow: [] })`：首个请求仍为 46 个工具 / 47,754 字节 schema，不可行。
+  - `agent/created` 内对匹配子代理调用：首个请求 1 个工具 / 4,654 字节，仅剩 scope 自有的 `cua_run_code`；同父但标签不匹配的子代理保持 46 个工具 / 47,754 字节。
+  - 三轮对照与两轮标签匹配结果一致。
