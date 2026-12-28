@@ -1211,4 +1211,4 @@ Enter/Space 触发（`preventDefault`），并加 `:focus-visible` 聚焦环；�
 | `SMOKE_INDEX_URL=… pnpm smoke:index`          | **13 PASS / 0 SKIP / 0 FAIL**                                                                                                                     |
 | 隔离桌面版回归（发布包 0.6.8）                | **21 PASS / 1 SKIP / 0 FAIL**（全新隔离 `DSH_HOME` + Electron `--user-data-dir` + 独立 CDP 端口，从 npm 安装 0.6.8；SKIP = 空白会话没有旁问记录） |
 
-> `--deep` 走的是普通 fork 旁问路径，不会命中 ≥400K tokens 才启用的 bounded 阈值路径；新增工具裁剪的验证证据是发版前的隔离宿主探针与单测。隔离桌面回归把发布版 0.6.8 装进全新 desktop profile，确认 client 半注入、面板交互与设置分节；运行中的 live 桌面 profile 未改动，仍为 0.6.7，下次安装发布版并重启后生效。
+> `--deep` 走的是普通 fork 旁问路径，不会命中 ≥400K tokens 才启用的 bounded 阈值路径；新增工具裁剪的验证证据是发版前的隔离宿主探针与单测。隔离桌面回归把发布版 0.6.8 装进全新 desktop profile，确认 client 半注入、面板交互与设置分节。live 桌面 profile 随后也已安装 0.6.8 并重启（安装版本已核对）；live 实例未开 CDP，未对其重复运行只读回归。
