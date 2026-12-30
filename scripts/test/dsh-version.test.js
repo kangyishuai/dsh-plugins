@@ -178,6 +178,13 @@ test("dshVersionReferences：无表头 plugin-first 不猜列，插件预发布�
     ["0.4.0", "0.4.1"],
     "有表头时只认 DSH 列，插件列的预发布版本不算",
   );
+  assert.deepEqual(
+    dshVersionReferences(
+      "| Plugin | Verified on DSH | Notes |\n|---|---|---|\n| 0.6.8-beta.1 | 0.4.0 | tested on host |",
+    ),
+    ["0.4.0"],
+    "表格内弱语境只截当前单元格，Notes 里的 host 不会把插件列 beta 算进来",
+  );
   assert.deepEqual(dshVersionReferences("插件 0.6.8-beta.1 已发布。"), []);
   assert.deepEqual(
     dshVersionReferences("DSH 0.4.0-beta.1 与 DSH 0.4.0-rc.2"),
@@ -193,5 +200,11 @@ test("scanDshVersionReferences：非法版本保留完整 token 并标记 valid=
     { version: "0.4.0-rc.02", valid: false },
     { version: "0.4.0.0", valid: false },
     { version: "0.4.0-rc.2", valid: true },
+  ]);
+  assert.deepEqual(scanDshVersionReferences("runtime/0.4.0-rc.02.md"), [
+    { version: "0.4.0-rc.02", valid: false },
+  ]);
+  assert.deepEqual(scanDshVersionReferences("runtime/0.4.0+build.1.md"), [
+    { version: "0.4.0+build.1", valid: false },
   ]);
 });

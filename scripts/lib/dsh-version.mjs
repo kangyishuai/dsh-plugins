@@ -187,7 +187,9 @@ function normalizeVersionCandidate(raw) {
   if (withoutTrailingDots !== version && isDshVersion(withoutTrailingDots)) {
     version = withoutTrailingDots;
   }
-  if (version.endsWith(".md") && isDshVersion(version.slice(0, -3))) {
+  // 先无条件剥掉 `.md` 扩展名，再做 isDshVersion 校验；否则非法版本写在
+  // `runtime/0.4.0-rc.02.md` 时会因 `.md` 留在 token 里而匹配不到路径语境、被静默跳过。
+  if (version.endsWith(".md")) {
     version = version.slice(0, -3);
   }
   return version;
@@ -319,8 +321,22 @@ export function scanDshVersionReferences(text) {
         cellIndex === dshColumn &&
         /^\s*[`*_]*$/u.test(cellPrefix);
       const explicit = hasExplicitDshContext(line, index, version);
-      const prereleaseContext =
-        raw.includes("-") && hasDshPrereleaseContext(line, index, raw.length);
+      let prereleaseContext = false;
+      if (raw.includes("-")) {
+        if (isTableLine) {
+          // 表格里弱语境只截当前单元格，不能跨到 Notes/相邻列（否则插件列 beta 会被 Notes 的 host 误收）。
+          const cellStart = line.lastIndexOf("|", index - 1) + 1;
+          const nextPipe = line.indexOf("|", index + raw.length);
+          const cellEnd = nextPipe === -1 ? line.length : nextPipe;
+          prereleaseContext = hasDshPrereleaseContext(
+            line.slice(cellStart, cellEnd),
+            index - cellStart,
+            raw.length,
+          );
+        } else {
+          prereleaseContext = hasDshPrereleaseContext(line, index, raw.length);
+        }
+      }
       if (inDshColumn || explicit || prereleaseContext) references.push({ version, valid });
     }
   }

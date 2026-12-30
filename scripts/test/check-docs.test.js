@@ -127,15 +127,26 @@ test("runtimeVersionCoverageErrors：稳定版与预发布版引用都核对，�
 
 test("runtimeVersionCoverageErrors：非法版本完整报错，不截成合法前缀", () => {
   const docs = new Map([
-    ["packages/foo/README.md", ["DSH 0.4.0+build.1", "DSH 0.4.0-rc.02", "DSH 0.4.0.0"].join("\n")],
+    [
+      "packages/foo/README.md",
+      [
+        "DSH 0.4.0+build.1",
+        "DSH 0.4.0-rc.02",
+        "DSH 0.4.0.0",
+        "runtime/0.4.0-rc.02.md",
+        "runtime/0.4.0+build.1.md",
+      ].join("\n"),
+    ],
   ]);
   const runtimeVersions = new Set(["0.4.0", "0.4.0-rc"]);
   const { versionCount, errors } = runtimeVersionCoverageErrors(docs, runtimeVersions);
-  assert.equal(versionCount, 3);
+  assert.equal(versionCount, 5);
   assert.deepEqual(errors, [
     "packages/foo/README.md：写到 DSH 0.4.0+build.1，但 docs/runtime/ 没有该版本的勘察记录（版本号不是合法的 SemVer）",
     "packages/foo/README.md：写到 DSH 0.4.0-rc.02，但 docs/runtime/ 没有该版本的勘察记录（版本号不是合法的 SemVer）",
     "packages/foo/README.md：写到 DSH 0.4.0.0，但 docs/runtime/ 没有该版本的勘察记录（版本号不是合法的 SemVer）",
+    "packages/foo/README.md：写到 DSH 0.4.0-rc.02，但 docs/runtime/ 没有该版本的勘察记录（版本号不是合法的 SemVer）",
+    "packages/foo/README.md：写到 DSH 0.4.0+build.1，但 docs/runtime/ 没有该版本的勘察记录（版本号不是合法的 SemVer）",
   ]);
 });
 
