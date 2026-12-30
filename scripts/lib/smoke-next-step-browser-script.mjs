@@ -8,10 +8,17 @@ import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./browser-helpers.
 
 /**
  * 渲染 next-step 冒烟的 browser.mjs。
- * @param {{ url: string, shots: string, home: string, canModel: boolean, workspaceTitle: string }} options
+ * @param {{ url: string, shots: string, home: string, canModel: boolean, workspaceTitle: string, dismissSessionId?: string }} options
  * @returns {string}
  */
-export function renderNextStepBrowserScript({ url, shots, home, canModel, workspaceTitle }) {
+export function renderNextStepBrowserScript({
+  url,
+  shots,
+  home,
+  canModel,
+  workspaceTitle,
+  dismissSessionId,
+}) {
   return `(async () => {
 // 失败/超时也必须关掉 TaskSpace：漏掉的 Page 会占满页面额度，把后续所有 web 冒烟卡到超时。
 const checks = [];
@@ -31,6 +38,8 @@ const SHOTS = ${JSON.stringify(shots)};
 const HOME = ${JSON.stringify(home)};
 const CAN_MODEL = ${canModel ? "true" : "false"};
 const WORKSPACE_TITLE = ${JSON.stringify(workspaceTitle)};
+// 4.5 的确定性落点：临时 home 里预置的 v4 合成会话（带 plugin:next-step/card 记录）。
+const DISMISS_SESSION_ID = ${JSON.stringify(dismissSessionId ?? "")};
 const { readFile, readdir, writeFile } = await import("node:fs/promises");
 const { join } = await import("node:path");
 // 幽灵面默认关：冒烟一开始就在设置文件里打开它，顺带验证 B 面；后面的「关闭开关」段会覆盖成 enabled:false。
@@ -191,6 +200,23 @@ const waitStableCards = async (timeoutMs, quietMs) => {
   return cards;
 };
 const describeCards = (cards) => JSON.stringify((cards || []).map((c) => ({ turn: c.turn, state: c.state, pills: c.pills.length })));
+// 侧栏里按 session id 打开会话：刷新后分组/行可能晚一点渲染，轮询并展开工作区。
+const clickSessionRow = async (id) => {
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    await expandWorkspaces();
+    const clicked = await page.evaluate((sid) => {
+      const row = document.querySelector('[data-row-key="session:' + sid + '"]');
+      if (!row) return false;
+      row.scrollIntoView({ block: "center" });
+      row.click();
+      return true;
+    }, id);
+    if (clicked) return true;
+    await page.waitForTimeout(600);
+  }
+  return false;
+};
 
 // ego-browser 的 profile 会跨任务累积每个临时宿主的 dsh-auth cookie；请求头超限会返回 HTTP 431，
 // 而 Chromium 统一报成 net::ERR_HTTP_RESPONSE_CODE_FAILURE（看起来像「页面挂了」）。
@@ -715,13 +741,7 @@ await page.waitForTimeout(5500);
 await dismissOnboarding();
 await expandWorkspaces();
 await page.waitForTimeout(800);
-const reopened = await page.evaluate((id) => {
-  const row = document.querySelector('[data-row-key="session:' + id + '"]');
-  if (!row) return false;
-  row.scrollIntoView({ block: "center" });
-  row.click();
-  return true;
-}, sessionId);
+const reopened = await clickSessionRow(sessionId);
 await page.waitForTimeout(2500);
 const cardsAfterReload = await waitForCards(60000, 1);
 const reloadedCard = cardsAfterReload.find((c) => c.turn === card.turn) || null;
@@ -744,31 +764,30 @@ await shot("06-after-reload");
 
 // ---------- 4.5 点 ✕ 的写路径（临时 home，安全）：dismissed 必须进投影 ----------
 // 桌面只读回归不再点 ✕（decision 是永久写入、会让连跑不幂等，见 docs/testing/next-step.md）。
-// 这条写路径归冒烟的临时 DSH_HOME：先找一张可交互卡（没有就点「补生成」造一张），
-// 点 ✕ → 断言进入 dismissed，再刷新页面断言它来自投影而不是内存。
+// 这条写路径归冒烟的临时 DSH_HOME：优先用当前会话的可交互卡；真实模型末轮没出可交互卡时，
+// 打开启动前播种的合法 v4 合成会话（日志里带 plugin:next-step/card），两条断言照样执行。
 let dismissCard = (await cardsNow()).filter((c) => c.state === "interactive").pop() ?? null;
 let dismissSource = "现成的可交互卡";
+let dismissSession = sessionId;
 if (dismissCard === null) {
-  const retried = await page.evaluate(() => {
-    const buttons = [...document.querySelectorAll("button")];
-    const button = buttons.find((b) => /生成下一步建议/.test(b.textContent || ""));
-    if (!button || button.disabled) return false;
-    button.click();
-    return true;
-  });
-  if (retried) {
-    dismissSource = "补生成按钮";
-    const deadline = Date.now() + 120000;
+  const fixtureOpened = DISMISS_SESSION_ID !== "" && (await clickSessionRow(DISMISS_SESSION_ID));
+  if (fixtureOpened) {
+    dismissSession = DISMISS_SESSION_ID;
+    dismissSource = "合成会话（真实模型末轮没有可交互卡）";
+    const deadline = Date.now() + 30000;
     while (Date.now() < deadline) {
-      await page.waitForTimeout(700);
+      await page.waitForTimeout(500);
       dismissCard = (await cardsNow()).filter((c) => c.state === "interactive").pop() ?? null;
       if (dismissCard !== null) break;
     }
+  } else {
+    dismissSource = "没有可交互卡，也打不开合成会话 session:" + DISMISS_SESSION_ID;
   }
 }
 if (dismissCard === null) {
-  skip("点 ✕ 后卡片进入 dismissed（写路径）", "本会话没有可交互卡，补生成也没出卡");
-  skip("刷新后 dismissed 仍在（来自投影）", "同上");
+  // 不降级成 SKIP：拿不到可交互卡是前置失败，两条断言必须显式失败。
+  check("点 ✕ 后卡片进入 dismissed（胶囊消失）", false, "无法取得可交互卡：" + dismissSource);
+  check("刷新后 dismissed 仍在（来自投影）", false, "前置未满足：" + dismissSource);
 } else {
   const clickedDismiss = await page.evaluate((turn) => {
     const el = [...document.querySelectorAll("[data-next-step-card]")].find(
@@ -797,13 +816,7 @@ if (dismissCard === null) {
   await dismissOnboarding();
   await expandWorkspaces();
   await page.waitForTimeout(800);
-  await page.evaluate((id) => {
-    const row = document.querySelector('[data-row-key="session:' + id + '"]');
-    if (row) {
-      row.scrollIntoView({ block: "center" });
-      row.click();
-    }
-  }, sessionId);
+  await clickSessionRow(dismissSession);
   await page.waitForTimeout(2500);
   const cardsAfterDismissReload = await waitForCards(30000, 1);
   const dismissedAfterReload = cardsAfterDismissReload.find((c) => c.turn === dismissCard.turn) ?? null;
@@ -815,6 +828,11 @@ if (dismissCard === null) {
       : JSON.stringify({ state: dismissedAfterReload.state, pills: dismissedAfterReload.pills.length }),
   );
   await shot("06c-dismissed-reload");
+  if (dismissSession !== sessionId) {
+    // 后面的「关闭开关」段继续在真实模型会话上跑：切回去并把卡片读全。
+    await clickSessionRow(sessionId);
+    await waitForCards(60000, 1);
+  }
 }
 
 // ---------- 5. 关闭开关后不再出现新卡 ----------

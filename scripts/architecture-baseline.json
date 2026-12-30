@@ -146,6 +146,14 @@
         "at": "2026-12-26"
       }
     ],
+    "scripts/lib/smoke-next-step-browser-script.mjs::renderNextStepBrowserScript": [
+      {
+        "delta": 18,
+        "reason": "4.5 关闭写路径改用预置的确定性 v4 合成会话兜底，并统一按 session id 轮询打开会话（不再依赖真实模型末轮出卡）",
+        "adr": "docs/testing/next-step.md §2（web 端到端冒烟）",
+        "at": "2026-12-30"
+      }
+    ],
     "packages/projects/lib/client.views.js::LibraryView": [
       {
         "delta": 27,

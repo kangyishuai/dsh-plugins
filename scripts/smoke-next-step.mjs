@@ -39,6 +39,10 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync } from "node:zlib";
 import { sleep } from "./lib/async-utils.mjs";
+import {
+  NEXT_STEP_DISMISS_SESSION_ID,
+  seedNextStepDismissFixture,
+} from "./lib/next-step-dismiss-fixture.mjs";
 import { decodeZstdFrames } from "./lib/session-log.mjs";
 import { reportBrowserFailureHint, reportFailureScene } from "./lib/smoke-failure.mjs";
 import { hasCommand, runEgoBrowser, startDshHost } from "./lib/smoke-harness.mjs";
@@ -80,6 +84,7 @@ function browserScript(url, shots, home, canModel) {
     home,
     canModel,
     workspaceTitle: WORKSPACE_TITLE,
+    dismissSessionId: NEXT_STEP_DISMISS_SESSION_ID,
   });
 }
 
@@ -473,6 +478,9 @@ const main = async () => {
       workspaceTitle: WORKSPACE_TITLE,
       realHome,
     });
+    // 4.5「点 ✕ 的写路径」不能依赖真实模型末轮恰好再出一张可交互卡：
+    // 在临时 home 预置一个带 plugin:next-step/card 记录的合法 v4 合成会话，作为确定性落点。
+    await seedNextStepDismissFixture(home, workspaceDir);
 
     // 模型凭据：有环境变量或真实 .credentials.yaml 才跑卡片断言。
     const envKeys = ["DEEPSEEK_API_KEY", "ZHINAO_API_KEY"].filter(
