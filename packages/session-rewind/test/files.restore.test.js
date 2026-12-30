@@ -905,3 +905,39 @@ test("applyRestore: 计划有冲突时整体拒绝（不创建救援点）", asy
   await assertText(path.join(cwd, "a.txt"), "external");
   await rm(root, { recursive: true, force: true });
 });
+
+test("applyRestore: 恢复 DSH 0.4.0-rc.2 新建文本文件的默认 0644 权限", async () => {
+  const { root, cwd, store } = await makeStore();
+  const target = path.join(cwd, "host-created.txt");
+  await writeFile(target, "version one\n");
+  await chmod(target, 0o644);
+  const before = await store.captureBefore(cwd, "host-created.txt");
+  assert.equal(before.ok && before.existedBefore, true);
+  assert.equal(before.ok && before.mode, 0o644);
+  await store.recordChange({
+    sessionId: "s",
+    cwd,
+    anchorSeq: 5,
+    tool: "write",
+    callId: "c1",
+    path: "host-created.txt",
+    beforeContent: before.ok ? before.text : null,
+    afterContent: "version two\n",
+    mode: before.ok ? before.mode : null,
+  });
+  await writeFile(target, "version two\n");
+  await chmod(target, 0o600);
+  const plan = await store.planRestore({ sessionId: "s", targetSeq: 5, cwd });
+  assert.equal(plan.available, true);
+  const result = await store.applyRestore({
+    sessionId: "s",
+    cwd,
+    plan,
+    auditId: "audit-0644",
+  });
+  assert.deepEqual(result.restored, ["host-created.txt"]);
+  assert.deepEqual(result.failed, []);
+  await assertText(target, "version one\n");
+  assert.equal((await defaultFs.stat(target)).mode & 0o777, 0o644);
+  await rm(root, { recursive: true, force: true });
+});
