@@ -15,6 +15,7 @@ import {
   isSeq,
   messageOf,
   safeSegment,
+  writePrivateFileAtomic,
 } from "./store-io.js";
 import { isInside, safeRelativePath } from "./workspace-path.js";
 
@@ -143,7 +144,7 @@ export function createRescue(input) {
         }
         const buffer = await fs.readFile(absPath);
         const mode = info.mode & 0o777;
-        await writeFileAtomic(rescueFileOf(dir, safe.relPath), buffer, mode);
+        await writePrivateFileAtomic(fs, rescueFileOf(dir, safe.relPath), buffer, mode);
         manifestPaths.push({
           path: safe.relPath,
           existed: true,
