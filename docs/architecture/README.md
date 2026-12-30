@@ -269,13 +269,13 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 **client 半的 chunk（ADR 0030）**：`client.sd-views.js`（1740 行，删除/回收站 UI 组件：删除确认框 / 回收站面板 / 回执行 / 设置分节 / toast；`createSdViews(deps)`，client 侧保留同名转发包装）
 
-### session-rewind（23 个领域模块 / 7525 行）
+### session-rewind（23 个领域模块 / 7555 行）
 
 | 行数 | 模块                | 职责                                                                                                                               |
 | ---- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | 1023 | `service.js`        | Typert Remote 包装层：服务名 sessionRewind                                                                                         |
 | 743  | `file-tracking.js`  | 文件追踪层：把宿主的工具执行事件接到 files.js 的存储上                                                                             |
-| 707  | `store-io.js`       | 文件引擎的**存储层**：布局（哪个目录放什么）、原子写、blob、entries、审计文件                                                      |
+| 755  | `store-io.js`       | 文件引擎的**存储层**：布局（哪个目录放什么）、原子写、blob、entries、审计文件                                                      |
 | 49   | `workspace-path.js` | 工作区路径原语（`safeRelativePath` / `isInside`）：拒绝越界路径的唯一实现                                                          |
 | 455  | `plan.js`           | 纯函数层：不 import 任何 @deepseek-ai/*，可以脱离宿主单测                                                                          |
 | 428  | `restore-plan.js`   | 回溯**计划**层：把 entries + 现场状态算成「要恢复/要移走/要跳过/有冲突」的清单                                                     |
@@ -294,6 +294,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 108  | `agent-settle.js`   | 回溯前把运行中的回合停下来：取消（保留 inbox）→ 等 idle → 丢弃尚未投递的 steering                                                  |
 | 90   | `ghost.js`          | 幽灵历史：把每次回溯遮蔽掉的消息还原成可读列表（只读，不改任何状态）                                                               |
 | 110  | `audit.js`          | 审计日志（`audit.jsonl`，append-only）：谁在什么时候做了什么、失败了什么原因                                                       |
+| 26   | `reasons.js`        | 「跳过 / 冲突」原因词表：计划、捕获、应用三层与界面共用的对外词表                                                                  |
 | 71   | `state-changes.js`  | 「被撤回区间里改过哪些会话状态」的提示                                                                                             |
 
 ## 2.2 工具链共享模块（`scripts/lib/`）
