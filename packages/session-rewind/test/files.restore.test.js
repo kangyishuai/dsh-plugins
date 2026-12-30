@@ -906,7 +906,7 @@ test("applyRestore: 计划有冲突时整体拒绝（不创建救援点）", asy
   await rm(root, { recursive: true, force: true });
 });
 
-test("applyRestore: 恢复 DSH 0.4.0-rc.2 新建文本文件的默认 0644 权限", async () => {
+test("applyRestore: 覆盖 0644 文件后按捕获模式恢复为 0644", async () => {
   const { root, cwd, store } = await makeStore();
   const target = path.join(cwd, "host-created.txt");
   await writeFile(target, "version one\n");
@@ -939,5 +939,81 @@ test("applyRestore: 恢复 DSH 0.4.0-rc.2 新建文本文件的默认 0644 权�
   assert.deepEqual(result.failed, []);
   await assertText(target, "version one\n");
   assert.equal((await defaultFs.stat(target)).mode & 0o777, 0o644);
+  await rm(root, { recursive: true, force: true });
+});
+
+test("applyRestore/restoreTrash: 新建的 0644 文本文件在回收站往返后仍为 0644", async () => {
+  const { root, cwd, store } = await makeStore();
+  const target = path.join(cwd, "host-new.txt");
+  await writeFile(target, "new\n");
+  await chmod(target, 0o644);
+  await store.recordChange({
+    sessionId: "s",
+    cwd,
+    anchorSeq: 5,
+    tool: "write",
+    callId: "c1",
+    path: "host-new.txt",
+    beforeContent: null,
+    afterContent: "new\n",
+  });
+  const plan = await store.planRestore({ sessionId: "s", targetSeq: 5, cwd });
+  const result = await store.applyRestore({
+    sessionId: "s",
+    cwd,
+    plan,
+    auditId: "audit-mode-trash",
+  });
+  assert.deepEqual(result.trashed, ["host-new.txt"]);
+  const trashed = path.join(store.paths.trash, "s", "audit-mode-trash", "files", "host-new.txt");
+  assert.equal((await defaultFs.stat(trashed)).mode & 0o777, 0o644);
+  const restored = await store.restoreTrash({
+    sessionId: "s",
+    cwd,
+    auditId: "audit-mode-trash",
+  });
+  assert.deepEqual(restored.restored, ["host-new.txt"]);
+  await assertText(target, "new\n");
+  assert.equal((await defaultFs.stat(target)).mode & 0o777, 0o644);
+  await rm(root, { recursive: true, force: true });
+});
+
+test("applyRestore: 旧快照记录的 0600 文件权限按原值恢复", async () => {
+  const { root, cwd, store } = await makeStore();
+  const target = path.join(cwd, "legacy.txt");
+  await writeFile(target, "v1\n");
+  await chmod(target, 0o644);
+  await store.recordChange({
+    sessionId: "s",
+    cwd,
+    anchorSeq: 5,
+    tool: "edit",
+    callId: "c1",
+    path: "legacy.txt",
+    beforeContent: "v0\n",
+    afterContent: "v1\n",
+    mode: 0o600,
+  });
+  await writeFile(target, "v2\n");
+  await store.recordChange({
+    sessionId: "s",
+    cwd,
+    anchorSeq: 5,
+    tool: "edit",
+    callId: "c2",
+    path: "legacy.txt",
+    beforeContent: "v1\n",
+    afterContent: "v2\n",
+  });
+  const plan = await store.planRestore({ sessionId: "s", targetSeq: 5, cwd });
+  const result = await store.applyRestore({
+    sessionId: "s",
+    cwd,
+    plan,
+    auditId: "audit-0600",
+  });
+  assert.deepEqual(result.restored, ["legacy.txt"]);
+  await assertText(target, "v0\n");
+  assert.equal((await defaultFs.stat(target)).mode & 0o777, 0o600);
   await rm(root, { recursive: true, force: true });
 });
