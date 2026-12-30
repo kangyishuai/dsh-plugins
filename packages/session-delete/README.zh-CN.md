@@ -2,7 +2,7 @@
 
 > 真正的删除会话：默认进回收站、删前先预演、留审计日志，删完给你一份残留回执。
 
-[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-session-delete?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-session-delete) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.4.0--rc.1-4b6bfb)](#兼容性与降级) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![npm](https://img.shields.io/npm/v/@kangyishuai/dsh-session-delete?color=cb3837&logo=npm)](https://www.npmjs.com/package/@kangyishuai/dsh-session-delete) [![DSH](https://img.shields.io/badge/verified%20on%20DSH-0.4.0--rc.2-4b6bfb)](#兼容性与降级) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 [English](./README.md)
 
@@ -131,6 +131,7 @@ dsh plugin --profile desktop add /tmp/kangyishuai-dsh-session-delete-*.tgz
 
 | 插件版本 | 已验证的 DSH 版本               | 说明                                                                                                                                                                                                                                                                                                                                                                    |
 | -------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.6.7    | 0.4.0-rc.2                      | 无需改动插件代码。网页冒烟 34 项通过 / 0 项跳过；隔离桌面只读 19 项通过 / 3 项数据分支跳过 / 0 失败。                                                                                                                                                                                                                                                                   |
 | 0.6.7    | 0.4.0-rc.1                      | 0.4 先用 `archiveSession(..., { stopActivity: false })` 归档，再由插件单次 await 显式 `workspace/session-stop` `{ sessionIds }`；停止失败中止删除并回滚归档。活跃会话被归档拒绝时先停止一次再重试归档；其它归档失败不停止活动。网页冒烟 34 项通过 / 0 项跳过；隔离桌面只读 19 项通过 / 3 项数据分支跳过 / 0 失败。                                                      |
 | 0.6.6    | 0.4.0-rc.1                      | `workspace/session-stop` 载荷改为 `{ sessionIds }`。网页冒烟 34 项通过 / 0 项跳过；隔离桌面只读 19 项通过 / 3 项数据分支跳过 / 0 失败。                                                                                                                                                                                                                                 |
 | 0.6.5    | 0.3.0-rc.5                      | 侧栏 footer 采用共享 footer 契约：标签态 42px/12px，拥挤时按实测行宽切成 36×36 图标态。macOS 网页冒烟 34 项通过；Linux Nightly 33 项通过 / 2 项平台专属快捷键断言跳过 / 0 失败；桌面只读回归 22 项通过。                                                                                                                                                                |

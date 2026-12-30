@@ -1,6 +1,6 @@
 /**
  * DSH client 半（浏览器 classic script）的最小类型声明，手写。
- * 依据：DSH 桌面版 0.4.0-rc.1，见 docs/runtime/0.4.0-rc.1.md
+ * 依据：DSH 桌面版 0.4.0-rc.2，见 docs/runtime/0.4.0-rc.2.md
  */
 declare namespace DSH {
   /**
