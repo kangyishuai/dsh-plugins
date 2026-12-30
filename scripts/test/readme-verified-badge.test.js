@@ -19,15 +19,22 @@ function badgeVersionOf(url) {
 }
 
 /**
- * 兼容表（Compatibility / 兼容性）里出现过的 DSH 版本号。
- * 只读取表格行，避免正文里顺口提到的版本被误认为验证记录。
+ * 兼容表（Compatibility / 兼容性）里作为单元格起始值出现过的 DSH 版本号。
+ * 只读取表格行和单元格开头，避免正文或状态说明里顺口提到的版本被误认为验证记录。
  * @param {string} source
  * @returns {Set<string>}
  */
 function compatibilityVersionsOf(source) {
   const section = source.split(/^## /mu).find((part) => /^(?:Compatibility|兼容性)/u.test(part));
   const rows = section?.match(/^\|.*$/gmu) ?? [];
-  return new Set(rows.flatMap((row) => row.match(/\d+\.\d+\.\d+-rc\.\d+/gu) ?? []));
+  const versions = new Set();
+  for (const row of rows) {
+    for (const cell of row.split("|").slice(1)) {
+      const match = /^\s*(\d+\.\d+\.\d+-rc\.\d+)(?:\s|$|·)/u.exec(cell);
+      if (match) versions.add(match[1]);
+    }
+  }
+  return versions;
 }
 
 /**
@@ -106,8 +113,11 @@ test("8 个插件的双语兼容表都列出当前目标版本（无论有没有
 
 test("兼容表版本守卫的负向 fixture：旧版本行不算命中当前目标", () => {
   const oldTable = "## Compatibility\n\n| DSH | Status |\n|---|---|\n| 0.4.0-rc.1 | old |\n";
+  const mentionOnly =
+    "## Compatibility\n\n| DSH | Status |\n|---|---|\n| 0.4.0-rc.1 | planned for 0.4.0-rc.2 |\n";
   const currentTable = "## 兼容性\n\n| DSH | 状态 |\n|---|---|\n| 0.4.0-rc.2 | current |\n";
   assert.equal(compatibilityVersionsOf(oldTable).has("0.4.0-rc.2"), false);
+  assert.equal(compatibilityVersionsOf(mentionOnly).has("0.4.0-rc.2"), false);
   assert.equal(compatibilityVersionsOf("## Notes\n0.4.0-rc.2\n").has("0.4.0-rc.2"), false);
   assert.equal(compatibilityVersionsOf(currentTable).has("0.4.0-rc.2"), true);
 });
