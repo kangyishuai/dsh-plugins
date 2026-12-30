@@ -120,25 +120,70 @@ function atomicWriteOptions(fs, mode) {
 }
 
 /**
- * 创建 / 收紧插件私有目录为 0700。注入的 fs 端口可以没有 mkdir / chmod。
+ * 校验 root 到 dir 的既有路径段：任何一段是符号链接或非目录都拒绝（fail-closed）。
+ * 不存在的前缀留给 mkdir 创建；不检查 root 之上的系统路径（如 /var -> /private/var）。
  * @param {any} fs
+ * @param {string} root
  * @param {string} dir
  * @returns {Promise<void>}
  */
-async function ensurePrivateDir(fs, dir) {
+async function assertPrivateDirPath(fs, root, dir) {
+  if (typeof fs.lstat !== "function") return;
+  const relative = path.relative(root, dir);
+  if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw new FileStoreError(FILE_ERROR_CODES.storage, "private storage path escapes its root");
+  }
+  const parts = relative === "" ? [] : relative.split(path.sep);
+  let current = root;
+  for (let index = 0; index <= parts.length; index += 1) {
+    if (index > 0) current = path.join(current, parts[index - 1]);
+    let info;
+    try {
+      info = await fs.lstat(current);
+    } catch (error) {
+      if (errorCode(error) === "ENOENT") return;
+      throw error;
+    }
+    if (info.isSymbolicLink()) {
+      throw new FileStoreError(
+        FILE_ERROR_CODES.storage,
+        `refusing symlinked private storage directory: ${current}`,
+      );
+    }
+    if (!info.isDirectory()) {
+      throw new FileStoreError(
+        FILE_ERROR_CODES.storage,
+        `private storage directory is not a directory: ${current}`,
+      );
+    }
+  }
+}
+
+/**
+ * 创建 / 收紧插件私有目录为 0700，并拒绝路径上的符号链接（绝不 chmod 链接目标）。
+ * 注入的 fs 端口可以没有 chmod（跳过权限收紧）；规范原子写仍无条件要求 mkdir。
+ * @param {any} fs
+ * @param {string} root 插件数据根（信任边界）
+ * @param {string} dir
+ * @returns {Promise<void>}
+ */
+async function ensurePrivateDir(fs, root, dir) {
+  await assertPrivateDirPath(fs, root, dir);
   if (typeof fs.mkdir === "function") {
     await fs.mkdir(dir, { recursive: true, mode: PRIVATE_DIR_MODE });
   }
+  await assertPrivateDirPath(fs, root, dir);
   if (typeof fs.chmod === "function") await fs.chmod(dir, PRIVATE_DIR_MODE);
 }
 
 /**
  * 递归收紧既有子目录（不碰文件，也不跟随符号链接）。
  * @param {any} fs
+ * @param {string} root
  * @param {string} dir
  * @returns {Promise<void>}
  */
-async function tightenPrivateTree(fs, dir) {
+async function tightenPrivateTree(fs, root, dir) {
   if (typeof fs.readdir !== "function") return;
   let items;
   try {
@@ -150,8 +195,8 @@ async function tightenPrivateTree(fs, dir) {
   for (const item of items) {
     if (typeof item?.isDirectory !== "function" || !item.isDirectory()) continue;
     const child = path.join(dir, item.name);
-    await ensurePrivateDir(fs, child);
-    await tightenPrivateTree(fs, child);
+    await ensurePrivateDir(fs, root, child);
+    await tightenPrivateTree(fs, root, child);
   }
 }
 
@@ -162,37 +207,40 @@ async function tightenPrivateTree(fs, dir) {
  * @returns {Promise<void>}
  */
 async function preparePrivateRoot(fs, home) {
-  await ensurePrivateDir(fs, home);
+  await ensurePrivateDir(fs, home, home);
   for (const dir of ["blobs", "sessions", "trash", "rescues"]) {
-    await ensurePrivateDir(fs, path.join(home, dir));
+    await ensurePrivateDir(fs, home, path.join(home, dir));
   }
-  await tightenPrivateTree(fs, home);
+  await tightenPrivateTree(fs, home, home);
 }
 
 /**
  * 原子写插件私有文件：父目录先收紧为 0700；mode 默认 0600。
  * 用户工作区文件的恢复不走这里（它们必须保留捕获到的源 mode）。
  * @param {any} fs
+ * @param {string} root 插件数据根（信任边界）
  * @param {string} filePath
  * @param {string | Uint8Array} data
  * @param {number} [mode]
  * @returns {Promise<void>}
  */
-export async function writePrivateFileAtomic(fs, filePath, data, mode = PRIVATE_FILE_MODE) {
-  await ensurePrivateDir(fs, path.dirname(filePath));
+export async function writePrivateFileAtomic(fs, root, filePath, data, mode = PRIVATE_FILE_MODE) {
+  await ensurePrivateDir(fs, root, path.dirname(filePath));
   await writeFileAtomicWith(filePath, data, atomicWriteOptions(fs, mode));
 }
 
 /**
  * 插件私有 JSON 的原子写（manifest / meta）；父目录同样收紧为 0700。
  * @param {any} fs
+ * @param {string} root
  * @param {string} filePath
  * @param {unknown} value
  * @returns {Promise<void>}
  */
-function writePrivateJsonAtomic(fs, filePath, value) {
+function writePrivateJsonAtomic(fs, root, filePath, value) {
   return writePrivateFileAtomic(
     fs,
+    root,
     filePath,
     `${JSON.stringify(value, null, 2)}\n`,
     PRIVATE_FILE_MODE,
@@ -322,7 +370,7 @@ export function createStoreIo(input) {
    * @returns {Promise<void>}
    */
   function writeJsonAtomic(filePath, value) {
-    return writePrivateJsonAtomic(fs, filePath, value);
+    return writePrivateJsonAtomic(fs, home, filePath, value);
   }
 
   /**
@@ -437,7 +485,7 @@ export function createStoreIo(input) {
    */
   async function moveFile(source, destination, mode, privateDestination = false) {
     const parent = path.dirname(destination);
-    if (privateDestination) await ensurePrivateDir(fs, parent);
+    if (privateDestination) await ensurePrivateDir(fs, home, parent);
     else await fs.mkdir(parent, { recursive: true });
     try {
       await fs.rename(source, destination);
@@ -547,7 +595,7 @@ export function createStoreIo(input) {
       if (errorCode(error) !== "ENOENT") throw error;
       exists = false;
     }
-    if (!exists) await writePrivateFileAtomic(fs, file, buffer);
+    if (!exists) await writePrivateFileAtomic(fs, home, file, buffer);
     return { hash, bytes: buffer.length };
   }
 
@@ -631,7 +679,7 @@ export function createStoreIo(input) {
   async function writeEntries(sessionId, entries) {
     const file = entriesFileOf(sessionId);
     const body = entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");
-    await writePrivateFileAtomic(fs, file, body);
+    await writePrivateFileAtomic(fs, home, file, body);
     const info = await fs.stat(file);
     entryCache.set(sessionId, { size: info.size, entries: [...entries] });
   }
@@ -644,7 +692,7 @@ export function createStoreIo(input) {
    */
   async function appendEntry(sessionId, entry) {
     await ensureReady();
-    await ensurePrivateDir(fs, sessionDirOf(sessionId));
+    await ensurePrivateDir(fs, home, sessionDirOf(sessionId));
     const file = entriesFileOf(sessionId);
     await fs.appendFile(file, `${JSON.stringify(entry)}\n`, { mode: PRIVATE_FILE_MODE });
     const info = await fs.stat(file);

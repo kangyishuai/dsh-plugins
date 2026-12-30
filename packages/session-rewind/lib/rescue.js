@@ -144,7 +144,7 @@ export function createRescue(input) {
         }
         const buffer = await fs.readFile(absPath);
         const mode = info.mode & 0o777;
-        await writePrivateFileAtomic(fs, rescueFileOf(dir, safe.relPath), buffer, mode);
+        await writePrivateFileAtomic(fs, home, rescueFileOf(dir, safe.relPath), buffer, mode);
         manifestPaths.push({
           path: safe.relPath,
           existed: true,
