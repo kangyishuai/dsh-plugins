@@ -18,6 +18,36 @@ function badgeVersionOf(url) {
   return url.replace(/-[0-9a-f]{6}$/u, "").replace(/--/gu, "-");
 }
 
+/**
+ * 兼容表（Compatibility / 兼容性）里作为单元格起始值出现过的 DSH 版本号。
+ * 只读取表格行和单元格开头，避免正文或状态说明里顺口提到的版本被误认为验证记录。
+ * @param {string} source
+ * @returns {Set<string>}
+ */
+function compatibilityVersionsOf(source) {
+  const section = source.split(/^## /mu).find((part) => /^(?:Compatibility|兼容性)/u.test(part));
+  const rows = section?.match(/^\|.*$/gmu) ?? [];
+  const versions = new Set();
+  for (const row of rows) {
+    for (const cell of row.split("|").slice(1)) {
+      const match = /^\s*(\d+\.\d+\.\d+-rc\.\d+)(?:\s|$|·)/u.exec(cell);
+      if (match) versions.add(match[1]);
+    }
+  }
+  return versions;
+}
+
+/**
+ * 模板 README 的示例兼容行是否写了某个 DSH 版本。
+ * @param {string} source
+ * @param {string} version
+ * @returns {boolean}
+ */
+function templateRowHasVersion(source, version) {
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  return new RegExp(`^\\|[^\\n]*\\|\\s*${escaped}\\s*\\|`, "mu").test(source);
+}
+
 test("两个根 README 的 verified 徽章：文字版本 == 链接文档版本", () => {
   /** @type {string[]} */
   const problems = [];
@@ -56,15 +86,62 @@ test("插件 README 的 DSH 徽章与 CI 目标版本一致，且兼容表有对
         if (shown !== target) {
           problems.push(`${file}: 徽章写 ${shown}，但 CI 验证的是 ${target}`);
         }
-        const section = source
-          .split(/^## /mu)
-          .find((part) => /^(?:Compatibility|兼容性)/u.test(part));
-        const rows = section?.match(/^\|.*$/gmu) ?? [];
-        if (!rows.some((row) => row.match(/\d+\.\d+\.\d+-rc\.\d+/gu)?.includes(shown))) {
+        if (!compatibilityVersionsOf(source).has(shown)) {
           problems.push(`${file}: 兼容表缺少徽章对应的 DSH ${shown} 验证记录`);
         }
       }
     }
   }
   assert.deepEqual(problems, [], problems.join("\n"));
+});
+
+test("8 个插件的双语兼容表都列出当前目标版本（无论有没有 DSH 徽章）", async () => {
+  const target = await readTargetVersion();
+  /** @type {string[]} */
+  const problems = [];
+  for (const plugin of listPluginDirs(REPO_ROOT)) {
+    for (const name of ["README.md", "README.zh-CN.md"]) {
+      const file = `packages/${plugin}/${name}`;
+      const source = readFileSync(join(REPO_ROOT, file), "utf8");
+      if (!compatibilityVersionsOf(source).has(target)) {
+        problems.push(`${file}: 兼容表缺少当前目标版本 ${target} 的验证行`);
+      }
+    }
+  }
+  assert.deepEqual(problems, [], problems.join("\n"));
+});
+
+test("兼容表版本守卫的负向 fixture：旧版本行不算命中当前目标", () => {
+  const oldTable = "## Compatibility\n\n| DSH | Status |\n|---|---|\n| 0.4.0-rc.1 | old |\n";
+  const mentionOnly =
+    "## Compatibility\n\n| DSH | Status |\n|---|---|\n| 0.4.0-rc.1 | planned for 0.4.0-rc.2 |\n";
+  const currentTable = "## 兼容性\n\n| DSH | 状态 |\n|---|---|\n| 0.4.0-rc.2 | current |\n";
+  assert.equal(compatibilityVersionsOf(oldTable).has("0.4.0-rc.2"), false);
+  assert.equal(compatibilityVersionsOf(mentionOnly).has("0.4.0-rc.2"), false);
+  assert.equal(compatibilityVersionsOf("## Notes\n0.4.0-rc.2\n").has("0.4.0-rc.2"), false);
+  assert.equal(compatibilityVersionsOf(currentTable).has("0.4.0-rc.2"), true);
+});
+
+test("模板与宿主类型依据同步当前目标版本", async () => {
+  const target = await readTargetVersion();
+  /** @type {string[]} */
+  const problems = [];
+  for (const file of ["templates/plugin/README.md", "templates/plugin/README.zh-CN.md"]) {
+    const source = readFileSync(join(REPO_ROOT, file), "utf8");
+    if (!templateRowHasVersion(source, target)) {
+      problems.push(`${file}: 示例兼容行没有写当前目标版本 ${target}`);
+    }
+  }
+  for (const file of ["types/dsh-host.d.ts", "types/dsh-client.d.ts"]) {
+    const source = readFileSync(join(REPO_ROOT, file), "utf8");
+    if (!source.includes(`DSH 桌面版 ${target}`) || !source.includes(`docs/runtime/${target}.md`)) {
+      problems.push(`${file}: 依据注释没有同步当前目标版本 ${target}`);
+    }
+  }
+  assert.deepEqual(problems, [], problems.join("\n"));
+});
+
+test("模板版本指针守卫的负向 fixture：旧版本行不算命中当前目标", () => {
+  assert.equal(templateRowHasVersion("| 0.0.0 | 0.4.0-rc.1 |\n", "0.4.0-rc.2"), false);
+  assert.equal(templateRowHasVersion("| 0.0.0 | 0.4.0-rc.2 |\n", "0.4.0-rc.2"), true);
 });

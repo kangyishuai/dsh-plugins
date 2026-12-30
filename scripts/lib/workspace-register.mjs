@@ -125,8 +125,8 @@ export function emptyWorkspaceStore() {
  *
  * 为什么抽出来：6 个冒烟脚本各写一遍这段 JSON（结构相同、变量名不同）。它决定两件事：
  *   1. 宿主的「默认工作区」指向本次临时目录（否则冒烟会往用户真实工作区里写东西）；
- *   2. 目标宿主是 0.4.0-rc.1，工作区拥有默认环境（`defaultEnvironmentId` + `environments`），
- *      写旧的 `path` 记录会让 0.4.0-rc.1 拒绝或迁移，测试夹具不应依赖启动时迁移。
+ *   2. 目标宿主是 0.4.0-rc.2，工作区拥有默认环境（`defaultEnvironmentId` + `environments`），
+ *      写旧的 `path` 记录会让 0.4 宿主拒绝或迁移，测试夹具不应依赖启动时迁移。
  *
  * @param {{
  *   home: string,
