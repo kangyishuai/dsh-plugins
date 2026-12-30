@@ -13,8 +13,10 @@ import {
   headingSlug,
   inlinePathErrors,
   linkErrors,
+  runtimeReferenceErrors,
   runtimeVersionCoverageErrors,
 } from "../check-docs.mjs";
+import { runtimeVersionOfFile } from "../lib/dsh-version.mjs";
 
 test("headingSlug：GitHub 的删除与「不折叠连字符」规则", () => {
   assert.equal(headingSlug("Compatibility"), "compatibility");
@@ -95,14 +97,82 @@ test("runtimeVersionCoverageErrors：兼容表里没勘察过的版本要报错�
   ]);
 });
 
+test("runtimeVersionCoverageErrors：稳定版与预发布版引用都核对，插件版本不误报", () => {
+  const docs = new Map([
+    [
+      "packages/foo/README.md",
+      [
+        "| DSH version | Plugin | Notes |",
+        "|---|---|---|",
+        "| 0.4.0 | 0.6.0 | documented |",
+        "| 0.4.1 | 0.6.0 | missing stable |",
+        "| 0.4.0-alpha.1 | 0.6.0 | documented |",
+        "| 0.4.0-beta.2 | 0.6.0 | missing beta |",
+      ].join("\n"),
+    ],
+    [
+      "packages/bar/README.zh-CN.md",
+      "已验证 DSH 0.4.0 与 DSH 0.5.0-rc.1；插件 0.6.0 不算 DSH 版本。",
+    ],
+  ]);
+  const runtimeVersions = new Set(["0.4.0", "0.4.0-alpha.1"]);
+  const { versionCount, errors } = runtimeVersionCoverageErrors(docs, runtimeVersions);
+  assert.equal(versionCount, 6, "表格 DSH 列与 DSH 前缀/预发布引用都要计数，插件列不算");
+  assert.deepEqual(errors, [
+    "packages/foo/README.md：写到 DSH 0.4.1，但 docs/runtime/ 没有该版本的勘察记录",
+    "packages/foo/README.md：写到 DSH 0.4.0-beta.2，但 docs/runtime/ 没有该版本的勘察记录",
+    "packages/bar/README.zh-CN.md：写到 DSH 0.5.0-rc.1，但 docs/runtime/ 没有该版本的勘察记录",
+  ]);
+});
+
+test("runtimeReferenceErrors：稳定版/预发布版目标与徽章不一致要报错", () => {
+  const docs = new Map([
+    ["AGENTS.md", "目标运行时：**DSH 桌面版 0.5.0**（Electron）\n"],
+    [
+      "docs/plugin-conventions.md",
+      "当前目标运行时：[DSH 0.5.0-alpha.1](runtime/0.5.0-alpha.1.md)\n",
+    ],
+    [
+      "README.md",
+      '<a href="docs/runtime/0.5.0.md"><img src="https://img.shields.io/badge/verified%20on%20DSH-0.5.0--beta.2-4b6bfb" alt="x"></a>',
+    ],
+    [
+      "README.zh-CN.md",
+      '<a href="docs/runtime/0.5.0.md"><img src="https://img.shields.io/badge/verified%20on%20DSH-0.5.0-4b6bfb" alt="x"></a>',
+    ],
+  ]);
+  const { errors, warnings } = runtimeReferenceErrors(docs, "0.5.0");
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(errors, [
+    "plugin-conventions「当前目标运行时」 写的是 0.5.0-alpha.1，但 docs/runtime 最新是 0.5.0",
+    "README 徽章 写的是 0.5.0-beta.2，但 docs/runtime 最新是 0.5.0",
+  ]);
+
+  const matchingPrerelease = new Map(docs);
+  matchingPrerelease.set("AGENTS.md", "目标运行时：**DSH 桌面版 0.5.0-rc.2**（Electron）\n");
+  matchingPrerelease.set(
+    "docs/plugin-conventions.md",
+    "当前目标运行时：[DSH 0.5.0-rc.2](runtime/0.5.0-rc.2.md)\n",
+  );
+  matchingPrerelease.set(
+    "README.md",
+    '<a href="docs/runtime/0.5.0-rc.2.md"><img src="https://img.shields.io/badge/verified%20on%20DSH-0.5.0--rc.2-4b6bfb" alt="x"></a>',
+  );
+  matchingPrerelease.set(
+    "README.zh-CN.md",
+    '<a href="docs/runtime/0.5.0-rc.2.md"><img src="https://img.shields.io/badge/verified%20on%20DSH-0.5.0--rc.2-4b6bfb" alt="x"></a>',
+  );
+  assert.deepEqual(runtimeReferenceErrors(matchingPrerelease, "0.5.0-rc.2").errors, []);
+});
+
 test("runtimeVersionCoverageErrors：仓库真实插件 README 零错误（回归哨兵）", async () => {
   const { readdir, readFile } = await import("node:fs/promises");
   const { join, resolve } = await import("node:path");
   const REPO = resolve(import.meta.dirname, "..", "..");
   const runtimeVersions = new Set(
     (await readdir(join(REPO, "docs/runtime")))
-      .filter((name) => /^\d+\.\d+\.\d+-rc\.\d+\.md$/u.test(name))
-      .map((name) => name.replace(/\.md$/u, "")),
+      .map(runtimeVersionOfFile)
+      .filter((version) => version !== null),
   );
   /** @type {Map<string, string>} */
   const docs = new Map();

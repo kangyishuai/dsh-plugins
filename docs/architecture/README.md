@@ -301,39 +301,40 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 > 仓库级工具链（门禁、冒烟、检查、发版）的共享小模块。**新增 / 删除 / 改名时必须同步本表**——
 > `scripts/test/docs-module-inventory.test.js` 双向核对本表与 `scripts/lib/` 目录。
 
-| 模块                                      | 职责                                                                                    |
-| ----------------------------------------- | --------------------------------------------------------------------------------------- |
-| `async-utils.mjs`                         | 冒烟脚本共用的异步原语：`sleep` 与 `waitUntil`                                          |
-| `browser-helpers.mjs`                     | 浏览器侧（ego-browser nodejs 内）共享源码片段：鉴权引导、公告关闭                       |
-| `casefile-png-fixture.mjs`                | 冒烟用最小 PNG 生成器（纯色 8-bit RGB，避免仓库里放二进制夹具）                         |
-| `client-chunk-extract.mjs`                | client 半 chunk 提取器（ADR 0030 的工具化）                                             |
-| `client-test-runtime.mjs`                 | client 半单测基线：迷你 hooks / 浏览器全局 / vm 装载 / `textOf` / chunk 装载原语        |
-| `deep-delete-gate.mjs`                    | `--deep` 删除文件段的判定边界                                                           |
-| `desktop-cdp.mjs`                         | 桌面版 CDP 连接唯一实现：`connectDesktopCdp` / `ensureReady` / 按键桩                   |
-| `ego-task-space.mjs`                      | 超时兜底：回收某个 web 冒烟自己的 TaskSpace                                             |
-| `format-canonical.mjs`                    | 显示格式唯一规格：字节数与 token 数（B-8）                                              |
-| `gate-plan.mjs`                           | 单插件门禁的步骤推导（纯逻辑，给定插件/脚本表/选项算步骤）                              |
-| `gate-verdict.mjs`                        | 门禁判定原语：解析计数行、判「假绿」、给阶段放行结论                                    |
-| `dsh-surface.mjs`                         | 读取桌面版归档与 npm 宿主包，以及实际运行时版本（探针与主题快照共用）                   |
-| `host-boot.mjs`                           | 本地宿主启动日志里的访问地址契约（`parseBootUrl`）                                      |
-| `host-tokens-snapshot.mjs`                | 宿主主题 token 快照的读取侧（路径 + 解析）                                              |
-| `index-build.mjs`                         | 插件索引构建（`build/index.json`，`pnpm index`）                                        |
-| `pnpm-run.mjs`                            | 跑一次 pnpm 子命令，边跑边转发输出，回传 code 与完整输出                                |
-| `remote-contracts.mjs`                    | Remote 端点契约静态扫描（`classBodyOf` / `declaredRemotes`）                            |
-| `repo.mjs`                                | 仓库级路径/名称/入口判定（`REPO_ROOT`、`NAME_RE`、`isMain`、`toCamel` 等）              |
-| `session-delete-fixture.mjs`              | 会话删除冒烟在临时 HOME 中自建确定性父子会话夹具                                        |
-| `session-rewind-fixture.mjs`              | 会话回溯冒烟在临时 HOME 中自建两个确定性会话夹具                                        |
-| `session-log.mjs`                         | 会话日志公共件：zstd 多帧解码与 v4 项目 key 编码（冒烟合成夹具共用）                    |
-| `smoke-failure.mjs`                       | web 冒烟失败收尾：留现场 + 给可操作的下一步                                             |
-| `smoke-harness.mjs`                       | web 冒烟宿主启动公共件：`hasCommand` / `runEgoBrowser` / `startDshHost` / `waitForBoot` |
-| `smoke-next-step-browser-script.mjs`      | next-step 冒烟的 `browser.mjs` 模板（约 1.2k 行字符串）                                 |
-| `smoke-profile.mjs`                       | 冒烟脚本共用的临时 profile 准备（复制真实 desktop profile 并清理 pnpm 现场）            |
-| `smoke-projects-browser-script.mjs`       | projects 冒烟的 `browser.mjs` 模板（约 5k 行字符串）                                    |
-| `smoke-projects-helpers.mjs`              | projects 浏览器侧公共 harness（页面探针与断言辅助）                                     |
-| `smoke-report.mjs`                        | web 冒烟断言报告：失败打印与进程退出码                                                  |
-| `smoke-session-delete-helpers.mjs`        | 会话删除冒烟按预览定位父会话，核对桌面操作回执的展开与加载状态                          |
-| `smoke-session-rewind-browser-script.mjs` | session-rewind 冒烟的 `browser.mjs` 模板（约 1.3k 行字符串）                            |
-| `workspace-register.mjs`                  | `--deep` 桌面冒烟的测试工作区注册核心                                                   |
+| 模块                                      | 职责                                                                                               |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `async-utils.mjs`                         | 冒烟脚本共用的异步原语：`sleep` 与 `waitUntil`                                                     |
+| `browser-helpers.mjs`                     | 浏览器侧（ego-browser nodejs 内）共享源码片段：鉴权引导、公告关闭                                  |
+| `casefile-png-fixture.mjs`                | 冒烟用最小 PNG 生成器（纯色 8-bit RGB，避免仓库里放二进制夹具）                                    |
+| `client-chunk-extract.mjs`                | client 半 chunk 提取器（ADR 0030 的工具化）                                                        |
+| `client-test-runtime.mjs`                 | client 半单测基线：迷你 hooks / 浏览器全局 / vm 装载 / `textOf` / chunk 装载原语                   |
+| `deep-delete-gate.mjs`                    | `--deep` 删除文件段的判定边界                                                                      |
+| `desktop-cdp.mjs`                         | 桌面版 CDP 连接唯一实现：`connectDesktopCdp` / `ensureReady` / 按键桩                              |
+| `ego-task-space.mjs`                      | 超时兜底：回收某个 web 冒烟自己的 TaskSpace                                                        |
+| `format-canonical.mjs`                    | 显示格式唯一规格：字节数与 token 数（B-8）                                                         |
+| `gate-plan.mjs`                           | 单插件门禁的步骤推导（纯逻辑，给定插件/脚本表/选项算步骤）                                         |
+| `gate-verdict.mjs`                        | 门禁判定原语：解析计数行、判「假绿」、给阶段放行结论                                               |
+| `dsh-surface.mjs`                         | 读取桌面版归档与 npm 宿主包，以及实际运行时版本（探针与主题快照共用）                              |
+| `dsh-version.mjs`                         | DSH 版本号唯一解析/比较：semver 优先级、docs/runtime 文件名、shields 徽章解码、README 版本引用抽取 |
+| `host-boot.mjs`                           | 本地宿主启动日志里的访问地址契约（`parseBootUrl`）                                                 |
+| `host-tokens-snapshot.mjs`                | 宿主主题 token 快照的读取侧（路径 + 解析）                                                         |
+| `index-build.mjs`                         | 插件索引构建（`build/index.json`，`pnpm index`）                                                   |
+| `pnpm-run.mjs`                            | 跑一次 pnpm 子命令，边跑边转发输出，回传 code 与完整输出                                           |
+| `remote-contracts.mjs`                    | Remote 端点契约静态扫描（`classBodyOf` / `declaredRemotes`）                                       |
+| `repo.mjs`                                | 仓库级路径/名称/入口判定（`REPO_ROOT`、`NAME_RE`、`isMain`、`toCamel` 等）                         |
+| `session-delete-fixture.mjs`              | 会话删除冒烟在临时 HOME 中自建确定性父子会话夹具                                                   |
+| `session-rewind-fixture.mjs`              | 会话回溯冒烟在临时 HOME 中自建两个确定性会话夹具                                                   |
+| `session-log.mjs`                         | 会话日志公共件：zstd 多帧解码与 v4 项目 key 编码（冒烟合成夹具共用）                               |
+| `smoke-failure.mjs`                       | web 冒烟失败收尾：留现场 + 给可操作的下一步                                                        |
+| `smoke-harness.mjs`                       | web 冒烟宿主启动公共件：`hasCommand` / `runEgoBrowser` / `startDshHost` / `waitForBoot`            |
+| `smoke-next-step-browser-script.mjs`      | next-step 冒烟的 `browser.mjs` 模板（约 1.2k 行字符串）                                            |
+| `smoke-profile.mjs`                       | 冒烟脚本共用的临时 profile 准备（复制真实 desktop profile 并清理 pnpm 现场）                       |
+| `smoke-projects-browser-script.mjs`       | projects 冒烟的 `browser.mjs` 模板（约 5k 行字符串）                                               |
+| `smoke-projects-helpers.mjs`              | projects 浏览器侧公共 harness（页面探针与断言辅助）                                                |
+| `smoke-report.mjs`                        | web 冒烟断言报告：失败打印与进程退出码                                                             |
+| `smoke-session-delete-helpers.mjs`        | 会话删除冒烟按预览定位父会话，核对桌面操作回执的展开与加载状态                                     |
+| `smoke-session-rewind-browser-script.mjs` | session-rewind 冒烟的 `browser.mjs` 模板（约 1.3k 行字符串）                                       |
+| `workspace-register.mjs`                  | `--deep` 桌面冒烟的测试工作区注册核心                                                              |
 
 ## 3. 机器可执行的架构规则
 
@@ -400,6 +401,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `deep-delete-gate.test.js`                  | gate --deep 的前置与白名单                                                                                                          |
 | `destructive-ui-autofocus.test.js`          | 破坏性确认框的焦点契约（两种合规实现）                                                                                              |
 | `docs-anchors.test.js`                      | docs/testing 里的插件锚点都在 client 半存在                                                                                         |
+| `dsh-version.test.js`                       | DSH 版本号解析/比较/徽章解码/版本引用抽取（稳定版与预发布版）                                                                       |
 | `desktop-cdp.test.js`                       | 桌面测试只清理目标会话内仍与测试内容一致、已完整选中的草稿                                                                          |
 | `docs-module-inventory.test.js`             | 架构地图列出的模块都真实存在（文件→地图由 ARCH016 守）                                                                              |
 | `ego-cleanup.test.js`                       | ego TaskSpace 清理只清 agent 所有权                                                                                                 |

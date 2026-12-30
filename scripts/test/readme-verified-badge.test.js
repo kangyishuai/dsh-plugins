@@ -5,18 +5,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import {
+  DSH_VERSION_SOURCE,
+  decodeShieldsBadgeVersion,
+  verifiedBadgeVersions,
+} from "../lib/dsh-version.mjs";
 import { listPluginDirs, REPO_ROOT } from "../lib/repo.mjs";
 import { readTargetVersion } from "../prepare-dsh-surface.mjs";
 
-/**
- * shields.io 的 badge URL 形如 `<label>-<message>-<color>`：版本号在 message 里，
- * 且 `-` 被转义成 `--`；颜色是末尾 6 位十六进制。
- * @param {string} url 徽章 URL 的尾部片段（已去掉 `badge/verified%20on%20DSH-` 前缀）
- * @returns {string}
- */
-function badgeVersionOf(url) {
-  return url.replace(/-[0-9a-f]{6}$/u, "").replace(/--/gu, "-");
-}
+const CELL_VERSION_RE = new RegExp(`^\\s*(${DSH_VERSION_SOURCE})(?:\\s|$|·)`, "u");
 
 /**
  * 兼容表（Compatibility / 兼容性）里作为单元格起始值出现过的 DSH 版本号。
@@ -30,7 +27,7 @@ function compatibilityVersionsOf(source) {
   const versions = new Set();
   for (const row of rows) {
     for (const cell of row.split("|").slice(1)) {
-      const match = /^\s*(\d+\.\d+\.\d+-rc\.\d+)(?:\s|$|·)/u.exec(cell);
+      const match = CELL_VERSION_RE.exec(cell);
       if (match) versions.add(match[1]);
     }
   }
@@ -55,7 +52,7 @@ test("两个根 README 的 verified 徽章：文字版本 == 链接文档版本"
     const source = readFileSync(join(REPO_ROOT, file), "utf8");
     const badges = [
       ...source.matchAll(
-        /href="(docs\/runtime\/[^"]+\.md)"[\s\S]{0,200}?badge\/verified%20on%20DSH-([\w.-]+)/gu,
+        /href="(docs\/runtime\/[^"]+\.md)"[\s\S]{0,200}?badge\/verified%20on%20DSH-([^"'\s)?#]+)/gu,
       ),
     ];
     if (badges.length === 0) {
@@ -64,7 +61,7 @@ test("两个根 README 的 verified 徽章：文字版本 == 链接文档版本"
     }
     for (const [, href, badgeVersion] of badges) {
       const linked = href.replace("docs/runtime/", "").replace(".md", "");
-      const shown = badgeVersionOf(String(badgeVersion));
+      const shown = decodeShieldsBadgeVersion(String(badgeVersion));
       if (linked !== shown) {
         problems.push(`${file}: 徽章写 ${shown}，但链接指向 ${linked}`);
       }
@@ -81,8 +78,7 @@ test("插件 README 的 DSH 徽章与 CI 目标版本一致，且兼容表有对
     for (const name of ["README.md", "README.zh-CN.md"]) {
       const file = `packages/${plugin}/${name}`;
       const source = readFileSync(join(REPO_ROOT, file), "utf8");
-      for (const [, badge] of source.matchAll(/badge\/verified%20on%20DSH-([\w.-]+)/gu)) {
-        const shown = badgeVersionOf(badge);
+      for (const shown of verifiedBadgeVersions(source)) {
         if (shown !== target) {
           problems.push(`${file}: 徽章写 ${shown}，但 CI 验证的是 ${target}`);
         }
@@ -120,6 +116,18 @@ test("兼容表版本守卫的负向 fixture：旧版本行不算命中当前目
   assert.equal(compatibilityVersionsOf(mentionOnly).has("0.4.0-rc.2"), false);
   assert.equal(compatibilityVersionsOf("## Notes\n0.4.0-rc.2\n").has("0.4.0-rc.2"), false);
   assert.equal(compatibilityVersionsOf(currentTable).has("0.4.0-rc.2"), true);
+});
+
+test("兼容表版本守卫：稳定版与一般预发布版都能识别且精确匹配", () => {
+  const stable = "## Compatibility\n\n| DSH | Status |\n|---|---|\n| 0.5.0 | current |\n";
+  const alpha = "## Compatibility\n\n| DSH | Status |\n|---|---|\n| 0.5.0-alpha.1 | current |\n";
+  const beta = "## 兼容性\n\n| DSH | 状态 |\n|---|---|\n| 0.5.0-beta.2 | current |\n";
+  assert.equal(compatibilityVersionsOf(stable).has("0.5.0"), true);
+  assert.equal(compatibilityVersionsOf(stable).has("0.5.0-rc.1"), false);
+  assert.equal(compatibilityVersionsOf(alpha).has("0.5.0-alpha.1"), true);
+  assert.equal(compatibilityVersionsOf(alpha).has("0.5.0"), false);
+  assert.equal(compatibilityVersionsOf(beta).has("0.5.0-beta.2"), true);
+  assert.equal(compatibilityVersionsOf(beta).has("0.5.0-beta.1"), false);
 });
 
 test("模板与宿主类型依据同步当前目标版本", async () => {

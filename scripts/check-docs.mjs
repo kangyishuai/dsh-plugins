@@ -20,6 +20,13 @@
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
+import {
+  DSH_VERSION_SOURCE,
+  dshVersionReferences,
+  latestRuntimeVersionOfFiles,
+  runtimeVersionOfFile,
+  verifiedBadgeVersions,
+} from "./lib/dsh-version.mjs";
 import { isMain } from "./lib/repo.mjs";
 
 const REPO = resolve(import.meta.dirname, "..");
@@ -30,22 +37,6 @@ const warnings = [];
 
 /** @param {string} rel */
 const read = (rel) => readFile(join(REPO, rel), "utf8").catch(() => "");
-
-/** @param {string} version */
-const versionKey = (version) => {
-  const [core, rc] = version.split("-rc.");
-  const parts = core.split(".").map((part) => Number(part));
-  return [...parts, Number(rc)];
-};
-
-/** @param {number[]} left @param {number[]} right */
-const compare = (left, right) => {
-  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
-    const diff = (left[i] ?? 0) - (right[i] ?? 0);
-    if (diff !== 0) return diff;
-  }
-  return 0;
-};
 
 /** 递归收集仓库内的 Markdown；跳过依赖、.git 与私有的 notes/。 @param {string} dir @returns {Promise<string[]>} */
 async function collectMarkdown(dir) {
@@ -189,8 +180,9 @@ export function linkErrors(docs, fileExists) {
 
 /**
  * 第 6 条：插件 README 里写到的 DSH 版本必须在 docs/runtime/ 有记录。
- * 版本号抽取是全文匹配（兼容性表格、状态行、正文里的 `0.2.2-rc.3` 都算）——写错一个
- * 没勘察过的版本号，就能在 npm 页面上对外声称「验证过」，这才是要拦的。
+ * 预发布版本（`0.2.2-rc.3` / `0.4.0-alpha.1`）全文匹配；稳定版只认 DSH 语境
+ * （兼容表的 DSH 列、`DSH 0.4.0` 前缀、`runtime/0.4.0.md` 路径、徽章），避免把插件自己的
+ * 版本号当成 DSH 版本。写错一个没勘察过的版本号，就能在 npm 页面上对外声称「验证过」。
  * @param {Map<string, string>} docs 相对仓库根的路径 → 文件内容（只含插件 README）
  * @param {Set<string>} runtimeVersions docs/runtime/ 里存在的版本
  * @returns {{ versionCount: number, errors: string[] }}
@@ -200,69 +192,89 @@ export function runtimeVersionCoverageErrors(docs, runtimeVersions) {
   const errors = [];
   let versionCount = 0;
   for (const [rel, text] of docs) {
-    for (const match of text.matchAll(/\d+\.\d+\.\d+-rc\.\d+/gu)) {
+    for (const version of dshVersionReferences(text)) {
       versionCount += 1;
-      if (!runtimeVersions.has(match[0])) {
-        errors.push(`${rel}：写到 DSH ${match[0]}，但 docs/runtime/ 没有该版本的勘察记录`);
+      if (!runtimeVersions.has(version)) {
+        errors.push(`${rel}：写到 DSH ${version}，但 docs/runtime/ 没有该版本的勘察记录`);
       }
     }
   }
   return { versionCount, errors };
 }
 
-const main = async () => {
-  // ---- 1/2/3: 运行时引用与状态行 ----
-  const runtimeFiles = (await readdir(join(REPO, "docs/runtime")).catch(() => [])).filter((name) =>
-    /^\d+\.\d+\.\d+-rc\.\d+\.md$/u.test(name),
-  );
-  /** @type {string[]} */
-  const versions = runtimeFiles.map((name) => name.replace(/\.md$/u, ""));
-  if (versions.length === 0) {
-    errors.push("docs/runtime/ 里没有任何版本记录");
-  }
-  const latest = versions.sort((a, b) => compare(versionKey(b), versionKey(a)))[0] ?? "";
+/**
+ * @typedef {{
+ *   path: string,
+ *   label: string,
+ *   extract: (text: string) => string[],
+ * }} RuntimeRef
+ */
 
-  /** @type {Array<{ path: string, pattern: RegExp, expect: (m: RegExpMatchArray) => string, label: string }>} */
-  const runtimeRefs = [
-    {
-      path: "AGENTS.md",
-      pattern: /目标运行时：\*\*DSH 桌面版 (\d+\.\d+\.\d+-rc\.\d+)\*\*/gu,
-      expect: (m) => m[1],
-      label: "AGENTS.md「目标运行时」",
-    },
-    {
-      path: "docs/plugin-conventions.md",
-      pattern: /当前目标运行时：\[DSH (\d+\.\d+\.\d+-rc\.\d+)\]/gu,
-      expect: (m) => m[1],
-      label: "plugin-conventions「当前目标运行时」",
-    },
-    {
-      path: "README.md",
-      pattern: /verified%20on%20DSH-(\d+\.\d+\.\d+)--rc\.(\d+)/gu,
-      expect: (m) => `${m[1]}-rc.${m[2]}`,
-      label: "README 徽章",
-    },
-    {
-      path: "README.zh-CN.md",
-      pattern: /verified%20on%20DSH-(\d+\.\d+\.\d+)--rc\.(\d+)/gu,
-      expect: (m) => `${m[1]}-rc.${m[2]}`,
-      label: "README.zh-CN 徽章",
-    },
-  ];
+/** @type {RuntimeRef[]} */
+const runtimeRefs = [
+  {
+    path: "AGENTS.md",
+    label: "AGENTS.md「目标运行时」",
+    extract: (text) =>
+      [
+        ...text.matchAll(
+          new RegExp(`目标运行时：\\*\\*DSH 桌面版 (${DSH_VERSION_SOURCE})\\*\\*`, "gu"),
+        ),
+      ].map((match) => String(match[1])),
+  },
+  {
+    path: "docs/plugin-conventions.md",
+    label: "plugin-conventions「当前目标运行时」",
+    extract: (text) =>
+      [...text.matchAll(new RegExp(`当前目标运行时：\\[DSH (${DSH_VERSION_SOURCE})\\]`, "gu"))].map(
+        (match) => String(match[1]),
+      ),
+  },
+  { path: "README.md", label: "README 徽章", extract: verifiedBadgeVersions },
+  { path: "README.zh-CN.md", label: "README.zh-CN 徽章", extract: verifiedBadgeVersions },
+];
+
+/**
+ * 校验文档里的目标版本引用（AGENTS / plugin-conventions）与根 README 徽章是否都等于最新 runtime。
+ * @param {Map<string, string>} docs 路径 → 文档全文
+ * @param {string} latest docs/runtime 里最新的版本（空串表示尚无记录）
+ * @returns {{ errors: string[], warnings: string[] }}
+ */
+export function runtimeReferenceErrors(docs, latest) {
+  /** @type {string[]} */
+  const refErrors = [];
+  /** @type {string[]} */
+  const refWarnings = [];
   for (const ref of runtimeRefs) {
-    const text = await read(ref.path);
-    const matches = [...text.matchAll(ref.pattern)];
-    if (matches.length === 0) {
-      warnings.push(`${ref.label}：没找到版本标记（措辞变了？）`);
+    const foundVersions = ref.extract(docs.get(ref.path) ?? "");
+    if (foundVersions.length === 0) {
+      refWarnings.push(`${ref.label}：没找到版本标记（措辞变了？）`);
       continue;
     }
-    for (const match of matches) {
-      const found = ref.expect(match);
+    for (const found of foundVersions) {
       if (latest !== "" && found !== latest) {
-        errors.push(`${ref.label} 写的是 ${found}，但 docs/runtime 最新是 ${latest}`);
+        refErrors.push(`${ref.label} 写的是 ${found}，但 docs/runtime 最新是 ${latest}`);
       }
     }
   }
+  return { errors: refErrors, warnings: refWarnings };
+}
+
+const main = async () => {
+  // ---- 1/2/3: 运行时引用与状态行 ----
+  const runtimeFiles = await readdir(join(REPO, "docs/runtime")).catch(() => []);
+  /** @type {string[]} */
+  const versions = runtimeFiles.map(runtimeVersionOfFile).filter((version) => version !== null);
+  if (versions.length === 0) {
+    errors.push("docs/runtime/ 里没有任何版本记录");
+  }
+  const latest = latestRuntimeVersionOfFiles(runtimeFiles);
+  /** @type {Map<string, string>} */
+  const runtimeRefDocs = new Map();
+  for (const ref of runtimeRefs) runtimeRefDocs.set(ref.path, await read(ref.path));
+  const runtimeRefCheck = runtimeReferenceErrors(runtimeRefDocs, latest);
+  errors.push(...runtimeRefCheck.errors);
+  warnings.push(...runtimeRefCheck.warnings);
 
   // 插件 README 状态行不应写死版本号
   const pluginDirs = (await readdir(join(REPO, "packages"), { withFileTypes: true }))
