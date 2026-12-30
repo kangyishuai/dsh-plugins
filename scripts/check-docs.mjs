@@ -22,9 +22,9 @@ import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import {
   DSH_VERSION_SOURCE,
-  dshVersionReferences,
   latestRuntimeVersionOfFiles,
   runtimeVersionOfFile,
+  scanDshVersionReferences,
   verifiedBadgeVersions,
 } from "./lib/dsh-version.mjs";
 import { isMain } from "./lib/repo.mjs";
@@ -192,10 +192,14 @@ export function runtimeVersionCoverageErrors(docs, runtimeVersions) {
   const errors = [];
   let versionCount = 0;
   for (const [rel, text] of docs) {
-    for (const version of dshVersionReferences(text)) {
+    for (const reference of scanDshVersionReferences(text)) {
       versionCount += 1;
-      if (!runtimeVersions.has(version)) {
-        errors.push(`${rel}：写到 DSH ${version}，但 docs/runtime/ 没有该版本的勘察记录`);
+      if (!reference.valid) {
+        errors.push(
+          `${rel}：写到 DSH ${reference.version}，但 docs/runtime/ 没有该版本的勘察记录（版本号不是合法的 SemVer）`,
+        );
+      } else if (!runtimeVersions.has(reference.version)) {
+        errors.push(`${rel}：写到 DSH ${reference.version}，但 docs/runtime/ 没有该版本的勘察记录`);
       }
     }
   }

@@ -18,14 +18,21 @@ const PRERELEASE = `${PRERELEASE_IDENTIFIER}(?:\\.${PRERELEASE_IDENTIFIER})*`;
 export const DSH_VERSION_SOURCE = `${NUMERIC_IDENTIFIER}\\.${NUMERIC_IDENTIFIER}\\.${NUMERIC_IDENTIFIER}(?:-${PRERELEASE})?`;
 
 const EXACT_VERSION_RE = new RegExp(`^${DSH_VERSION_SOURCE}$`, "u");
-const VERSION_TOKEN_RE = new RegExp(DSH_VERSION_SOURCE, "gu");
+// 候选 token 故意放宽（含非法后缀如 +build、.0、前导零标识），再交给 isDshVersion 二次校验；
+// 边界保证不会从 `v0.4.0`、`0.4.0.0` 这类更大 token 里截出合法前缀。
+const VERSION_CANDIDATE_SOURCE = "\\d+\\.\\d+\\.\\d+(?:[.+-][0-9A-Za-z+-]*)*";
+const VERSION_CANDIDATE_RE = new RegExp(
+  `(?<![0-9A-Za-z.+-])(${VERSION_CANDIDATE_SOURCE})(?![0-9A-Za-z.+-])`,
+  "gu",
+);
 const RUNTIME_FILE_RE = new RegExp(`^(${DSH_VERSION_SOURCE})\\.md$`, "u");
-const LEADING_VERSION_RE = new RegExp(`^\\s*[\\x60*_]*${DSH_VERSION_SOURCE}`, "u");
+const LEADING_VERSION_RE = new RegExp(`^\\s*[\\x60*_]*(${VERSION_CANDIDATE_SOURCE})`, "u");
 const VERIFIED_BADGE_RE = /badge\/verified%20on%20DSH-([^"'\s)?#]+)/gu;
 const VERIFIED_BADGE_URL_RE = /badge\/verified%20on%20DSH-[^"'\s)?#]+/gu;
 
 /**
- * @typedef {{ major: number, minor: number, patch: number, prerelease: string[] }} ParsedDshVersion
+ * 核心段与预发布数字标识都保存为十进制字符串，避免超过 Number.MAX_SAFE_INTEGER 时丢精度。
+ * @typedef {{ core: [string, string, string], prerelease: string[] }} ParsedDshVersion
  */
 
 /**
@@ -38,11 +45,9 @@ function parseDshVersion(value) {
   const hyphen = value.indexOf("-");
   const core = hyphen === -1 ? value : value.slice(0, hyphen);
   const prerelease = hyphen === -1 ? "" : value.slice(hyphen + 1);
-  const [major, minor, patch] = /** @type {string} */ (core).split(".").map(Number);
+  const parts = /** @type {string} */ (core).split(".");
   return {
-    major: /** @type {number} */ (major),
-    minor: /** @type {number} */ (minor),
-    patch: /** @type {number} */ (patch),
+    core: [parts[0], parts[1], parts[2]],
     prerelease: prerelease === "" ? [] : prerelease.split("."),
   };
 }
@@ -57,6 +62,17 @@ export function isDshVersion(value) {
 }
 
 /**
+ * 比较两个无前导零的十进制非负整数串（SemVer 数字标识没有前导零）。
+ * @param {string} left @param {string} right
+ * @returns {number}
+ */
+function compareDecimalStrings(left, right) {
+  if (left.length !== right.length) return left.length < right.length ? -1 : 1;
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
+/**
  * 按 SemVer 2.0.0 优先级比较两个 DSH 版本（<0 / 0 / >0）。
  * 稳定版高于同核心的预发布版；预发布标识逐段比较：纯数字按数值、数字低于字母数字、
  * 字母数字按 ASCII，前缀相同则标识少的更小（alpha < alpha.1）。
@@ -68,8 +84,10 @@ export function compareDshVersions(left, right) {
   const b = parseDshVersion(right);
   if (a === null) throw new Error(`不是合法的 DSH 版本：${left}`);
   if (b === null) throw new Error(`不是合法的 DSH 版本：${right}`);
-  const core = a.major - b.major || a.minor - b.minor || a.patch - b.patch;
-  if (core !== 0) return core;
+  for (let i = 0; i < 3; i += 1) {
+    const diff = compareDecimalStrings(a.core[i], b.core[i]);
+    if (diff !== 0) return diff;
+  }
   if (a.prerelease.length === 0 || b.prerelease.length === 0) {
     if (a.prerelease.length === b.prerelease.length) return 0;
     return a.prerelease.length === 0 ? 1 : -1;
@@ -82,7 +100,7 @@ export function compareDshVersions(left, right) {
     const xNumeric = /^\d+$/u.test(x);
     const yNumeric = /^\d+$/u.test(y);
     if (xNumeric && yNumeric) {
-      const diff = Number(x) - Number(y);
+      const diff = compareDecimalStrings(x, y);
       if (diff !== 0) return diff;
     } else if (xNumeric) {
       return -1;
@@ -159,8 +177,59 @@ function cellIndexAt(line, index) {
 }
 
 /**
- * 稳定版数字本身歧义太大（插件 README 里也有大量插件版本号），只有出现在明确的
- * DSH 语境里才算 DSH 版本引用；预发布标识（rc/alpha/beta）仍然全文匹配，保持旧行为。
+ * 规范化候选 token：剥离句末点与 `runtime/<版本>.md` 的扩展名（仅当前缀是合法版本）。
+ * @param {string} raw
+ * @returns {string}
+ */
+function normalizeVersionCandidate(raw) {
+  let version = raw;
+  const withoutTrailingDots = version.replace(/\.+$/u, "");
+  if (withoutTrailingDots !== version && isDshVersion(withoutTrailingDots)) {
+    version = withoutTrailingDots;
+  }
+  if (version.endsWith(".md") && isDshVersion(version.slice(0, -3))) {
+    version = version.slice(0, -3);
+  }
+  return version;
+}
+
+/**
+ * 单元格开头的版本候选（用于兼容表 DSH 列/无表头单版本列推断）。
+ * @param {string} cell
+ * @returns {string | null}
+ */
+function leadingVersionOfCell(cell) {
+  const match = LEADING_VERSION_RE.exec(cell);
+  return match === null ? null : normalizeVersionCandidate(match[1]);
+}
+
+/**
+ * 表头里 DSH 版本的列号（排除 Plugin/插件 列）。没有表头时返回 -1，不猜固定列。
+ * @param {string} line
+ * @returns {number}
+ */
+function dshColumnOfHeaderLine(line) {
+  return tableCells(line).findIndex(
+    (cell) => /DSH/iu.test(cell) && !/(?:plugin|插件)/iu.test(cell),
+  );
+}
+
+/**
+ * 无表头时按列内容推断：只有恰好一列以版本号开头才把它当作版本列；
+ * 两列都像版本（例如 plugin-first 的 `| 0.6.0 | 0.4.0 |`）不猜，交给明确表头。
+ * @param {string} line
+ * @returns {number}
+ */
+function inferHeaderlessDshColumn(line) {
+  const versionColumns = tableCells(line)
+    .map((cell, index) => (leadingVersionOfCell(cell) === null ? -1 : index))
+    .filter((index) => index >= 0);
+  return versionColumns.length === 1 ? versionColumns[0] : -1;
+}
+
+/**
+ * 明确的 DSH 语境：`DSH 0.4.0` / `宿主 0.4.0` 前缀、`runtime/0.4.0.md` 路径。
+ * 稳定版只用这些严格语境，避免把插件版本号与旧文案里的裸数字当成 DSH 版本。
  * @param {string} line @param {number} index @param {string} version @returns {boolean}
  */
 function hasExplicitDshContext(line, index, version) {
@@ -171,17 +240,37 @@ function hasExplicitDshContext(line, index, version) {
 }
 
 /**
- * 抽出一段文档里的 DSH 版本引用（按出现顺序，重复保留）：
- * - 任何带预发布标识的版本（rc/alpha/beta/…）全文匹配；
- * - 稳定版只认 DSH 语境：兼容表的 DSH 列、`DSH 0.4.0` / `宿主 0.4.0` 前缀、
- *   `runtime/0.4.0.md` 路径，以及 `verified on DSH` 徽章（解码后）；
- * - 兼容表之外的插件版本号（如 `0.6.10`）不算 DSH 版本引用。
- * @param {string} text
- * @returns {string[]}
+ * 预发布版在非表格正文里的弱 DSH 语境（旧 rc 真实文档里有 9 处这种写法）：
+ * `host`/`desktop` 相关的同一行、`Verified on`、中文「已验证」、`宿主`/`桌面版`。
+ * 插件自身的预发布版本（如 `0.6.8-beta.1`）没有这些语境时不算 DSH 版本。
+ * @param {string} line @param {number} index @param {number} length @returns {boolean}
  */
-export function dshVersionReferences(text) {
-  /** @type {string[]} */
-  const versions = verifiedBadgeVersions(text);
+function hasDshPrereleaseContext(line, index, length) {
+  const before = line.slice(Math.max(0, index - 80), index);
+  const after = line.slice(index + length, index + length + 80);
+  const window = `${before} ${after}`;
+  if (/verified on/iu.test(window) || /已验证/u.test(window)) return true;
+  if (/宿主|桌面版/u.test(window)) return true;
+  return /\b(?:host|desktop)\b/iu.test(window);
+}
+
+/**
+ * @typedef {{ version: string, valid: boolean }} DshVersionReference
+ */
+
+/**
+ * 扫描文档里的 DSH 版本引用（按出现顺序，重复保留）。候选 token 用边界匹配完整文本，
+ * 再经 isDshVersion 二次校验；非法候选（如 `0.4.0+build.1` / `0.4.0-rc.02` / `0.4.0.0`）
+ * 会保留完整 token 并标记 valid=false，由调用方决定是否报错。
+ * @param {string} text
+ * @returns {DshVersionReference[]}
+ */
+export function scanDshVersionReferences(text) {
+  /** @type {DshVersionReference[]} */
+  const references = verifiedBadgeVersions(text).map((version) => ({
+    version,
+    valid: isDshVersion(version),
+  }));
   const masked = text.replace(VERIFIED_BADGE_URL_RE, (match) => " ".repeat(match.length));
   let dshColumn = -1;
   /** @type {"none" | "header" | "body"} */
@@ -189,7 +278,8 @@ export function dshVersionReferences(text) {
   const lines = masked.split("\n");
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
     const line = lines[lineIndex];
-    if (!/^\s*\|/u.test(line)) {
+    const isTableLine = /^\s*\|/u.test(line);
+    if (!isTableLine) {
       if (line.trim() !== "") {
         tableState = "none";
         dshColumn = -1;
@@ -199,42 +289,109 @@ export function dshVersionReferences(text) {
     } else {
       const nextLine = lines[lineIndex + 1] ?? "";
       if (isTableSeparator(nextLine)) {
-        dshColumn = tableCells(line).findIndex(
-          (cell) => /DSH/iu.test(cell) && !/(?:plugin|插件)/iu.test(cell),
-        );
+        dshColumn = dshColumnOfHeaderLine(line);
         tableState = "header";
       } else if (tableState === "none") {
-        const cells = tableCells(line);
-        if (LEADING_VERSION_RE.test(cells[0] ?? "")) {
-          // 无表头的小夹具（兼容表列顺序同仓库：版本在首列）也按首列识别。
-          dshColumn = 0;
+        const inferred = inferHeaderlessDshColumn(line);
+        if (inferred >= 0) {
+          dshColumn = inferred;
           tableState = "body";
         } else {
-          dshColumn = cells.findIndex(
-            (cell) => /DSH/iu.test(cell) && !/(?:plugin|插件)/iu.test(cell),
-          );
-          tableState = "header";
+          dshColumn = dshColumnOfHeaderLine(line);
+          tableState = dshColumn >= 0 ? "header" : "body";
         }
       } else if (tableState === "header") {
         // Markdown 表格通常有分隔行；若缺了分隔行，第二行就是数据行。
         tableState = "body";
       }
     }
-    for (const match of line.matchAll(VERSION_TOKEN_RE)) {
+    for (const match of line.matchAll(VERSION_CANDIDATE_RE)) {
+      const raw = String(match[1] ?? match[0]);
       const index = match.index ?? 0;
-      let version = String(match[0]);
-      // `0.4.0-rc.2.md` 里的 `.md` 在语法上也能当预发布标识；文件名场景要剥掉扩展名。
-      if (version.endsWith(".md") && isDshVersion(version.slice(0, -3))) {
-        version = version.slice(0, -3);
-      }
-      const cellPrefix = line.slice(line.lastIndexOf("|", index - 1) + 1, index);
+      const version = normalizeVersionCandidate(raw);
+      const valid = isDshVersion(version);
+      const cellIndex = isTableLine ? cellIndexAt(line, index) : -1;
+      const cellPrefix = isTableLine ? line.slice(line.lastIndexOf("|", index - 1) + 1, index) : "";
       const inDshColumn =
+        isTableLine &&
         tableState === "body" &&
         dshColumn >= 0 &&
-        cellIndexAt(line, index) === dshColumn &&
+        cellIndex === dshColumn &&
         /^\s*[`*_]*$/u.test(cellPrefix);
-      if (version.includes("-") || inDshColumn || hasExplicitDshContext(line, index, version)) {
-        versions.push(version);
+      const explicit = hasExplicitDshContext(line, index, version);
+      const prereleaseContext =
+        raw.includes("-") && hasDshPrereleaseContext(line, index, raw.length);
+      if (inDshColumn || explicit || prereleaseContext) references.push({ version, valid });
+    }
+  }
+  return references;
+}
+
+/**
+ * 抽出一段文档里的合法 DSH 版本引用（按出现顺序，重复保留）：
+ * - 兼容表 DSH 列（按表头识别；无表头多版本列不猜）里单元格开头的版本；
+ * - 显式 DSH 语境：`DSH 0.4.0` / `宿主 0.4.0` 前缀、`runtime/0.4.0.md` 路径；
+ * - 预发布版的弱 DSH 语境（`Verified on`、附近 host/宿主 等）；
+ * - `verified on DSH` 徽章（解码后）。
+ * 插件版本号（如 `0.6.10` / `0.6.8-beta.1`）不在这些语境里时不算 DSH 版本引用。
+ * @param {string} text
+ * @returns {string[]}
+ */
+export function dshVersionReferences(text) {
+  return scanDshVersionReferences(text)
+    .filter((reference) => reference.valid)
+    .map((reference) => reference.version);
+}
+
+/**
+ * 兼容表 DSH 列里作为单元格起始版本出现过的版本号。按表头识别 DSH 列并排除
+ * Plugin/插件 列；无表头的多版本列表不猜列，无表头的单版本列才按内容推断。
+ * @param {string} text
+ * @returns {Set<string>}
+ */
+export function compatibilityDshVersions(text) {
+  /** @type {Set<string>} */
+  const versions = new Set();
+  let dshColumn = -1;
+  /** @type {"none" | "header" | "body"} */
+  let tableState = "none";
+  const lines = text.split("\n");
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = lines[lineIndex];
+    if (!/^\s*\|/u.test(line)) {
+      if (line.trim() !== "") {
+        tableState = "none";
+        dshColumn = -1;
+      }
+      continue;
+    }
+    if (isTableSeparator(line)) {
+      if (tableState === "header") tableState = "body";
+      continue;
+    }
+    const nextLine = lines[lineIndex + 1] ?? "";
+    if (isTableSeparator(nextLine)) {
+      dshColumn = dshColumnOfHeaderLine(line);
+      tableState = "header";
+      continue;
+    }
+    if (tableState === "none") {
+      const inferred = inferHeaderlessDshColumn(line);
+      if (inferred >= 0) {
+        dshColumn = inferred;
+        tableState = "body";
+      } else {
+        dshColumn = dshColumnOfHeaderLine(line);
+        tableState = dshColumn >= 0 ? "header" : "body";
+      }
+    } else if (tableState === "header") {
+      tableState = "body";
+    }
+    if (tableState === "body" && dshColumn >= 0) {
+      const cell = tableCells(line)[dshColumn];
+      if (cell !== undefined) {
+        const version = leadingVersionOfCell(cell);
+        if (version !== null && isDshVersion(version)) versions.add(version);
       }
     }
   }

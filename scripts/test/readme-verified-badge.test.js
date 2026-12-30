@@ -6,32 +6,23 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
-  DSH_VERSION_SOURCE,
+  compatibilityDshVersions,
   decodeShieldsBadgeVersion,
   verifiedBadgeVersions,
 } from "../lib/dsh-version.mjs";
 import { listPluginDirs, REPO_ROOT } from "../lib/repo.mjs";
 import { readTargetVersion } from "../prepare-dsh-surface.mjs";
 
-const CELL_VERSION_RE = new RegExp(`^\\s*(${DSH_VERSION_SOURCE})(?:\\s|$|·)`, "u");
-
 /**
- * 兼容表（Compatibility / 兼容性）里作为单元格起始值出现过的 DSH 版本号。
- * 只读取表格行和单元格开头，避免正文或状态说明里顺口提到的版本被误认为验证记录。
+ * 兼容表（Compatibility / 兼容性）DSH 列里作为单元格起始值出现过的 DSH 版本号。
+ * 按表头识别 DSH 列并排除 Plugin/插件 列；不把正文或状态说明里顺口提到的版本
+ * 当成验证记录，也不把与目标同号的插件版本误当成命中。
  * @param {string} source
  * @returns {Set<string>}
  */
 function compatibilityVersionsOf(source) {
   const section = source.split(/^## /mu).find((part) => /^(?:Compatibility|兼容性)/u.test(part));
-  const rows = section?.match(/^\|.*$/gmu) ?? [];
-  const versions = new Set();
-  for (const row of rows) {
-    for (const cell of row.split("|").slice(1)) {
-      const match = CELL_VERSION_RE.exec(cell);
-      if (match) versions.add(match[1]);
-    }
-  }
-  return versions;
+  return compatibilityDshVersions(section ?? "");
 }
 
 /**
@@ -128,6 +119,17 @@ test("兼容表版本守卫：稳定版与一般预发布版都能识别且精�
   assert.equal(compatibilityVersionsOf(alpha).has("0.5.0"), false);
   assert.equal(compatibilityVersionsOf(beta).has("0.5.0-beta.2"), true);
   assert.equal(compatibilityVersionsOf(beta).has("0.5.0-beta.1"), false);
+});
+
+test("兼容表版本守卫：只认 DSH 列，插件列与目标同号不算命中", () => {
+  const pluginFirst =
+    "## Compatibility\n\n| Plugin | Verified on DSH |\n|---|---|\n| 0.5.0 | 0.4.0 |\n";
+  assert.equal(compatibilityVersionsOf(pluginFirst).has("0.4.0"), true);
+  assert.equal(compatibilityVersionsOf(pluginFirst).has("0.5.0"), false);
+  const pluginCollides =
+    "## 兼容性\n\n| 插件版本 | 已验证的 DSH 版本 |\n|---|---|\n| 0.4.0 | 0.3.0 |\n";
+  assert.equal(compatibilityVersionsOf(pluginCollides).has("0.4.0"), false);
+  assert.equal(compatibilityVersionsOf(pluginCollides).has("0.3.0"), true);
 });
 
 test("模板与宿主类型依据同步当前目标版本", async () => {

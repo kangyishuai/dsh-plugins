@@ -12,7 +12,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { dshVersionReferences } from "../lib/dsh-version.mjs";
+import { scanDshVersionReferences } from "../lib/dsh-version.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
@@ -41,9 +41,11 @@ test("README 里提到的 DSH 版本都有勘察记录", () => {
   for (const [file, text] of markdownCorpus()) {
     if (!file.startsWith("packages/") && !file.startsWith("README")) continue;
     if (!/README/.test(file)) continue;
-    for (const version of dshVersionReferences(text)) {
-      if (!documented.has(version))
-        problems.push(`${file}: 提到 ${version}，但没有 docs/runtime/${version}.md`);
+    for (const reference of scanDshVersionReferences(text)) {
+      if (!reference.valid || !documented.has(reference.version))
+        problems.push(
+          `${file}: 提到 ${reference.version}，但没有 docs/runtime/${reference.version}.md`,
+        );
     }
   }
   assert.deepEqual(problems, [], problems.join("\n"));

@@ -10,6 +10,7 @@ import {
   isDshVersion,
   latestRuntimeVersionOfFiles,
   runtimeVersionOfFile,
+  scanDshVersionReferences,
   verifiedBadgeVersions,
 } from "../lib/dsh-version.mjs";
 
@@ -65,6 +66,14 @@ test("compareDshVersions：按 semver 优先级比较，稳定版高于同核心
   for (let i = 0; i < order.length - 1; i += 1) {
     assert.ok(compareDshVersions(order[i], order[i + 1]) < 0, `${order[i]} 应低于 ${order[i + 1]}`);
   }
+  assert.ok(
+    compareDshVersions("0.4.0-9007199254740993", "0.4.0-9007199254740992") > 0,
+    "超过 MAX_SAFE_INTEGER 的预发布数字标识也必须按十进制精确比较",
+  );
+  assert.ok(
+    compareDshVersions("9007199254740993.0.0", "9007199254740992.0.0") > 0,
+    "核心段大整数也不能用 Number 丢精度",
+  );
   assert.throws(() => compareDshVersions("0.4", "0.4.0"), /不是合法的 DSH 版本/u);
 });
 
@@ -126,7 +135,7 @@ test("verifiedBadgeVersions：从根 README 与插件 README 徽章里抽出版�
   assert.deepEqual(verifiedBadgeVersions(text), ["0.5.0", "0.4.0-rc.2", "0.5.0-beta.1"]);
 });
 
-test("dshVersionReferences：稳定版只认 DSH 语境，插件版本不误报，预发布版全文匹配", () => {
+test("dshVersionReferences：兼容表 DSH 列与显式 DSH 语境识别版本", () => {
   const text = [
     "| Plugin | Verified on DSH | Notes |",
     "|---|---|---|",
@@ -152,6 +161,37 @@ test("dshVersionReferences：稳定版只认 DSH 语境，插件版本不误报�
   assert.deepEqual(
     dshVersionReferences("| 0.5.0 | verified |\n| 0.5.1 | missing |"),
     ["0.5.0", "0.5.1"],
-    "无表头的兼容表夹具（版本在首列）也要识别稳定版",
+    "无表头但只有一列版本时按列内容推断",
   );
+});
+
+test("dshVersionReferences：无表头 plugin-first 不猜列，插件预发布版不误报", () => {
+  assert.deepEqual(
+    dshVersionReferences("| 0.6.0 | 0.4.0 |\n| 0.6.1 | 0.4.1 |"),
+    [],
+    "两列都像版本号的无表头表格无法判断哪列是 DSH，不能固定首列",
+  );
+  assert.deepEqual(
+    dshVersionReferences(
+      "| Plugin | Verified on DSH |\n|---|---|\n| 0.6.8-beta.1 | 0.4.0 |\n| 0.6.7-beta.2 | 0.4.1 |",
+    ),
+    ["0.4.0", "0.4.1"],
+    "有表头时只认 DSH 列，插件列的预发布版本不算",
+  );
+  assert.deepEqual(dshVersionReferences("插件 0.6.8-beta.1 已发布。"), []);
+  assert.deepEqual(
+    dshVersionReferences("DSH 0.4.0-beta.1 与 DSH 0.4.0-rc.2"),
+    ["0.4.0-beta.1", "0.4.0-rc.2"],
+    "显式 DSH 语境里的预发布版本仍要识别",
+  );
+});
+
+test("scanDshVersionReferences：非法版本保留完整 token 并标记 valid=false", () => {
+  const text = ["DSH 0.4.0+build.1", "DSH 0.4.0-rc.02", "DSH 0.4.0.0", "DSH 0.4.0-rc.2"].join("\n");
+  assert.deepEqual(scanDshVersionReferences(text), [
+    { version: "0.4.0+build.1", valid: false },
+    { version: "0.4.0-rc.02", valid: false },
+    { version: "0.4.0.0", valid: false },
+    { version: "0.4.0-rc.2", valid: true },
+  ]);
 });

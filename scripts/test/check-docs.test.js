@@ -125,6 +125,41 @@ test("runtimeVersionCoverageErrors：稳定版与预发布版引用都核对，�
   ]);
 });
 
+test("runtimeVersionCoverageErrors：非法版本完整报错，不截成合法前缀", () => {
+  const docs = new Map([
+    ["packages/foo/README.md", ["DSH 0.4.0+build.1", "DSH 0.4.0-rc.02", "DSH 0.4.0.0"].join("\n")],
+  ]);
+  const runtimeVersions = new Set(["0.4.0", "0.4.0-rc"]);
+  const { versionCount, errors } = runtimeVersionCoverageErrors(docs, runtimeVersions);
+  assert.equal(versionCount, 3);
+  assert.deepEqual(errors, [
+    "packages/foo/README.md：写到 DSH 0.4.0+build.1，但 docs/runtime/ 没有该版本的勘察记录（版本号不是合法的 SemVer）",
+    "packages/foo/README.md：写到 DSH 0.4.0-rc.02，但 docs/runtime/ 没有该版本的勘察记录（版本号不是合法的 SemVer）",
+    "packages/foo/README.md：写到 DSH 0.4.0.0，但 docs/runtime/ 没有该版本的勘察记录（版本号不是合法的 SemVer）",
+  ]);
+});
+
+test("runtimeVersionCoverageErrors：插件预发布版本不误报，DSH 预发布版本仍报错", () => {
+  const docs = new Map([
+    [
+      "packages/foo/README.md",
+      [
+        "| Plugin | Verified on DSH |",
+        "|---|---|",
+        "| 0.6.8-beta.1 | 0.4.0 |",
+        "",
+        "插件 0.6.9-beta.2 已发布；DSH 0.4.0-beta.1 待勘察。",
+      ].join("\n"),
+    ],
+  ]);
+  const runtimeVersions = new Set(["0.4.0"]);
+  const { versionCount, errors } = runtimeVersionCoverageErrors(docs, runtimeVersions);
+  assert.equal(versionCount, 2, "表内 DSH 列的 0.4.0 与显式 DSH 的 0.4.0-beta.1 计数");
+  assert.deepEqual(errors, [
+    "packages/foo/README.md：写到 DSH 0.4.0-beta.1，但 docs/runtime/ 没有该版本的勘察记录",
+  ]);
+});
+
 test("runtimeReferenceErrors：稳定版/预发布版目标与徽章不一致要报错", () => {
   const docs = new Map([
     ["AGENTS.md", "目标运行时：**DSH 桌面版 0.5.0**（Electron）\n"],
