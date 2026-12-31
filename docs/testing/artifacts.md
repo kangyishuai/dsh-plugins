@@ -170,23 +170,30 @@ pnpm verify
 
 对应 `packages/artifacts/lib/private-storage.js`（异步守卫 + 激活迁移）、
 `lib/artifact-storage-io.js`（store 的受守卫存储适配层）、`lib/store.js`（全部私有读写入接入守卫）、
-`lib/service.js`（构造器设置 `privateStorageReady = initializePrivateStorage(...)`）与
-`test/private-storage-permissions.test.js`（14 项）。全部场景在 `mkdtemp` 临时目录里用真实模块执行，
+`lib/library.js` / `lib/tool.js`（共用安全错误映射）、`lib/service.js`（构造器设置
+`privateStorageReady = initializePrivateStorage(...)`）与
+`test/private-storage-permissions.test.js`（16 项）。全部场景在 `mkdtemp` 临时目录里用真实模块执行，
 不读不写真实 `~/.dsh`。
 
 ### 覆盖范围
 
 - **迁移（只改权限，内容与 mtime 不变，幂等）**：`<dataRoot>/artifacts/` 缺失时创建并 `0700`，已存在时收紧 `0700`；
-  `<dataRoot>/artifacts-trash/` **仅在已存在时**收紧 `0700`（激活不主动创建）；已知 artifact/trash 条目目录
-  （安全单段 id 形状，回收站 `<id>.<base36>` 后缀兼容）`0700`；其内 `meta.json`、`notes.json`、
+  `<dataRoot>/artifacts-trash/` **仅在已存在时**收紧 `0700`（激活不主动创建）；顶层项只有在同时满足
+  「安全单段名字 + 真实目录 + 目录内至少一个已知插件文件布局」时才视为已知 artifact/trash 条目
+  （`meta.json`、`notes.json`、`vN.<ext>` 或可识别原子写临时残留；只看目录项名，不读内容/JSON；
+  回收站 `<id>.<base36>` 后缀兼容）并收紧 `0700`；其内 `meta.json`、`notes.json`、
   `vN.<ext>`（`/^v\d+\.[a-z0-9]{1,8}$/u`）与可识别 `isTempSibling` 残留 `0600`。
-  未知顶层/未知子项/未知符号链接不触碰、不递归、不跟随；硬链接跳过（两个目录项与外部 inode 的 mode/nlink 不变）。
+  未知顶层——包括无已知布局的非点目录（如 `My Exports` / `unknown-notes`）、普通文件（如 `README.txt`）、
+  未知符号链接与特殊文件——只告警/跳过、不触碰、不递归、不跟随，且**不使初始化失败**（返回 `true`）；
+  未知项与真实条目混排时顺序无关，所有真实条目仍被收紧。未知子项/未知符号链接不触碰；硬链接跳过
+  （两个目录项与外部 inode 的 mode/nlink 不变）。已识别条目内的已知文件若是 symlink/非普通文件则
+  fail-closed（warn + 返回 `false`，不改目标；安全前缀可能已收紧）。
   `dataRoot` 是共享目录或符号链接路径时只收紧其 `artifacts/` 子目录，公共根/父目录/其它插件/用户文件不变；
-  公共父链缺失时按默认权限（umask 022 下 `0755`）创建、绝不 `0700`。已知路径是 symlink/非目录/非普通文件时
-  fail-closed（warn + 返回 `false`，不改目标；安全前缀可能已收紧）。logger 同步抛错、异步 reject 都被吞掉，
+  公共父链缺失时按默认权限（umask 022 下 `0755`）创建、绝不 `0700`。logger 同步抛错、异步 reject 都被吞掉，
   不产生未处理 rejection；失败不阻断 `ArtifactsService` 注册，每次读写仍逐次走守卫。
-  危险根防线拒绝文件系统根、用户 home、公共 DSH 根、`~/.dsh` 以及直接挂在根/home 下的插件目录作为私有根
-  （`assertPrivateRootSafe` + `DSH_HOME` 撞插件目录时初始化返回 `false` 且不改目录）。
+  危险根防线同时做词法与 canonical（对最近存在祖先 realpath 后拼回剩余段）两套检查，拒绝文件系统根、
+  用户 home、公共 DSH 根、`~/.dsh` 以及直接挂在根/home 下的插件目录作为私有根；隔离临时符号链接指向真实
+  home、`/` 或使 `<link>/artifacts` 撞上公共 DSH 根的父目录时，纯函数拒绝且初始化返回 `false`、不创建/不改公共目录。
 - **守卫**：只作用于 `<dataRoot>/artifacts` 与 `<dataRoot>/artifacts-trash`；逐段 `lstat`，缺失段 `0700` 创建，
   `mkdir` 遇 `EEXIST` 重新 `lstat` 复核真实目录；越界（相对/绝对）与符号链接/非普通文件 fail-closed
   （不读、不写、不 chmod、不删外部目标）。读取缺失保持 `null`/`[]`/`false`，目录缺失读 `[]`；
@@ -196,6 +203,8 @@ pnpm verify
   （`chmod 0600` 后 rename）覆盖占位；目标已存在保留真实 `EEXIST`，符号链接/非普通/硬链接在打开前拒绝。
   `move`/`remove` 只在两个插件区域内：源必须是真实目录，目标必须不存在（symlink/已存在都 fail-closed），
   目标/源父目录非 symlink；删除目录内部符号链接只 `unlink` 链接自身，绝不进入目标。
+  读/stat 在打开前跨平台先用 `inspectFileTarget` 校验最终组件（lstat，拒绝 symlink/非普通文件）；
+  POSIX 另外用 `O_NOFOLLOW` 打开并按 fd 复查，Windows 没有这层竞态保护。
 - **真实 store**：`create` / `append` / `archive` / `read` / `readNotes` / `writeNotes` 全部走守卫，
   私有根与 artifact 目录 `0700`、`meta.json`/`notes.json`/`vN.<ext>` `0600`，无临时残留；
   旧 `0755`/`0644` 目录/文件经 store 写入后收紧。`remove` / `listTrash` / `restore` / `purge` 正常回收站路径保留
@@ -205,7 +214,13 @@ pnpm verify
   （已有 meta 返回 `false`，已有无 meta 目标目录拒绝覆盖），trash 条目内 symlink 在 purge 时只 unlink 自身。
   未知/隐藏/无 meta/符号链接条目在 `listTrash` 与 `scan/list` 中跳过并告警、保留原状；root symlink 让
   `store.list` 抛稳定存储错误、`library.list/latest/trash` 等返回 `artifacts/failed` 信封（不泄漏外部正文）。
-  越界 id 仍是 `artifacts/invalid`。导出/分享（明文/加密 HTML）只读取私有数据并由客户端产生外部文件，
+  **已知条目的 `meta.json`/`notes.json` 或其它被读取的已知文件是 symlink/非普通文件时，`list`/`listTrash`/`read`
+  fail-closed 抛存储错误（library/工具信封为 `artifacts/failed`），不再静默跳过或跟随——有意的安全取舍。**
+  越界 id 仍是 `artifacts/invalid`。library 与 `artifact` 工具共用安全错误映射：`ArtifactError` 保留契约
+  code/reason；`ArtifactsStorageError`、真实文件系统错误（`EACCES`/`ENOSPC`/`EIO`）与其它非 `ArtifactError`
+  一律映射 `artifacts/failed`，message/error 不含本机绝对路径或内部存储 code（EACCES 回归用含绝对路径的
+  伪造 fs 错误验证，storage symlink 回归用真实 symlink root 验证）。
+  导出/分享（明文/加密 HTML）只读取私有数据并由客户端产生外部文件，
   现有 `share`/`encrypted-share` 测试在本套件内通过，插件不 chmod 导出物。
 - **并发**：并发 `initializePrivateStorage`、`ensurePrivateAreaDir` 与多个首次写（不同 id）全部成功且不丢数据，
   目录 `0700`/文件 `0600`；同一目标并发独占发布一个成功、一个拿到真实 `EEXIST`，最终字节是赢家的完整内容。
@@ -213,29 +228,36 @@ pnpm verify
   之后、创建 store 之前设置 `this.privateStorageReady = initializePrivateStorage(this.dataRoot, this.logger)`；
   `store.js` 与 `artifact-storage-io.js` 不直接 import `node:fs`；`artifact-storage-io.js` 经
   `private-storage.js` 的守卫方法读写/发布/搬移/删除；守卫用 canonical `writeFileAtomic`/`writeJsonAtomic`
-  的 `mode` 并含 `O_CREAT|O_EXCL|O_NOFOLLOW`；`lib/` 非 `fs-atomic.js` 文件不出现 `.tmp` 字面量（ARCH010）。
+  的 `mode` 并含 `O_CREAT|O_EXCL|O_NOFOLLOW`；读/stat 的预打开 `inspectFileTarget`、布局识别
+  `hasKnownArtifactLayout`、canonical 根检查 `canonicalPath` 以及 library/tool 共用 `describeArtifactFailure`
+  均在源码守卫中核对；`lib/` 非 `fs-atomic.js` 文件不出现 `.tmp` 字面量（ARCH010）。
 
 ### 实跑结果（2026-12-31）
 
-- `node --test packages/artifacts/test/private-storage-permissions.test.js`：**14 pass / 0 fail**。
-- `node --test packages/artifacts/test/*.test.js`：**172 pass / 0 fail**（原 158 + 14 新回归）。
-- `pnpm verify`：**通过**（EXIT=0；lint / typecheck / check / check:docs / check:public / 全量单测；artifacts 包自动发现 172 pass / 0 fail）。
+- `node --test packages/artifacts/test/private-storage-permissions.test.js`：**16 pass / 0 fail**。
+- `node --test packages/artifacts/test/*.test.js`：**174 pass / 0 fail**（原 158 + 16 新回归）。
+- `pnpm verify`：**通过**（EXIT=0；lint / typecheck / check / check:docs / check:public / 全量单测；artifacts 包自动发现 174 pass / 0 fail）。
 - `node scripts/check-architecture.mjs`：**731 个源文件，0 error**。
-- `node scripts/test-counts-report.mjs`：**352 文件 / 3,144 用例**（artifacts：21 文件 / 172 用例）。
+- `node scripts/test-counts-report.mjs`：**352 文件 / 3,146 用例**（artifacts：21 文件 / 174 用例）。
 - `node --test scripts/test/audit-numbers-freshness.test.js scripts/test/docs-module-inventory.test.js`：**5 pass / 0 fail**。
 - `pnpm smoke:artifacts`：**18 PASS / 0 SKIP / 0 FAIL**（临时 `DSH_HOME` + 真实宿主 + ego-browser；未触碰 live profile）。
 - `pnpm smoke:artifacts-desktop` **未运行**：需要运行中的桌面 CDP 端点，按任务要求不触碰 live 桌面/profile。
 
 ### 边界与已知限制
 
-- POSIX mode 只在 POSIX 上强制与断言；Windows 上权限/符号链接用例跳过，源码守卫不 skip。
-- 迁移只覆盖已知路径（根、安全单段 id 条目、`meta.json`/`notes.json`/`vN.<ext>` 及可识别临时残留）；
-  未知顶层/嵌套条目、未知符号链接、硬链接不改权限。已知路径不安全时迁移会 `warn` 并返回 `false`
-  （安全前缀可能已收紧；不阻断服务注册，后续读写守卫仍 fail-closed）。
+- POSIX 上强制并断言全套守卫/权限位；Windows 上权限位不强制，权限/符号链接行为测试整组跳过，源码守卫不 skip。
+  预打开 lstat 检查跨平台生效，但 Windows 缺少 POSIX `O_NOFOLLOW`/fd 竞态保护，检查后被换入的最终组件
+  符号链接仍可能被跟随（已知限制）。
+- 迁移只覆盖可识别条目：根、安全单段名字 + 真实目录 + 至少一个已知插件文件布局的条目、其中
+  `meta.json`/`notes.json`/`vN.<ext>` 及可识别临时残留；无已知布局的顶层目录、普通文件、未知 symlink/特殊文件、
+  未知嵌套条目与硬链接不改权限且不使初始化失败。已识别条目内的已知路径不安全时迁移会 `warn` 并返回 `false`
+  （安全前缀可能已收紧、后续满足布局的条目可能尚未处理；不阻断服务注册，后续读写守卫仍 fail-closed）。
 - 原子写沿用 canonical `fs-atomic.js`（临时文件按进程 umask 创建、`chmod 0600` 后 `rename`），
   不修改 canonical 块；临时文件在极短窗口内可能按 umask 可读（由插件根 `0700` 保护）。
 - 路径级守卫防预先放置/非并发 symlink；不防同一用户进程并发替换父目录/文件
   （`lstat`→`open`/`unlink`/`rename`/`readdir` 之间），`0700` 根目录是防其他用户的边界。
+- `list`/`listTrash`/`read` 对已知条目的 symlink/非普通文件 fail-closed 是有意取舍（不再当未知跳过）；
+  未知条目（含无 meta 的真实目录、隐藏项、顶层 symlink）仍告警跳过并保留原状。
 - `dataRoot` 允许为共享目录或符号链接路径（只守卫其 `artifacts/` 与 `artifacts-trash/`，绝不 chmod 公共根/父目录）；
-  导出/下载的分享文件位于插件目录外，不由本插件设置权限。
+  危险根同时做词法与 canonical 检查；导出/下载的分享文件位于插件目录外，不由本插件设置权限。
 - 本轮未对真实 live `~/.dsh/artifacts` 跑迁移演练（任务要求不触碰真实数据）；迁移逻辑只在临时目录回归中验证。
