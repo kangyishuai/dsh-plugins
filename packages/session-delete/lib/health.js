@@ -8,12 +8,13 @@
 // 依赖只有四个（全部注入）：dataRoot、logger、refreshHost（返回最新能力探测）、
 // note（写审计）。**不**持有会话/删除状态。
 
-import { readdir, stat } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import { failure, messageOf } from "./errors.js";
 import { listPending, listUnreadable } from "./journal.js";
 import { sessionsRoot, trashRoot } from "./paths.js";
+import { isPrivateDirectory } from "./private-storage.js";
 import { writeReceipt } from "./receipts.js";
 import { listEntries } from "./trash.js";
 import { readWorkspaceState } from "./workspace-state.js";
@@ -142,9 +143,11 @@ export function createHealth(deps) {
     const brokenTrash = [];
     const listed = await listEntries(dataRoot);
     for (const entry of listed.entries) {
-      const exists = await stat(join(trashRoot(dataRoot), entry.entryId, "data"))
-        .then((value) => value.isDirectory())
-        .catch(() => false);
+      // 只读守卫：data/ 必须是真实目录（不跟随条目目录或 data 自身的符号链接）。
+      const exists = await isPrivateDirectory(
+        dataRoot,
+        join(trashRoot(dataRoot), entry.entryId, "data"),
+      );
       if (!exists) brokenTrash.push(entry.entryId);
     }
     if (brokenTrash.length > 0 || listed.unknown.length > 0) {

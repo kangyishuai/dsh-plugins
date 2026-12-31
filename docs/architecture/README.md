@@ -249,28 +249,29 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 36         | `row-subtitle.js`                       | 线程行的副标题/工具态投影（纯函数）                                                                                                                                                                                                      |
 | 125        | `session-scope.js`                      | 项目目录 ↔ 会话作用域的映射（**纯函数**）：目录关系（exact/ancestor/inside）+ 直接候选/宿主会话的分阶段候选择序                                                                                                                          |
 
-### session-delete（19 个领域模块 / 4826 行）
+### session-delete（20 个领域模块 / 6020 行）
 
 | 行数 | 模块                 | 职责                                                                                          |
 | ---- | -------------------- | --------------------------------------------------------------------------------------------- |
 | 1284 | `operations.js`      | 操作编排层：不依赖 typert，可在单元测试里用假 ctx 跑（真实宿主交互全部经 capability.js 探测） |
+| 1096 | `private-storage.js` | session-trash 私有存储守卫：0700/0600 权限、迁移、symlink/硬链接/越界拒绝与启动初始化         |
 | 25   | `errors.js`          | 错误原语（`messageOf` / `failure`）：把宿主异常归一成可展示的失败行                           |
-| 461  | `service.js`         | Typert Remote 包装层：把 operations 的方法暴露给浏览器，一条 /api 通道                        |
-| 478  | `recovery.js`        | 启动对账（AUD-SD-01）：journal 里的 intent 只说明「打算做什么」，真相在磁盘上                 |
+| 469  | `service.js`         | Typert Remote 包装层：把 operations 的方法暴露给浏览器，一条 /api 通道                        |
+| 479  | `recovery.js`        | 启动对账（AUD-SD-01）：journal 里的 intent 只说明「打算做什么」，真相在磁盘上                 |
 | 389  | `refs.js`            | 7 处引用的适配器表。每一处都实现同一组动作：snapshot / remove / restore / inspect             |
-| 379  | `trash.js`           | 回收站：原子移动 + meta.json + 恢复 + 彻底删除                                                |
-| 275  | `health.js`          | session-delete 的「体检」（只读扫描 + 清理失效引用）                                          |
+| 405  | `trash.js`           | 回收站：原子移动 + meta.json + 恢复 + 彻底删除                                                |
+| 278  | `health.js`          | session-delete 的「体检」（只读扫描 + 清理失效引用）                                          |
 | 209  | `agent-tool.js`      | 模型工具的两段式控制器：先 plan 拿一次性 token，再 delete                                     |
 | 211  | `plan.js`            | plan 是纯函数：输入一份事实快照，输出可展示、可比对的影响面对象                               |
 | 187  | `restore.js`         | 恢复之后的校验（AUD-SD-02）：光把目录搬回来不算「恢复成功」——                                 |
-| 176  | `journal.js`         | 两阶段提交日志：先写 intent（打算做什么），执行，最后标记 done                                |
+| 198  | `journal.js`         | 两阶段提交日志：先写 intent（打算做什么），执行，最后标记 done                                |
 | 129  | `locate.js`          | 定位一个会话在磁盘上的目录。优先用后端的 locate()（官方给出的路径），                         |
 | 138  | `capability.js`      | 宿主能力探测。整个插件对宿主内部契约的依赖只在这里出现一次，                                  |
 | 116  | `audit.js`           | 审计日志：append-only JSONL，一次操作一行。进程内串行写入，单行保持在 4KB 内，                |
-| 92   | `preferences.js`     | 界面偏好的持久化：目前只有一项 —— 删除确认框里「同时删除子会话」的初值                        |
+| 117  | `preferences.js`     | 界面偏好的持久化：目前只有一项 —— 删除确认框里「同时删除子会话」的初值                        |
 | 91   | `restore-finish.js`  | 「一次恢复做完收尾」的共享实现：快照 → 引用恢复（可选重试）→ 回执形状                         |
 | 63   | `workspace-state.js` | 工作区存储的只读快照。归档/置顶集合**没有公开的读接口**，只能读 storages/workspace.json：     |
-| 62   | `receipts.js`        | 删除回执：每次破坏性操作落一份 JSON，供界面展示与事后核对                                     |
+| 75   | `receipts.js`        | 删除回执：每次破坏性操作落一份 JSON，供界面展示与事后核对                                     |
 | 61   | `batch.js`           | 批量动作的共享编排：条目解析与上限、逐条执行、结果汇总                                        |
 
 **client 半的 chunk（ADR 0030）**：`client.sd-views.js`（1740 行，删除/回收站 UI 组件：删除确认框 / 回收站面板 / 回执行 / 设置分节 / toast；`createSdViews(deps)`，client 侧保留同名转发包装）

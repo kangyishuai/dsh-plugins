@@ -506,3 +506,28 @@ closed first`），不再声称正在运行。plan 仍是预览时快照，确�
 | 场景                      | 结果                                                                       | 截图                                                     |
 | ------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------- |
 | 右键会话行 →「删除会话…」 | 影响面 `约 38 KB · 本机已打开，会先关闭`，侧栏该会话显示「21 分钟 / 空闲」 | `/tmp/dsh-sim-rel/shots/nits-session-delete-confirm.png` |
+
+## session-trash 私有元数据权限回归（0.6.9，2026-12-31）
+
+新增 `lib/private-storage.js`、`test/private-storage-permissions.test.js`（16 项：14 项 POSIX 行为/权限回归在 Windows 整组跳过 + 跨平台的任意盘符/文件系统根纯函数测试与 service 源码接线守卫各 1 项）与 `health-module.test.js` 追加 1 项 health/recovery 直接回归（POSIX symlink 行为，Windows 跳过）；共新增 17 项。启动时由 `SessionDeleteService` 构造器用 `resolveDataRoot(this.config)` 触发 `initializePrivateStorage`，结果保存在可 await 的 `this.privateStorageReady`（只 warn/返回 boolean，不阻断注册与启动对账）；每次读写仍逐次经过守卫。
+
+**service 接线的测试局限**：单测环境无法导入宿主包（`@deepseek-ai/dsh-typert-protocol`），因此 `SessionDeleteService` 构造期接线目前仅由源码守卫（import/调用顺序/参数/`.catch(()=>false)` 正则）覆盖，没有直接实例化 Service 的运行时单测；`initializePrivateStorage` 的迁移与全部守卫行为由真实模块测试直接覆盖。
+
+守卫边界：只作用于 `<dataRoot>/session-trash` 私有根与根内已知元数据（`journal/`、`receipts/`、`.history/` 的 `*.json` 与可识别临时残留，根下 `audit.log`、`audit.log.1`、`preferences.json` 与偏好临时残留，以及名字符合安全单段 id、`meta.json` 为普通文件且能解析为本插件元数据〔JSON 合法、`plugin` 标记为本插件、`sessionId` 为字符串，与 `readEntry`/`listEntries` 同口径〕的真实条目目录）；**不进入/不 chmod 条目 `data/` 子树**。foreign/corrupt/形状不符/无 `meta.json` 的条目与未知顶层/嵌套条目、未知符号链接、硬链接一样跳过不触碰、不中断其它真实条目；已知元数据路径为符号链接/非普通文件时 fail-closed（warn 并继续处理其它真实条目）。公共 `dataRoot`（可为共享根或符号链接，缺失时按默认权限创建）、`sessions/`、`storages/` 和其它插件文件一律不 chmod。
+
+危险根：`/`、用户 home 与其直接父目录、`/home` 全部拒绝且不触碰文件系统。lexical 与 canonical realpath（`homedir()`、`dirname(homedir())`、`/home`、文件系统根及 dataRoot/规范化路径）两套都参与比较；dataRoot 缺失时取最近存在祖先的 realpath + 剩余后缀，HOME 位于符号链接路径（如 `/tmp` → `/private/tmp`）或指向 home 的别名链接都不能绕过；每个候选自身等于其所在文件系统/盘符根也拒绝（任意 Windows 盘符根，如 home 在 C: 而 dataRoot 为 D:\，由可注入 path 的纯函数 `isFilesystemRootPath` 覆盖并单测）。
+
+原子写窗口：canonical `writeFileAtomic` 先按进程 umask 创建临时文件、再 chmod `0600` 后 rename。因为写入前已先收紧 `<dataRoot>/session-trash` 为 `0700`，短暂窗口与崩溃残留都留在仅属主可访问的私有根内；崩溃残留靠下次启动迁移收紧为 `0600`（与其它包使用同一 canonical 实现，未改 `fs-atomic.js`）。
+
+守卫为路径级（`lstat` 与 `open`/`unlink`/`rename`/`readdir` 之间不防同用户替换父目录的竞态），POSIX 权限以 0700 私有根为边界。**Windows**：整组 POSIX 行为/权限回归（`private-storage-permissions.test.js` 的 14 项 + health/recovery 新增项）跳过，只运行跨平台的危险根纯函数测试与 service 源码守卫；实现不 fchmod，POSIX mode 位不被强制执行。
+
+新增测试覆盖：真实旧布局迁移（根/目录 0700、元数据 0600、内容/mtime 不变、`data/` 原始会话文件与嵌套目录权限原样、重复初始化幂等）；共享/符号链接/缺失 dataRoot；硬链接/未知符号链接/未知条目不动；foreign/corrupt/形状不符条目不被认领（权限保持旧值，与 `listEntries` 的 `unknown` 一致）；已知 symlink/非普通 fail-closed 不中断其它真实条目；logger 同步/异步异常；危险根拒绝（含 HOME 位于符号链接路径、home 父目录、指向 home 的 symlink 子进程回归）；守卫（越界、symlink、硬链接写入拒绝/只读允许、缺失读、EEXIST 复核、0600 写入、rename、删除不跟随内部链接）；真实模块 trash/receipts/preferences/journal/audit 的正常路径、symlink 拒绝、未知条目保留、损坏跳过与审计滚动；health/recovery 对 `data/` 为 symlink 时报告 `trash-inconsistent`、不宣告存在、不当作恢复完成、保留 journal；任意盘符/文件系统根纯函数（win32 注入 C:/D:/z: 根均拒绝，普通目录/临时根不误伤）；service 构造期源码接线。桌面只读冒烟与桌面深度回归本批未运行（需要已开的桌面 CDP 端点，且会触碰 live 桌面）。
+
+实跑结果（2026-12-31，隔离临时 HOME/DSH_HOME，不操作真实 `~/.dsh`；复跑于审查修复提交后）：
+
+- 常规 HOME：`node --test packages/session-delete/test/private-storage-permissions.test.js`：**16 pass / 0 fail**；`health-module.test.js`：**4 pass / 0 fail**。
+- 隔离 HOME 为符号链接路径（`/tmp/.../link-home` → real-home，含 `/tmp`→`/private/tmp`）与规范路径（`/private/tmp/.../real-home`）各跑一次：`private-storage-permissions.test.js` **16 / 16**（14 POSIX + 2 跨平台）与该隔离下显式通配全包 **196 pass / 0 fail** 均通过。
+- `node --test packages/session-delete/test/*.test.js`：**196 pass / 0 fail**（25 个 `*.test.js`；`report:tests` 按全部 test 目录 JS 记为 26 文件 / 196 声明用例）。
+- `pnpm verify`：通过（lint / typecheck / check / check:docs / check:public / 全部单测；包内自动发现报告 **197 pass / 0 fail**，其中 196 条来自显式通配的 25 个 `*.test.js`，其余为运行时生成计数）。
+- `pnpm smoke:session-delete`：**34 PASS / 0 SKIP / 0 FAIL**（真实宿主 + ego-browser，临时数据根）。
+- `pnpm smoke:session-delete-desktop`：**未运行**（需要已运行的桌面版 CDP 端口，且会操作 live 桌面）。

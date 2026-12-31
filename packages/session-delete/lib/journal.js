@@ -2,11 +2,16 @@
 // 两阶段提交日志：先写 intent（打算做什么），执行，最后标记 done。
 // 启动时扫未完成的条目，决定补做还是回滚 —— 没有它，「安全删除」在断电面前不成立（ADR 0004 §3）。
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
-import { isTempSibling, writeJsonAtomic } from "./fs-atomic.js";
+import { isTempSibling } from "./fs-atomic.js";
 import { journalDir, requireInside } from "./paths.js";
+import {
+  readdirPrivate,
+  readPrivateFile,
+  removePrivateFile,
+  writePrivateJsonAtomic,
+} from "./private-storage.js";
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
 
@@ -23,9 +28,10 @@ const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
  * @property {Record<string, unknown>} [extra]
  */
 
-/** @param {string} file @param {unknown} value @returns {Promise<void>} */
-function writeAtomic(file, value) {
-  return writeJsonAtomic(file, value);
+/** @param {string} dataRoot @param {string} file @param {unknown} value @returns {Promise<void>} */
+function writeAtomic(dataRoot, file, value) {
+  // 私有存储守卫：journal/ 目录 0700、记录 0600，拒绝符号链接/非普通文件/硬链接。
+  return writePrivateJsonAtomic(dataRoot, file, value);
 }
 
 /**
@@ -49,7 +55,6 @@ function recordPath(dataRoot, id) {
  * @returns {Promise<JournalRecord>}
  */
 export async function beginOperation({ dataRoot, action, extra = {} }) {
-  await mkdir(journalDir(dataRoot), { recursive: true });
   /** @type {JournalRecord} */
   const record = {
     id: `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`,
@@ -58,7 +63,7 @@ export async function beginOperation({ dataRoot, action, extra = {} }) {
     startedAt: new Date().toISOString(),
     ...extra,
   };
-  await writeAtomic(recordPath(dataRoot, record.id), record);
+  await writeAtomic(dataRoot, recordPath(dataRoot, record.id), record);
   return record;
 }
 
@@ -73,7 +78,7 @@ export async function updateOperation(dataRoot, id, patch) {
   const current = await readOperation(dataRoot, id);
   if (!current) throw new Error(`journal record not found: ${id}`);
   const next = { ...current, ...patch };
-  await writeAtomic(recordPath(dataRoot, id), next);
+  await writeAtomic(dataRoot, recordPath(dataRoot, id), next);
   return next;
 }
 
@@ -88,7 +93,8 @@ export async function updateOperation(dataRoot, id, patch) {
  */
 export async function finishOperation({ dataRoot, id, state, detail }) {
   if (state === "done") {
-    await unlink(recordPath(dataRoot, id)).catch(() => undefined);
+    // 只删真实私有普通文件；符号链接/非普通文件由守卫拒绝，失败不阻断收尾（保留现场）。
+    await removePrivateFile(dataRoot, recordPath(dataRoot, id)).catch(() => undefined);
     return;
   }
   await updateOperation(dataRoot, id, { state: "failed", detail });
@@ -101,8 +107,11 @@ export async function finishOperation({ dataRoot, id, state, detail }) {
  */
 export async function readOperation(dataRoot, id) {
   try {
-    return JSON.parse(await readFile(recordPath(dataRoot, id), "utf8"));
+    const raw = await readPrivateFile(dataRoot, recordPath(dataRoot, id));
+    if (raw === null) return null;
+    return JSON.parse(raw);
   } catch {
+    // 缺失/损坏/不安全路径（符号链接等）：按「读不出」返回 null，不跟随链接目标。
     return null;
   }
 }
@@ -113,22 +122,26 @@ export async function readOperation(dataRoot, id) {
  * @returns {Promise<JournalRecord[]>}
  */
 export async function listPending(dataRoot) {
-  /** @type {string[]} */
-  let names = [];
+  const dir = journalDir(dataRoot);
+  /** @type {import("node:fs").Dirent[]} */
+  let entries = [];
   try {
-    names = await readdir(journalDir(dataRoot));
+    entries = await readdirPrivate(dataRoot, dir);
   } catch {
+    // 目录缺失/不可枚举（含根是符号链接时 fail-closed）：不读取外部内容，按空列表返回。
     return [];
   }
   /** @type {JournalRecord[]} */
   const out = [];
-  for (const name of names) {
-    if (!name.endsWith(".json")) continue;
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
     try {
-      const record = JSON.parse(await readFile(join(journalDir(dataRoot), name), "utf8"));
+      const raw = await readPrivateFile(dataRoot, join(dir, entry.name));
+      if (raw === null) continue;
+      const record = JSON.parse(raw);
       if (record?.state && record.state !== "done") out.push(record);
     } catch {
-      // 损坏的记录跳过；不因为一条坏文件阻止插件加载。
+      // 损坏或不安全的记录跳过；不因为一条坏文件阻止插件加载，也不读取链接目标。
     }
   }
   out.sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt)));
@@ -145,16 +158,19 @@ export async function listPending(dataRoot) {
  * @returns {Promise<{ name: string, reason: "corrupt" | "temp" }[]>}
  */
 export async function listUnreadable(dataRoot) {
-  /** @type {string[]} */
-  let names = [];
+  const dir = journalDir(dataRoot);
+  /** @type {import("node:fs").Dirent[]} */
+  let entries = [];
   try {
-    names = await readdir(journalDir(dataRoot));
+    entries = await readdirPrivate(dataRoot, dir);
   } catch {
+    // 目录缺失/不可枚举（含根是符号链接时 fail-closed）：不读取外部内容，按空列表返回。
     return [];
   }
   /** @type {{ name: string, reason: "corrupt" | "temp" }[]} */
   const out = [];
-  for (const name of names) {
+  for (const entry of entries) {
+    const name = entry.name;
     // 原子写留下的临时文件（rename 前崩溃）：识别规则由 fs-atomic.js 拥有。
     if (isTempSibling(name)) {
       out.push({ name: name, reason: "temp" });
@@ -162,12 +178,18 @@ export async function listUnreadable(dataRoot) {
     }
     if (!name.endsWith(".json")) continue;
     try {
-      const record = JSON.parse(await readFile(join(journalDir(dataRoot), name), "utf8"));
+      const raw = await readPrivateFile(dataRoot, join(dir, name));
+      if (raw === null) {
+        out.push({ name: name, reason: "corrupt" });
+        continue;
+      }
+      const record = JSON.parse(raw);
       // 合法 JSON 但形状不对（null / 数字 / 缺 state）同样读不出状态，算损坏。
       if (record === null || typeof record !== "object" || typeof record.state !== "string") {
         out.push({ name: name, reason: "corrupt" });
       }
     } catch {
+      // 符号链接/非普通文件/不可读同样按损坏报告（不读链接目标、不删现场）。
       out.push({ name: name, reason: "corrupt" });
     }
   }

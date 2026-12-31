@@ -11,6 +11,7 @@ import { messageOf } from "./errors.js";
 import { finishOperation, listPending } from "./journal.js";
 import { directorySize, locateSession } from "./locate.js";
 import { requireSessionId } from "./paths.js";
+import { isPrivateDirectory } from "./private-storage.js";
 import { writeReceipt } from "./receipts.js";
 import { removeAllRefs } from "./refs.js";
 import { describeRestoreSummary, restoreSummary, verifyRestored } from "./restore.js";
@@ -99,7 +100,7 @@ export function createRecovery({ dataRoot, refs, logger, audit, reconcile }) {
     if (exact) {
       const meta = await readEntry(dataRoot, exact).catch(() => null);
       if (meta) return { kind: "ok", entry: meta };
-      const dirExists = await isDirectory(entryDir(dataRoot, exact));
+      const dirExists = await isPrivateDirectory(dataRoot, entryDir(dataRoot, exact));
       return dirExists
         ? { kind: "corrupt", detail: `回收站条目 ${exact} 存在，但 meta.json 不可读` }
         : { kind: "none" };
@@ -181,8 +182,8 @@ export function createRecovery({ dataRoot, refs, logger, audit, reconcile }) {
    */
   async function reconcileRestore(record) {
     const entryId = requireEntryId(record.entryId);
-    const dirExists = await isDirectory(entryDir(dataRoot, entryId));
-    const dataExists = await isDirectory(entryDataDir(dataRoot, entryId));
+    const dirExists = await isPrivateDirectory(dataRoot, entryDir(dataRoot, entryId));
+    const dataExists = await isPrivateDirectory(dataRoot, entryDataDir(dataRoot, entryId));
     const meta = await readEntry(dataRoot, entryId).catch(() => null);
 
     if (!meta) {
@@ -280,7 +281,7 @@ export function createRecovery({ dataRoot, refs, logger, audit, reconcile }) {
    */
   async function reconcilePurge(record) {
     const entryId = requireEntryId(record.entryId);
-    const dirExists = await isDirectory(entryDir(dataRoot, entryId));
+    const dirExists = await isPrivateDirectory(dataRoot, entryDir(dataRoot, entryId));
     if (!dirExists) {
       return {
         outcome: /** @type {RecoveryOutcome} */ ("completed"),
@@ -289,7 +290,7 @@ export function createRecovery({ dataRoot, refs, logger, audit, reconcile }) {
       };
     }
     const meta = await readEntry(dataRoot, entryId).catch(() => null);
-    const dataExists = await isDirectory(entryDataDir(dataRoot, entryId));
+    const dataExists = await isPrivateDirectory(dataRoot, entryDataDir(dataRoot, entryId));
     if (!meta || !dataExists) {
       // rm 递归删到一半会留下「有 meta 没数据」的残缺条目：这种现场不能当作
       // 「彻底删除未发生」直接销账，要留给人工确认。
@@ -413,7 +414,7 @@ export function createRecovery({ dataRoot, refs, logger, audit, reconcile }) {
         return { revived: false, entryId: null, skipped: true };
       }
       // 跨进程 restore 的窗口：条目还在、data 已经搬回原处。也不许再移。
-      if (!(await isDirectory(entryDataDir(dataRoot, entryId)))) {
+      if (!(await isPrivateDirectory(dataRoot, entryDataDir(dataRoot, entryId)))) {
         logger.info(
           `session-delete: revive guard skipped for ${sessionId}: entry ${entryId} no longer holds data`,
         );
