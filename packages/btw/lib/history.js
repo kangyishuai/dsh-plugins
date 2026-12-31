@@ -3,9 +3,10 @@
 // 直接操作文件系统的原因：ctx.storageDomain 的精确契约尚未验证（见 notes/btw/spec.md §5），
 // 先按「可注入 dataRoot + 纯文件」实现，后续可整体替换成宿主存储。
 import { readFile } from "node:fs/promises";
+import { dirname } from "node:path";
 
-import { writeFileAtomic } from "./fs-atomic.js";
 import { LIMITS } from "./limits.js";
+import { assertPrivateReadable, writePrivateFileAtomic } from "./private-storage.js";
 
 /**
  * 每个文件一条写队列：把「读全量 → push → 整体重写」串行化。
@@ -47,6 +48,8 @@ function enqueueWrite(file, operation) {
  */
 export async function readRecords(file) {
   if (file === undefined) return [];
+  // 历史文件同样属于插件私有数据：符号链接/父目录越界直接拒绝，不跟随读取。
+  await assertPrivateReadable(dirname(file), file);
   let raw;
   try {
     raw = await readFile(file, "utf8");
@@ -74,17 +77,20 @@ export async function readRecords(file) {
  * @param {string | undefined} file
  * @param {any} record
  * @param {number} [limit] 每会话保留条数（服务端传设置里的 historyLimit，默认 50）
+ * @param {string} [root] 插件私有根；缺省取 file 的父目录（兼容既有调用）
  * @returns {Promise<any[]>} 落盘后的记录列表
  */
-export async function appendRecord(file, record, limit = LIMITS.perSessionRecords) {
+export async function appendRecord(file, record, limit = LIMITS.perSessionRecords, root) {
   if (file === undefined) return [];
   const keep = Math.max(1, Math.trunc(Number(limit) || LIMITS.perSessionRecords));
+  const privateRoot = root ?? dirname(file);
   return enqueueWrite(file, async () => {
     const existing = await readRecords(file);
     existing.push(record);
     const kept = existing.slice(-keep);
     const body = `${kept.map((entry) => JSON.stringify(entry)).join("\n")}\n`;
-    await writeFileAtomic(file, body);
+    // 历史是插件私有数据：写前收紧父目录为 0700，原子替换（新建/覆盖写）为 0600。
+    await writePrivateFileAtomic(privateRoot, file, body);
     return kept;
   });
 }

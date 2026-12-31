@@ -6,9 +6,10 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { serializeByPath, writeJsonAtomic } from "./fs-atomic.js";
+import { serializeByPath } from "./fs-atomic.js";
 import { LIMITS } from "./limits.js";
 import { btwRoot } from "./paths.js";
+import { assertPrivateReadable, writePrivateJsonAtomic } from "./private-storage.js";
 
 /** 设置文件名（位于 <dataRoot>/btw/ 下）。 */
 export const SETTINGS_FILE = "settings.json";
@@ -115,9 +116,12 @@ export function buildSettingsPatch(input) {
  * @returns {Promise<{ schemaVersion: number, allowedTools: string[], historyLimit: number, echoAnswer: boolean, boundedContext: boolean }>}
  */
 export async function loadSettings(dataRoot) {
+  const file = settingsPath(dataRoot);
   let text;
   try {
-    text = await readFile(settingsPath(dataRoot), "utf8");
+    // 符号链接/越界路径不跟随；失败按既有语义回落到默认设置。
+    await assertPrivateReadable(btwRoot(dataRoot), file);
+    text = await readFile(file, "utf8");
   } catch {
     return sanitizeSettings(DEFAULT_SETTINGS);
   }
@@ -152,7 +156,8 @@ export async function saveSettings(dataRoot, patch) {
   return serializeByPath(file, async () => {
     const current = await loadSettings(dataRoot);
     const merged = sanitizeSettings({ ...current, ...(patch ?? {}) });
-    await writeJsonAtomic(file, merged);
+    // 设置属于插件私有数据：写前收紧 <dataRoot>/btw 为 0700，原子替换文件为 0600。
+    await writePrivateJsonAtomic(btwRoot(dataRoot), file, merged);
     return merged;
   });
 }

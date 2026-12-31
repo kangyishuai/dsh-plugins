@@ -17,6 +17,7 @@ import { parseMarkdown } from "./markdown.js";
 import { FALLBACK, format, loadMessagesSync, pickLanguage } from "./messages.js";
 import { createNoticeTracker } from "./notice.js";
 import { historyFile, resolveDataRoot } from "./paths.js";
+import { initializePrivateStorage } from "./private-storage.js";
 import { buildSettingsPatch, loadSettings, readHistoryLimit, saveSettings } from "./settings.js";
 import { observeUsage } from "./subagent.js";
 import {
@@ -72,6 +73,9 @@ export class BtwService extends TypertRemoteService {
     this.config = config ?? {};
     this.logger = ctx?.logger ?? console;
     this.dataRoot = resolveDataRoot(this.config);
+    // 激活即收紧插件私有存储（<dataRoot>/btw 0700、既有私有文件 0600）；失败由初始化函数
+    // 内部记录 warn，绝不造成未处理的 rejection，也不阻断命令注册或宿主启动。
+    void initializePrivateStorage(this.dataRoot, { logger: this.logger });
     // 白名单有且只有两个来源：**配置**（静态默认）与**设置文件**（动态覆盖，每次使用前重读）。
     // 于是这里只保存静态值；多缓存一份可变副本会让三者可能各自不同。
     this.configAllowedTools = parseAllowedTools(this.config);

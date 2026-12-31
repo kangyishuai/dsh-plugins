@@ -8,7 +8,7 @@ import { buildCostHint, lastPromptTokens } from "./cost-hint.js";
 import { appendRecord, lastRecord, listRecent } from "./history.js";
 import { clip, LIMITS } from "./limits.js";
 import { FALLBACK, format } from "./messages.js";
-import { historyFile } from "./paths.js";
+import { btwRoot, historyFile } from "./paths.js";
 import { historyLimitOf, loadSettings } from "./settings.js";
 import { runSideQuestion } from "./subagent.js";
 import { newThreadId, parseCommandArgs, threadHistory } from "./threads.js";
@@ -189,7 +189,7 @@ export function createCommandHandler(input) {
       ms: outcome.ms,
       at: Date.now(),
     };
-    await appendRecord(file, record, historyLimit).catch(() => {});
+    await appendRecord(file, record, historyLimit, btwRoot(deps.dataRoot)).catch(() => {});
     // 成功回执：只带答案预览与耗时（完整答案在面板/命令结果里）。
     deps.notices.done(parentSessionId, {
       threadId: recordThreadId,
