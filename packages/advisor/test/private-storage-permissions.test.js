@@ -1070,6 +1070,262 @@ test(
     }),
 );
 
+test(
+  "并发首写：空 dataRoot 下 30 个不同文件并发追加/原子写全部成功，真实模块首写完整，0700/0600",
+  POSIX_TEST,
+  async () =>
+    withUmask022(async () => {
+      const { base, dataRoot } = await makeDataRoot();
+      const secondBase = await tempDir("advisor-private-concurrent-missing");
+      const thirdBase = await tempDir("advisor-private-concurrent-modules");
+      try {
+        const root = pluginDataDir(dataRoot);
+        await Promise.all([
+          ...Array.from({ length: 30 }, (_item, index) =>
+            appendPrivateJsonLine(root, join(root, `concurrent-${index}.jsonl`), { index }),
+          ),
+          ...Array.from({ length: 15 }, (_item, index) =>
+            writePrivateJsonAtomic(root, join(root, `concurrent-${index}.json`), {
+              index,
+              ok: true,
+            }),
+          ),
+        ]);
+        assert.equal(await modeOf(root), 0o700);
+        assert.equal(await modeOf(dataRoot), 0o755);
+        for (let index = 0; index < 30; index += 1) {
+          const file = join(root, `concurrent-${index}.jsonl`);
+          assert.equal(await modeOf(file), 0o600);
+          const lines = (await readFile(file, "utf8")).split("\n").filter((line) => line !== "");
+          assert.equal(lines.length, 1, `concurrent-${index}.jsonl 不能丢行`);
+          assert.deepEqual(JSON.parse(lines[0]), { index });
+        }
+        for (let index = 0; index < 15; index += 1) {
+          const file = join(root, `concurrent-${index}.json`);
+          assert.equal(await modeOf(file), 0o600);
+          assert.deepEqual(JSON.parse(await readFile(file, "utf8")), { index, ok: true });
+        }
+
+        // 缺失 dataRoot（父目录也不存在）：并发首写自动以默认权限创建公共父目录与 0700 私有根。
+        const missingDataRoot = join(secondBase, "nested", "data");
+        const missingRoot = pluginDataDir(missingDataRoot);
+        await Promise.all(
+          Array.from({ length: 20 }, (_item, index) =>
+            appendPrivateJsonLine(missingRoot, join(missingRoot, `m-${index}.jsonl`), { index }),
+          ),
+        );
+        assert.equal(await modeOf(join(secondBase, "nested")), 0o755);
+        assert.equal(await modeOf(missingDataRoot), 0o755);
+        assert.equal(await modeOf(missingRoot), 0o700);
+        for (let index = 0; index < 20; index += 1) {
+          const file = join(missingRoot, `m-${index}.jsonl`);
+          assert.equal(await modeOf(file), 0o600);
+          assert.deepEqual(JSON.parse(await readFile(file, "utf8")), { index });
+        }
+
+        // 真实模块并发首写：settings / ledger(usage) / recordAdvice / budget / decisions 共用新根。
+        const moduleDataRoot = join(thirdBase, "data");
+        await mkdir(moduleDataRoot);
+        await chmod(moduleDataRoot, 0o755);
+        const moduleRoot = pluginDataDir(moduleDataRoot);
+        const ledger = createLedger({ home: moduleDataRoot });
+        const pool = createBudgetPool({ home: moduleDataRoot });
+        const log = createDecisionLog({ home: moduleDataRoot });
+        await Promise.all([
+          saveSettings({ home: moduleDataRoot, settings: normalizeSettings({ mode: "shadow" }) }),
+          ledger.record({ ...entry(), sessionId: "s0" }),
+          ledger.record({ ...entry(), sessionId: "s1" }),
+          ledger.recordAdvice({
+            severity: "nit",
+            model: "m",
+            day: "2026-12-31",
+            confidence: "high",
+          }),
+          ledger.recordAdvice({
+            severity: "concern",
+            model: "m",
+            day: "2026-12-31",
+            confidence: "low",
+          }),
+          pool.add({ calls: 1, costUsd: 0.02 }),
+          pool.add({ calls: 1, costUsd: 0.03 }),
+          log.append({ sessionId: "s0", turn: 1, outcome: null }),
+          log.append({ sessionId: "s1", turn: 2, outcome: null }),
+        ]);
+        await log.flush();
+        assert.equal(await modeOf(moduleRoot), 0o700);
+        assert.equal(await modeOf(moduleDataRoot), 0o755);
+        assert.equal(await modeOf(ledger.path), 0o600);
+        assert.equal(await modeOf(ledger.advicePath), 0o600);
+        assert.equal(await modeOf(pool.path), 0o600);
+        assert.equal(await modeOf(log.path), 0o600);
+        assert.equal(await modeOf(settingsPath(moduleDataRoot)), 0o600);
+        const usageLines = (await readFile(ledger.path, "utf8"))
+          .split("\n")
+          .filter((line) => line !== "");
+        assert.equal(usageLines.length, 2);
+        assert.deepEqual(
+          new Set(usageLines.map((line) => JSON.parse(line).sessionId)),
+          new Set(["s0", "s1"]),
+        );
+        const adviceLines = (await readFile(ledger.advicePath, "utf8"))
+          .split("\n")
+          .filter((line) => line !== "");
+        assert.equal(adviceLines.length, 2);
+        assert.deepEqual(await pool.read(), { day: localDateKey(), calls: 2, costUsd: 0.05 });
+        const decisionLines = (await readFile(log.path, "utf8"))
+          .split("\n")
+          .filter((line) => line !== "");
+        assert.equal(decisionLines.length, 2);
+        assert.equal((await loadSettings({ home: moduleDataRoot })).mode, "shadow");
+      } finally {
+        await rm(base, { recursive: true, force: true });
+        await rm(secondBase, { recursive: true, force: true });
+        await rm(thirdBase, { recursive: true, force: true });
+      }
+    }),
+);
+
+test(
+  "并发收敛：空 dataRoot 下多轮 initializePrivateStorage 与首次写入并发全部成功、无告警、模式/内容正确",
+  POSIX_TEST,
+  async () =>
+    withUmask022(async () => {
+      for (let round = 0; round < 20; round += 1) {
+        const baseDir = await tempDir(`advisor-private-race-init-${round}`);
+        try {
+          const dataRoot = join(baseDir, "data");
+          await mkdir(dataRoot);
+          await chmod(dataRoot, 0o755);
+          const root = pluginDataDir(dataRoot);
+          /** @type {string[]} */
+          const warnings = [];
+          const logger = {
+            warn(/** @type {string} */ message) {
+              warnings.push(String(message));
+            },
+          };
+          const results = await Promise.all([
+            initializePrivateStorage(dataRoot, logger),
+            initializePrivateStorage(dataRoot, logger),
+            ...Array.from({ length: 10 }, (_item, index) =>
+              appendPrivateJsonLine(root, join(root, `race-${index}.jsonl`), { index }),
+            ),
+            ...Array.from({ length: 5 }, (_item, index) =>
+              writePrivateJsonAtomic(root, join(root, `race-${index}.json`), { index }),
+            ),
+            saveSettings({ home: dataRoot, settings: normalizeSettings({ mode: "shadow" }) }),
+          ]);
+          assert.equal(results[0], true, `round ${round} init 必须收敛为 true`);
+          assert.equal(results[1], true);
+          assert.deepEqual(warnings, [], `round ${round} 初始化不应告警`);
+          assert.equal(await modeOf(root), 0o700);
+          assert.equal(await modeOf(dataRoot), 0o755);
+          assert.equal(await modeOf(settingsPath(dataRoot)), 0o600);
+          for (let index = 0; index < 10; index += 1) {
+            const file = join(root, `race-${index}.jsonl`);
+            assert.equal(await modeOf(file), 0o600);
+            assert.deepEqual(JSON.parse(await readFile(file, "utf8")), { index });
+          }
+          for (let index = 0; index < 5; index += 1) {
+            const file = join(root, `race-${index}.json`);
+            assert.equal(await modeOf(file), 0o600);
+            assert.deepEqual(JSON.parse(await readFile(file, "utf8")), { index });
+          }
+          assert.equal((await loadSettings({ home: dataRoot })).mode, "shadow");
+        } finally {
+          await rm(baseDir, { recursive: true, force: true });
+        }
+      }
+    }),
+);
+
+test(
+  "EEXIST 竞态：mkdir 报 EEXIST 后目标是 symlink/普通文件时 fail-closed，外部目标模式内容不变",
+  POSIX_TEST,
+  async () =>
+    withUmask022(async () => {
+      // 模拟 lstat 在 mkdir 之前看到「缺失」的陈旧结果；真实 mkdir 因目标已存在报 EEXIST，
+      // 随后必须重新 lstat 确认真实类型（不能吞掉 EEXIST 绕过检查）。
+      /** @param {string} target */
+      const staleOnce = (target) => {
+        let calls = 0;
+        return async (/** @type {string} */ path) => {
+          if (path === target && calls === 0) {
+            calls += 1;
+            return null;
+          }
+          return lstat(path);
+        };
+      };
+
+      const { base, dataRoot } = await makeDataRoot();
+      try {
+        const outsideDir = join(base, "outside");
+        await mkdir(outsideDir);
+        await chmod(outsideDir, 0o755);
+        const root = pluginDataDir(dataRoot);
+        await symlink(outsideDir, root, "dir");
+        await assert.rejects(ensurePrivateDir(root, root, { lstat: staleOnce(root) }), (error) =>
+          isStorageError(error, "advisor-storage-symlink"),
+        );
+        assert.equal(await isSymlink(root), true, "符号链接根不被替换/不跟随");
+        assert.equal(await modeOf(outsideDir), 0o755);
+        assert.deepEqual(await readdir(outsideDir), []);
+        assert.equal(await modeOf(dataRoot), 0o755);
+      } finally {
+        await rm(base, { recursive: true, force: true });
+      }
+
+      const fileBase = await makeDataRoot();
+      try {
+        const root = pluginDataDir(fileBase.dataRoot);
+        await writeFile(root, "not a directory\n", "utf8");
+        await chmod(root, 0o644);
+        await assert.rejects(ensurePrivateDir(root, root, { lstat: staleOnce(root) }), (error) =>
+          isStorageError(error, "advisor-storage-not-directory"),
+        );
+        assert.equal(await modeOf(root), 0o644);
+        assert.equal(await readFile(root, "utf8"), "not a directory\n");
+        assert.equal(await modeOf(fileBase.dataRoot), 0o755);
+      } finally {
+        await rm(fileBase.base, { recursive: true, force: true });
+      }
+
+      const nestedBase = await makeDataRoot();
+      try {
+        const root = pluginDataDir(nestedBase.dataRoot);
+        await ensurePrivateDir(root, root);
+        const outsideDir = join(nestedBase.base, "nested-outside");
+        await mkdir(outsideDir);
+        await chmod(outsideDir, 0o755);
+        const linkSegment = join(root, "segment-link");
+        await symlink(outsideDir, linkSegment, "dir");
+        await assert.rejects(
+          ensurePrivateDir(root, linkSegment, { lstat: staleOnce(linkSegment) }),
+          (error) => isStorageError(error, "advisor-storage-symlink"),
+        );
+        assert.equal(await isSymlink(linkSegment), true);
+        assert.equal(await modeOf(outsideDir), 0o755);
+        assert.deepEqual(await readdir(outsideDir), []);
+        assert.equal(await modeOf(root), 0o700);
+
+        const fileSegment = join(root, "segment-file");
+        await writeFile(fileSegment, "keep segment\n", "utf8");
+        await chmod(fileSegment, 0o644);
+        await assert.rejects(
+          ensurePrivateDir(root, fileSegment, { lstat: staleOnce(fileSegment) }),
+          (error) => isStorageError(error, "advisor-storage-not-directory"),
+        );
+        assert.equal(await modeOf(fileSegment), 0o644);
+        assert.equal(await readFile(fileSegment, "utf8"), "keep segment\n");
+        assert.equal(await modeOf(root), 0o700);
+      } finally {
+        await rm(nestedBase.base, { recursive: true, force: true });
+      }
+    }),
+);
+
 test("service 激活接线：构造期在 dataRoot 解析后、创建 ledger/decisions/pool 前调用初始化", async () => {
   // service.js 依赖宿主包（@deepseek-ai/dsh-session 等），单测环境导入不了；这里用仓库既有
   // 源码守卫确认唯一接线点，真正行为由上面的 initializePrivateStorage 回归覆盖。

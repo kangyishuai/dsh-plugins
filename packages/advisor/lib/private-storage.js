@@ -55,15 +55,64 @@ function errorCode(error) {
 /**
  * lstat 的可空包装：只有 ENOENT 返回 null，其它错误照常抛出。
  * @param {string} target
+ * @param {(target: string) => Promise<import("node:fs").Stats | null>} [read] 测试可注入（生产用真实 lstat）
  * @returns {Promise<import("node:fs").Stats | null>}
  */
-async function lstatOrNull(target) {
+async function lstatOrNull(target, read = lstat) {
   try {
-    return await lstat(target);
+    return await read(target);
   } catch (error) {
     if (errorCode(error) === "ENOENT") return null;
     throw error;
   }
+}
+
+/**
+ * 创建私有目录；并发下 mkdir 可能报 EEXIST（另一个写者先创建）。绝不能只吞 EEXIST：
+ * 必须重新 lstat 确认目标确实是真实目录，符号链接/非目录立即抛稳定存储错误（不 chmod 目标）。
+ * 创建后立即被移除的极端竞态最多重试 3 次，仍消失则 fail-closed。
+ * @param {string} target
+ * @param {(target: string) => Promise<import("node:fs").Stats | null>} readLstat
+ * @returns {Promise<import("node:fs").Stats>}
+ */
+async function mkdirPrivateDirVerified(target, readLstat) {
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await mkdir(target, { mode: PRIVATE_DIR_MODE });
+    } catch (error) {
+      if (errorCode(error) !== "EEXIST") throw error;
+      // 另一个并发者先创建了：落到下面重新 lstat 验证，不绕过符号链接/类型检查。
+    }
+    const info = await lstatOrNull(target, readLstat);
+    if (info === null) {
+      lastError = new AdvisorStorageError(
+        "advisor-storage-not-directory",
+        `private storage directory disappeared during creation: ${target}`,
+      );
+      continue;
+    }
+    if (info.isSymbolicLink()) {
+      throw new AdvisorStorageError(
+        "advisor-storage-symlink",
+        `refusing symlinked private storage directory: ${target}`,
+      );
+    }
+    if (!info.isDirectory()) {
+      throw new AdvisorStorageError(
+        "advisor-storage-not-directory",
+        `private storage directory is not a directory: ${target}`,
+      );
+    }
+    return info;
+  }
+  throw (
+    lastError ??
+    new AdvisorStorageError(
+      "advisor-storage-not-directory",
+      `private storage directory could not be created: ${target}`,
+    )
+  );
 }
 
 /**
@@ -140,6 +189,12 @@ async function chmodNoFollow(target, mode, kind) {
         `refusing symlinked private storage ${kind}: ${target}`,
       );
     }
+    if (kind === "dir" && errorCode(error) === "ENOTDIR") {
+      throw new AdvisorStorageError(
+        "advisor-storage-not-directory",
+        `private storage directory is not a directory: ${target}`,
+      );
+    }
     if (errorCode(error) === "ENOENT") return;
     throw error;
   }
@@ -175,20 +230,23 @@ async function chmodNoFollow(target, mode, kind) {
 /**
  * 创建并收紧插件私有目录为 0700（root 本身或 root 内任意深度的目录）。
  * 从 root 到目标逐段 lstat：符号链接 / 非目录 fail-closed；缺失段以 0700 创建并显式收紧。
+ * 创建走 mkdirPrivateDirVerified：并发 EEXIST 后会重新 lstat 确认真实目录，不会绕过类型/符号链接检查。
  * 公共 dataRoot（root 的父目录）缺失时按默认权限创建，存在的公共目录绝不 chmod。
  * @param {string} root 插件私有根（信任边界）
  * @param {string} dir 必须位于 root 内
+ * @param {{ lstat?: (target: string) => Promise<import("node:fs").Stats | null> }} [io] 测试可注入 lstat（生产不传）
  * @returns {Promise<void>}
  */
-export async function ensurePrivateDir(root, dir) {
+export async function ensurePrivateDir(root, dir, io = {}) {
   const rootAbs = resolve(root);
   const dirAbs = resolve(dir);
   const rel = assertContained(rootAbs, dirAbs);
-  const rootInfo = await lstatOrNull(rootAbs);
+  const readLstat = io.lstat ?? lstat;
+  const rootInfo = await lstatOrNull(rootAbs, readLstat);
   if (rootInfo === null) {
     // dataRoot 属于宿主：缺失时让 mkdir 走默认权限，不套用 0700。
     await mkdir(dirname(rootAbs), { recursive: true });
-    await mkdir(rootAbs, { mode: PRIVATE_DIR_MODE });
+    await mkdirPrivateDirVerified(rootAbs, readLstat);
   } else {
     if (rootInfo.isSymbolicLink()) {
       throw new AdvisorStorageError(
@@ -208,9 +266,9 @@ export async function ensurePrivateDir(root, dir) {
   let current = rootAbs;
   for (const part of parts) {
     current = join(current, part);
-    const info = await lstatOrNull(current);
+    const info = await lstatOrNull(current, readLstat);
     if (info === null) {
-      await mkdir(current, { mode: PRIVATE_DIR_MODE });
+      await mkdirPrivateDirVerified(current, readLstat);
     } else {
       if (info.isSymbolicLink()) {
         throw new AdvisorStorageError(
