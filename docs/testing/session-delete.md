@@ -506,3 +506,19 @@ closed first`），不再声称正在运行。plan 仍是预览时快照，确�
 | 场景                      | 结果                                                                       | 截图                                                     |
 | ------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------- |
 | 右键会话行 →「删除会话…」 | 影响面 `约 38 KB · 本机已打开，会先关闭`，侧栏该会话显示「21 分钟 / 空闲」 | `/tmp/dsh-sim-rel/shots/nits-session-delete-confirm.png` |
+
+## session-trash 私有元数据权限回归（0.6.9，2026-12-31）
+
+新增 `lib/private-storage.js` 与 `test/private-storage-permissions.test.js`（13 项，POSIX 权限断言在 Windows 跳过）。启动时由 `SessionDeleteService` 构造器用 `resolveDataRoot(this.config)` 触发 `initializePrivateStorage`，结果保存在可 await 的 `this.privateStorageReady`（只 warn/返回 boolean，不阻断注册与启动对账）；每次读写仍逐次经过守卫。
+
+守卫边界：只作用于 `<dataRoot>/session-trash` 私有根与根内已知元数据（`journal/`、`receipts/`、`.history/` 的 `*.json` 与可识别临时残留，根下 `audit.log`、`audit.log.1`、`preferences.json` 与偏好临时残留，以及名字符合安全单段 id、含 `meta.json` 的真实条目目录）；**不进入/不 chmod 条目 `data/` 子树**。公共 `dataRoot`（可为共享根或符号链接，缺失时按默认权限创建）、`sessions/`、`storages/` 和其它插件文件一律不 chmod；`/`、用户 home 及其直接父目录（含指向它们的符号链接）作为 `dataRoot` 会被拒绝且不触碰文件系统。未知顶层/嵌套条目、未知符号链接与硬链接不迁移、不跟随；已知元数据路径为符号链接/非普通文件时 fail-closed（warn 并继续处理其它真实条目）。守卫为路径级（`lstat` 与 `open`/`unlink`/`rename`/`readdir` 之间不防同用户替换父目录的竞态），POSIX 权限以 0700 私有根为边界。
+
+新增测试覆盖：真实旧布局迁移（根/目录 0700、元数据 0600、内容/mtime 不变、`data/` 原始会话文件与嵌套目录权限原样、重复初始化幂等）；共享/符号链接/缺失 dataRoot；硬链接/未知符号链接/未知条目不动；已知 symlink/非普通 fail-closed 不中断其它真实条目；logger 同步/异步异常；危险根拒绝；守卫（越界、symlink、硬链接写入拒绝/只读允许、缺失读、EEXIST 复核、0600 写入、rename、删除不跟随内部链接）；真实模块 trash/receipts/preferences/journal/audit 的正常路径、symlink 拒绝、未知条目保留、损坏跳过与审计滚动；service 构造期接线。桌面只读冒烟与桌面深度回归本批未运行（需要已开的桌面 CDP 端点，且会触碰 live 桌面）。
+
+实跑结果（2026-12-31，临时 `DSH_HOME`，不操作真实 `~/.dsh`）：
+
+- `node --test packages/session-delete/test/private-storage-permissions.test.js`：**13 pass / 0 fail**。
+- `node --test packages/session-delete/test/*.test.js`：**192 pass / 0 fail**（25 个 `*.test.js`；`report:tests` 按全部 test 目录 JS 记为 26 文件 / 192 用例）。
+- `pnpm verify`：通过（lint / typecheck / check / check:docs / check:public / 全部单测；包内自动发现报告 **193 pass / 0 fail**，其中 192 条来自显式通配的 25 个 `*.test.js`，其余为运行时生成计数）。
+- `pnpm smoke:session-delete`：**34 PASS / 0 SKIP / 0 FAIL**（真实宿主 + ego-browser，临时数据根）。
+- `pnpm smoke:session-delete-desktop`：**未运行**（需要已运行的桌面版 CDP 端口，且会操作 live 桌面）。
