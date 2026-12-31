@@ -8,10 +8,10 @@
 // 校验目标，再用它的 mode 选项写入文件。生命周期：ArtifactsService 构造时调用
 // initializePrivateStorage（失败只 warn、返回 false，不阻断宿主启动，不产生未处理 rejection）；
 // 每次读写也都走本模块复查权限边界，不依赖初始化完成。
-import { constants as fsConstants } from "node:fs";
+import { constants as fsConstants, realpathSync } from "node:fs";
 import { lstat, mkdir, open, readdir, rename, rmdir, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
 import { isTempSibling, writeFileAtomic, writeJsonAtomic } from "./fs-atomic.js";
 import { artifactsDir, artifactsTrashDir, resolveDataRoot } from "./paths.js";
@@ -86,8 +86,9 @@ function isSafeEntryName(value) {
 
 /**
  * 拒绝把文件系统根、用户 home 或公共 DSH 数据根当作插件私有根（artifacts/ 与
- * artifacts-trash/ 本身）。dataRoot 本身允许是共享根或符号链接路径：这里只检查
- * 解析后的插件子目录字符串，不 realpath、不 chmod 公共目录。
+ * artifacts-trash/ 本身）。dataRoot 本身允许是共享根或指向安全位置的符号链接路径：
+ * 词法路径与 canonical（对最近存在祖先 realpath 后拼回剩余段）两套都检查；
+ * 绝不 chmod 解析后的公共目录。
  * @param {string} rootAbs 已 resolve 的插件私有根
  * @returns {void}
  */
@@ -99,18 +100,61 @@ export function assertPrivateRootSafe(rootAbs) {
   const sharedRoot = resolve(resolveDataRoot(undefined));
   // 即使 DSH_HOME 指向别处，~/.dsh 仍是公共根（默认历史布局），也必须拒绝。
   const legacySharedRoot = resolve(home, ".dsh");
-  if (
+  const lexicalDanger =
     target === fsRoot ||
     target === home ||
     target === sharedRoot ||
     target === legacySharedRoot ||
     dirname(target) === fsRoot ||
-    dirname(target) === home
-  ) {
+    dirname(target) === home;
+  const canonicalTarget = canonicalPath(target);
+  const canonicalFsRoot = canonicalPath(fsRoot);
+  const canonicalHome = canonicalPath(home);
+  const canonicalSharedRoot = canonicalPath(sharedRoot);
+  const canonicalLegacySharedRoot = canonicalPath(legacySharedRoot);
+  const canonicalDanger =
+    canonicalTarget === canonicalFsRoot ||
+    canonicalTarget === canonicalHome ||
+    canonicalTarget === canonicalSharedRoot ||
+    canonicalTarget === canonicalLegacySharedRoot ||
+    dirname(canonicalTarget) === canonicalFsRoot ||
+    dirname(canonicalTarget) === canonicalHome;
+  if (lexicalDanger || canonicalDanger) {
     throw new ArtifactsStorageError(
       "artifacts-storage-unsafe-root",
       `refusing shared directory as artifacts private storage root: ${target}`,
     );
+  }
+}
+
+/**
+ * 把路径 canonical 化：对最近存在的祖先做 realpath，再拼回尚未存在的后缀段。
+ * 这样 `<symlink-to-home>/artifacts` 即使 `artifacts` 尚未创建也会被规范到 home 之下。
+ * realpath 的非 ENOENT/ENOTDIR 错误按不安全根 fail-closed（不猜测、不回落词法）。
+ * @param {string} target
+ * @returns {string}
+ */
+function canonicalPath(target) {
+  let current = resolve(target);
+  /** @type {string[]} */
+  const suffix = [];
+  while (true) {
+    try {
+      const real = realpathSync(current);
+      return suffix.length === 0 ? resolve(real) : resolve(real, ...suffix);
+    } catch (error) {
+      const code = errorCode(error);
+      if (code !== "ENOENT" && code !== "ENOTDIR") {
+        throw new ArtifactsStorageError(
+          "artifacts-storage-unsafe-root",
+          `unable to resolve artifacts private storage root safely: ${target}`,
+        );
+      }
+      const parent = dirname(current);
+      if (parent === current) return resolve(current);
+      suffix.unshift(basename(current));
+      current = parent;
+    }
   }
 }
 
@@ -441,6 +485,9 @@ export async function readPrivateAreaFileBytes(dataRoot, area, relFile) {
     );
   }
   if (!(await inspectDirPath(rootAbs, dirname(targetAbs)))) return null;
+  // 跨平台预打开检查最终组件：Windows 没有 O_NOFOLLOW，必须先在 lstat 层面拒绝 symlink/非普通文件。
+  // 读/stat 不改 inode，硬链接允许。
+  if ((await inspectFileTarget(targetAbs)) === null) return null;
   const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
   let handle;
   try {
@@ -487,6 +534,8 @@ export async function statPrivateAreaFile(dataRoot, area, relFile) {
     );
   }
   if (!(await inspectDirPath(rootAbs, dirname(targetAbs)))) return null;
+  // 跨平台预打开检查最终组件（同 readPrivateAreaFileBytes）：不依赖 Windows 不支持 O_NOFOLLOW。
+  if ((await inspectFileTarget(targetAbs)) === null) return null;
   const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
   let handle;
   try {
@@ -852,19 +901,59 @@ async function tightenKnownEntryDir(dirAbs) {
 }
 
 /**
- * 收紧已知顶层条目：安全单段 id 形状（trashKey 的 .base36 后缀同样满足）才进入；
- * 未知名字不触碰；已知名字的符号链接/非目录 fail-closed，真实目录 0700 后收紧其中已知文件。
+ * 目录里是否存在已知插件文件布局：只看直接子项名字并 lstat 至少一个
+ * meta.json / notes.json / vN.<ext> / 可识别临时残留。不读内容、不读 JSON；
+ * 已知名字的子项是 symlink/非普通文件时仍返回 true，由 tightenKnownEntryDir fail-closed。
  * @param {string} dirAbs
+ * @returns {Promise<boolean>}
+ */
+async function hasKnownArtifactLayout(dirAbs) {
+  for (const entry of await readdir(dirAbs, { withFileTypes: true })) {
+    if (!isKnownArtifactFileName(entry.name)) continue;
+    const info = await lstatOrNull(join(dirAbs, entry.name));
+    if (info !== null) return true;
+  }
+  return false;
+}
+
+/**
+ * 跳过未知顶层项时告警；logger 同步抛错/异步 reject 不能把跳过变成初始化失败。
+ * @param {{ warn?: (message: string) => unknown } | undefined} logger
+ * @param {string} message
  * @returns {Promise<void>}
  */
-async function tightenAreaEntries(dirAbs) {
+async function warnSkipped(logger, message) {
+  try {
+    await logger?.warn?.(message);
+  } catch {
+    // 日志钩子失败不影响迁移。
+  }
+}
+
+/**
+ * 收紧可识别的顶层条目：安全单段名字 + 真实目录 + 至少一个已知插件文件布局，
+ * 才认为它是 artifact/trash 条目并收紧为 0700、收紧其中已知文件。
+ * 无已知布局的目录、顶层普通文件、顶层 symlink、特殊文件一律视为未知：
+ * 告警/跳过，不 chmod、不递归、不跟随、不抛错（不使初始化 false）。
+ * @param {string} dirAbs
+ * @param {{ warn?: (message: string) => unknown } | undefined} logger
+ * @returns {Promise<void>}
+ */
+async function tightenAreaEntries(dirAbs, logger) {
   for (const entry of await readdir(dirAbs, { withFileTypes: true })) {
     const name = String(entry.name);
     if (!isSafeEntryName(name)) continue;
     const full = join(dirAbs, name);
     const info = await lstatOrNull(full);
     if (info === null) continue;
-    assertRealDirInfo(full, info);
+    if (info.isSymbolicLink() || !info.isDirectory()) {
+      await warnSkipped(logger, `[artifacts] skipping unknown top-level entry: ${name}`);
+      continue;
+    }
+    if (!(await hasKnownArtifactLayout(full))) {
+      await warnSkipped(logger, `[artifacts] skipping unknown artifact layout: ${name}`);
+      continue;
+    }
     await chmodNoFollow(full, PRIVATE_DIR_MODE, "dir");
     await tightenKnownEntryDir(full);
   }
@@ -873,10 +962,13 @@ async function tightenAreaEntries(dirAbs) {
 /**
  * 激活/初始化时收紧 artifacts 私有存储：`<dataRoot>/artifacts` 缺失则创建、存在则收紧为 0700；
  * `<dataRoot>/artifacts-trash` 仅在已存在时收紧为 0700（不主动创建）；
- * 已知 artifact/trash 条目目录（安全单段 id 形状；trashKey 的 .base36 后缀兼容）0700；
+ * 已知 artifact/trash 条目目录（安全单段 id 形状、真实目录且含已知插件文件布局；
+ * trashKey 的 .base36 后缀兼容）0700；
  * 其中的 meta.json、notes.json、vN.<ext> 与可识别 isTempSibling 残留 0600。
- * 只改权限、不改内容；未知顶层/未知子项/未知符号链接不 chmod、不递归、不跟随；
- * 已知路径的符号链接/非目录/非普通文件 fail-closed（返回 false 并 warn）；硬链接跳过。
+ * 只改权限、不改内容；未知顶层（无已知布局的目录、普通文件、symlink、特殊文件）/
+ * 未知子项/未知符号链接不 chmod、不递归、不跟随，只告警/跳过；
+ * 已识别条目内的已知路径若是符号链接/非普通文件则 fail-closed（返回 false 并 warn，安全前缀可能已收紧）；
+ * 硬链接跳过。
  * 失败只记录 warn 并返回 false：绝不抛出未处理 rejection，也不阻断 ArtifactsService 启动。
  * @param {string} dataRoot
  * @param {{ warn?: (message: string) => unknown }} [logger]
@@ -885,13 +977,13 @@ async function tightenAreaEntries(dirAbs) {
 export async function initializePrivateStorage(dataRoot, logger = console) {
   try {
     await ensurePrivateAreaDir(dataRoot, "artifacts");
-    await tightenAreaEntries(areaRoot(dataRoot, "artifacts"));
+    await tightenAreaEntries(areaRoot(dataRoot, "artifacts"), logger);
     const trashRoot = areaRoot(dataRoot, "trash");
     const trashInfo = await lstatOrNull(trashRoot);
     if (trashInfo !== null) {
       assertRealDirInfo(trashRoot, trashInfo);
       await chmodNoFollow(trashRoot, PRIVATE_DIR_MODE, "dir");
-      await tightenAreaEntries(trashRoot);
+      await tightenAreaEntries(trashRoot, logger);
     }
     return true;
   } catch (error) {

@@ -11,6 +11,7 @@ import { isSafeArtifactId, META_SCHEMA, normalizeMeta } from "./artifact-meta.js
 import { ArtifactError } from "./artifact-types.js";
 import { artifactsDir, artifactsTrashDir } from "./paths.js";
 import {
+  ArtifactsStorageError,
   ensurePrivateAreaDir,
   lstatPrivateAreaEntry,
   movePrivateAreaEntry,
@@ -20,6 +21,44 @@ import {
   removePrivateAreaEntry,
   writePrivateAreaJsonAtomic,
 } from "./private-storage.js";
+
+/** 文件系统内部错误码（EACCES/ENOSPC/EIO…）的形状；不向调用方透出绝对路径。 */
+const FS_ERROR_CODE = /^[A-Z][A-Z0-9_]*$/u;
+
+/**
+ * 异常 → 对外安全失败信息（library 与 tool 共用）：
+ *  - ArtifactError 保留契约 code/message/reason；
+ *  - ArtifactsStorageError（symlink/硬链接/越界/类型不对）统一 artifacts/failed，
+ *    message 不含本机绝对路径或内部存储细节；
+ *  - 带 fs 错误码的内部错误统一 artifacts/failed，只保留错误码，不带路径/系统调用细节；
+ *  - 其它非 ArtifactError 也统一 artifacts/failed（不泄漏任意内部 code）。
+ * @param {unknown} error
+ * @returns {{ code: string, message: string, reason?: string }}
+ */
+export function describeArtifactFailure(error) {
+  if (error instanceof ArtifactError) {
+    return {
+      code: error.code,
+      message: error.message,
+      ...(typeof error.reason === "string" ? { reason: error.reason } : {}),
+    };
+  }
+  if (error instanceof ArtifactsStorageError) {
+    return {
+      code: "artifacts/failed",
+      message: "artifact private storage is unavailable or unsafe",
+    };
+  }
+  const code =
+    typeof (/** @type {any} */ (error)?.code) === "string" ? /** @type {any} */ (error).code : "";
+  if (FS_ERROR_CODE.test(code)) {
+    return { code: "artifacts/failed", message: `artifact filesystem operation failed (${code})` };
+  }
+  return {
+    code: "artifacts/failed",
+    message: error instanceof Error ? error.message : String(error),
+  };
+}
 
 /**
  * 校验并返回 id；不合法就抛 `artifacts/invalid`（调用方按 §8.4 的信封处理）。

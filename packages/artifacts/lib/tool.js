@@ -14,6 +14,7 @@
 //
 // 受支持的 JSON Schema 关键字是子集：type/oneOf/properties/required/additionalProperties/items/enum/const。
 // 不吃 minimum / maximum（宿主会静默拒绝注册）。
+import { describeArtifactFailure } from "./artifact-storage-io.js";
 import {
   ArtifactError,
   latestBytes,
@@ -366,11 +367,13 @@ export function createToolDefinition({ store, baseUrl }) {
         }
         return { ok: false, action, code: "artifacts/invalid", error: `unknown action: ${action}` };
       } catch (error) {
+        const failure = describeArtifactFailure(error);
         return {
           ok: false,
           action,
-          code: /** @type {any} */ (error)?.code ?? "artifacts/failed",
-          error: error instanceof Error ? error.message : String(error),
+          code: failure.code,
+          error: failure.message,
+          ...(failure.reason === undefined ? {} : { reason: failure.reason }),
         };
       }
     },

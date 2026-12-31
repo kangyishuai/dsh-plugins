@@ -41,6 +41,7 @@ import {
   writePrivateAreaJsonAtomic,
 } from "../lib/private-storage.js";
 import { ArtifactError, createArtifactStore } from "../lib/store.js";
+import { createToolDefinition } from "../lib/tool.js";
 
 const SKIP_POSIX = process.platform === "win32" ? "POSIX permission bits only" : false;
 const FIXED_TIME = new Date("2026-01-01T00:00:00.000Z");
@@ -402,7 +403,7 @@ test(
       const outsideFile = join(base, "outside-file");
       legacyFile(outsideFile, "SECRET\n", 0o644);
 
-      // 已知 artifact 条目是 symlink：不 chmod/不进入目标。
+      // 顶层 symlink（即使名字像条目）是未知项：跳过/告警，不 chmod/不进入目标、不使初始化失败。
       const rootA = join(base, "root-a");
       mkdirSync(join(rootA, "artifacts"), { recursive: true });
       chmodSync(join(rootA, "artifacts"), 0o755);
@@ -415,13 +416,13 @@ test(
             warningsA.push(String(message));
           },
         }),
-        false,
+        true,
       );
       assert.equal(warningsA.length, 1);
-      assert.match(warningsA[0] ?? "", /refusing symlinked private storage directory/u);
+      assert.match(warningsA[0] ?? "", /skipping unknown top-level entry/u);
       assert.equal(lstatSync(join(rootA, "artifacts", "linked-111111")).isSymbolicLink(), true);
       assertMode(outsideDir, 0o755, "symlink target dir untouched");
-      assertMode(join(rootA, "artifacts"), 0o700, "safe prefix may already be tightened");
+      assertMode(join(rootA, "artifacts"), 0o700);
 
       // 已知文件是 symlink：不改目标、不读目标。
       const rootB = join(base, "root-b");
@@ -456,8 +457,7 @@ test(
 
       // logger 同步抛错与返回 rejected Promise 都不能变成未处理异常/rejection。
       const badLayout = join(base, "root-e");
-      mkdirSync(join(badLayout, "artifacts"), { recursive: true });
-      writeFileSync(join(badLayout, "artifacts", "README.txt"), "file\n");
+      mkdirSync(join(badLayout, "artifacts", "id-444444", "notes.json"), { recursive: true });
       const syncLogger = {
         warn() {
           throw new Error("sync logger boom");
@@ -478,6 +478,132 @@ test(
         }),
         false,
       );
+    }),
+);
+
+test(
+  "迁移布局识别：未知顶层目录/文件/symlink 不触碰且初始化成功；真实 artifact/trash 条目仍收紧",
+  { skip: SKIP_POSIX },
+  async () =>
+    withUmask022(async () => {
+      const { base, dataRoot, artifacts, trash } = makeLayout("dsh-art-layout-");
+      mkdirSync(artifacts);
+      chmodSync(artifacts, 0o755);
+      mkdirSync(trash);
+      chmodSync(trash, 0o755);
+      const outsideDir = join(base, "outside-dir");
+      mkdirSync(outsideDir);
+      chmodSync(outsideDir, 0o755);
+      const outsideFile = join(outsideDir, "secret.txt");
+      legacyFile(outsideFile, "SECRET\n", 0o644);
+
+      // 未知顶层：非点目录、普通文件、symlink（即使名字像条目）都不能被 chmod/递归/置失败。
+      const unknownBefore = join(artifacts, "My Exports");
+      mkdirSync(unknownBefore);
+      chmodSync(unknownBefore, 0o755);
+      const unknownBeforeFile = join(unknownBefore, "report.txt");
+      legacyFile(unknownBeforeFile, "USER EXPORT\n", 0o644);
+      const unknownNotes = join(artifacts, "unknown-notes");
+      mkdirSync(unknownNotes);
+      chmodSync(unknownNotes, 0o755);
+      const unknownNotesFile = join(unknownNotes, "readme.txt");
+      legacyFile(unknownNotesFile, "NOT AN ARTIFACT\n", 0o644);
+      const unknownReadme = join(artifacts, "README.txt");
+      legacyFile(unknownReadme, "README\n", 0o644);
+      const unknownLink = join(artifacts, "unknown-link");
+      symlinkSync(outsideDir, unknownLink, "dir");
+      const unknownAfter = join(artifacts, "exports-after");
+      mkdirSync(unknownAfter);
+      chmodSync(unknownAfter, 0o755);
+      const unknownAfterFile = join(unknownAfter, "data.bin");
+      legacyFile(unknownAfterFile, "DATA\n", 0o644);
+
+      // 真实 artifact 布局（meta/notes/version/临时残留）必须仍被收紧。
+      const realA = seedArtifact(artifacts, "real-111111", "<h1>real-a</h1>");
+      chmodSync(realA, 0o755);
+      const realAMeta = join(realA, "meta.json");
+      const realAContent = readFileSync(realAMeta, "utf8");
+      chmodSync(realAMeta, 0o644);
+      utimesSync(realAMeta, FIXED_TIME, FIXED_TIME);
+      const realAMtime = mtimeOf(realAMeta);
+      legacyFile(join(realA, "notes.json"), "[]\n");
+      chmodSync(join(realA, "v1.html"), 0o644);
+      const realATmp = join(realA, "v1.html.9-1-abcd.tmp");
+      legacyFile(realATmp, "tmp\n");
+      const unknownChild = join(realA, "user-extra.txt");
+      legacyFile(unknownChild, "KEEP\n");
+
+      // 顺序无关：未知项可夹在多个真实条目之间；所有真实条目都应收紧。
+      const realB = join(artifacts, "real-222222");
+      mkdirSync(realB);
+      chmodSync(realB, 0o755);
+      const realBVersion = join(realB, "v1.json");
+      legacyFile(realBVersion, "{}\n");
+
+      // artifacts-trash 同理：未知目录/文件/symlink 跳过，真实回收站条目收紧。
+      const trashUnknown = join(trash, "My Trash Exports");
+      mkdirSync(trashUnknown);
+      chmodSync(trashUnknown, 0o755);
+      const trashUnknownFile = join(trashUnknown, "export.txt");
+      legacyFile(trashUnknownFile, "TRASH USER\n", 0o644);
+      const trashReadme = join(trash, "README.txt");
+      legacyFile(trashReadme, "TRASH README\n", 0o644);
+      const trashUnknownLink = join(trash, "trash-link");
+      symlinkSync(outsideDir, trashUnknownLink, "dir");
+      const trashReal = join(trash, "real-111111.abc123");
+      mkdirSync(trashReal);
+      chmodSync(trashReal, 0o755);
+      const trashMeta = join(trashReal, "meta.json");
+      legacyFile(trashMeta, '{"id":"real-111111"}\n');
+      const trashTemp = join(trashReal, "meta.json.tmp");
+      legacyFile(trashTemp, "tmp\n");
+
+      /** @type {string[]} */
+      const warnings = [];
+      const ok = await initializePrivateStorage(dataRoot, {
+        warn(/** @type {unknown} */ message) {
+          warnings.push(String(message));
+        },
+      });
+      assert.equal(ok, true);
+      assert.ok(warnings.length > 0, "unknown top-level entries should be warned about");
+      assertMode(artifacts, 0o700);
+      assertMode(trash, 0o700);
+      // 未知项全部保持原权限/内容/链接目标不变。
+      assertMode(unknownBefore, 0o755, "unknown non-dot dir");
+      assertMode(unknownBeforeFile, 0o644);
+      assertMode(unknownNotes, 0o755, "unknown notes dir");
+      assertMode(unknownNotesFile, 0o644);
+      assertMode(unknownReadme, 0o644, "unknown top-level file");
+      assert.equal(readFileSync(unknownReadme, "utf8"), "README\n");
+      assert.equal(lstatSync(unknownLink).isSymbolicLink(), true);
+      assertMode(outsideDir, 0o755, "unknown symlink target");
+      assertMode(outsideFile, 0o644);
+      assert.equal(readFileSync(outsideFile, "utf8"), "SECRET\n");
+      assertMode(unknownAfter, 0o755, "unknown dir after known");
+      assertMode(unknownAfterFile, 0o644);
+      assertMode(unknownChild, 0o644, "unknown child inside real artifact");
+      assert.equal(readFileSync(unknownChild, "utf8"), "KEEP\n");
+
+      // 真实条目：目录 0700，已知文件 0600，内容/mtime 不变。
+      assertMode(realA, 0o700);
+      assertMode(realAMeta, 0o600);
+      assert.equal(readFileSync(realAMeta, "utf8"), realAContent);
+      assert.equal(mtimeOf(realAMeta), realAMtime);
+      assertMode(join(realA, "notes.json"), 0o600);
+      assertMode(join(realA, "v1.html"), 0o600);
+      assertMode(realATmp, 0o600);
+      assertMode(realB, 0o700);
+      assertMode(realBVersion, 0o600);
+      assertMode(trashUnknown, 0o755, "unknown trash non-dot dir");
+      assertMode(trashUnknownFile, 0o644);
+      assertMode(trashReadme, 0o644);
+      assert.equal(lstatSync(trashUnknownLink).isSymbolicLink(), true);
+      assertMode(outsideDir, 0o755);
+      assertMode(trashReal, 0o700);
+      assertMode(trashMeta, 0o600);
+      assertMode(trashTemp, 0o600);
+      assertMode(dataRoot, 0o755);
     }),
 );
 
@@ -502,6 +628,37 @@ test("危险根防线：拒绝文件系统根/home/公共 DSH 根作为插件私
   const dataRoot = tempDir("dsh-art-safe-root-");
   assert.doesNotThrow(() => assertPrivateRootSafe(join(dataRoot, "artifacts")));
   assert.doesNotThrow(() => assertPrivateRootSafe(join(dataRoot, "artifacts-trash")));
+
+  // canonical 防线：dataRoot 路径中的符号链接指向 home/根时，<link>/artifacts 也必须拒绝。
+  const linkBase = tempDir("dsh-art-safe-links-");
+  const homeLink = join(linkBase, "home-link");
+  symlinkSync(homedir(), homeLink, "dir");
+  rejectsUnsafe(join(homeLink, "artifacts"));
+  assert.equal(await initializePrivateStorage(homeLink, { warn() {} }), false);
+  const rootLink = join(linkBase, "root-link");
+  symlinkSync("/", rootLink, "dir");
+  rejectsUnsafe(join(rootLink, "artifacts"));
+
+  // dataRoot 符号链接指向公共 DSH 根的父目录，使 <link>/artifacts 撞上 DSH 根：canonical 拒绝。
+  const collisionBase = tempDir("dsh-art-safe-canonical-");
+  const collisionShared = join(collisionBase, "shared");
+  const collisionRoot = join(collisionShared, "artifacts");
+  mkdirSync(collisionRoot, { recursive: true });
+  chmodSync(collisionRoot, 0o755);
+  writeFileSync(join(collisionRoot, "marker.txt"), "canonical-keep\n");
+  const linkToSharedParent = join(collisionBase, "shared-link");
+  symlinkSync(collisionShared, linkToSharedParent, "dir");
+  const previousForCanonical = process.env.DSH_HOME;
+  process.env.DSH_HOME = collisionRoot;
+  try {
+    rejectsUnsafe(join(linkToSharedParent, "artifacts"));
+    assert.equal(await initializePrivateStorage(linkToSharedParent, { warn() {} }), false);
+    assertMode(collisionRoot, 0o755, "canonical shared-root collision untouched");
+    assert.equal(readFileSync(join(collisionRoot, "marker.txt"), "utf8"), "canonical-keep\n");
+  } finally {
+    if (previousForCanonical === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previousForCanonical;
+  }
 
   // DSH_HOME 恰好等于插件目录时（dataRoot 的父目录下 artifacts 撞公共根）拒绝且不改目录。
   const base = tempDir("dsh-art-safe-env-");
@@ -1323,6 +1480,84 @@ test(
     }),
 );
 
+test(
+  "错误映射：library/tool 对 EACCES 与 storage symlink 统一 artifacts/failed，不泄漏绝对路径或内部 code",
+  { skip: SKIP_POSIX },
+  async () =>
+    withUmask022(async () => {
+      const { store, library } = await makeStore("dsh-art-error-map-");
+      const tool = createToolDefinition({
+        store,
+        baseUrl: () => "http://127.0.0.1:1234",
+      });
+      const secretPath = "/tmp/placeholder-secret/artifacts";
+      const fsError = Object.assign(new Error(`EACCES: permission denied, open '${secretPath}'`), {
+        code: "EACCES",
+      });
+      const broken = {
+        ...store,
+        list: async () => {
+          throw fsError;
+        },
+      };
+      const brokenLibrary = createArtifactLibrary({ store: broken });
+      const brokenTool = createToolDefinition({
+        store: broken,
+        baseUrl: () => "http://127.0.0.1:1234",
+      });
+      const libraryPage = await brokenLibrary.list({});
+      assert.equal(libraryPage.ok, false);
+      assert.equal(libraryPage.code, "artifacts/failed");
+      assert.match(libraryPage.message, /EACCES/u);
+      assert.equal(libraryPage.message.includes(secretPath), false);
+      assert.equal(libraryPage.message.includes("EACCES: permission denied, open"), false);
+      const toolList = await brokenTool.execute({ action: "list" });
+      assert.equal(toolList.ok, false);
+      assert.equal(toolList.code, "artifacts/failed");
+      assert.match(toolList.error, /EACCES/u);
+      assert.equal(toolList.error.includes(secretPath), false);
+      assert.equal(toolList.error.includes("EACCES: permission denied, open"), false);
+      // ArtifactError 的契约 code/message 保持原样。
+      const missing = await library.latest({ id: "ghost-000000" });
+      assert.equal(missing.ok, false);
+      assert.equal(missing.code, "artifacts/not-found");
+      assert.match(missing.message, /unknown artifact/u);
+      const toolMissing = await tool.execute({ action: "read", id: "ghost-000000" });
+      assert.equal(toolMissing.ok, false);
+      assert.equal(toolMissing.code, "artifacts/not-found");
+
+      // 真实 storage symlink（artifacts 根 -> 外部目录）：library/tool 都不泄漏内部 code/绝对路径。
+      const base = tempDir("dsh-art-error-symlink-");
+      const outside = join(base, "outside-artifacts");
+      mkdirSync(outside);
+      chmodSync(outside, 0o755);
+      const root2 = join(base, "root");
+      mkdirSync(root2);
+      chmodSync(root2, 0o755);
+      symlinkSync(outside, join(root2, "artifacts"), "dir");
+      const store2 = createArtifactStore({ root: root2 });
+      const library2 = createArtifactLibrary({ store: store2 });
+      const tool2 = createToolDefinition({
+        store: store2,
+        baseUrl: () => "http://127.0.0.1:1234",
+      });
+      const symlinkPage = await library2.list({});
+      assert.equal(symlinkPage.ok, false);
+      assert.equal(symlinkPage.code, "artifacts/failed");
+      assert.equal(symlinkPage.message.includes(root2), false);
+      assert.equal(symlinkPage.message.includes(outside), false);
+      assert.equal(symlinkPage.message.includes("artifacts-storage-"), false);
+      const symlinkTool = await tool2.execute({ action: "list" });
+      assert.equal(symlinkTool.ok, false);
+      assert.equal(symlinkTool.code, "artifacts/failed");
+      assert.equal(symlinkTool.error.includes(root2), false);
+      assert.equal(symlinkTool.error.includes(outside), false);
+      assert.equal(symlinkTool.error.includes("artifacts-storage-"), false);
+      assert.equal(lstatSync(join(root2, "artifacts")).isSymbolicLink(), true);
+      assertMode(outside, 0o755);
+    }),
+);
+
 // ---------------------------------------------------------------------------
 // 源码守卫：不随平台跳过
 // ---------------------------------------------------------------------------
@@ -1370,6 +1605,22 @@ test("源码守卫：service 构造器初始化 privateStorageReady；store/io �
   assert.match(guardSource, /assertPrivateRootSafe/u);
   assert.match(guardSource, /artifactsDir/u);
   assert.match(guardSource, /artifactsTrashDir/u);
+  assert.equal(
+    (
+      guardSource.match(
+        /if \(\(await inspectFileTarget\(targetAbs\)\) === null\) return null;/gu,
+      ) ?? []
+    ).length,
+    2,
+    "read/stat 必须在打开前跨平台 lstat 校验最终目标（Windows 没有 O_NOFOLLOW）",
+  );
+  assert.match(guardSource, /hasKnownArtifactLayout/u);
+  assert.match(guardSource, /canonicalPath/u);
+  const toolSource = readFileSync(join(root, "lib", "tool.js"), "utf8");
+  const librarySource = readFileSync(join(root, "lib", "library.js"), "utf8");
+  assert.match(toolSource, /describeArtifactFailure/u);
+  assert.match(librarySource, /describeArtifactFailure/u);
+  assert.match(ioSource, /export function describeArtifactFailure/u);
   assert.equal(guardSource.includes('".tmp"'), false, "临时命名知识只属于 fs-atomic");
   assert.equal(storeSource.includes('".tmp"'), false, "临时命名知识只属于 fs-atomic");
   assert.equal(ioSource.includes('".tmp"'), false, "临时命名知识只属于 fs-atomic");
