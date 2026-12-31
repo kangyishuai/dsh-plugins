@@ -104,45 +104,46 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 **client 半的 chunk（ADR 0030）**：`client.btw-body.js`（911 行，旁白面板主体 `BtwBody`：答案渲染 / 草稿同步 / 工具栏 / 折叠；`createBtwBody(deps)` → `buildBtwBody(env)`，env 每次 apply 注入）
 
-### casefile（35 个领域模块 / 9064 行）
+### casefile（36 个领域模块 / 9650 行）
 
-| 行数 | 模块                       | 职责                                                                                         |
-| ---- | -------------------------- | -------------------------------------------------------------------------------------------- |
-| 1075 | `tools.js`                 | tools.js：模型可调用的 12 个 casefile 工具                                                   |
-| 765  | `actions.js`               | actions.js：casefile 的全部业务动作（纯 Node，不 import 宿主包，可单测）                     |
-| 244  | `obligation-actions.js`    | **义务与检查**：增改、检查记录、关闭/重开闸门、陈旧刷新（原 actions.js 里 200 行）           |
-| 413  | `core/store.js`            | core/store.js：项目文件的读写、版本守卫、审计。纯 Node，可单测                               |
-| 97   | `core/records.js`          | **项目内 JSONL 记录**：文件表是唯一权威 + 同一 id 后者胜（文件仍 append-only）               |
-| 37   | `core/errors.js`           | **两种错误类型**（存储层 `CaseStoreError` / 业务层 `CasefileActionError`）的唯一定义处       |
-| 245  | `core/projects.js`         | **项目库**：建/读/改/归档 + 列表 + 「最近打开」（写入原子、更新走锁、列表可降级）            |
-| 125  | `core/builder-sessions.js` | **builder 会话索引**：集合语义（重复不记账）+ 按字节压缩 + 与读取同一套坏行容错              |
-| 91   | `core/audit-store.js`      | **审计落盘**：项目内 / 数据根级 `audit.jsonl` 的唯一读写处（两种读法原本各抄一份）           |
-| 286  | `core/trash.js`            | **项目回收站**：搬迁/列表/恢复/彻底删除 + 条目名与路径的唯一生成处（不认识的条目保留并计数） |
-| 743  | `service.js`               | service.js：casefile 的 Host 半。**薄桥接**：数据根解析 + Remote 声明 + 工具注册             |
-| 614  | `autonomy-actions.js`      | **自主度 / 构建者 / 构建循环**：把「案子推进到下一步」的自动化编排                           |
-| 511  | `core/report.js`           | core/report.js：覆盖率、关闭闸门与报告渲染。纯 Node，可单测                                  |
-| 487  | `core/checks.js`           | core/checks.js：build / cli 两类 checker。纯 Node；命令执行通过注入的 runner，便于单测       |
-| 445  | `core/model.js`            | core/model.js：实体构造、校验与常量。纯 Node，不 import 任何宿主包（可脱离 DSH 单测）        |
-| 327  | `spec-actions.js`          | **规格包 / 报告 / 打包 / 外部报告摄入**：把案子导出成可交付物，或把外部报告读进案子          |
-| 310  | `core/brief.js`            | core/brief.js：规格包（SpecPack）生成、脱敏与 Markdown 渲染。纯 Node，可单测                 |
-| 219  | `core/ingest.js`           | core/ingest.js：外部 agent 产出报告的**通用摄入契约**                                        |
-| 206  | `core/runs.js`             | core/runs.js：构建/验收运行记录与循环停止条件。纯 Node，可单测                               |
-| 202  | `trash-actions.js`         | **回收站**：把案子移入回收站（可还原）、列出、还原、彻底清空                                 |
-| 187  | `core/png.js`              | core/png.js：极简 PNG 解码 + 像素比对。纯 Node（node:zlib），不引第三方依赖                  |
-| 183  | `core/login-wait.js`       | core/login-wait.js：等用户完成登录（轮询 CDP 页面就绪条件）                                  |
-| 138  | `core/autonomy.js`         | core/autonomy.js：自主性阶梯（L0–L3）的解锁与预算判定                                        |
-| 141  | `core/bundle.js`           | core/bundle.js：机器可读的「证据包」——给另一个 agent 读，也给自己复盘                        |
-| 131  | `core/digest.js`           | core/digest.js：内容寻址。纯 Node，可单测                                                    |
-| 117  | `core/manifest.js`         | core/manifest.js：REA 能力清单与契约测试用的纯逻辑                                           |
-| 115  | `core/app-bundle.js`       | core/app-bundle.js：macOS .app 的一屏摘要（勘察第一跳）                                      |
-| 111  | `core/ingest-craft.js`     | core/ingest-craft.js：把 Craft Anything 的报告映射成 casefile 的通用摄入契约                 |
-| 95   | `core/attestation.js`      | core/attestation.js：净室 attestation —— 记录「builder 到底收到了什么、被要求了什么」        |
-| 87   | `tool-handlers.js`         | 工具动作表：tools.js 的每个工具靠这张表拿到实现                                              |
-| 20   | `core/audit-origin.js`     | core/audit-origin.js：审计记录的「来源」归一（谁发起：模型/命令/开关），纯 Node              |
-| 80   | `core/overview.js`         | core/overview.js：跨项目总览（只读聚合）。纯 Node，可单测                                    |
-| 79   | `core/closure.js`          | core/closure.js：证据闭包的**策略原语**（ADR 0024 的「结论必须有时效」）                     |
-| 66   | `core/provenance.js`       | core/provenance.js：把"当时用的哪套工具"锚进项目                                             |
-| 38   | `tool-schema.js`           | tool-schema.js：工具输出的公共 schema 与渲染器                                               |
+| 行数 | 模块                       | 职责                                                                                                                     |
+| ---- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 1075 | `tools.js`                 | tools.js：模型可调用的 12 个 casefile 工具                                                                               |
+| 765  | `actions.js`               | actions.js：casefile 的全部业务动作（纯 Node，不 import 宿主包，可单测）                                                 |
+| 244  | `obligation-actions.js`    | **义务与检查**：增改、检查记录、关闭/重开闸门、陈旧刷新（原 actions.js 里 200 行）                                       |
+| 582  | `private-storage.js`       | **私有存储守卫（同步）**：数据根 0700 / 文件 0600、旧数据迁移、符号链接 fail-closed、硬链接跳过/写入拒绝；所有写入口共用 |
+| 427  | `core/store.js`            | core/store.js：项目文件的读写、版本守卫、审计。纯 Node，可单测                                                           |
+| 99   | `core/records.js`          | **项目内 JSONL 记录**：文件表是唯一权威 + 同一 id 后者胜（文件仍 append-only）                                           |
+| 37   | `core/errors.js`           | **两种错误类型**（存储层 `CaseStoreError` / 业务层 `CasefileActionError`）的唯一定义处                                   |
+| 247  | `core/projects.js`         | **项目库**：建/读/改/归档 + 列表 + 「最近打开」（写入原子、更新走锁、列表可降级）                                        |
+| 131  | `core/builder-sessions.js` | **builder 会话索引**：集合语义（重复不记账）+ 按字节压缩 + 与读取同一套坏行容错                                          |
+| 93   | `core/audit-store.js`      | **审计落盘**：项目内 / 数据根级 `audit.jsonl` 的唯一读写处（两种读法原本各抄一份）                                       |
+| 288  | `core/trash.js`            | **项目回收站**：搬迁/列表/恢复/彻底删除 + 条目名与路径的唯一生成处（不认识的条目保留并计数）                             |
+| 743  | `service.js`               | service.js：casefile 的 Host 半。**薄桥接**：数据根解析 + Remote 声明 + 工具注册                                         |
+| 614  | `autonomy-actions.js`      | **自主度 / 构建者 / 构建循环**：把「案子推进到下一步」的自动化编排                                                       |
+| 511  | `core/report.js`           | core/report.js：覆盖率、关闭闸门与报告渲染。纯 Node，可单测                                                              |
+| 487  | `core/checks.js`           | core/checks.js：build / cli 两类 checker。纯 Node；命令执行通过注入的 runner，便于单测                                   |
+| 445  | `core/model.js`            | core/model.js：实体构造、校验与常量。纯 Node，不 import 任何宿主包（可脱离 DSH 单测）                                    |
+| 338  | `spec-actions.js`          | **规格包 / 报告 / 打包 / 外部报告摄入**：把案子导出成可交付物，或把外部报告读进案子                                      |
+| 309  | `core/brief.js`            | core/brief.js：规格包（SpecPack）生成、脱敏与 Markdown 渲染。纯 Node，可单测                                             |
+| 219  | `core/ingest.js`           | core/ingest.js：外部 agent 产出报告的**通用摄入契约**                                                                    |
+| 206  | `core/runs.js`             | core/runs.js：构建/验收运行记录与循环停止条件。纯 Node，可单测                                                           |
+| 202  | `trash-actions.js`         | **回收站**：把案子移入回收站（可还原）、列出、还原、彻底清空                                                             |
+| 187  | `core/png.js`              | core/png.js：极简 PNG 解码 + 像素比对。纯 Node（node:zlib），不引第三方依赖                                              |
+| 183  | `core/login-wait.js`       | core/login-wait.js：等用户完成登录（轮询 CDP 页面就绪条件）                                                              |
+| 138  | `core/autonomy.js`         | core/autonomy.js：自主性阶梯（L0–L3）的解锁与预算判定                                                                    |
+| 141  | `core/bundle.js`           | core/bundle.js：机器可读的「证据包」——给另一个 agent 读，也给自己复盘                                                    |
+| 131  | `core/digest.js`           | core/digest.js：内容寻址。纯 Node，可单测                                                                                |
+| 117  | `core/manifest.js`         | core/manifest.js：REA 能力清单与契约测试用的纯逻辑                                                                       |
+| 115  | `core/app-bundle.js`       | core/app-bundle.js：macOS .app 的一屏摘要（勘察第一跳）                                                                  |
+| 111  | `core/ingest-craft.js`     | core/ingest-craft.js：把 Craft Anything 的报告映射成 casefile 的通用摄入契约                                             |
+| 95   | `core/attestation.js`      | core/attestation.js：净室 attestation —— 记录「builder 到底收到了什么、被要求了什么」                                    |
+| 87   | `tool-handlers.js`         | 工具动作表：tools.js 的每个工具靠这张表拿到实现                                                                          |
+| 20   | `core/audit-origin.js`     | core/audit-origin.js：审计记录的「来源」归一（谁发起：模型/命令/开关），纯 Node                                          |
+| 80   | `core/overview.js`         | core/overview.js：跨项目总览（只读聚合）。纯 Node，可单测                                                                |
+| 79   | `core/closure.js`          | core/closure.js：证据闭包的**策略原语**（ADR 0024 的「结论必须有时效」）                                                 |
+| 66   | `core/provenance.js`       | core/provenance.js：把"当时用的哪套工具"锚进项目                                                                         |
+| 38   | `tool-schema.js`           | tool-schema.js：工具输出的公共 schema 与渲染器                                                                           |
 
 **client 半的 chunk（ADR 0030）**：`client.cf-panel.js`（1074 行，案卷面板 `CasefilePanel` 等；`createCasefilePanel(deps)` 返回 `{ CasefilePanel, CasefileIcon }`，client 侧惰性构建）
 
