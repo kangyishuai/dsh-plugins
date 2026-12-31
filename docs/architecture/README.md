@@ -148,9 +148,9 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 **client 半的 chunk（ADR 0030）**：`client.cf-panel.js`（1074 行，案卷面板 `CasefilePanel` 等；`createCasefilePanel(deps)` 返回 `{ CasefilePanel, CasefileIcon }`，client 侧惰性构建）
 
-### next-step（24 个领域模块 / 5071 行）
+### next-step（25 个领域模块 / 5909 行）
 
-`service.js` · `session-view.js` · `diagnostics.js` · `card-pipeline.js` · `reasons.js` · `prompt.js` · `report.js` · `events.js` · `generation-recovery.js` · `settings.js` · `followup.js` · `card-data.js` · `inflight.js` · `build-info.js` · `generate-status.js` · `projection.js` · `gates.js` · `scheme.js` · `generation-budget.js` · `session-records.js` · `turn-dispatch.js` · `abort-reason.js` · `write-plan.js` · `queue-gate.js`
+`service.js` · `session-view.js` · `diagnostics.js` · `card-pipeline.js` · `reasons.js` · `prompt.js` · `report.js` · `events.js` · `generation-recovery.js` · `settings.js` · `private-storage.js` · `followup.js` · `card-data.js` · `inflight.js` · `build-info.js` · `generate-status.js` · `projection.js` · `gates.js` · `scheme.js` · `generation-budget.js` · `session-records.js` · `turn-dispatch.js` · `abort-reason.js` · `write-plan.js` · `queue-gate.js`
 
 **client 半的 chunk（ADR 0030）**：`client.ns-views.js`（1643 行，下一步 UI：决策卡 NextStepTail / 幽灵卡 NextStepGhost / 设置分节 NextStepSettings / 诊断文本；`createNsViews(deps)`，client 侧保留同名转发包装）
 

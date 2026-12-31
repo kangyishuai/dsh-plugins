@@ -19,7 +19,6 @@
 // 说明：插件可以 import 宿主的 @deepseek-ai/* 包（运行时由宿主解析），但不能把它们写进
 // package.json 的 dependencies —— `pnpm check` 会拦（AGENTS.md 硬性约定 3）。
 
-import { readFile } from "node:fs/promises";
 import * as sessionApi from "@deepseek-ai/dsh-session";
 import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import { abortReasonOf, abortReasonText, abortSkipKind, TIMEOUT_MESSAGE } from "./abort-reason.js";
@@ -51,6 +50,7 @@ import { createGenerateStatus } from "./generate-status.js";
 import { candidateRecoveryFields } from "./generation-recovery.js";
 import { createInflightRegistry, inflightBlocksGenerateNow } from "./inflight.js";
 import { resolveDataRoot } from "./paths.js";
+import { initializePrivateStorage } from "./private-storage.js";
 import { nextStepProjection } from "./projection.js";
 import { hasContext, MATERIAL_CLIP, renderTranscript, textOf } from "./prompt.js";
 import { parseEvents, renderMarkdown, summarize, verdicts, writeReport } from "./report.js";
@@ -282,6 +282,9 @@ export class NextStepService extends TypertRemoteService {
     this.config = config ?? {};
     this.logger = ctx?.logger ?? console;
     this.dataRoot = resolveDataRoot(this.config);
+    // 激活即触发私有存储收紧（<dataRoot>/next-step 0700、已知文件/设置 0600）。初始化自己
+    // catch 所有失败并只 warn（返回 false），不抛错、不阻断下面的工具/projection 注册。
+    this.privateStorageReady = initializePrivateStorage(this.dataRoot, this.logger);
     // 运行计数与「最近一次没出卡」的原因：定义与写入规则都在 diagnostics.js。
     // @type {ReturnType<typeof createDiagnostics>}
     this.diag = createDiagnostics();
@@ -1220,7 +1223,7 @@ export class NextStepService extends TypertRemoteService {
     try {
       const log = await this.eventLog();
       // 读取顺序与滚动文件名都是 events.js 的知识（见 readAllEventsText），这里不再自己拼路径。
-      const text = await readAllEventsText(this.dataRoot, { readFile });
+      const text = await readAllEventsText(this.dataRoot);
       const parsed = parseEvents(text);
       const relevant = parsed.events.filter(
         (event) => event.scheme === SCHEME || event.scheme === undefined,

@@ -1,11 +1,11 @@
 // @ts-check
 // 插件设置：落在 DSH 数据根下一个 JSON 文件，host 每次生成前重读（1s 缓存）。
 // 单独成文件是为了让「关闭 = 不再发起请求」可被冒烟脚本直接验证：改文件即可，不需要重启宿主。
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { serializeByPath, writeJsonAtomic } from "./fs-atomic.js";
+import { serializeByPath } from "./fs-atomic.js";
 import { DEFAULT_BASE_TOKENS } from "./generation-budget.js";
+import { readPrivateSettingsFile, writePrivateSettingsJsonAtomic } from "./private-storage.js";
 import { isCardTier } from "./scheme.js";
 
 /** 设置文件名（位于数据根下，与 dsh-input-prediction 的落盘方式一致）。 */
@@ -71,6 +71,21 @@ const MAX_STRING = 200;
  */
 export function settingsPath(home) {
   return join(home, SETTINGS_FILE);
+}
+
+/**
+ * 日志钩子自身失败不能把设置读写的降级路径变成异常或未处理 rejection。
+ * @param {{ warn?: (message: string) => unknown } | undefined} logger
+ * @param {string} message
+ * @returns {Promise<void>}
+ */
+async function warnSafely(logger, message) {
+  try {
+    // await 同时覆盖 logger.warn 同步抛错与返回 rejected Promise。
+    await logger?.warn?.(message);
+  } catch {
+    // 日志钩子失败时仍由调用方返回既有降级结果（默认值 / merged）。
+  }
 }
 
 /**
@@ -156,27 +171,26 @@ export function migrateSettings(raw) {
 
 /**
  * 读设置文件原文；不存在或损坏时返回 `{ raw: null }`（绝不抛错，避免拖垮插件加载）。
- * @param {{ home: string, logger?: { warn?: (message: string) => void } }} options
+ * @param {{ home: string, logger?: { warn?: (message: string) => unknown } }} options
  * @returns {Promise<{ raw: any | null, exists: boolean }>}
  */
 export async function readSettingsFile({ home, logger }) {
   const file = settingsPath(home);
   try {
-    const text = await readFile(file, "utf8");
+    const text = await readPrivateSettingsFile(home);
+    if (text === null) return { raw: null, exists: false };
     return { raw: JSON.parse(text), exists: true };
   } catch (error) {
     const code = /** @type {any} */ (error)?.code;
-    if (code !== "ENOENT") {
-      const message = error instanceof Error ? error.message : String(error);
-      logger?.warn?.(`next-step: cannot read ${file}: ${message}`);
-    }
+    const message = error instanceof Error ? error.message : String(error);
+    await warnSafely(logger, `next-step: cannot read ${file}: ${message}`);
     return { raw: null, exists: code !== "ENOENT" };
   }
 }
 
 /**
  * 读取设置并附带「是否需要写回迁移结果」的标记（service 用这个）。
- * @param {{ home: string, logger?: { warn?: (message: string) => void } }} options
+ * @param {{ home: string, logger?: { warn?: (message: string) => unknown } }} options
  * @returns {Promise<{ settings: typeof DEFAULT_SETTINGS, migrated: boolean, exists: boolean }>}
  */
 export async function loadSettingsWithMeta({ home, logger }) {
@@ -188,7 +202,7 @@ export async function loadSettingsWithMeta({ home, logger }) {
 
 /**
  * 读取设置文件；不存在或损坏时返回默认值。
- * @param {{ home: string, logger?: { warn?: (message: string) => void } }} options
+ * @param {{ home: string, logger?: { warn?: (message: string) => unknown } }} options
  * @returns {Promise<typeof DEFAULT_SETTINGS>}
  */
 export async function loadSettings({ home, logger }) {
@@ -198,7 +212,7 @@ export async function loadSettings({ home, logger }) {
 
 /**
  * 合并并原子写入设置（tmp + rename），返回写入后的完整设置。
- * @param {{ home: string, patch: unknown, logger?: { warn?: (message: string) => void } }} options
+ * @param {{ home: string, patch: unknown, logger?: { warn?: (message: string) => unknown } }} options
  * @returns {Promise<typeof DEFAULT_SETTINGS>}
  */
 export async function saveSettings({ home, patch, logger }) {
@@ -208,10 +222,11 @@ export async function saveSettings({ home, patch, logger }) {
     const current = await loadSettings({ home, logger });
     const merged = normalizeSettings({ ...current, .../** @type {any} */ (patch ?? {}) });
     try {
-      await writeJsonAtomic(file, merged);
+      // 外层 serializeByPath 已负责读-改-写顺序；私有原子写不再对同一路径二次入队。
+      await writePrivateSettingsJsonAtomic(home, merged);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      logger?.warn?.(`next-step: cannot write ${file}: ${message}`);
+      await warnSafely(logger, `next-step: cannot write ${file}: ${message}`);
     }
     return merged;
   });
