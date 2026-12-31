@@ -6,10 +6,13 @@
 //   ① 项目的生命周期（创建 → 更新 → 归档）在一个地方读得完整；
 //   ② 依赖由调用方注入（读/写/锁/审计/路径），本模块不 import 宿主、不碰 ctx；
 //   ③ 「最近打开」这类**提示性**状态与项目本体放在一起，避免再散到 service 层。
-import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { ensurePrivateDirSync } from "../private-storage.js";
+import {
+  assertPrivateReadableSync,
+  ensurePrivateDirSync,
+  readdirPrivateSync,
+} from "../private-storage.js";
 
 import { CaseStoreError } from "./errors.js";
 
@@ -43,7 +46,7 @@ export function createProjectRepo(deps) {
    */
   function listProjectIds() {
     const dir = join(deps.dataRoot, "projects");
-    return readdirSync(dir, { withFileTypes: true })
+    return readdirPrivateSync(deps.dataRoot, dir)
       .filter((entry) => entry.isDirectory() && ID_RE.test(entry.name))
       .map((entry) => entry.name)
       .sort();
@@ -87,7 +90,7 @@ export function createProjectRepo(deps) {
   function createProject(input) {
     const normalized = normalizeProjectInput(input);
     const dir = deps.projectDir(normalized.id);
-    if (existsSync(join(dir, "project.json"))) {
+    if (assertPrivateReadableSync(deps.dataRoot, join(dir, "project.json"))) {
       throw new CaseStoreError("project-exists", `项目已存在：${normalized.id}`);
     }
     const now = nowIso();
@@ -208,7 +211,12 @@ export function createProjectRepo(deps) {
     const base = slugify(title);
     let candidate = base;
     let n = 2;
-    while (existsSync(join(deps.dataRoot, "projects", candidate, "project.json"))) {
+    while (
+      assertPrivateReadableSync(
+        deps.dataRoot,
+        join(deps.dataRoot, "projects", candidate, "project.json"),
+      )
+    ) {
       candidate = `${base.slice(0, 56)}-${n}`;
       n += 1;
     }

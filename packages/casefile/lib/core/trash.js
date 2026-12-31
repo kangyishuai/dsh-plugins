@@ -7,10 +7,17 @@
 //   ③ 每条路径都必须能解释「这是哪里来的」——所以路径与条目名都在本模块内生成与解析。
 //
 // 依赖由调用方注入（`deps`），因此本模块不碰 CaseStore 实例，可脱离它阅读与测试。
-import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, readdirSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
 
-import { ensurePrivateDirSync, movePrivateEntrySync } from "../private-storage.js";
+import {
+  assertPrivateDirSync,
+  assertPrivateReadableSync,
+  CasefileStorageError,
+  ensurePrivateDirSync,
+  movePrivateEntrySync,
+  readdirPrivateSync,
+} from "../private-storage.js";
 
 import { CaseStoreError } from "./errors.js";
 
@@ -31,23 +38,55 @@ export function dirStats(dir) {
   /** @type {import("node:fs").Dirent[]} */
   let children = [];
   try {
+    const info = lstatSync(dir);
+    if (info.isSymbolicLink()) {
+      throw new CasefileStorageError(
+        "casefile-storage-symlink",
+        `refusing symlinked private storage directory: ${dir}`,
+      );
+    }
+    if (!info.isDirectory()) {
+      throw new CasefileStorageError(
+        "casefile-storage-not-directory",
+        `private storage directory is not a directory: ${dir}`,
+      );
+    }
     children = readdirSync(dir, { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    if (error instanceof CasefileStorageError) throw error;
     return { bytes, files };
   }
   for (const entry of children) {
-    const path = `${dir}/${entry.name}`;
+    const path = join(dir, entry.name);
     try {
-      const stat = statSync(path);
+      if (entry.isSymbolicLink()) {
+        throw new CasefileStorageError(
+          "casefile-storage-symlink",
+          `refusing symlinked private storage entry: ${path}`,
+        );
+      }
+      const stat = lstatSync(path);
+      if (stat.isSymbolicLink()) {
+        throw new CasefileStorageError(
+          "casefile-storage-symlink",
+          `refusing symlinked private storage entry: ${path}`,
+        );
+      }
       if (stat.isDirectory()) {
         const nested = dirStats(path);
         bytes += nested.bytes;
         files += nested.files;
-      } else {
+      } else if (stat.isFile()) {
         bytes += stat.size;
         files += 1;
+      } else {
+        throw new CasefileStorageError(
+          "casefile-storage-not-file",
+          `private storage entry is not a regular file or directory: ${path}`,
+        );
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof CasefileStorageError) throw error;
       /* 读不了的条目跳过：影响面统计宁可偏小，也不要整块失败 */
     }
   }
@@ -85,7 +124,9 @@ export function createProjectTrash(deps) {
    * @returns {{ bytes: number, files: number }}
    */
   function projectImpact(projectId) {
-    return dirStats(deps.projectDir(projectId));
+    const projectDir = deps.projectDir(projectId);
+    if (!assertPrivateDirSync(deps.dataRoot, projectDir)) return { bytes: 0, files: 0 };
+    return dirStats(projectDir);
   }
 
   /**
@@ -123,11 +164,12 @@ export function createProjectTrash(deps) {
     const entries = [];
     /** @type {string[]} */
     const unknown = [];
-    if (!existsSync(trashRoot())) return { entries, unknown };
+    if (!assertPrivateDirSync(deps.dataRoot, trashRoot())) return { entries, unknown };
     let children;
     try {
-      children = readdirSync(trashRoot(), { withFileTypes: true });
+      children = readdirPrivateSync(deps.dataRoot, trashRoot());
     } catch (error) {
+      if (error instanceof CasefileStorageError) throw error;
       deps.logger.warn(`casefile: 回收站不可读：${String(error)}`);
       return { entries, unknown };
     }
@@ -143,19 +185,23 @@ export function createProjectTrash(deps) {
         continue;
       }
       const path = join(trashRoot(), entry.name);
+      assertPrivateDirSync(deps.dataRoot, path);
       const stats = dirStats(path);
       // project.json 可能读不了（坏 JSON / 版本高于本插件）：条目仍然要列出来
       // （它还在 trash 里、还能手工处理），元数据按「未知」降级，而不是让整张表报错（N2）。
       /** @type {Record<string, any> | null} */
       let project = null;
       let metadataUnreadable = false;
-      try {
-        project = deps.readJson(join(path, "project.json"));
-      } catch (error) {
-        metadataUnreadable = true;
-        deps.logger.warn(
-          `casefile: 回收站条目 ${entry.name} 的 project.json 读不了（${String(/** @type {any} */ (error)?.code ?? error)}），元数据按未知处理`,
-        );
+      const manifestFile = join(path, "project.json");
+      if (assertPrivateReadableSync(deps.dataRoot, manifestFile)) {
+        try {
+          project = deps.readJson(manifestFile);
+        } catch (error) {
+          metadataUnreadable = true;
+          deps.logger.warn(
+            `casefile: 回收站条目 ${entry.name} 的 project.json 读不了（${String(/** @type {any} */ (error)?.code ?? error)}），元数据按未知处理`,
+          );
+        }
       }
       entries.push({
         name: entry.name,
@@ -185,12 +231,12 @@ export function createProjectTrash(deps) {
       throw new CaseStoreError("invalid-input", `不是认识的回收站条目名：${entry || "(空)"}`);
     }
     const path = join(trashRoot(), entry);
-    if (!existsSync(path)) {
+    if (!assertPrivateDirSync(deps.dataRoot, path)) {
       throw new CaseStoreError("not-found", `回收站里没有这个条目：${entry}`);
     }
     const projectId = match[8];
     const projectDir = deps.projectDir(projectId);
-    if (existsSync(join(projectDir, "project.json"))) {
+    if (assertPrivateReadableSync(deps.dataRoot, join(projectDir, "project.json"))) {
       throw new CaseStoreError(
         "project-exists",
         `项目 ${projectId} 现在已存在；先处理同名项目再恢复（不会覆盖现有数据）`,
@@ -200,13 +246,16 @@ export function createProjectTrash(deps) {
     // 失败时什么都不搬，条目继续留在回收站（数据可救）。
     /** @type {Record<string, any> | null} */
     let manifest = null;
-    try {
-      manifest = deps.readJson(join(path, "project.json"));
-    } catch (error) {
-      throw new CaseStoreError(
-        "not-found",
-        `回收站条目不可恢复（${String(/** @type {any} */ (error)?.code ?? error)}），条目仍保留在回收站：${entry}`,
-      );
+    const manifestFile = join(path, "project.json");
+    if (assertPrivateReadableSync(deps.dataRoot, manifestFile)) {
+      try {
+        manifest = deps.readJson(manifestFile);
+      } catch (error) {
+        throw new CaseStoreError(
+          "not-found",
+          `回收站条目不可恢复（${String(/** @type {any} */ (error)?.code ?? error)}），条目仍保留在回收站：${entry}`,
+        );
+      }
     }
     if (!manifest) {
       throw new CaseStoreError(
@@ -248,6 +297,7 @@ export function createProjectTrash(deps) {
    * @returns {{ purged: number, bytes: number, names: string[], skipped: number }}
    */
   function purgeTrash(names) {
+    assertPrivateDirSync(deps.dataRoot, trashRoot());
     const { entries, unknown } = scanTrash();
     /** @type {Record<string, any>[]} */
     let selected = entries;
@@ -263,7 +313,15 @@ export function createProjectTrash(deps) {
     let bytes = 0;
     /** @type {string[]} */
     const purgedNames = [];
+    const trash = trashRoot();
     for (const entry of selected) {
+      if (dirname(entry.path) !== trash) {
+        throw new CasefileStorageError(
+          "casefile-storage-outside-root",
+          `trash entry escapes trash root: ${entry.path}`,
+        );
+      }
+      assertPrivateDirSync(deps.dataRoot, entry.path);
       bytes += Number(entry.bytes) || 0;
       rmSync(entry.path, { recursive: true, force: false });
       purgedNames.push(entry.name);

@@ -318,12 +318,22 @@ export class CaseStore {
       parsed = JSON.parse(readFileSync(file, "utf8"));
     } catch (error) {
       const broken = `${file}.broken`;
+      let renamed = false;
+      /** @type {unknown} */
+      let renameError = error;
       try {
         movePrivateEntrySync(this.dataRoot, file, broken);
-      } catch {
-        /* ignore */
+        renamed = true;
+      } catch (problem) {
+        renameError = problem;
       }
-      this.logger.warn(`casefile: 坏文件已改名 ${broken}：${String(error)}`);
+      if (renamed) {
+        this.logger.warn(`casefile: 坏文件已改名 ${broken}：${String(error)}`);
+      } else {
+        this.logger.warn(
+          `casefile: 坏文件改名 ${broken} 失败（原文件保留）：${String(renameError)}；JSON 解析错误：${String(error)}`,
+        );
+      }
       return null;
     }
     if (!isRecord(parsed)) return null;
@@ -421,7 +431,9 @@ export class CaseStore {
     const file = join("artifacts", `${digest.slice(0, 16)}${ext}`);
     const target = join(this.projectDir(projectId), file);
     // 同样的内容只存一份：同一 sha256 已存在就直接复用
-    if (!existsSync(target)) writePrivateFileSync(this.dataRoot, target, bytes);
+    if (!assertPrivateReadableSync(this.dataRoot, target)) {
+      writePrivateFileSync(this.dataRoot, target, bytes);
+    }
     return { sha256: digest, bytes: bytes.length, file, originalName: name };
   }
 }

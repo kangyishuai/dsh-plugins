@@ -20,7 +20,7 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import { writeJsonAtomicSync } from "./fs-atomic.js";
+import { isTempSibling, writeJsonAtomicSync } from "./fs-atomic.js";
 
 /** 插件私有目录权限位（仅 casefile 数据根及其子目录）。 */
 const PRIVATE_DIR_MODE = 0o700;
@@ -38,6 +38,20 @@ const KNOWN_ROOT_FILES = new Set([
 
 /** 数据根下已知的私有目录（迁移时递归收紧）。 */
 const KNOWN_ROOT_DIRS = new Set(["projects", "trash"]);
+
+/**
+ * 根级已知文件：已知文件本身、它们的 `.broken` 兄弟，以及可识别的原子写临时残留
+ * （isTempSibling 模式且前缀属于已知文件）。未知顶层文件不在迁移范围。
+ * @param {string} name
+ * @returns {boolean}
+ */
+function isKnownRootFileName(name) {
+  for (const known of KNOWN_ROOT_FILES) {
+    if (name === known || name === `${known}.broken`) return true;
+    if (name.startsWith(`${known}.`) && isTempSibling(name)) return true;
+  }
+  return false;
+}
 
 /** 私有存储路径不安全（符号链接、越界、目标类型不对或硬链接）时抛出的错误。 */
 export class CasefileStorageError extends Error {
@@ -117,6 +131,29 @@ function chmodNoFollow(target, mode, kind) {
     throw error;
   }
   try {
+    // 打开后先按 fd 复查类型/nlink，再 fchmod：即使 lstat 之后被换成硬链接/其他类型也不会误改。
+    const info = fstatSync(fd);
+    if (kind === "dir") {
+      if (!info.isDirectory()) {
+        throw new CasefileStorageError(
+          "casefile-storage-not-directory",
+          `private storage directory is not a directory: ${target}`,
+        );
+      }
+    } else {
+      if (!info.isFile()) {
+        throw new CasefileStorageError(
+          "casefile-storage-not-file",
+          `private storage file is not a regular file: ${target}`,
+        );
+      }
+      if (info.nlink !== 1) {
+        throw new CasefileStorageError(
+          "casefile-storage-hardlink",
+          `refusing hard-linked private storage file: ${target}`,
+        );
+      }
+    }
     fchmodSync(fd, mode);
   } finally {
     closeSync(fd);
@@ -359,7 +396,8 @@ export function writePrivateJsonAtomicSync(root, file, value) {
 
 /**
  * 在 root 内搬移一个文件/目录（回收站 drop/恢复、坏 JSON 改名 `.broken`）。
- * 两侧父目录逐段收紧为 0700；源与目标若是符号链接或非普通条目、硬链接文件一律拒绝。
+ * 两侧父目录逐段收紧为 0700；源与目标若是符号链接或非普通条目拒绝。
+ * 普通硬链接文件的 rename 只移动目录项，不 chmod、不写 inode，因此允许（外部链接不变）。
  * 不存在留给 rename 自己报错（不改变调用方原有错误语义）。
  * @param {string} root
  * @param {string} from
@@ -389,32 +427,21 @@ export function movePrivateEntrySync(root, from, to) {
         `private storage entry is not a regular file or directory: ${target}`,
       );
     }
-    if (info.isFile() && info.nlink > 1) {
-      throw new CasefileStorageError(
-        "casefile-storage-hardlink",
-        `refusing hard-linked private storage file: ${target}`,
-      );
-    }
   }
   renameSync(fromAbs, toAbs);
 }
 
 /**
- * 读前校验（不创建目录、不改权限）：返回目标普通文件是否存在；符号链接/越界/非普通文件抛错。
+ * 非创建型目录读守卫：逐段 lstat，返回目录是否存在；越界/符号链接/非目录抛稳定存储错误。
+ * 不创建目录、不改权限、不跟随符号链接。root 缺失或任一目录段缺失返回 false。
  * @param {string} root
- * @param {string} file
+ * @param {string} dir
  * @returns {boolean}
  */
-export function assertPrivateReadableSync(root, file) {
+export function assertPrivateDirSync(root, dir) {
   const rootAbs = resolve(root);
-  const fileAbs = resolve(file);
-  const rel = assertContained(rootAbs, fileAbs);
-  if (rel === "") {
-    throw new CasefileStorageError(
-      "casefile-storage-not-file",
-      "private storage file path is the root itself",
-    );
-  }
+  const dirAbs = resolve(dir);
+  const rel = assertContained(rootAbs, dirAbs);
   const rootInfo = lstatOrNull(rootAbs);
   if (rootInfo === null) return false;
   if (rootInfo.isSymbolicLink()) {
@@ -429,8 +456,7 @@ export function assertPrivateReadableSync(root, file) {
       `private storage directory is not a directory: ${rootAbs}`,
     );
   }
-  const parentRel = relative(rootAbs, dirname(fileAbs));
-  const parts = parentRel === "" ? [] : parentRel.split(sep);
+  const parts = rel === "" ? [] : rel.split(sep);
   let current = rootAbs;
   for (const part of parts) {
     current = join(current, part);
@@ -449,6 +475,41 @@ export function assertPrivateReadableSync(root, file) {
       );
     }
   }
+  return true;
+}
+
+/**
+ * 受守卫的目录枚举：先通过非创建型目录守卫；缺失返回 []，符号链接/越界/非目录抛稳定错误。
+ * 枚举结果带 Dirent（调用方仍应逐项 lstat/守卫，避免枚举后替换）。
+ * @param {string} root
+ * @param {string} dir
+ * @returns {import("node:fs").Dirent[]}
+ */
+export function readdirPrivateSync(root, dir) {
+  const rootAbs = resolve(root);
+  const dirAbs = resolve(dir);
+  if (!assertPrivateDirSync(rootAbs, dirAbs)) return [];
+  return readdirSync(dirAbs, { withFileTypes: true });
+}
+
+/**
+ * 读前校验（不创建目录、不改权限）：返回目标普通文件是否存在；符号链接/越界/非普通文件抛错。
+ * 目录路径统一复用非创建型目录守卫。
+ * @param {string} root
+ * @param {string} file
+ * @returns {boolean}
+ */
+export function assertPrivateReadableSync(root, file) {
+  const rootAbs = resolve(root);
+  const fileAbs = resolve(file);
+  const rel = assertContained(rootAbs, fileAbs);
+  if (rel === "") {
+    throw new CasefileStorageError(
+      "casefile-storage-not-file",
+      "private storage file path is the root itself",
+    );
+  }
+  if (!assertPrivateDirSync(rootAbs, dirname(fileAbs))) return false;
   const info = inspectFileTarget(fileAbs);
   return info !== null;
 }
@@ -534,8 +595,9 @@ function tightenPrivateTree(root, dir) {
 
 /**
  * 激活/构造时收紧 casefile 私有根：root 0700、已知私有文件 0600、projects/ 与 trash/ 递归树
- * 目录 0700 / 普通文件 0600。未知顶层条目不 chmod、不递归、不跟随；符号链接 fail-closed。
- * 已有文件只改权限，绝不改内容。
+ * 目录 0700 / 普通文件 0600。已知根文件包括 `.broken` 兄弟与可识别的原子写临时残留。
+ * 未知顶层条目（包括符号链接）不 chmod、不递归、不跟随；只有已知路径的符号链接/非目录
+ * fail-closed。已有文件只改权限，绝不改内容。
  * 失败只记录 warn 并返回 false：不抛未处理异常，也不阻断插件启动（写入不安全路径仍会失败）。
  * @param {string} root casefile 私有根（pluginDataDir 或 <dataRoot>/casefile）
  * @param {{ warn?: (message: string) => unknown } | undefined} [logger]
@@ -547,20 +609,14 @@ export function initializePrivateStorage(root, logger = console) {
     ensurePrivateDir(rootAbs, rootAbs);
     for (const entry of readdirSync(rootAbs, { withFileTypes: true })) {
       const full = join(rootAbs, entry.name);
-      if (KNOWN_ROOT_FILES.has(entry.name)) {
+      if (isKnownRootFileName(entry.name)) {
         tightenPrivateFile(full);
         continue;
-      }
-      if (entry.isSymbolicLink()) {
-        throw new CasefileStorageError(
-          "casefile-storage-symlink",
-          `refusing symlinked private storage entry: ${full}`,
-        );
       }
       if (KNOWN_ROOT_DIRS.has(entry.name)) {
         tightenPrivateTree(rootAbs, full);
       }
-      // 其它顶层条目（.DS_Store、用户文件、未知目录）：不 chmod、不递归、不跟随。
+      // 其它顶层条目（.DS_Store、用户文件、未知目录、未知符号链接）：不 chmod、不递归、不跟随。
     }
     return true;
   } catch (error) {

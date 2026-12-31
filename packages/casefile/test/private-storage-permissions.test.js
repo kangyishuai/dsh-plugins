@@ -24,11 +24,13 @@ import { createActions } from "../lib/actions.js";
 import { CaseStore } from "../lib/core/store.js";
 import {
   appendPrivateFileSync,
+  assertPrivateDirSync,
   assertPrivateReadableSync,
   CasefileStorageError,
   ensurePrivateDirSync,
   initializePrivateStorage,
   movePrivateEntrySync,
+  readdirPrivateSync,
   writePrivateFileSync,
   writePrivateJsonAtomicSync,
 } from "../lib/private-storage.js";
@@ -369,16 +371,16 @@ test(
       throwsStorage(() => appendPrivateFileSync(root, hard, "x"), "casefile-storage-hardlink");
       throwsStorage(() => writePrivateFileSync(root, hard, "x"), "casefile-storage-hardlink");
       throwsStorage(() => writePrivateJsonAtomicSync(root, hard, {}), "casefile-storage-hardlink");
-      throwsStorage(
-        () => movePrivateEntrySync(root, hard, join(root, "moved.jsonl")),
-        "casefile-storage-hardlink",
-      );
+      const hardMoved = join(root, "hard-moved.jsonl");
+      movePrivateEntrySync(root, hard, hardMoved);
       throwsStorage(
         () => movePrivateEntrySync(root, linkFile, join(root, "moved.jsonl")),
         "casefile-storage-symlink",
       );
       assert.equal(modeOf(externalHard), 0o644);
-      assert.equal(modeOf(hard), 0o644);
+      assert.equal(existsSync(hard), false);
+      assert.equal(modeOf(hardMoved), 0o644, "搬移硬链接只移动目录项，不改 inode 权限");
+      assert.equal(readFileSync(hardMoved, "utf8"), "hard external\n");
       assert.equal(readFileSync(externalHard, "utf8"), "hard external\n");
       assert.equal(lstatSync(externalHard).nlink, 2);
 
@@ -771,5 +773,308 @@ test(
       );
       assert.equal(modeOf(target), 0o644);
       assert.equal(readFileSync(target, "utf8"), targetContent);
+    }),
+);
+
+test(
+  "迁移：已知根文件的 .broken 兄弟与可识别临时残留收紧 0600，未知顶层残留不动",
+  { skip: SKIP_POSIX },
+  async () =>
+    withUmask022(async () => {
+      const { parent, root } = makeLayout("casefile-perm-residue-");
+      mkdirSync(root);
+      chmodSync(root, 0o755);
+      const knownResidues = [
+        "audit.jsonl.broken",
+        "last-opened.json.broken",
+        "session-pointers.json.broken",
+        "builder-sessions.jsonl.broken",
+        "audit.jsonl.4242-1-deadbeef.tmp",
+        "last-opened.json.tmp",
+        "session-pointers.json.tmp-legacy",
+        "builder-sessions.jsonl.4242-2-cafe.tmp",
+      ];
+      const unknownResidues = ["notes.txt.broken", "notes.txt.tmp", "other.jsonl"];
+      /** @type {Map<string, string>} */
+      const contents = new Map();
+      for (const name of [...knownResidues, ...unknownResidues]) {
+        const file = join(root, name);
+        const content = `content:${name}\n`;
+        writeFileSync(file, content);
+        chmodSync(file, 0o644);
+        contents.set(file, content);
+      }
+
+      assert.equal(initializePrivateStorage(root), true);
+      for (const name of knownResidues) {
+        const file = join(root, name);
+        assert.equal(modeOf(file), 0o600, `已知根文件的残留应迁移为 0600：${name}`);
+        assertContent(file, contents.get(file) ?? "");
+      }
+      for (const name of unknownResidues) {
+        const file = join(root, name);
+        assert.equal(modeOf(file), 0o644, `未知顶层文件不迁移：${name}`);
+        assertContent(file, contents.get(file) ?? "");
+      }
+      assert.equal(modeOf(parent), 0o755);
+    }),
+);
+
+test(
+  "读取守卫：root/project audit、claims JSONL、builder-sessions 符号链接不跟随且目标不变",
+  { skip: SKIP_POSIX },
+  async () =>
+    withUmask022(async () => {
+      const { base, root } = makeLayout("casefile-perm-read-links-");
+      const store = new CaseStore({ dataRoot: root });
+      const project = store.createProject({ title: "Read Links" });
+      const outside = join(base, "outside");
+      mkdirSync(outside);
+      chmodSync(outside, 0o755);
+      const targets = [
+        {
+          link: join(root, "audit.jsonl"),
+          target: join(outside, "root-audit-target.jsonl"),
+          content: `${JSON.stringify({ action: "outside-audit" })}\n`,
+        },
+        {
+          link: join(root, "projects", project.id, "audit.jsonl"),
+          target: join(outside, "project-audit-target.jsonl"),
+          content: `${JSON.stringify({ action: "outside-project-audit" })}\n`,
+        },
+        {
+          link: join(root, "projects", project.id, "claims.jsonl"),
+          target: join(outside, "claims-target.jsonl"),
+          content: `${JSON.stringify({ id: "outside-claim", text: "outside" })}\n`,
+        },
+        {
+          link: join(root, "builder-sessions.jsonl"),
+          target: join(outside, "builder-target.jsonl"),
+          content: `${JSON.stringify({ sessionId: "outside-builder" })}\n`,
+        },
+      ];
+      for (const item of targets) {
+        writeFileSync(item.target, item.content);
+        chmodSync(item.target, 0o644);
+        if (existsSync(item.link)) rmSync(item.link);
+        symlinkSync(item.target, item.link, "file");
+      }
+
+      throwsStorage(() => store.readAuditRoot(), "casefile-storage-symlink");
+      throwsStorage(() => store.readAudit(project.id), "casefile-storage-symlink");
+      throwsStorage(() => store.readRecords(project.id, "claims"), "casefile-storage-symlink");
+      throwsStorage(() => store.listBuilderSessions(), "casefile-storage-symlink");
+      throwsStorage(
+        () => store.recordBuilderSession("builder-outside"),
+        "casefile-storage-symlink",
+      );
+      throwsStorage(() => store.compactBuilderSessions(), "casefile-storage-symlink");
+      const actions = createActions({ store, dataRoot: root });
+      await assert.rejects(
+        () => actions.listClaims(project.id),
+        (error) => isStorageError(error, "casefile-storage-symlink"),
+      );
+
+      for (const item of targets) {
+        assert.equal(modeOf(item.target), 0o644);
+        assert.equal(readFileSync(item.target, "utf8"), item.content);
+      }
+      assert.equal(modeOf(outside), 0o755);
+      assert.deepEqual(
+        readdirSync(outside).sort(),
+        targets.map((item) => item.target.split("/").at(-1)).sort(),
+      );
+    }),
+);
+
+test(
+  "projects 目录：缺失降级返回 []；是符号链接时拒绝且不跟随外部项目",
+  { skip: SKIP_POSIX },
+  async () =>
+    withUmask022(async () => {
+      const { base, root } = makeLayout("casefile-perm-projects-dir-");
+      const store = new CaseStore({ dataRoot: root });
+      const projectsDir = join(root, "projects");
+      assert.equal(assertPrivateDirSync(root, projectsDir), true);
+      assert.deepEqual(store.listProjectIds(), []);
+      rmSync(projectsDir, { recursive: true, force: true });
+      assert.equal(assertPrivateDirSync(root, projectsDir), false);
+      assert.deepEqual(readdirPrivateSync(root, projectsDir), []);
+      assert.equal(existsSync(projectsDir), false, "读守卫不能创建缺失目录");
+      assert.deepEqual(store.listProjectIds(), [], "projects 缺失降级 []");
+      assert.deepEqual(store.listProjects(), []);
+
+      const outside = join(base, "outside");
+      mkdirSync(outside);
+      chmodSync(outside, 0o755);
+      const externalProject = join(outside, "p1");
+      mkdirSync(externalProject);
+      chmodSync(externalProject, 0o755);
+      const externalFile = join(externalProject, "project.json");
+      const externalContent = `${JSON.stringify({ version: 1, id: "p1", title: "Outside" })}\n`;
+      writeFileSync(externalFile, externalContent);
+      chmodSync(externalFile, 0o644);
+      symlinkSync(outside, projectsDir, "dir");
+
+      throwsStorage(() => store.listProjectIds(), "casefile-storage-symlink");
+      throwsStorage(() => store.listProjects(), "casefile-storage-symlink");
+      throwsStorage(() => readdirPrivateSync(root, projectsDir), "casefile-storage-symlink");
+      assert.equal(modeOf(outside), 0o755);
+      assert.equal(modeOf(externalProject), 0o755);
+      assert.equal(modeOf(externalFile), 0o644);
+      assert.equal(readFileSync(externalFile, "utf8"), externalContent);
+      assert.deepEqual(readdirSync(outside), ["p1"]);
+    }),
+);
+
+test(
+  "回收站：trash/ 是符号链接时 scan/purge/drop fail-closed，不读取不删除外部条目",
+  { skip: SKIP_POSIX },
+  async () =>
+    withUmask022(async () => {
+      const { base, root } = makeLayout("casefile-perm-trash-link-");
+      const store = new CaseStore({ dataRoot: root, logger: { warn() {} } });
+      const outside = join(base, "outside");
+      mkdirSync(outside);
+      chmodSync(outside, 0o755);
+      const entryName = "2026-12-31T00-00-00-000Z-outside";
+      const entryDir = join(outside, entryName);
+      mkdirSync(entryDir);
+      chmodSync(entryDir, 0o755);
+      const projectFile = join(entryDir, "project.json");
+      const projectContent = `${JSON.stringify({ version: 1, id: "outside", title: "Outside" })}\n`;
+      writeFileSync(projectFile, projectContent);
+      chmodSync(projectFile, 0o644);
+      const nested = join(entryDir, "notes.txt");
+      writeFileSync(nested, "external notes\n");
+      chmodSync(nested, 0o644);
+      const sibling = join(outside, "keep.txt");
+      writeFileSync(sibling, "keep\n");
+      chmodSync(sibling, 0o644);
+      const before = readdirSync(outside).sort();
+      const project = store.createProject({ title: "Trash Link Guard" });
+      symlinkSync(outside, join(root, "trash"), "dir");
+
+      throwsStorage(() => store.trash.scanTrash(), "casefile-storage-symlink");
+      throwsStorage(() => store.trash.purgeTrash(), "casefile-storage-symlink");
+      throwsStorage(() => store.trash.purgeTrash([entryName]), "casefile-storage-symlink");
+      throwsStorage(() => store.trash.dropProject(project.id), "casefile-storage-symlink");
+      const actions = createActions({ store, dataRoot: root });
+      await assert.rejects(
+        () => actions.listTrash(),
+        (error) => isStorageError(error, "casefile-storage-symlink"),
+      );
+      await assert.rejects(
+        () => actions.purgeTrash({ confirm: true }),
+        (error) => isStorageError(error, "casefile-storage-symlink"),
+      );
+
+      assert.deepEqual(readdirSync(outside).sort(), before);
+      assert.equal(modeOf(outside), 0o755);
+      assert.equal(modeOf(entryDir), 0o755);
+      assert.equal(modeOf(projectFile), 0o644);
+      assert.equal(modeOf(nested), 0o644);
+      assert.equal(modeOf(sibling), 0o644);
+      assert.equal(readFileSync(projectFile, "utf8"), projectContent);
+      assert.equal(readFileSync(nested, "utf8"), "external notes\n");
+      assert.equal(readFileSync(sibling, "utf8"), "keep\n");
+      assert.equal(existsSync(join(root, "projects", project.id, "project.json")), true);
+    }),
+);
+
+test(
+  "坏 JSON 改名：硬链接普通文件允许 move 且外部 inode 不变；改名失败 warn 真实原因",
+  { skip: SKIP_POSIX },
+  async () =>
+    withUmask022(async () => {
+      const { base, root } = makeLayout("casefile-perm-broken-");
+      /** @type {string[]} */
+      const warnings = [];
+      const store = new CaseStore({
+        dataRoot: root,
+        logger: {
+          warn(/** @type {unknown} */ message) {
+            warnings.push(String(message));
+          },
+        },
+      });
+      const project = store.createProject({ title: "Broken Link" });
+      const projectJson = join(root, "projects", project.id, "project.json");
+      const external = join(base, "external-bad.json");
+      writeFileSync(external, "{not json");
+      chmodSync(external, 0o644);
+      rmSync(projectJson);
+      linkSync(external, projectJson);
+
+      const broken = `${projectJson}.broken`;
+      assert.equal(store.getProject(project.id), null);
+      assert.equal(existsSync(projectJson), false);
+      assert.equal(existsSync(broken), true);
+      assert.equal(modeOf(broken), 0o644, "move 只移动目录项，不改 inode mode");
+      assert.equal(modeOf(external), 0o644);
+      assert.equal(readFileSync(broken, "utf8"), "{not json");
+      assert.equal(readFileSync(external, "utf8"), "{not json");
+      assert.equal(lstatSync(external).nlink, 2);
+      assert.ok(
+        warnings.some((message) => message.includes("已改名")),
+        "改名成功后应告警已改名",
+      );
+
+      const before = warnings.length;
+      const project2 = store.createProject({ title: "Broken Fail" });
+      const projectJson2 = join(root, "projects", project2.id, "project.json");
+      writeFileSync(projectJson2, "{not json");
+      const blocked = `${projectJson2}.broken`;
+      mkdirSync(blocked);
+      assert.equal(store.getProject(project2.id), null);
+      assert.equal(existsSync(projectJson2), true, "改名失败时原文件保留");
+      assert.equal(lstatSync(blocked).isDirectory(), true);
+      const failWarnings = warnings.slice(before);
+      assert.ok(
+        failWarnings.some(
+          (message) =>
+            message.includes("失败") &&
+            !message.includes("已改名") &&
+            /EISDIR|ENOTDIR|EEXIST|EPERM/u.test(message),
+        ),
+        `改名失败应告警真实原因而不是「已改名」：${JSON.stringify(failWarnings)}`,
+      );
+      assert.equal(readFileSync(projectJson2, "utf8"), "{not json");
+    }),
+);
+
+test(
+  "未知顶层符号链接：迁移跳过且不阻断 projects 创建，listProjects 不抛",
+  { skip: SKIP_POSIX },
+  async () =>
+    withUmask022(async () => {
+      const { base, parent, root } = makeLayout("casefile-perm-unknown-link-");
+      mkdirSync(root);
+      chmodSync(root, 0o755);
+      const outside = join(base, "outside");
+      mkdirSync(outside);
+      chmodSync(outside, 0o755);
+      const victim = join(outside, "victim.txt");
+      writeFileSync(victim, "victim\n");
+      chmodSync(victim, 0o644);
+      symlinkSync(outside, join(root, "notes"), "dir");
+
+      assert.equal(initializePrivateStorage(root), true, "未知顶层符号链接不中止迁移");
+      assert.equal(modeOf(root), 0o700);
+      assert.equal(lstatSync(join(root, "notes")).isSymbolicLink(), true);
+      assert.equal(modeOf(outside), 0o755);
+      assert.equal(modeOf(victim), 0o644);
+      assert.equal(readFileSync(victim, "utf8"), "victim\n");
+      assert.deepEqual(readdirSync(outside), ["victim.txt"]);
+
+      const store = new CaseStore({ dataRoot: root });
+      assert.equal(store.storageReady, true);
+      assert.equal(existsSync(join(root, "projects")), true);
+      assert.equal(modeOf(join(root, "projects")), 0o700);
+      assert.deepEqual(store.listProjectIds(), []);
+      assert.deepEqual(store.listProjects(), []);
+      assert.equal(modeOf(parent), 0o755);
+      assert.equal(modeOf(outside), 0o755);
+      assert.equal(readFileSync(victim, "utf8"), "victim\n");
     }),
 );
