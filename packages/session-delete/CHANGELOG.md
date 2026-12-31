@@ -1,5 +1,11 @@
 # @kangyishuai/dsh-session-delete
 
+## 0.6.8
+
+### Patch Changes
+
+- [#597](https://github.com/kangyishuai/dsh-plugins/pull/597) [`670d57d`](https://github.com/kangyishuai/dsh-plugins/commit/670d57dea62b6d03b41220921399cfa708d9116e) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 修复删除后投影缓存（`session_projcache`）被宿主重新写回的问题：先 detach 宿主内存，再删除投影缓存，避免 `session/disposed` 触发的写回在清理之后重新生成缓存条目。
+
 ## 0.6.7
 
 ### Patch Changes
