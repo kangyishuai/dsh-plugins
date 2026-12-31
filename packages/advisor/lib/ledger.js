@@ -5,12 +5,11 @@
 // 落盘：`<dataRoot>/advisor/usage.jsonl`，一次征询一行；文件只追加，超过上限时滚动重命名。
 // 追加走 `appendJsonLine`（O_APPEND + 进程内单写队列），不再「读全文 + 覆盖」——
 // 后者既不是原子写，并发回合结束时还会互相覆盖丢行（审计 AUD-ADV-01）。
-import { mkdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { dayOfEntry, localDateKey } from "./day.js";
-import { appendJsonLine } from "./fs-atomic.js";
 import { pluginDataDir } from "./paths.js";
+import { appendPrivateJsonLine, readPrivateFile } from "./private-storage.js";
 
 /** 账本文件名。 */
 export const LEDGER_FILE = "usage.jsonl";
@@ -133,10 +132,11 @@ export function createLedger(options) {
     if (loaded) return;
     loaded = true;
     try {
-      const info = await stat(path);
-      const start = Math.max(0, info.size - LEDGER_MAX_BYTES);
-      const text = await readFile(path, "utf8");
-      const tail = start > 0 ? text.slice(text.lastIndexOf("\n", start) + 1) : text;
+      // 读前守卫（含 stat 的 fstat）：缺失静默；符号链接/越界/非普通文件抛稳定存储错误。
+      const file = await readPrivateFile(dir, path);
+      if (file === null) return;
+      const start = Math.max(0, file.size - LEDGER_MAX_BYTES);
+      const tail = start > 0 ? file.text.slice(file.text.lastIndexOf("\n", start) + 1) : file.text;
       const restoredAt = clock();
       const today = localDateKey(new Date(restoredAt));
       const hourAgo = restoredAt - 60 * 60 * 1000;
@@ -207,7 +207,7 @@ export function createLedger(options) {
       totals.byTrigger[entry.trigger] = (totals.byTrigger[entry.trigger] ?? 0) + 1;
 
       try {
-        await appendJsonLine(path, withDay(entry), {
+        await appendPrivateJsonLine(dir, path, withDay(entry), {
           rotateBytes: LEDGER_MAX_BYTES,
           rotateTo: `${path}.1`,
         });
@@ -262,8 +262,7 @@ export function createLedger(options) {
      */
     async recordAdvice(entry) {
       try {
-        await mkdir(dir, { recursive: true });
-        await appendJsonLine(advicePath, withDay(entry));
+        await appendPrivateJsonLine(dir, advicePath, withDay(entry));
       } catch (error) {
         options.logger?.warn?.(`[advisor] 写建议账本失败：${String(error)}`);
       }
@@ -284,8 +283,9 @@ export function createLedger(options) {
       const byConfidence = {};
       let total = 0;
       try {
-        const text = await readFile(advicePath, "utf8");
-        for (const line of text.split("\n")) {
+        // 读前守卫：缺失返回零值；符号链接/越界/非普通文件抛稳定存储错误（由 catch 告警）。
+        const file = await readPrivateFile(dir, advicePath);
+        for (const line of (file?.text ?? "").split("\n")) {
           if (line.trim() === "") continue;
           let entry;
           try {

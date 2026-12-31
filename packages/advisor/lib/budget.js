@@ -6,13 +6,13 @@
 //
 // 并发（审计 AUD-ADV-02）：`add` 是读-改-写，必须串行；否则两个会话同时征询会各自读到
 // 同一份基线、后写覆盖前写，工作区闸被多放行。这里用 per-path 队列 + 唯一 tmp + rename。
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { localDateKey } from "./day.js";
-import { serializeByPath, writeFileAtomic } from "./fs-atomic.js";
+import { serializeByPath } from "./fs-atomic.js";
 import { toUsd } from "./money.js";
 import { pluginDataDir } from "./paths.js";
+import { readPrivateFile, writePrivateJsonAtomic } from "./private-storage.js";
 
 export { localDateKey };
 
@@ -80,8 +80,10 @@ export function createBudgetPool(options) {
   const read = async () => {
     const today = localDateKey();
     try {
-      const text = await readFile(path, "utf8");
-      return normalizePool(JSON.parse(text), today);
+      // 读前守卫：缺失返回每日零值；符号链接/越界/非普通文件抛稳定存储错误（由 catch 告警）。
+      const file = await readPrivateFile(dir, path);
+      if (file === null) return { day: today, calls: 0, costUsd: 0 };
+      return normalizePool(JSON.parse(file.text), today);
     } catch (error) {
       const code = /** @type {any} */ (error)?.code;
       if (code !== "ENOENT") options.logger?.warn?.(`[advisor] 读取预算池失败：${String(error)}`);
@@ -99,7 +101,7 @@ export function createBudgetPool(options) {
         costUsd: current.costUsd + Math.max(0, Number(input?.costUsd ?? 0) || 0),
       };
       try {
-        await writeFileAtomic(path, `${JSON.stringify(next, null, 2)}\n`);
+        await writePrivateJsonAtomic(dir, path, next);
       } catch (error) {
         options.logger?.warn?.(`[advisor] 写预算池失败：${String(error)}`);
       }

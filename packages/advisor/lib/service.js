@@ -27,6 +27,7 @@ import { createLedger } from "./ledger.js";
 import { FALLBACK, loadMessagesSync, pickLanguage } from "./messages.js";
 import { formatMoney, fromUsd } from "./money.js";
 import { resolveDataRoot } from "./paths.js";
+import { initializePrivateStorage } from "./private-storage.js";
 import { TOOL_DESCRIPTION } from "./prompt.js";
 import { resolveRoute } from "./route.js";
 import { ADVICE_RECORD, createRunAdvisor } from "./run-advisor.js";
@@ -171,6 +172,9 @@ export class AdvisorService extends TypertRemoteService {
     this.config = config ?? {};
     this.logger = ctx?.logger ?? console;
     this.dataRoot = resolveDataRoot(this.config);
+    // 激活即触发私有存储硬化（0700 目录 / 0600 文件、旧数据迁移）。初始化自己 catch、失败只
+    // warn，不阻断宿主启动，也不产生未处理 rejection；每次读写的守卫独立于它完成。
+    this.privateStorageReady = initializePrivateStorage(this.dataRoot, this.logger);
     /**
      * host 半可见文案：宿主的 `commands.register()` 只认注册时的字面量，
      * 自己读 `locale/<lang>.json`（见 lib/messages.js 文件头的宿主事实）。
