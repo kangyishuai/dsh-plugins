@@ -6,7 +6,7 @@
 
 import path from "node:path";
 
-import { errorCode } from "./store-io.js";
+import { errorCode, PRIVATE_FILE_MODE } from "./store-io.js";
 
 /** 审计文件上限：超过就滚动到 `audit.jsonl.1`（旧 `.1` 被覆盖）。取证面也不能无界增长。 */
 export const AUDIT_MAX_BYTES = 2 * 1024 * 1024;
@@ -64,7 +64,7 @@ export function createAuditLog(input) {
       } catch (error) {
         if (errorCode(error) !== "ENOENT") throw error;
       }
-      await fs.appendFile(auditPath, line);
+      await fs.appendFile(auditPath, line, { mode: PRIVATE_FILE_MODE });
     });
     return tail;
   }

@@ -217,7 +217,7 @@ export function createApply(input) {
           path.join(trashDirOf(sessionId, auditId), "files"),
           relPath,
         );
-        await moveFile(target.absPath, destination, current.mode ?? undefined);
+        await moveFile(target.absPath, destination, current.mode ?? undefined, true);
         applied.push({ action, trashPath: destination });
         const moved = await fs.readFile(destination);
         if (hashOf(moved) !== current.hash) {
