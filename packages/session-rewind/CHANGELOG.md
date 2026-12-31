@@ -1,5 +1,11 @@
 # @kangyishuai/dsh-session-rewind
 
+## 0.8.7
+
+### Patch Changes
+
+- [#591](https://github.com/kangyishuai/dsh-plugins/pull/591) [`c73fda6`](https://github.com/kangyishuai/dsh-plugins/commit/c73fda6e95b2b8373ea219e978635b1c4a19c756) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 收紧会话回溯的插件私有存储权限：`<DSH_HOME>/session-rewind/` 及其子目录在初始化时创建或收紧为 `0700`（包含既有目录），私有数据根、固定子目录或私有父目录是符号链接时直接拒绝（fail-closed），不会跟随或修改链接目标；新写入的元数据、索引、快照 blob、审计日志与回收站/救援点 manifest 为 `0600`。工作区文件恢复仍按捕获时记录的 mode 写回，回收站和救援点中的用户文件副本也继续保留源文件权限。
+
 ## 0.8.6
 
 ### Patch Changes
