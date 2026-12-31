@@ -810,15 +810,25 @@ test("守卫：ProjectsService 构造前必须先初始化、所有已知私有�
   );
   // P1-1：routine-engine 的 create/update 必须在 prepareProjectCwdSync 失败时审计并返回。
   const routineSource = readFileSync(new URL("../lib/routine-engine.js", import.meta.url), "utf8");
+  assert.match(routineSource, /function ensureRoutineWorkspace\(/u);
   assert.equal(
-    (routineSource.match(/prepareProjectCwdSync\(dataRoot, project, cwd\)/gu) ?? []).length,
-    2,
+    (routineSource.match(/const workspaceFailure = ensureRoutineWorkspace\(/gu) ?? []).length,
+    3,
+    "routine create、update 的 create/edit 分支都要检查 workspace",
   );
-  assert.equal(
-    (routineSource.match(/if \(!prepared\.ok\)/gu) ?? []).length,
-    2,
-    "routine create/update 都要检查 prepared.ok",
+  assert.match(routineSource, /if \(action === "update"\)[\s\S]{0,500}ensureRoutineWorkspace/u);
+  // P2-2：碎片回滚失败不能返回暗示可重试的普通失败。
+  assert.match(memorySource, /forget\/rollback-failed/u);
+  // P1：迁移不做内容嗅探——只认 projects.json/显式 projectIds + 旧 prj_* 形状。
+  const storageSource = stripComments(
+    readFileSync(new URL("../lib/private-storage.js", import.meta.url), "utf8"),
   );
+  assert.doesNotMatch(
+    storageSource,
+    /looksLikeProjectContentDir/u,
+    "迁移不得对未知顶层目录做内容布局嗅探",
+  );
+  assert.match(storageSource, /isKnownProjectDirectoryName\(name, projectIds\)/u);
   // P1-2 / P2-3：restore 预检（含嵌套 content 布局）在搬移与 store 恢复之前，失败回滚。
   const trashSource = readFileSync(new URL("../lib/project-trash.js", import.meta.url), "utf8");
   const restoreAt = trashSource.indexOf("  function restoreTrash(");
@@ -834,4 +844,6 @@ test("守卫：ProjectsService 构造前必须先初始化、所有已知私有�
   assert.match(restoreRegion, /rollbackMoved\(\)/u);
   assert.match(restoreRegion, /isSafeTrashEntryId\(id\)/u);
   assert.match(trashSource, /assertProjectContentDirSafeSync\(dataRoot, source\)/u);
+  assert.match(trashSource, /cleanupRestoredTrashDir/u);
+  assert.match(trashSource, /project\/restore-cleanup-failed/u);
 });

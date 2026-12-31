@@ -5,6 +5,66 @@
 /** 回收站目录名（放在数据根下，和元数据文件同级）。 */
 export const TRASH_DIR = "trash";
 
+/** 不需要转义的常规 id 字符集：这类 id 的文件名与旧版本逐字符兼容。 */
+const PLAIN_TRASH_ID_PATTERN = /^[A-Za-z0-9_-]+$/u;
+
+/**
+ * trashDirFor 接受的合法项目 id：与 store 的 `isSafeRecordKey` 同口径
+ * （非空、非 `.`/`..`、≤120、不含路径分隔符/控制字符）。
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function isSafeProjectId(value) {
+  const id = String(value ?? "");
+  if (id === "" || id === "." || id === ".." || id.length > 120) return false;
+  if (id.includes("/") || id.includes("\\")) return false;
+  for (const ch of id) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code < 0x20 || code === 0x7f) return false;
+  }
+  return true;
+}
+
+/**
+ * 可逆编码项目 id：常规 `[A-Za-z0-9_-]` 保持原文件名；其它 UTF-8 字节转义为 `~HH`。
+ * `~` 不在常规字符集里，因此编码后的名字不会与常规 id 冲突。
+ * @param {string} id
+ * @returns {string}
+ */
+function encodeTrashProjectId(id) {
+  if (PLAIN_TRASH_ID_PATTERN.test(id)) return id;
+  let out = "";
+  for (const byte of Buffer.from(id, "utf8")) {
+    const ch = String.fromCharCode(byte);
+    if (PLAIN_TRASH_ID_PATTERN.test(ch)) out += ch;
+    else out += `~${byte.toString(16).toUpperCase().padStart(2, "0")}`;
+  }
+  return out;
+}
+
+/**
+ * 解码 encodeTrashProjectId 的结果；没有 `~` 的旧式/常规名字原样返回（兼容旧目录）。
+ * @param {string} encoded
+ * @returns {string}
+ */
+function decodeTrashProjectId(encoded) {
+  if (!encoded.includes("~")) return encoded;
+  /** @type {number[]} */
+  const bytes = [];
+  for (let index = 0; index < encoded.length; ) {
+    const hex = encoded.slice(index + 1, index + 3);
+    if (encoded[index] === "~" && /^[0-9A-Fa-f]{2}$/u.test(hex)) {
+      bytes.push(Number.parseInt(hex, 16));
+      index += 3;
+      continue;
+    }
+    const codePoint = encoded.codePointAt(index) ?? 0;
+    bytes.push(...Buffer.from(String.fromCodePoint(codePoint), "utf8"));
+    index += codePoint > 0xffff ? 2 : 1;
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
 /**
  * 一个项目的回收站条目目录。
  * @param {{ dataRoot: string, projectId: string, now?: number }} input
@@ -13,9 +73,10 @@ export const TRASH_DIR = "trash";
 export function trashDirFor(input) {
   const dataRoot = String(input?.dataRoot ?? "").replace(/\/+$/u, "");
   if (dataRoot === "") throw new Error("projects: trashDirFor requires dataRoot");
-  // 允许 Unicode 字母/数字、下划线与 `-`（旧/自定义项目 id 也安全落盘）；路径分隔符与控制字符剥掉。
-  const projectId = String(input?.projectId ?? "").replace(/[^\p{L}\p{N}_-]/gu, "");
-  if (projectId === "") throw new Error("projects: trashDirFor requires projectId");
+  const rawId = String(input?.projectId ?? "");
+  // 只接受 store 口径的合法 id；空格/Emoji/Unicode 等都通过可逆 `~HH` 转义保留。
+  if (!isSafeProjectId(rawId)) throw new Error("projects: trashDirFor requires projectId");
+  const projectId = encodeTrashProjectId(rawId);
   const stamp = new Date(
     Number.isFinite(input?.now) ? Number(input.now) : Date.now(),
   ).toISOString();
@@ -100,7 +161,7 @@ export function trashProjectIdOf(name) {
   const raw = String(name ?? "").trim();
   if (raw === "") return "";
   const match = /^(.+)-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/u.exec(raw);
-  if (match) return String(match[1]);
+  if (match) return decodeTrashProjectId(String(match[1]));
   // 旧式/无时间戳名字的兼容口径：只取第一段并剥掉路径字符。
   const [id] = raw.split("-");
   return String(id ?? "").replace(/[^A-Za-z0-9_-]/gu, "");

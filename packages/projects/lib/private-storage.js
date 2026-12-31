@@ -72,7 +72,24 @@ function isSafeDirectoryKey(value) {
 }
 
 /**
- * 从回收站条目名取项目 id（按尾部 ISO 时间戳解析；id 本身可含 `-`/Unicode）。
+ * 回收站条目名里的 id 段可能已被 `trashDirFor` 可逆编码（`~HH`），长度会超过项目 id 上限；
+ * 只需拒绝空/`.`/`..`/路径分隔符/控制字符与异常超长。
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function isSafeEncodedTrashKey(value) {
+  const id = String(value ?? "");
+  if (id === "" || id === "." || id === ".." || id.length > 1024) return false;
+  if (id.includes("/") || id.includes("\\")) return false;
+  for (const ch of id) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code < 0x20 || code === 0x7f) return false;
+  }
+  return true;
+}
+
+/**
+ * 从回收站条目名取项目 id 段（按尾部 ISO 时间戳解析；可含 `-`/Unicode/可逆转义）。
  * @param {string} name
  * @returns {string | null}
  */
@@ -80,7 +97,7 @@ function trashEntryProjectId(name) {
   const match = /^(.+)-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/u.exec(String(name ?? ""));
   if (!match) return null;
   const id = String(match[1]);
-  return isSafeDirectoryKey(id) ? id : null;
+  return isSafeEncodedTrashKey(id) ? id : null;
 }
 
 /**
@@ -95,7 +112,14 @@ export function assertPrivateRootSafeSync(rootAbs) {
   const home = resolve(homedir());
   // 公共 DSH 根（默认 ~/.dsh，或 $DSH_HOME）。默认的 ~/.dsh/projects 是其子目录，仍允许。
   const sharedRoot = resolve(resolveDataRoot(undefined));
-  if (target === fsRoot || target === home || target === sharedRoot) {
+  // 即使 DSH_HOME 指向别处，~/.dsh 仍是公共根（默认历史布局），也必须拒绝。
+  const legacySharedRoot = resolve(home, ".dsh");
+  if (
+    target === fsRoot ||
+    target === home ||
+    target === sharedRoot ||
+    target === legacySharedRoot
+  ) {
     throw new ProjectsStorageError(
       "projects-storage-unsafe-root",
       `refusing shared directory as projects private storage root: ${target}`,
@@ -123,21 +147,6 @@ function readProjectIdsFromRoot(rootAbs) {
   } catch {
     return new Set();
   }
-}
-
-/**
- * 没有 projects.json 可参考时，用已知内容布局识别旧/自定义 id 的项目目录：
- * 真实目录内存在 instructions.md/AGENTS.md（任意条目）或真实的 memory/ 目录。
- * 只做 lstat，不读取内容；普通未知顶层目录（例如只含 .md 笔记）不会被误认。
- * @param {string} dirAbs
- * @returns {boolean}
- */
-function looksLikeProjectContentDir(dirAbs) {
-  for (const name of KNOWN_CONTENT_FILES) {
-    if (lstatOrNull(join(dirAbs, name)) !== null) return true;
-  }
-  const memory = lstatOrNull(join(dirAbs, MEMORY_DIR));
-  return memory !== null && !memory.isSymbolicLink() && memory.isDirectory();
 }
 
 /**
@@ -1101,22 +1110,15 @@ export function assertProjectContentDirSafeSync(root, dir) {
 /**
  * 这个顶层目录名是否是已知项目内容目录：
  *  - projects.json 里的项目 id（任意安全键，含 `p1`、`prj_foo-bar`、Unicode）；
- *  - 旧的 `prj_*` 兼容形状（无 projects.json 时仍可收紧）；
- *  - 没有登记但看起来像项目内容目录的安全键真实目录（含 instructions.md/AGENTS.md/memory）。
- * 普通未知顶层目录（例如只含笔记的目录）不会被误认。
- * @param {string} rootAbs
+ *  - 旧的 `prj_*` 兼容形状（无 projects.json 时仍可收紧）。
+ * 未知顶层目录一律不做内容嗅探：不 lstat 其内部候选路径、不 chmod、不中断迁移。
  * @param {string} name
  * @param {Set<string>} projectIds
  * @returns {boolean}
  */
-function isKnownProjectDirectoryName(rootAbs, name, projectIds) {
+function isKnownProjectDirectoryName(name, projectIds) {
   if (projectIds.has(name)) return true;
-  if (LEGACY_PROJECT_ID_PATTERN.test(name) && name.length <= 120) return true;
-  if (!isSafeDirectoryKey(name)) return false;
-  const full = join(rootAbs, name);
-  const info = lstatOrNull(full);
-  if (info === null || info.isSymbolicLink() || !info.isDirectory()) return false;
-  return looksLikeProjectContentDir(full);
+  return isSafeDirectoryKey(name) && LEGACY_PROJECT_ID_PATTERN.test(name) && name.length <= 120;
 }
 
 /**
@@ -1124,7 +1126,7 @@ function isKnownProjectDirectoryName(rootAbs, name, projectIds) {
  *  - root 0700；
  *  - 已知根文件（projects.json、.corrupt-*、可识别临时残留）0600；
  *  - workspaces/ 0700，安全 key 的直接子目录 0700（不递归用户内容）；
- *  - 项目内容目录（projects.json 里的 id / 旧 `prj_*` / 可识别内容布局的安全键目录）0700，
+ *  - 项目内容目录（projects.json / 显式 projectIds 里的 id，或旧 `prj_*` 形状）0700，
  *    instructions.md / AGENTS.md / memory/** 收紧（未知子项不触碰）；
  *  - trash/ 0700，真实条目目录、manifest.json、content/**、workspace/ 容器、purge-*.md 收紧。
  * 未知顶层条目、未知条目、未知符号链接不 chmod、不递归、不跟随。
@@ -1157,7 +1159,7 @@ export function initializePrivateStorage(root, logger = console, options = {}) {
         tightenTrashDir(rootAbs, full);
         continue;
       }
-      if (isKnownProjectDirectoryName(rootAbs, name, projectIds)) {
+      if (isKnownProjectDirectoryName(name, projectIds)) {
         const info = lstatOrNull(full);
         if (info === null) continue;
         assertRealDirInfo(full, info);

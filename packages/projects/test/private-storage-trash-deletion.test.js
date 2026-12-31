@@ -936,3 +936,185 @@ test(
       assertMode(outside, 0o755);
     }),
 );
+
+test(
+  "P2-3：routine action=update（编辑已有宿主 schedule）也校验 workspace，失败不调用 schedule.edit、写审计",
+  { skip: SKIP_POSIX },
+  async () =>
+    withUmask022(async () => {
+      const { base, root: dataRoot } = makeLayout("dsh-proj-routine-update-ws-link-");
+      const outside = join(base, "outside");
+      mkdirSync(outside);
+      chmodSync(outside, 0o755);
+      const store = new ProjectStore({ root: dataRoot }).load();
+      const project = store.createProject("nodir");
+      let createCalls = 0;
+      let editCalls = 0;
+      const schedule = {
+        async create() {
+          createCalls += 1;
+          return { id: "sched-1", status: "active" };
+        },
+        async edit() {
+          editCalls += 1;
+          return { id: "sched-1", status: "active" };
+        },
+        async view() {
+          return { id: "sched-1", status: "active" };
+        },
+      };
+      const engine = createRoutineEngine({
+        getStore: () => store,
+        dataRoot,
+        hostTimeZone: () => "UTC",
+        scheduleHost: () => schedule,
+        workspaceRegistry: () => undefined,
+        ensureCoordinator: async () => {},
+        promptThread: async () => {},
+      });
+      const created = await engine.createRoutine(project.id, {
+        name: "daily",
+        instructions: "do it",
+        frequency: "daily",
+        time: "09:00",
+      });
+      assert.equal(created.ok, true);
+      assert.equal(createCalls, 1);
+      const routineId = String(created.routine.id);
+      const workspace = projectWorkspaceDir(dataRoot, project.id);
+      rmSync(workspace, { recursive: true, force: true });
+      symlinkSync(outside, workspace, "dir");
+
+      const updated = await engine.updateRoutine(project.id, routineId, {
+        name: "daily-edited",
+        instructions: "changed",
+        frequency: "daily",
+        time: "10:00",
+      });
+      assert.equal(updated.ok, false);
+      assert.equal(updated.reason, "workspace-unavailable");
+      assert.equal(editCalls, 0, "workspace 不可用时不能调用 schedule.edit（action=update）");
+      assert.equal(
+        store.state.audit.some(
+          (/** @type {any} */ entry) =>
+            entry.action === "routine/update-failed" &&
+            entry.reason === "workspace-unavailable" &&
+            entry.projectId === project.id,
+        ),
+        true,
+      );
+      const routine = store
+        .listRoutines(project.id)
+        .find((/** @type {any} */ item) => item.id === routineId);
+      assert.equal(routine?.name, "daily", "失败时本地 routine 保持不变");
+      assert.equal(routine?.instructions, "do it");
+      assert.equal(lstatSync(workspace).isSymbolicLink(), true);
+      assertMode(outside, 0o755);
+    }),
+);
+
+test(
+  "P2-1：回收站 purge 过滤支持空格/Emoji 项目 id 的可逆目录名，只清理目标条目",
+  { skip: SKIP_POSIX },
+  async () =>
+    withUmask022(async () => {
+      const { root } = makeLayout("dsh-proj-purge-encoded-");
+      mkdirSync(join(root, "trash"), { recursive: true });
+      chmodSync(join(root, "trash"), 0o700);
+      const store = makeStubStore();
+      store.projects["my project"] = {
+        id: "my project",
+        name: "Space",
+        policy: { danger: { purgeAfterRetention: true } },
+      };
+      store.projects["😀"] = {
+        id: "😀",
+        name: "Emoji",
+        policy: { danger: { purgeAfterRetention: true } },
+      };
+      const oldNow = Date.parse("2020-01-01T00:00:00Z");
+      const spaceEntry = trashDirFor({
+        dataRoot: root,
+        projectId: "my project",
+        now: oldNow,
+      });
+      const emojiEntry = trashDirFor({ dataRoot: root, projectId: "😀", now: oldNow });
+      for (const entry of [spaceEntry, emojiEntry]) {
+        mkdirSync(entry, { recursive: true });
+        writeFileSync(join(entry, "manifest.json"), '{"format":1}\n');
+      }
+      const trash = createProjectTrash({
+        getStore: () => store,
+        dataRoot: root,
+        sizeOf: (/** @type {string} */ dir) => privateTreeSizeSync(root, dir),
+      });
+      const purgedSpace = trash.purgeTrash({
+        dryRun: false,
+        confirm: "purge",
+        retentionDays: 1,
+        projectId: "my project",
+      });
+      assert.equal(purgedSpace.ok, true);
+      assert.equal(purgedSpace.purged.length, 1);
+      assert.equal(existsSync(spaceEntry), false);
+      assert.equal(existsSync(emojiEntry), true, "不能误删另一个项目 id 的条目");
+      const purgedEmoji = trash.purgeTrash({
+        dryRun: false,
+        confirm: "purge",
+        retentionDays: 1,
+        projectId: "😀",
+      });
+      assert.equal(purgedEmoji.ok, true);
+      assert.equal(purgedEmoji.purged.length, 1);
+      assert.equal(existsSync(emojiEntry), false);
+    }),
+);
+
+test(
+  "P2-4：restoreTrash 元数据已恢复后清理条目失败时保留条目并返回 cleanupWarning/审计，不假称已删",
+  { skip: SKIP_POSIX },
+  async () =>
+    withUmask022(async () => {
+      const { root } = makeLayout("dsh-proj-restore-cleanup-fail-");
+      mkdirSync(root);
+      chmodSync(root, 0o755);
+      const entryId = "prj_abc-2026-12-31T00-00-00-000Z";
+      const entry = join(root, "trash", entryId);
+      mkdirSync(entry, { recursive: true });
+      writeFileSync(
+        join(entry, "manifest.json"),
+        JSON.stringify({
+          format: 1,
+          deletedAt: "2026-12-31T00:00:00.000Z",
+          project: { id: "prj_abc", name: "Cleanup Fail", state: "active" },
+          threads: [],
+        }),
+      );
+      const store = makeStubStore();
+      const trash = createProjectTrash({
+        getStore: () => store,
+        dataRoot: root,
+        sizeOf: (/** @type {string} */ dir) => privateTreeSizeSync(root, dir),
+      });
+      // 条目目录设为只读：没有 content/workspace 要搬出，store 恢复后最后清 manifest/条目时
+      // 稳定触发 EACCES（非 root；root 无权限语义则跳过失败断言）。
+      chmodSync(entry, 0o500);
+      try {
+        const restored = trash.restoreTrash(entryId);
+        assert.equal(restored.ok, true);
+        assert.equal(store.projects.prj_abc.name, "Cleanup Fail");
+        if (typeof process.getuid !== "function" || process.getuid() !== 0) {
+          assert.equal(existsSync(entry), true, "清理失败时条目保留（不能假称已删除）");
+          assert.ok(String(restored.cleanupWarning ?? "").length > 0);
+          assert.equal(
+            store.audit.some(
+              (/** @type {any} */ row) => row.action === "project/restore-cleanup-failed",
+            ),
+            true,
+          );
+        }
+      } finally {
+        chmodSync(entry, 0o700);
+      }
+    }),
+);

@@ -173,6 +173,31 @@ function restoreTrashDirectory(input) {
 }
 
 /**
+ * 恢复完成后的回收站条目清理：失败时保留条目并返回 warning，不假称条目已删除。
+ * @param {string} dataRoot
+ * @param {any} store
+ * @param {string} dir
+ * @param {string} projectId
+ * @param {string} entryId
+ * @returns {string} 空串表示已清理；否则为清理失败原因
+ */
+function cleanupRestoredTrashDir(dataRoot, store, dir, projectId, entryId) {
+  try {
+    removePrivateEntrySync(dataRoot, dir);
+    return "";
+  } catch (error) {
+    const warning = String(/** @type {any} */ (error)?.message ?? error).slice(0, 160);
+    store.appendAudit({
+      action: "project/restore-cleanup-failed",
+      projectId,
+      entryId,
+      reason: warning,
+    });
+    return warning;
+  }
+}
+
+/**
  * @param {{
  *   getStore: () => any,
  *   dataRoot: string,
@@ -338,13 +363,14 @@ export function createProjectTrash(input) {
       rollbackMoved();
       throw error;
     }
-    removePrivateEntrySync(dataRoot, dir);
+    const cleanupWarning = cleanupRestoredTrashDir(dataRoot, store, dir, project.id, id);
     store.appendAudit({
       action: "project/restored",
       projectId: project.id,
       entryId: id,
       threadCount: restored.threadCount,
       ...(skippedThreads > 0 ? { skippedThreads } : {}),
+      ...(cleanupWarning ? { cleanupWarning } : {}),
     });
     store.save();
     return {
@@ -352,6 +378,7 @@ export function createProjectTrash(input) {
       projectId: project.id,
       name: restored.project.name,
       threadCount: restored.threadCount,
+      ...(cleanupWarning ? { cleanupWarning } : {}),
     };
   }
 

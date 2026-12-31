@@ -913,43 +913,91 @@ test(
 );
 
 test(
-  "迁移：无 projects.json 时通过内容布局识别旧/自定义 id；普通未知目录不触碰",
+  "迁移不再做内容嗅探：未知顶层目录含 AGENTS.md/instructions.md/memory/ 或已知名 symlink 都保持原样，真实 prj_real 仍收紧",
   { skip: SKIP_POSIX },
   async () =>
     withUmask022(async () => {
-      const { root } = makeLayout("dsh-proj-perm-legacy-layout-");
+      // 1) projects.json 可读：只迁移登记 id + 旧 prj_*；未知目录即使含已知文件名也不触碰。
+      const layout = makeLayout("dsh-proj-no-sniff-");
+      const { base, root } = layout;
       mkdirSync(root);
       chmodSync(root, 0o755);
-      mkdirSync(join(root, "p1"));
-      chmodSync(join(root, "p1"), 0o755);
-      legacyFile(join(root, "p1", "instructions.md"), "# p1\n");
-      mkdirSync(join(root, "prj_foo-bar", "memory"), { recursive: true });
-      chmodSync(join(root, "prj_foo-bar"), 0o755);
-      chmodSync(join(root, "prj_foo-bar", "memory"), 0o755);
-      legacyFile(join(root, "prj_foo-bar", "memory", "MEMORY.md"), "- m\n");
-      mkdirSync(join(root, "我的项目"), { recursive: true });
-      chmodSync(join(root, "我的项目"), 0o755);
-      legacyFile(join(root, "我的项目", "AGENTS.md"), "# agents\n");
-      const unknown = join(root, "unknown-notes");
-      mkdirSync(unknown);
-      chmodSync(unknown, 0o755);
-      legacyFile(join(unknown, "daily.md"), "# daily\n");
-      const entry = join(root, "trash", "p1-2026-12-31T00-00-00-000Z");
-      mkdirSync(join(entry, "content"), { recursive: true });
-      legacyFile(join(entry, "manifest.json"), '{"format":1}\n');
+      writeFileSync(
+        join(root, "projects.json"),
+        '{"format":1,"projects":{"prj_real":{"id":"prj_real","name":"Real"}}}\n',
+      );
+      mkdirSync(join(root, "prj_real", "memory"), { recursive: true });
+      legacyFile(join(root, "prj_real", "instructions.md"), "# real\n");
+      legacyFile(join(root, "prj_real", "memory", "MEMORY.md"), "- real\n");
+      const unknownAgents = join(root, "unknown-agents");
+      mkdirSync(unknownAgents);
+      chmodSync(unknownAgents, 0o755);
+      legacyFile(join(unknownAgents, "AGENTS.md"), "# user agents\n");
+      legacyFile(join(unknownAgents, "notes.md"), "# notes\n");
+      const unknownInstructions = join(root, "unknown-instructions");
+      mkdirSync(unknownInstructions);
+      chmodSync(unknownInstructions, 0o755);
+      legacyFile(join(unknownInstructions, "instructions.md"), "# user instructions\n");
+      const unknownMemory = join(root, "unknown-memory");
+      mkdirSync(join(unknownMemory, "memory"), { recursive: true });
+      chmodSync(unknownMemory, 0o755);
+      chmodSync(join(unknownMemory, "memory"), 0o755);
+      legacyFile(join(unknownMemory, "memory", "MEMORY.md"), "- user memory\n");
+      const outside = join(base, "outside");
+      mkdirSync(outside);
+      const outsideFile = join(outside, "victim.md");
+      writeFileSync(outsideFile, "OUTSIDE\n");
+      chmodSync(outsideFile, 0o644);
+      const unknownLink = join(root, "unknown-link");
+      mkdirSync(unknownLink);
+      chmodSync(unknownLink, 0o755);
+      symlinkSync(outsideFile, join(unknownLink, "AGENTS.md"), "file");
 
-      assert.equal(initializePrivateStorage(root), true);
-      for (const id of ["p1", "prj_foo-bar", "我的项目"]) {
-        assertMode(join(root, id), 0o700, `${id} 目录`);
+      assert.equal(initializePrivateStorage(root), true, "未知目录里的 symlink 不能中断迁移");
+      assertMode(join(root, "projects.json"), 0o600);
+      assertMode(join(root, "prj_real"), 0o700, "真实项目仍须收紧");
+      assertMode(join(root, "prj_real", "instructions.md"), 0o600);
+      assertMode(join(root, "prj_real", "memory", "MEMORY.md"), 0o600);
+      for (const dir of [unknownAgents, unknownInstructions, unknownMemory, unknownLink]) {
+        assertMode(dir, 0o755, `未知顶层目录不 chmod：${dir}`);
       }
-      assertMode(join(root, "p1", "instructions.md"), 0o600);
-      assertMode(join(root, "prj_foo-bar", "memory"), 0o700);
-      assertMode(join(root, "prj_foo-bar", "memory", "MEMORY.md"), 0o600);
-      assertMode(join(root, "我的项目", "AGENTS.md"), 0o600);
-      assertMode(unknown, 0o755);
-      assertMode(join(unknown, "daily.md"), 0o644);
-      assertMode(entry, 0o700);
-      assertMode(join(entry, "manifest.json"), 0o600);
+      assertMode(join(unknownAgents, "AGENTS.md"), 0o644);
+      assertMode(join(unknownAgents, "notes.md"), 0o644);
+      assertMode(join(unknownInstructions, "instructions.md"), 0o644);
+      assertMode(join(unknownMemory, "memory"), 0o755);
+      assertMode(join(unknownMemory, "memory", "MEMORY.md"), 0o644);
+      assert.equal(lstatSync(join(unknownLink, "AGENTS.md")).isSymbolicLink(), true);
+      assertMode(outsideFile, 0o644);
+      assert.equal(readFileSync(outsideFile, "utf8"), "OUTSIDE\n");
+
+      // 2) 没有 projects.json：不按内容布局猜测；只有旧 prj_* 兼容形状被收紧。
+      const noJson = makeLayout("dsh-proj-no-json-no-sniff-");
+      const root2 = noJson.root;
+      mkdirSync(root2);
+      chmodSync(root2, 0o755);
+      mkdirSync(join(root2, "prj_legacy-foo"), { recursive: true });
+      chmodSync(join(root2, "prj_legacy-foo"), 0o755);
+      legacyFile(join(root2, "prj_legacy-foo", "instructions.md"), "# legacy\n");
+      const p1 = join(root2, "p1");
+      mkdirSync(p1);
+      chmodSync(p1, 0o755);
+      legacyFile(join(p1, "AGENTS.md"), "# p1\n");
+      legacyFile(join(p1, "memory-notes.md"), "# m\n");
+      const unknownNotes = join(root2, "unknown-notes");
+      mkdirSync(join(unknownNotes, "memory"), { recursive: true });
+      chmodSync(unknownNotes, 0o755);
+      chmodSync(join(unknownNotes, "memory"), 0o755);
+      legacyFile(join(unknownNotes, "instructions.md"), "# notes\n");
+      legacyFile(join(unknownNotes, "memory", "MEMORY.md"), "- notes\n");
+      assert.equal(initializePrivateStorage(root2), true);
+      assertMode(join(root2, "prj_legacy-foo"), 0o700);
+      assertMode(join(root2, "prj_legacy-foo", "instructions.md"), 0o600);
+      assertMode(p1, 0o755, "未登记的旧/自定义 id 不做内容嗅探");
+      assertMode(join(p1, "AGENTS.md"), 0o644);
+      assertMode(unknownNotes, 0o755);
+      assertMode(join(unknownNotes, "instructions.md"), 0o644);
+      assertMode(join(unknownNotes, "memory"), 0o755);
+      assertMode(join(unknownNotes, "memory", "MEMORY.md"), 0o644);
     }),
 );
 
@@ -983,6 +1031,11 @@ test(
       const previousHome = process.env.DSH_HOME;
       process.env.DSH_HOME = base;
       try {
+        // 即使 DSH_HOME 指向别处，~/.dsh 仍是公共根，必须拒绝（只做纯路径判定，不触碰真实目录）。
+        assert.throws(
+          () => assertPrivateRootSafeSync(join(homedir(), ".dsh")),
+          (error) => isStorageError(error, "projects-storage-unsafe-root"),
+        );
         assert.throws(
           () => assertPrivateRootSafeSync(base),
           (error) => isStorageError(error, "projects-storage-unsafe-root"),

@@ -38,19 +38,28 @@ describe("trashDirFor", () => {
     assert.throws(() => trashDirFor({ dataRoot: "/x", projectId: "../.." }), /requires projectId/u);
   });
 
-  it("支持 Unicode 字母/数字与连字符项目 id（旧/自定义 id 不丢目录名）", () => {
-    const myDir = trashDirFor({
-      dataRoot: root,
-      projectId: "我的项目",
-      now: Date.parse("2026-11-16T12:00:00Z"),
-    });
-    assert.match(myDir, /trash\/我的项目-2026-11-16T12-00-00-000Z$/u);
-    const hyphenDir = trashDirFor({
-      dataRoot: root,
-      projectId: "prj_foo-bar",
-      now: Date.parse("2026-11-16T12:00:00Z"),
-    });
-    assert.match(hyphenDir, /trash\/prj_foo-bar-2026-11-16T12-00-00-000Z$/u);
+  it("项目 id 可逆编码：常规 id 保持原文件名，空格/Emoji/Unicode/连字符/波浪号往返一致且无冲突", async () => {
+    const { trashProjectIdOf } = await import("../lib/trash.js");
+    const now = Date.parse("2026-11-16T12:00:00Z");
+    for (const id of ["prj_abc", "my project", "😀", "我的项目", "prj_foo-bar", "a~20b"]) {
+      const dir = trashDirFor({ dataRoot: root, projectId: id, now });
+      const name = String(dir.split("/").at(-1));
+      assert.equal(trashProjectIdOf(name), id, `往返 ${JSON.stringify(id)}`);
+    }
+    assert.match(
+      trashDirFor({ dataRoot: root, projectId: "my project", now }),
+      /trash\/my~20project-2026-11-16T12-00-00-000Z$/u,
+    );
+    assert.match(
+      trashDirFor({ dataRoot: root, projectId: "prj_foo-bar", now }),
+      /trash\/prj_foo-bar-2026-11-16T12-00-00-000Z$/u,
+      "常规 [A-Za-z0-9_-] id 保持旧文件名兼容",
+    );
+    assert.notEqual(
+      trashDirFor({ dataRoot: root, projectId: "my project", now }),
+      trashDirFor({ dataRoot: root, projectId: "myproject", now }),
+      "编码后的 id 不能与未编码 id 冲突",
+    );
   });
 });
 

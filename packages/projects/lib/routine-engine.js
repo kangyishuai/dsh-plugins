@@ -34,7 +34,7 @@ import {
 } from "./schedules.js";
 
 /**
- * 无目录项目 workspace 准备失败：写审计并返回明确的失败 reason（不调用宿主 schedule.create）。
+ * 无目录项目 workspace 准备失败：写审计并返回明确的失败 reason（不调用宿主 schedule.create/update）。
  * @param {any} store
  * @param {string} action
  * @param {Record<string, any>} fields
@@ -50,6 +50,22 @@ function routineWorkspaceFailure(store, action, fields, prepared) {
   });
   store.save();
   return { ok: false, reason: prepared.reason };
+}
+
+/**
+ * 准备 routine 的会话 cwd；无目录项目 workspace 不可用时写审计并返回失败结果，否则返回 null。
+ * @param {any} store
+ * @param {string} dataRoot
+ * @param {any} project
+ * @param {string} cwd
+ * @param {string} action
+ * @param {Record<string, any>} fields
+ * @returns {{ ok: false, reason: string } | null}
+ */
+function ensureRoutineWorkspace(store, dataRoot, project, cwd, action, fields) {
+  const prepared = prepareProjectCwdSync(dataRoot, project, cwd);
+  if (prepared.ok) return null;
+  return routineWorkspaceFailure(store, action, fields, prepared);
 }
 
 /**
@@ -197,15 +213,15 @@ export function createRoutineEngine(input) {
       // AUD-PROJ-01：定时投递的会话 cwd 统一走 projectCwd（绝不回落插件数据根）。
       const cwd = projectCwd(project, dataRoot);
       // 无目录项目 workspace 准备失败必须中止（不调用 schedule.create）；用户目录保持原语义。
-      const prepared = prepareProjectCwdSync(dataRoot, project, cwd);
-      if (!prepared.ok) {
-        return routineWorkspaceFailure(
-          store,
-          "routine/create-failed",
-          { projectId, frequency: value.frequency },
-          prepared,
-        );
-      }
+      const workspaceFailure = ensureRoutineWorkspace(
+        store,
+        dataRoot,
+        project,
+        cwd,
+        "routine/create-failed",
+        { projectId, frequency: value.frequency },
+      );
+      if (workspaceFailure) return workspaceFailure;
       try {
         const created = await schedule.create({
           title: `[${String(project.name ?? projectId)}] ${value.name}`.slice(0, 120),
@@ -350,6 +366,20 @@ export function createRoutineEngine(input) {
     const schedule = scheduleHost();
     let nextScheduleId = String(routine.scheduleId ?? "");
     if (action === "delete" || action === "update") {
+      // 编辑已有宿主 schedule（target 是宿主保存的旧路径）也要校验当前 workspace：
+      // 无目录项目 workspace 变成 symlink/不可用时必须中止，不能继续调用 schedule.edit。
+      if (action === "update") {
+        const cwd = projectCwd(project, dataRoot);
+        const workspaceFailure = ensureRoutineWorkspace(
+          store,
+          dataRoot,
+          project,
+          cwd,
+          "routine/update-failed",
+          { projectId: project.id, routineId },
+        );
+        if (workspaceFailure) return workspaceFailure;
+      }
       if (!schedule || typeof schedule.edit !== "function") {
         return { ok: false, reason: "schedule-unavailable" };
       }
@@ -392,15 +422,15 @@ export function createRoutineEngine(input) {
       // AUD-PROJ-01：定时投递的会话 cwd 统一走 projectCwd（绝不回落插件数据根）。
       const cwd = projectCwd(project, dataRoot);
       // 无目录项目 workspace 准备失败必须中止（不调用 schedule.create）；用户目录保持原语义。
-      const prepared = prepareProjectCwdSync(dataRoot, project, cwd);
-      if (!prepared.ok) {
-        return routineWorkspaceFailure(
-          store,
-          "routine/update-failed",
-          { projectId: project.id, routineId },
-          prepared,
-        );
-      }
+      const workspaceFailure = ensureRoutineWorkspace(
+        store,
+        dataRoot,
+        project,
+        cwd,
+        "routine/update-failed",
+        { projectId: project.id, routineId },
+      );
+      if (workspaceFailure) return workspaceFailure;
       try {
         const created = await schedule.create({
           title: `[${String(project.name ?? project.id)}] ${String(planned.local.name)}`.slice(

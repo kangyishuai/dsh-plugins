@@ -316,7 +316,8 @@ export function forgetMemoryItem(dataRoot, projectId, kind, id) {
         try {
           writePrivateFileSync(dataRoot, fragmentFile, fragmentText);
         } catch {
-          /* 回滚失败也不掩盖原始错误；调用方仍收到失败结果 */
+          // 碎片已删但无法恢复：不能返回暗示「重试即可」的失败，必须给出独立信号。
+          return { ok: false, reason: "forget/rollback-failed" };
         }
       }
       throw error;
