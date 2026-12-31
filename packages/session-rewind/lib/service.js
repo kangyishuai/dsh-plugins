@@ -17,7 +17,7 @@ import { createRewindCommandHandler } from "./command.js";
 import { installFileTracking } from "./file-tracking.js";
 import { createFileStore } from "./files.js";
 import { collectGhost } from "./ghost.js";
-import { buildHealth, sessionHealthFacts } from "./health.js";
+import { buildHealth, PLUGIN_VERSION, sessionHealthFacts } from "./health.js";
 import {
   createMarkerMessageInput,
   ERROR_CODES,
@@ -37,6 +37,7 @@ import {
   targetContent,
 } from "./plan.js";
 import { createRewindFlow } from "./rewind-flow.js";
+import { initializePrivateStorage, runStartupMaintenance } from "./startup.js";
 import { stateChangeSummary } from "./state-changes.js";
 import { describeToolImpact, installRewindTool, listToolCandidates } from "./tool.js";
 
@@ -310,13 +311,20 @@ export class SessionRewindService extends TypertRemoteService {
 
   /**
    * 启动维护（失败只告警，不阻塞插件）：
-   * 1) 清理已删除会话的残留数据（AUD-REW-01 的护栏在 orphans.js）；
-   * 2) 清一次没有任何 entry/manifest 引用的 blob（AUD-REW-24：内容不再长期滞留）。
+   * 1) 初始化私有存储（创建/收紧目录为 0700，拒绝符号链接路径）——重启后无需等到首次
+   *    回溯或写入；初始化失败时 fail-closed，本次跳过下面两步，只记 warning；
+   * 2) 清理已删除会话的残留数据（AUD-REW-01 的护栏在 orphans.js）；
+   * 3) 清一次没有任何 entry/manifest 引用的 blob（AUD-REW-24：内容不再长期滞留）。
    * @returns {Promise<void>}
    */
   async startupMaintenance() {
-    if (this.config.cleanupOrphans !== false) await this.cleanupOrphans();
-    if (this.config.gcOnStartup !== false) await this.collectBlobs();
+    await runStartupMaintenance({
+      store: this.store,
+      config: this.config,
+      logger: this.ctx?.logger ?? console,
+      cleanupOrphans: () => this.cleanupOrphans(),
+      collectBlobs: () => this.collectBlobs(),
+    });
   }
 
   /**
@@ -988,10 +996,14 @@ export class SessionRewindService extends TypertRemoteService {
       typeof request?.sessionId === "string" && request.sessionId !== ""
         ? request.sessionId
         : undefined;
+    // 诊断也确保私有存储已初始化（幂等）：启动维护失败后在这里重试，失败则如实报错。
+    const init = await initializePrivateStorage(this.store);
     return buildHealth({
       dataRoot: this.dataRoot,
       trackingEnabled: this.trackingEnabled(),
       store: this.store,
+      pluginVersion: PLUGIN_VERSION,
+      ...(init.ok ? {} : { initError: init.error }),
       // 绑定 store 的布局：health 只读枚举，但目录名同样不该由调用方猜。
       findOrphans: (input) => findOrphans({ ...input, paths: this.store.paths }),
       config: this.config,

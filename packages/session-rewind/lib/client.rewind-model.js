@@ -1253,6 +1253,8 @@ window.__ModuleLoader__.load({
         return {
           ok: source.ok === true,
           version: version,
+          pluginVersion:
+            typeof source.pluginVersion === "string" ? source.pluginVersion.trim() : "",
           dataRoot: typeof source.dataRoot === "string" ? source.dataRoot : "",
           checks: checks,
           usage: {

@@ -1333,11 +1333,18 @@ window.__ModuleLoader__.load({
                 { className: "dsh-srw-badge", "data-ok": view.ok ? "true" : "false" },
                 view.ok ? t("settings.healthOk") : t("settings.healthBad"),
               ),
+              view.pluginVersion
+                ? h(
+                    "span",
+                    { className: "dsh-srw-dim", "data-srw-plugin-version": view.pluginVersion },
+                    t("settings.pluginVersion", { version: view.pluginVersion }),
+                  )
+                : null,
               view.version
                 ? h(
                     "span",
-                    { className: "dsh-srw-dim" },
-                    `${t("settings.version")} ${view.version}`,
+                    { className: "dsh-srw-dim", "data-srw-schema-version": view.version },
+                    t("settings.schemaVersion", { version: view.version }),
                   )
                 : null,
             ),
