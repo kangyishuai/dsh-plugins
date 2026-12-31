@@ -13,7 +13,7 @@
 import { constants as fsConstants } from "node:fs";
 import { lstat, mkdir, open, readdir, realpath, rename, rmdir, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
 import { isTempSibling, writeJsonAtomic } from "./fs-atomic.js";
 import { trashRoot } from "./paths.js";
@@ -29,6 +29,9 @@ const SPECIAL_DIRS = new Set(["journal", "receipts", ".history"]);
 
 /** 回收站条目目录名：与 trash.js 的 requireEntryId 同口径的单段安全 id。 */
 const ENTRY_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
+
+/** 回收站条目 meta.json 的插件标记；trash.js 从本模块导入，单一来源。 */
+export const TRASH_PLUGIN = "@kangyishuai/dsh-session-delete";
 
 /** 私有存储路径不安全（符号链接、越界、不安全根、目标类型不对或硬链接）时抛出。 */
 export class SessionDeleteStorageError extends Error {
@@ -50,33 +53,84 @@ function errorCode(error) {
 }
 
 /**
- * 拒绝把文件系统根、用户 home 或其直接父目录（如 /home、/Users）当作 dataRoot。
- * 这些是共享/危险目录：绝不能在它们下面创建或收紧 session-trash。
- * @param {string} target 已 resolve 的路径
- * @returns {void}
+ * 路径的规范形式：存在时用 realpath；缺失时取最近存在祖先的 realpath 再拼剩余后缀。
+ * 只有 ENOENT/ENOTDIR 表示该段不存在；其它错误照常抛出。
+ * @param {string} target
+ * @returns {Promise<string>}
  */
-function assertNotDangerousRootPath(target) {
+async function canonicalPathOf(target) {
   const abs = resolve(target);
-  const fsRoot = parse(abs).root;
-  const home = resolve(homedir());
-  const homeParent = dirname(home);
-  if (
-    abs === fsRoot ||
-    abs === home ||
-    (homeParent !== fsRoot && abs === homeParent) ||
-    abs === resolve("/home")
-  ) {
-    throw new SessionDeleteStorageError(
-      "session-delete/storage-unsafe-root",
-      `refusing unsafe session-trash data root: ${abs}`,
-    );
+  /** @type {string[]} */
+  let suffix = [];
+  let current = abs;
+  for (;;) {
+    try {
+      const real = await realpath(current);
+      return suffix.length > 0 ? resolve(real, ...suffix) : real;
+    } catch (error) {
+      const code = errorCode(error);
+      if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+      const parent = dirname(current);
+      if (parent === current) return abs;
+      suffix = [basename(current), ...suffix];
+      current = parent;
+    }
+  }
+}
+
+/**
+ * 危险根全集：文件系统根、用户 home 与其直接父目录、/home；每个候选同时收集 lexical 与
+ * canonical（realpath）形式，覆盖 HOME 位于符号链接路径（如 /tmp→/private/tmp）及别名。
+ * @param {string} [home] 测试可注入（生产用 homedir()）
+ * @returns {Promise<Set<string>>}
+ */
+async function dangerousRootPaths(home = homedir()) {
+  const lexicalHome = resolve(home);
+  const lexicalParent = dirname(lexicalHome);
+  const canonicalHome = await canonicalPathOf(lexicalHome);
+  const canonicalParent = dirname(canonicalHome);
+  const raw = [
+    parse(lexicalHome).root,
+    lexicalHome,
+    lexicalParent,
+    canonicalHome,
+    canonicalParent,
+    resolve("/home"),
+  ];
+  /** @type {Set<string>} */
+  const out = new Set();
+  for (const candidate of raw) {
+    const abs = resolve(candidate);
+    out.add(abs);
+    out.add(await canonicalPathOf(abs));
+  }
+  return out;
+}
+
+/**
+ * 拒绝把文件系统根、用户 home 或其直接父目录（如 /home、/Users）当作 dataRoot。
+ * dataRoot 的 lexical 与 canonical（含缺失时最近存在祖先 + 后缀）都要与危险根全集比较，
+ * 任何一对相等都拒绝。
+ * @param {string} abs 已 resolve 的 dataRoot
+ * @param {Set<string>} dangerous 危险根 lexical+canonical 全集
+ * @returns {Promise<void>}
+ */
+async function assertSafeDataRootPath(abs, dangerous) {
+  const candidates = new Set([abs, await canonicalPathOf(abs)]);
+  for (const candidate of candidates) {
+    if (dangerous.has(candidate)) {
+      throw new SessionDeleteStorageError(
+        "session-delete/storage-unsafe-root",
+        `refusing unsafe session-trash data root: ${abs}`,
+      );
+    }
   }
 }
 
 /**
  * 校验 dataRoot 不危险，返回解析后的绝对路径。dataRoot 可以是共享根或符号链接路径
- * （只做私有边界的 session-trash 子目录）；存在时用 realpath 检查真实目标，避免符号链接
- * 指向文件系统根/home 时绕过检查。缺失时不创建、不 realpath。
+ * （只做私有边界的 session-trash 子目录）；lexical 与 canonical（realpath，缺失时取
+ * 最近存在祖先 realpath + 剩余后缀）两套都与 home/home 父目录/文件系统根比较。
  * @param {unknown} dataRoot
  * @returns {Promise<string>}
  */
@@ -88,14 +142,7 @@ async function safeDataRoot(dataRoot) {
     );
   }
   const abs = resolve(dataRoot.trim());
-  assertNotDangerousRootPath(abs);
-  try {
-    assertNotDangerousRootPath(await realpath(abs));
-  } catch (error) {
-    const code = errorCode(error);
-    if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
-    // dataRoot 尚未创建（或父路径缺失）：没有可解析的真实目标，按词法路径继续创建。
-  }
+  await assertSafeDataRootPath(abs, await dangerousRootPaths());
   return abs;
 }
 
@@ -523,8 +570,18 @@ export async function appendPrivateFile(dataRoot, file, text) {
  */
 export async function readPrivateFile(dataRoot, file, encoding = "utf8") {
   const dataRootAbs = await safeDataRoot(dataRoot);
+  return readPrivateFileAt(dataRootAbs, resolve(file), encoding);
+}
+
+/**
+ * 已校验安全 dataRoot 的内部读取实现（初始化迁移校验 meta.json 时复用，避免重复解析危险根）。
+ * @param {string} dataRootAbs
+ * @param {string} fileAbs 已 resolve
+ * @param {BufferEncoding} [encoding]
+ * @returns {Promise<string | null>}
+ */
+async function readPrivateFileAt(dataRootAbs, fileAbs, encoding = "utf8") {
   const rootAbs = resolve(trashRoot(dataRootAbs));
-  const fileAbs = resolve(file);
   const rel = assertContained(rootAbs, fileAbs);
   if (rel === "") {
     throw new SessionDeleteStorageError(
@@ -880,14 +937,17 @@ async function tightenMetadataDir(dirAbs, failures) {
 }
 
 /**
- * 收紧一个回收站条目：只识别真实非 symlink 目录且含 meta.json 的条目；条目目录 0700、
- * meta.json（普通非硬链接文件）0600；绝不进入/不 chmod data/ 子树。未知目录/符号链接不触碰；
- * meta.json 是符号链接/非普通文件时记录失败并跳过该条目（不改目标、不 chmod 条目目录）。
+ * 收紧一个回收站条目：只认领真实非 symlink 目录、安全单段 id，且 meta.json 是可安全读取的
+ * 普通非硬链接文件、JSON 合法、带本插件标记与字符串 sessionId（与 trash.js readEntry /
+ * listEntries 同口径）；条目目录 0700、meta.json 0600；绝不进入/不 chmod data/ 子树。
+ * foreign/corrupt 条目与未知目录/未知符号链接一样跳过不触碰；meta.json 是符号链接/非普通
+ * 文件时记录失败并跳过该条目（不改目标、不 chmod 条目目录）。
+ * @param {string} dataRootAbs 已校验安全的 dataRoot 绝对路径
  * @param {string} entryAbs
  * @param {unknown[]} failures
  * @returns {Promise<void>}
  */
-async function tightenTrashEntry(entryAbs, failures) {
+async function tightenTrashEntry(dataRootAbs, entryAbs, failures) {
   const info = await lstatOrNull(entryAbs);
   if (info === null) return;
   if (info.isSymbolicLink() || !info.isDirectory()) return;
@@ -903,6 +963,30 @@ async function tightenTrashEntry(entryAbs, failures) {
         `refusing unsafe private storage entry metadata: ${metaAbs}`,
       ),
     );
+    return;
+  }
+  let raw;
+  try {
+    raw = await readPrivateFileAt(dataRootAbs, metaAbs);
+  } catch (error) {
+    failures.push(error);
+    return;
+  }
+  if (raw === null) return;
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    // 损坏 meta.json：listEntries 归为 unknown；迁移不认领、不改权限。
+    return;
+  }
+  if (
+    parsed === null ||
+    typeof parsed !== "object" ||
+    /** @type {{ plugin?: unknown, sessionId?: unknown }} */ (parsed).plugin !== TRASH_PLUGIN ||
+    typeof (/** @type {{ sessionId?: unknown }} */ (parsed).sessionId) !== "string"
+  ) {
+    // 外来/形状不符的 meta：与 listEntries 的 unknown 口径一致，跳过不触碰。
     return;
   }
   await chmodNoFollow(entryAbs, PRIVATE_DIR_MODE, "dir");
@@ -931,7 +1015,8 @@ async function warnSafely(logger, message) {
  *  - session-trash 根 0700（缺失时创建；公共 dataRoot 缺失时以默认权限创建、绝不 chmod）；
  *  - journal/、receipts/、.history/ 目录 0700，内部已知 *.json 与可识别临时残留 0600；
  *  - 根文件 audit.log、audit.log.1、preferences.json（及可识别偏好临时残留）0600；
- *  - 真实非 symlink、名字符合安全单段 id 且含 meta.json 的条目目录 0700、meta.json 0600；
+ *  - 真实非 symlink、名字符合安全单段 id、meta.json 合法且带本插件标记与字符串 sessionId
+ *    的条目目录 0700、meta.json 0600；foreign/corrupt/缺失 meta 的目录不认领、不触碰；
  *    data/ 子树与其中原始会话文件权限/内容/mtime 一律不动。
  * 未知顶层/未知子项/未知 symlink/硬链接不 chmod、不递归、不跟随；只改权限不改内容。
  * 已知路径不安全（symlink/非普通/非目录）fail-closed：记录失败并继续处理其它真实条目，
@@ -970,7 +1055,7 @@ export async function initializePrivateStorage(dataRoot, logger = console) {
       }
       if (!ENTRY_ID_RE.test(name)) continue;
       try {
-        await tightenTrashEntry(full, failures);
+        await tightenTrashEntry(dataRootAbs, full, failures);
       } catch (error) {
         failures.push(error);
       }

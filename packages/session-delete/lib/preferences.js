@@ -108,7 +108,9 @@ export async function writePreferences(dataRoot, patch, logger) {
   return serializeByPath(file, async () => {
     const current = await readPreferences(dataRoot, logger);
     const next = normalizePreferences({ ...current, ...(patch ?? {}) });
-    // 写入守卫拒绝符号链接/非普通文件/硬链接；原子写临时文件与目标都是 0600。
+    // 写入守卫拒绝符号链接/非普通文件/硬链接。canonical writeFileAtomic 先按 umask 创建
+    // 临时文件、再 chmod 0600 后 rename；临时文件位于已收紧为 0700 的 session-trash 根内，
+    // 短暂窗口受私有根保护，崩溃残留由下次启动迁移收紧为 0600。
     await writePrivateJsonAtomic(dataRoot, file, next);
     return next;
   });

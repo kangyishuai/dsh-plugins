@@ -3,6 +3,7 @@
 // data/ 原始会话文件原样保留、未知条目/硬链接不动、符号链接 fail-closed、真实模块读写/删除/
 // 恢复回归、共享 dataRoot 与危险根拒绝、service 激活接线。Windows 跳过 POSIX 断言。
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import {
   chmod,
@@ -21,6 +22,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 import { AUDIT_MAX_BYTES, createAudit } from "../lib/audit.js";
 import {
@@ -551,7 +553,11 @@ test(
         0o644,
       );
       const outsideHard = join(outside, "hard-target.json");
-      await writeMode(outsideHard, JSON.stringify({ keep: "hardlink outside" }), 0o644);
+      await writeMode(
+        outsideHard,
+        JSON.stringify(validMeta("other", "session-c", "/nowhere")),
+        0o644,
+      );
       const outsidePref = join(outside, "pref-target.json");
       await writeMode(outsidePref, JSON.stringify({ version: 1, cascadeChildren: true }), 0o644);
       const outsideAudit = join(outside, "audit-target.log");
@@ -580,7 +586,7 @@ test(
       const metaB = join(dirB, "meta.json");
       await symlink(outsideMeta, metaB);
 
-      // 条目 C：meta 是硬链接 ← 跳过（保护外部 inode），条目目录仍可收紧。
+      // 条目 C：meta 是硬链接但内容合法 ← 跳过 chmod（保护外部 inode），条目目录仍可收紧。
       const entryC = "2025-01-01T00-00-00-000Z-cccc-session-c";
       const dirC = join(root, entryC);
       await mkdir(dirC);
@@ -634,6 +640,10 @@ test(
       assert.equal(await modeOf(metaC), 0o644, "硬链接 meta 不 chmod");
       assert.equal(await modeOf(outsideHard), 0o644);
       assert.equal((await lstat(metaC)).nlink, 2);
+      assert.equal(
+        JSON.parse(await readFile(outsideHard, "utf8")).plugin,
+        "@kangyishuai/dsh-session-delete",
+      );
       assert.equal(await modeOf(dirD), 0o755);
       assert.equal(await lmodeOf(join(dirD, "meta.json")), 0o755);
 
@@ -654,6 +664,164 @@ test(
         await readFile(outsidePref, "utf8"),
         JSON.stringify({ version: 1, cascadeChildren: true }),
       );
+    }),
+);
+
+test(
+  "迁移：foreign/corrupt meta 条目不认领、不 chmod；与 listEntries 的 unknown 口径一致",
+  POSIX_TEST,
+  async () =>
+    withUmask022(async () => {
+      const { dataRoot } = await makeDataRoot();
+      const root = trashRoot(dataRoot);
+      await mkdir(root);
+      await chmod(root, 0o755);
+      const realEntry = "2025-01-01T00-00-00-000Z-real-session-ok";
+      const realDir = join(root, realEntry);
+      await mkdir(realDir);
+      await chmod(realDir, 0o755);
+      const realMeta = join(realDir, "meta.json");
+      await writeMode(
+        realMeta,
+        JSON.stringify(validMeta(realEntry, "session-ok", "/nowhere")),
+        0o644,
+      );
+      const realData = join(realDir, "data");
+      await mkdir(realData);
+      await chmod(realData, 0o700);
+      const realDataFile = join(realData, "session.v4.jsonl.zstd");
+      await writeMode(realDataFile, "raw\n", 0o600);
+
+      const foreignEntry = "2025-01-01T00-00-00-000Z-foreign-plugin";
+      const foreignDir = join(root, foreignEntry);
+      await mkdir(foreignDir);
+      await chmod(foreignDir, 0o755);
+      const foreignMeta = join(foreignDir, "meta.json");
+      await writeMode(foreignMeta, JSON.stringify({ plugin: "other", sessionId: "s1" }), 0o644);
+      const foreignData = join(foreignDir, "data");
+      await mkdir(foreignData);
+      await chmod(foreignData, 0o700);
+
+      const corruptEntry = "2025-01-01T00-00-00-000Z-corrupt-json";
+      const corruptDir = join(root, corruptEntry);
+      await mkdir(corruptDir);
+      await chmod(corruptDir, 0o755);
+      const corruptMeta = join(corruptDir, "meta.json");
+      await writeMode(corruptMeta, "{not json", 0o644);
+
+      const shapeEntry = "2025-01-01T00-00-00-000Z-bad-shape";
+      const shapeDir = join(root, shapeEntry);
+      await mkdir(shapeDir);
+      await chmod(shapeDir, 0o755);
+      const shapeMeta = join(shapeDir, "meta.json");
+      await writeMode(
+        shapeMeta,
+        JSON.stringify({ plugin: "@kangyishuai/dsh-session-delete", sessionId: 42 }),
+        0o644,
+      );
+
+      /** @type {string[]} */
+      const warnings = [];
+      const logger = { warn: (/** @type {string} */ message) => warnings.push(message) };
+      assert.equal(await initializePrivateStorage(dataRoot, logger), true);
+      assert.deepEqual(warnings, []);
+      assert.equal(await modeOf(root), 0o700);
+      assert.equal(await modeOf(realDir), 0o700);
+      assert.equal(await modeOf(realMeta), 0o600);
+      assert.equal(await modeOf(realData), 0o700);
+      assert.equal(await modeOf(realDataFile), 0o600);
+
+      // foreign / corrupt / 形状不符：目录与 meta 都保持旧权限，不中断真实条目迁移。
+      assert.equal(await modeOf(foreignDir), 0o755);
+      assert.equal(await modeOf(foreignMeta), 0o644);
+      assert.equal(await modeOf(foreignData), 0o700);
+      assert.equal(await modeOf(corruptDir), 0o755);
+      assert.equal(await modeOf(corruptMeta), 0o644);
+      assert.equal(await modeOf(shapeDir), 0o755);
+      assert.equal(await modeOf(shapeMeta), 0o644);
+
+      const listed = await listEntries(dataRoot);
+      assert.deepEqual(
+        listed.entries.map((item) => item.entryId),
+        [realEntry],
+      );
+      assert.deepEqual(listed.unknown.sort(), [corruptEntry, foreignEntry, shapeEntry].sort());
+    }),
+);
+
+test(
+  "危险根：HOME 位于符号链接路径时 home/父目录/指向它的 symlink 全部拒绝且不创建 session-trash",
+  POSIX_TEST,
+  async () =>
+    withUmask022(async () => {
+      const base = await makeBase();
+      const realHome = join(base, "real-home");
+      await mkdir(realHome);
+      await chmod(realHome, 0o755);
+      const linkHome = join(base, "link-home");
+      await symlink(realHome, linkHome);
+      const linkToHome = join(base, "data-to-home");
+      await symlink(linkHome, linkToHome);
+      const safeShared = join(base, "safe-shared");
+      await mkdir(safeShared);
+      await chmod(safeShared, 0o755);
+      const safeLink = join(base, "safe-link");
+      await symlink(safeShared, safeLink);
+      const missingRoot = join(base, "missing", "nested", "data");
+      const baseMode = await modeOf(base);
+      const homeMode = await modeOf(realHome);
+      const moduleUrl = pathToFileURL(
+        join(import.meta.dirname, "..", "lib", "private-storage.js"),
+      ).href;
+      const script = [
+        'import assert from "node:assert/strict";',
+        'import { existsSync, statSync } from "node:fs";',
+        'import { join } from "node:path";',
+        `import { initializePrivateStorage } from ${JSON.stringify(moduleUrl)};`,
+        "process.umask(0o022);",
+        'const cfg = JSON.parse(process.env.SD_PRIVATE_CASES ?? "{}");',
+        "const logger = { warn: () => undefined };",
+        "const mode = (target) => statSync(target).mode & 0o777;",
+        "assert.equal(await initializePrivateStorage(cfg.linkHome, logger), false);",
+        "assert.equal(await initializePrivateStorage(cfg.realHome, logger), false);",
+        "assert.equal(await initializePrivateStorage(cfg.base, logger), false);",
+        "assert.equal(await initializePrivateStorage(cfg.linkToHome, logger), false);",
+        'assert.equal(existsSync(join(cfg.realHome, "session-trash")), false);',
+        'assert.equal(existsSync(join(cfg.base, "session-trash")), false);',
+        "assert.equal(mode(cfg.realHome), cfg.homeMode);",
+        "assert.equal(mode(cfg.base), cfg.baseMode);",
+        "assert.equal(await initializePrivateStorage(cfg.safeShared, logger), true);",
+        "assert.equal(mode(cfg.safeShared), 0o755);",
+        'assert.equal(mode(join(cfg.safeShared, "session-trash")), 0o700);',
+        "assert.equal(await initializePrivateStorage(cfg.safeLink, logger), true);",
+        "assert.equal(mode(cfg.safeShared), 0o755);",
+        "assert.equal(await initializePrivateStorage(cfg.missingRoot, logger), true);",
+        'assert.equal(mode(join(cfg.missingRoot, "session-trash")), 0o700);',
+        "assert.equal(mode(cfg.missingRoot), 0o755);",
+      ].join("\n");
+      const cases = JSON.stringify({
+        base,
+        realHome,
+        linkHome,
+        linkToHome,
+        safeShared,
+        safeLink,
+        missingRoot,
+        baseMode,
+        homeMode,
+      });
+      // 分别用非规范（符号链接）与规范 HOME 运行同一子进程守卫，隔离真实 home。
+      for (const home of [linkHome, realHome]) {
+        const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+          env: { ...process.env, HOME: home, SD_PRIVATE_CASES: cases },
+          encoding: "utf8",
+        });
+        assert.equal(child.status, 0, `HOME=${home}: ${child.stderr || child.stdout}`);
+      }
+      assert.equal(await modeOf(realHome), homeMode);
+      assert.equal(await modeOf(base), baseMode);
+      assert.equal(await modeOf(safeShared), 0o755);
+      assert.equal(await modeOf(join(safeShared, "session-trash")), 0o700);
     }),
 );
 
@@ -714,7 +882,7 @@ test(
         await mkdir(entry);
         await chmod(entry, 0o755);
         const meta = join(entry, "meta.json");
-        await writeMode(meta, "{}", 0o644);
+        await writeMode(meta, JSON.stringify(validMeta(entryId, "session-a", "/nowhere")), 0o644);
         /** @type {string[]} */
         const warnings = [];
         assert.equal(

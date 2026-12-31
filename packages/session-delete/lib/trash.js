@@ -12,13 +12,12 @@ import {
   readdirPrivate,
   readPrivateFile,
   removePrivateEntry,
+  TRASH_PLUGIN,
   writePrivateJsonAtomic,
 } from "./private-storage.js";
 
 /** meta.json 的格式版本；新版本读旧条目，旧版本忽略新字段。 */
 const TRASH_SCHEMA = 1;
-/** 回收站里由本插件创建的条目必须带这个标记，彻底删除前会核对。 */
-const TRASH_PLUGIN = "@kangyishuai/dsh-session-delete";
 
 /**
  * @typedef {object} TrashMetaInput
