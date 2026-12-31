@@ -116,16 +116,16 @@
   "functionSizeAdjustments": {
     "packages/projects/lib/project-trash.js::createProjectTrash": [
       {
-        "delta": 6,
-        "reason": "P1-2: restoreTrash 在 store 恢复前只读预检 content 嵌套布局，搬移失败时回滚已搬目录（保持可重试）",
+        "delta": 8,
+        "reason": "P1-2: restoreTrash 在 store 恢复前只读预检 content 嵌套布局，搬移失败时回滚已搬目录（保持可重试）；清理尾步骤失败时保留条目并报告 warning",
         "adr": "ADR-0002",
         "at": "2026-12-31"
       }
     ],
     "packages/projects/lib/routine-engine.js::createRoutineEngine": [
       {
-        "delta": 10,
-        "reason": "P1-1: 无目录项目 workspace 准备失败必须中止 routine create/update、写审计并返回 workspace-unavailable（不再吞错后调用 schedule.create）",
+        "delta": 24,
+        "reason": "P1-1: 无目录项目 workspace 准备失败必须中止 routine create/update（含 action=update 编辑已有 schedule）、写审计并返回 workspace-unavailable（不再吞错后调用 schedule.create/edit）",
         "adr": "ADR-0002",
         "at": "2026-12-31"
       }
