@@ -63,7 +63,7 @@ test("removeAllRefs：先 detach 宿主内存再删投影缓存，宿主回写�
           liveEntries.delete(entry.id);
           // 宿主的 session/disposed 监听（dsh-session-projection-cache）在 detach 内同步启动
           // flushSoft → table.put()，把刚删掉的会话缓存重新入队；这里要在同步路径中模拟。
-          void table.put(entry.id, { identity: {}, rows: {} });
+          void table.put(entry.id, { identity: {}, rows: {} }).catch(() => {});
         },
       },
       agents: { store: new Map() },
