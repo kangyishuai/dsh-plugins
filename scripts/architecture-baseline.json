@@ -4,7 +4,7 @@
   "oversize": {
     "packages/advisor/lib/client.js": 2424,
     "packages/projects/lib/client.js": 5381,
-    "packages/projects/lib/service.js": 4457,
+    "packages/projects/lib/service.js": 4427,
     "packages/session-rewind/lib/client.js": 3955,
     "scripts/lib/smoke-projects-browser-script.mjs": 4999
   },
@@ -15,14 +15,6 @@
     }
   },
   "oversizeAdjustments": {
-    "packages/projects/lib/service.js": [
-      {
-        "delta": 10,
-        "reason": "dataRoot 构造期赋值 + sessionController 惰性 getter（修复删除/回收站/协调者全坏）",
-        "adr": "ADR-0002",
-        "at": "2026-12-01"
-      }
-    ],
     "packages/advisor/lib/client.js": [
       {
         "delta": 40,
