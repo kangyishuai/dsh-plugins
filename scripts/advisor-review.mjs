@@ -12,32 +12,22 @@
 //   pnpm advisor:review --home /path     # 指定数据根（临时 home 调试用）
 //   pnpm advisor:review --days 7         # 只看最近 7 天
 //   pnpm advisor:review --json           # 输出 JSON，便于二次处理
-import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { readPrivateJsonLines } from "../packages/advisor/lib/private-storage.js";
 import { isMain } from "./lib/repo.mjs";
 
 /**
- * 读决策日志；坏行跳过。
+ * 读决策日志；坏行跳过、缺失返回 []。默认以文件所在目录为私有根（即 `<dataRoot>/advisor`），
+ * 走 advisor 私有读守卫：符号链接/越界/非普通文件 fail-closed（不跟随目标），不安全的读取抛错。
  * @param {string} file
+ * @param {string} [root] 私有根；默认 dirname(file)
  * @returns {Promise<any[]>}
  */
-export async function readRecords(file) {
-  const text = await readFile(file, "utf8").catch(() => "");
-  /** @type {any[]} */
-  const out = [];
-  for (const line of text.split("\n")) {
-    if (line.trim() === "") continue;
-    try {
-      const parsed = JSON.parse(line);
-      if (parsed && typeof parsed === "object") out.push(parsed);
-    } catch (_error) {
-      /* 跳过坏行 */
-    }
-  }
-  return out;
+export function readRecords(file, root = dirname(file)) {
+  return readPrivateJsonLines(root, file);
 }
 
 /** 百分比；null 显示为 `-`。 @param {number|null} value @returns {string} */
@@ -95,7 +85,15 @@ const main = async () => {
     fileURLToPath(new URL("../packages/advisor/lib/decisions.js", import.meta.url))
   );
 
-  let records = await readRecords(path);
+  let records;
+  try {
+    records = await readRecords(path);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`无法读取决策日志（不安全的私有路径，未跟随）：${message}`);
+    process.exitCode = 1;
+    return;
+  }
   if (records.length === 0) {
     console.log(`没有决策日志：${path}`);
     console.log("提示：日志由 advisor 插件在宿主侧自动写入，先正常用一段时间再回来复盘。");
