@@ -28,7 +28,8 @@ export const TRASH_ENTRY_RE =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z-([a-z0-9][a-z0-9-]{0,63})$/u;
 
 /**
- * 递归统计目录的文件数与字节数（读不了的文件跳过，不猜）。
+ * 递归统计目录的文件数与字节数：不跟随符号链接、不读取特殊条目。
+ * 嵌套 symlink / 特殊文件只跳过（计 0），读不了的条目也跳过；影响面统计宁可偏小，不拖垮列表。
  * @param {string} dir
  * @returns {{ bytes: number, files: number }}
  */
@@ -39,39 +40,17 @@ export function dirStats(dir) {
   let children = [];
   try {
     const info = lstatSync(dir);
-    if (info.isSymbolicLink()) {
-      throw new CasefileStorageError(
-        "casefile-storage-symlink",
-        `refusing symlinked private storage directory: ${dir}`,
-      );
-    }
-    if (!info.isDirectory()) {
-      throw new CasefileStorageError(
-        "casefile-storage-not-directory",
-        `private storage directory is not a directory: ${dir}`,
-      );
-    }
+    if (info.isSymbolicLink() || !info.isDirectory()) return { bytes, files };
     children = readdirSync(dir, { withFileTypes: true });
-  } catch (error) {
-    if (error instanceof CasefileStorageError) throw error;
+  } catch {
     return { bytes, files };
   }
   for (const entry of children) {
     const path = join(dir, entry.name);
     try {
-      if (entry.isSymbolicLink()) {
-        throw new CasefileStorageError(
-          "casefile-storage-symlink",
-          `refusing symlinked private storage entry: ${path}`,
-        );
-      }
+      if (entry.isSymbolicLink()) continue;
       const stat = lstatSync(path);
-      if (stat.isSymbolicLink()) {
-        throw new CasefileStorageError(
-          "casefile-storage-symlink",
-          `refusing symlinked private storage entry: ${path}`,
-        );
-      }
+      if (stat.isSymbolicLink()) continue;
       if (stat.isDirectory()) {
         const nested = dirStats(path);
         bytes += nested.bytes;
@@ -79,14 +58,9 @@ export function dirStats(dir) {
       } else if (stat.isFile()) {
         bytes += stat.size;
         files += 1;
-      } else {
-        throw new CasefileStorageError(
-          "casefile-storage-not-file",
-          `private storage entry is not a regular file or directory: ${path}`,
-        );
       }
-    } catch (error) {
-      if (error instanceof CasefileStorageError) throw error;
+      // 特殊文件（FIFO/socket/device）跳过：不读取，也不让它拖垮整个影响面/列表。
+    } catch {
       /* 读不了的条目跳过：影响面统计宁可偏小，也不要整块失败 */
     }
   }
@@ -192,16 +166,16 @@ export function createProjectTrash(deps) {
       /** @type {Record<string, any> | null} */
       let project = null;
       let metadataUnreadable = false;
-      const manifestFile = join(path, "project.json");
-      if (assertPrivateReadableSync(deps.dataRoot, manifestFile)) {
-        try {
+      try {
+        const manifestFile = join(path, "project.json");
+        if (assertPrivateReadableSync(deps.dataRoot, manifestFile)) {
           project = deps.readJson(manifestFile);
-        } catch (error) {
-          metadataUnreadable = true;
-          deps.logger.warn(
-            `casefile: 回收站条目 ${entry.name} 的 project.json 读不了（${String(/** @type {any} */ (error)?.code ?? error)}），元数据按未知处理`,
-          );
         }
+      } catch (error) {
+        metadataUnreadable = true;
+        deps.logger.warn(
+          `casefile: 回收站条目 ${entry.name} 的 project.json 读不了（${String(/** @type {any} */ (error)?.code ?? error)}），元数据按未知处理`,
+        );
       }
       entries.push({
         name: entry.name,
@@ -246,16 +220,16 @@ export function createProjectTrash(deps) {
     // 失败时什么都不搬，条目继续留在回收站（数据可救）。
     /** @type {Record<string, any> | null} */
     let manifest = null;
-    const manifestFile = join(path, "project.json");
-    if (assertPrivateReadableSync(deps.dataRoot, manifestFile)) {
-      try {
+    try {
+      const manifestFile = join(path, "project.json");
+      if (assertPrivateReadableSync(deps.dataRoot, manifestFile)) {
         manifest = deps.readJson(manifestFile);
-      } catch (error) {
-        throw new CaseStoreError(
-          "not-found",
-          `回收站条目不可恢复（${String(/** @type {any} */ (error)?.code ?? error)}），条目仍保留在回收站：${entry}`,
-        );
       }
+    } catch (error) {
+      throw new CaseStoreError(
+        "not-found",
+        `回收站条目不可恢复（${String(/** @type {any} */ (error)?.code ?? error)}），条目仍保留在回收站：${entry}`,
+      );
     }
     if (!manifest) {
       throw new CaseStoreError(

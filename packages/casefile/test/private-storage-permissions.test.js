@@ -2,6 +2,7 @@
 // POSIX 权限回归：casefile 私有数据根 0700、文件 0600、旧 0755/0644 迁移、符号链接 fail-closed、
 // 硬链接跳过/写入拒绝。所有场景都在 mkdtemp 临时目录里，用真实 CaseStore/actions 流程验证。
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -21,6 +22,7 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 
 import { createActions } from "../lib/actions.js";
+import { CaseStoreError } from "../lib/core/errors.js";
 import { CaseStore } from "../lib/core/store.js";
 import {
   appendPrivateFileSync,
@@ -1076,5 +1078,166 @@ test(
       assert.equal(modeOf(parent), 0o755);
       assert.equal(modeOf(outside), 0o755);
       assert.equal(readFileSync(victim, "utf8"), "victim\n");
+    }),
+);
+
+test(
+  "回收站条目含嵌套符号链接/特殊文件：listTrash 仍列出，purge 删除条目但不穿透链接",
+  { skip: SKIP_POSIX },
+  async () =>
+    withUmask022(async () => {
+      const { base, parent, root } = makeLayout("casefile-perm-trash-nested-");
+      const store = new CaseStore({ dataRoot: root });
+      const actions = createActions({ store, dataRoot: root });
+      const project = await actions.openProject({ title: "Trash Nested" });
+      await actions.addClaim(project.id, { text: "nested" });
+      const dropped = await actions.dropProject(project.id, { confirm: true });
+      const entryDir = dropped.trashedTo;
+      const entryName = String(entryDir.split("/").at(-1));
+      const outside = join(base, "outside");
+      mkdirSync(outside);
+      chmodSync(outside, 0o755);
+      const victim = join(outside, "victim.txt");
+      writeFileSync(victim, "victim\n");
+      chmodSync(victim, 0o644);
+      symlinkSync(outside, join(entryDir, "nested-link"), "dir");
+      execFileSync("mkfifo", [join(entryDir, "special.fifo")]);
+      const other = await actions.openProject({ title: "Trash Other" });
+      const otherDropped = await actions.dropProject(other.id, { confirm: true });
+      const otherName = String(otherDropped.trashedTo.split("/").at(-1));
+
+      const entries = await actions.listTrash();
+      assert.deepEqual(entries.map((entry) => entry.name).sort(), [entryName, otherName].sort());
+      const nestedEntry = entries.find((entry) => entry.name === entryName);
+      assert.equal(nestedEntry?.title, "Trash Nested");
+      assert.equal(nestedEntry?.metadataUnreadable, false);
+      assert.equal(modeOf(outside), 0o755);
+      assert.equal(modeOf(victim), 0o644);
+      assert.equal(readFileSync(victim, "utf8"), "victim\n");
+      assert.deepEqual(readdirSync(outside), ["victim.txt"]);
+
+      const purged = await actions.purgeTrash({ confirm: true });
+      assert.equal(purged.purged, 2);
+      assert.equal(existsSync(entryDir), false);
+      assert.equal(existsSync(otherDropped.trashedTo), false);
+      assert.equal(existsSync(victim), true, "purge 只删除链接本身，不能删除外部目标");
+      assert.equal(modeOf(outside), 0o755);
+      assert.equal(modeOf(victim), 0o644);
+      assert.equal(readFileSync(victim, "utf8"), "victim\n");
+      assert.deepEqual(readdirSync(outside), ["victim.txt"]);
+      assert.equal(modeOf(parent), 0o755);
+    }),
+);
+
+test(
+  "项目内含嵌套符号链接：drop dryRun 不因 symlink 失败且不跟随外部目标",
+  { skip: SKIP_POSIX },
+  async () =>
+    withUmask022(async () => {
+      const { base, root } = makeLayout("casefile-perm-project-nested-link-");
+      const store = new CaseStore({ dataRoot: root });
+      const actions = createActions({ store, dataRoot: root });
+      const project = await actions.openProject({ title: "Project Nested Link" });
+      const projectDir = join(root, "projects", project.id);
+      const outside = join(base, "outside");
+      mkdirSync(outside);
+      chmodSync(outside, 0o755);
+      const victim = join(outside, "victim.txt");
+      writeFileSync(victim, "victim\n");
+      chmodSync(victim, 0o644);
+      const nestedLink = join(projectDir, "nested-link");
+      symlinkSync(outside, nestedLink, "dir");
+
+      const preview = await actions.dropProject(project.id, { dryRun: true });
+      assert.equal(preview.dryRun, true);
+      assert.equal(
+        preview.files,
+        2,
+        "嵌套 symlink 不计入、不跟随；项目自有文件为 project.json + audit.jsonl",
+      );
+      assert.ok(preview.bytes > 0);
+      assert.equal(existsSync(projectDir), true, "dryRun 不移动项目");
+      assert.equal(lstatSync(nestedLink).isSymbolicLink(), true);
+      assert.equal(modeOf(outside), 0o755);
+      assert.equal(modeOf(victim), 0o644);
+      assert.equal(readFileSync(victim, "utf8"), "victim\n");
+      assert.deepEqual(readdirSync(outside), ["victim.txt"]);
+      assert.equal(store.trash.projectImpact(project.id).files, 2);
+    }),
+);
+
+test(
+  "回收站 manifest 是符号链接：listTrash 降级标记，restoreTrash 返回 not-found 且条目不变",
+  { skip: SKIP_POSIX },
+  async () =>
+    withUmask022(async () => {
+      const { base, root } = makeLayout("casefile-perm-trash-manifest-link-");
+      /** @type {string[]} */
+      const warnings = [];
+      const store = new CaseStore({
+        dataRoot: root,
+        logger: {
+          warn(/** @type {unknown} */ message) {
+            warnings.push(String(message));
+          },
+        },
+      });
+      const actions = createActions({ store, dataRoot: root });
+      const project = await actions.openProject({ title: "Manifest Link" });
+      const dropped = await actions.dropProject(project.id, { confirm: true });
+      const entryDir = dropped.trashedTo;
+      const name = String(entryDir.split("/").at(-1));
+      const outside = join(base, "outside");
+      mkdirSync(outside);
+      chmodSync(outside, 0o755);
+      const target = join(outside, "manifest-target.json");
+      const targetContent = `${JSON.stringify({
+        version: 1,
+        id: "outside",
+        title: "Outside Manifest",
+      })}\n`;
+      writeFileSync(target, targetContent);
+      chmodSync(target, 0o644);
+      const manifest = join(entryDir, "project.json");
+      rmSync(manifest);
+      symlinkSync(target, manifest, "file");
+
+      const other = await actions.openProject({ title: "Other Entry" });
+      const otherDropped = await actions.dropProject(other.id, { confirm: true });
+      const entries = await actions.listTrash();
+      const linked = entries.find((entry) => entry.name === name);
+      assert.ok(linked, "manifest 不安全时条目仍应列出（N2）");
+      assert.equal(linked.title, null);
+      assert.equal(linked.state, null);
+      assert.equal(linked.metadataUnreadable, true);
+      assert.ok(
+        warnings.some((message) => message.includes("project.json")),
+        "应 warn manifest 读取降级",
+      );
+      const otherEntry = entries.find(
+        (entry) => entry.name === otherDropped.trashedTo.split("/").at(-1),
+      );
+      assert.equal(otherEntry?.title, "Other Entry");
+      assert.equal(otherEntry?.metadataUnreadable, false);
+      assert.equal(modeOf(target), 0o644);
+      assert.equal(readFileSync(target, "utf8"), targetContent);
+      assert.deepEqual(readdirSync(outside), ["manifest-target.json"]);
+
+      await assert.rejects(
+        () => actions.restoreTrash(name),
+        (error) =>
+          error instanceof CaseStoreError &&
+          error.code === "not-found" &&
+          /不可恢复|缺少可读的 project\.json/u.test(error.message),
+      );
+      assert.equal(existsSync(entryDir), true, "恢复失败条目必须留在回收站");
+      assert.equal(lstatSync(manifest).isSymbolicLink(), true);
+      assert.equal(modeOf(target), 0o644);
+      assert.equal(readFileSync(target, "utf8"), targetContent);
+      assert.deepEqual(readdirSync(outside), ["manifest-target.json"]);
+      assert.throws(
+        () => store.trash.restoreTrash(name),
+        (error) => error instanceof CaseStoreError && error.code === "not-found",
+      );
     }),
 );
