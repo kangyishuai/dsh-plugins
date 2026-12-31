@@ -135,6 +135,7 @@
     "settings.healthOk": "OK",
     "settings.healthBad": "Problem",
     "settings.usage": "{bytes} used · {entries} entries · {sessions} sessions · {blobs} blobs",
+    "settings.usageUnavailable": "Usage unavailable",
     "settings.dataRoot": "Data root",
     "settings.pluginVersion": "Plugin version {version}",
     "settings.schemaVersion": "Data format v{version}",

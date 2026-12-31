@@ -1355,16 +1355,22 @@ window.__ModuleLoader__.load({
                   `${t("settings.dataRoot")}: ${view.dataRoot}`,
                 )
               : null,
-            h(
-              "div",
-              { className: "dsh-srw-dim" },
-              t("settings.usage", {
-                bytes: formatBytes(view.usage.bytes),
-                entries: formatCount(view.usage.entries),
-                sessions: formatCount(view.usage.sessions),
-                blobs: formatCount(view.usage.blobs),
-              }),
-            ),
+            view.usageAvailable === false
+              ? h(
+                  "div",
+                  { className: "dsh-srw-dim", "data-srw-usage-unavailable": "" },
+                  t("settings.usageUnavailable"),
+                )
+              : h(
+                  "div",
+                  { className: "dsh-srw-dim" },
+                  t("settings.usage", {
+                    bytes: formatBytes(view.usage.bytes),
+                    entries: formatCount(view.usage.entries),
+                    sessions: formatCount(view.usage.sessions),
+                    blobs: formatCount(view.usage.blobs),
+                  }),
+                ),
             h(
               "div",
               { className: "dsh-srw-checks" },

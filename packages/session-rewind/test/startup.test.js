@@ -84,6 +84,116 @@ test("runStartupMaintenance: init rejection warns and skips cleanup/GC (fail-clo
   assert.match(warnings[0], /skipped startup cleanup and blob GC/u);
 });
 
+test("runStartupMaintenance: cleanupOrphans rejection is caught, warned and skips GC", async () => {
+  /** @type {string[]} */
+  const calls = [];
+  /** @type {string[]} */
+  const warnings = [];
+  const result = await runStartupMaintenance({
+    store: {
+      init: async () => {
+        calls.push("init");
+      },
+    },
+    config: { cleanupOrphans: true, gcOnStartup: true },
+    logger: loggerOf(warnings),
+    cleanupOrphans: async () => {
+      calls.push("cleanup");
+      throw new Error("enumeration failed");
+    },
+    collectBlobs: async () => {
+      calls.push("gc");
+    },
+  });
+  assert.deepEqual(calls, ["init", "cleanup"]);
+  assert.deepEqual(result, { initialized: false });
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /startup maintenance failed/u);
+  assert.match(warnings[0], /enumeration failed/u);
+});
+
+test("runStartupMaintenance: collectBlobs rejection is caught, warned and returns initialized:false", async () => {
+  /** @type {string[]} */
+  const calls = [];
+  /** @type {string[]} */
+  const warnings = [];
+  const result = await runStartupMaintenance({
+    store: {
+      init: async () => {
+        calls.push("init");
+      },
+    },
+    config: {},
+    logger: loggerOf(warnings),
+    cleanupOrphans: async () => {
+      calls.push("cleanup");
+    },
+    collectBlobs: async () => {
+      calls.push("gc");
+      throw new Error("gc boom");
+    },
+  });
+  assert.deepEqual(calls, ["init", "cleanup", "gc"]);
+  assert.deepEqual(result, { initialized: false });
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /startup maintenance failed/u);
+  assert.match(warnings[0], /gc boom/u);
+});
+
+test("runStartupMaintenance: a throwing/rejecting logger.warn never escapes", async () => {
+  const initFailure = {
+    store: {
+      init: async () => {
+        throw new Error("init boom");
+      },
+    },
+    config: {},
+    cleanupOrphans: async () => {},
+    collectBlobs: async () => {},
+  };
+  await assert.doesNotReject(async () => {
+    const result = await runStartupMaintenance({
+      ...initFailure,
+      logger: {
+        warn() {
+          throw new Error("warn sync boom");
+        },
+      },
+    });
+    assert.deepEqual(result, { initialized: false });
+  });
+  await assert.doesNotReject(async () => {
+    const result = await runStartupMaintenance({
+      ...initFailure,
+      logger: {
+        async warn() {
+          throw new Error("warn async boom");
+        },
+      },
+    });
+    assert.deepEqual(result, { initialized: false });
+  });
+  // cleanup 失败 + logger.warn 异步拒绝：仍然不能把错误抛出。
+  await assert.doesNotReject(async () => {
+    const result = await runStartupMaintenance({
+      store: {
+        init: async () => {},
+      },
+      config: {},
+      logger: {
+        async warn() {
+          throw new Error("warn async boom");
+        },
+      },
+      cleanupOrphans: async () => {
+        throw new Error("cleanup boom");
+      },
+      collectBlobs: async () => {},
+    });
+    assert.deepEqual(result, { initialized: false });
+  });
+});
+
 test("runStartupMaintenance: config can skip cleanup and blob GC", async () => {
   /** @type {string[]} */
   const calls = [];

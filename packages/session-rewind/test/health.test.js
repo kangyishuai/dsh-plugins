@@ -184,6 +184,7 @@ test("buildHealth: 透传真实插件版本，schema version 仍为 1（缺失/�
   const health = await buildHealth({ ...base, pluginVersion: packageVersion });
   assert.equal(health.version, 1);
   assert.equal(health.pluginVersion, packageVersion);
+  assert.equal(health.usageAvailable, true);
   assert.equal(health.ok, true);
   const init = health.checks.find((check) => check.nameKey === "health.storageInit");
   assert.equal(init?.ok, true);
@@ -249,6 +250,7 @@ test("buildHealth: 存储初始化失败时整体不健康，且不再读取存�
   assert.equal(health.ok, false);
   assert.equal(health.version, 1);
   assert.equal(health.pluginVersion, "0.8.8");
+  assert.equal(health.usageAvailable, false);
   const init = health.checks.find((check) => check.nameKey === "health.storageInit");
   assert.equal(init?.ok, false);
   assert.equal(init?.detailKey, "health.storageInitFailed");
@@ -261,4 +263,26 @@ test("buildHealth: 存储初始化失败时整体不健康，且不再读取存�
   assert.equal(usageCalls, 0);
   assert.equal(auditCalls, 0);
   assert.equal(orphanCalls, 0);
+});
+
+test("buildHealth: usage 读取失败时标记 usageAvailable=false", async () => {
+  const health = await buildHealth({
+    dataRoot: "/tmp/d",
+    trackingEnabled: true,
+    store: {
+      usage: async () => {
+        throw new Error("usage boom");
+      },
+      readAudit: async () => [],
+    },
+    findOrphans: noOrphans,
+    config: {},
+    readOnlyToolInstalled: true,
+    pluginVersion: "0.8.8",
+  });
+  assert.equal(health.usageAvailable, false);
+  assert.equal(health.ok, false);
+  const storage = health.checks.find((check) => check.nameKey === "health.storage");
+  assert.equal(storage?.ok, false);
+  assert.match(storage?.detail ?? "", /usage boom/u);
 });

@@ -61,7 +61,7 @@ export const PLUGIN_VERSION = readPluginVersion();
 /**
  * 构造健康检查结果。
  * @param {HealthInput} input
- * @returns {Promise<{ok: boolean, version: number, pluginVersion: string, dataRoot: string, checks: HealthCheck[], usage: any}>}
+ * @returns {Promise<{ok: boolean, version: number, pluginVersion: string, usageAvailable: boolean, dataRoot: string, checks: HealthCheck[], usage: any}>}
  */
 export async function buildHealth(input) {
   /** @type {HealthCheck[]} */
@@ -105,6 +105,7 @@ export async function buildHealth(input) {
   );
   /** @type {any} */
   let usage = null;
+  let usageAvailable = initError === "";
   if (initError !== "") {
     // 初始化失败时私有存储不可信：不再读取 usage / 审计，避免诊断在坏存储上继续操作，
     // 同时把依赖它的检查如实标成失败（整体 ok 必为 false）。
@@ -119,6 +120,7 @@ export async function buildHealth(input) {
         detailParams: { bytes: usage.bytes, entries: usage.entries, sessions: usage.sessions },
       });
     } catch (error) {
+      usageAvailable = false;
       push("file storage", "health.storage", false, {
         detail: error instanceof Error ? error.message : String(error),
       });
@@ -214,6 +216,7 @@ export async function buildHealth(input) {
     ok: checks.every((check) => check.ok),
     version: 1,
     pluginVersion: typeof input.pluginVersion === "string" ? input.pluginVersion.trim() : "",
+    usageAvailable,
     dataRoot: input.dataRoot,
     checks,
     usage: usage ?? { bytes: 0, entries: 0, sessions: 0, blobs: 0 },

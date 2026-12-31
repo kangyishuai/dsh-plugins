@@ -135,6 +135,7 @@
     "settings.healthOk": "正常",
     "settings.healthBad": "异常",
     "settings.usage": "占用 {bytes} · {entries} 条记录 · {sessions} 个会话 · {blobs} 个内容块",
+    "settings.usageUnavailable": "占用信息不可用",
     "settings.dataRoot": "数据目录",
     "settings.pluginVersion": "插件版本 {version}",
     "settings.schemaVersion": "数据格式 v{version}",
