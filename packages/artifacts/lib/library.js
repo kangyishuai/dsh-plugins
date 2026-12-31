@@ -13,11 +13,11 @@
 // 好让调用方的降级分支只需要看 `ok`（§8.4）。
 import { readFileSync } from "node:fs";
 import { appendNote, normalizeNotes, removeNote, summarizeNotes } from "./annotations.js";
+import { describeArtifactFailure } from "./artifact-storage-io.js";
 import { createShareFile, encryptShare } from "./encrypted-share.js";
 import {
   ARTIFACT_CONTRACT,
   ARTIFACT_KINDS,
-  ArtifactError,
   isTextKind,
   latestBytes,
   MAX_BYTES,
@@ -107,28 +107,16 @@ function failure(code, message) {
 }
 
 /**
- * 异常 → 错误信封（§8.4）。非 `ArtifactError` 一律记成 `artifacts/failed`，
- * 但 message 原样保留（调用方/日志能看出是 EACCES 还是 ENOSPC）。
+ * 异常 → 错误信封（§8.4）。`ArtifactError` 保留契约 code/reason；其它错误一律记成
+ * `artifacts/failed`，message 经共用安全映射（不含本机绝对路径/内部存储细节）。
  * @param {unknown} error
  * @param {Record<string, unknown>} [extra] 失败时也要带上的上下文（dryRun、processed 等）
  * @returns {Record<string, unknown>}
  */
 function failureOf(error, extra = {}) {
-  const code =
-    error instanceof ArtifactError
-      ? error.code
-      : typeof (/** @type {any} */ (error)?.code) === "string"
-        ? /** @type {any} */ (error).code
-        : "artifacts/failed";
-  const message = error instanceof Error ? error.message : String(error);
-  const reason =
-    error instanceof ArtifactError && typeof error.reason === "string" ? error.reason : undefined;
   return {
     ok: false,
-    code,
-    message,
-    // 可选细分原因（§8.6：加可选字段不升契约版本）。目前只有 corrupt-version。
-    ...(reason === undefined ? {} : { reason }),
+    ...describeArtifactFailure(error),
     ...extra,
   };
 }

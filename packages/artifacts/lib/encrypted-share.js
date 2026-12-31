@@ -9,6 +9,7 @@
 // - 失败一律是"无法解密（口令错误或文件已损坏）"，不区分原因（不给预言机）。
 //
 // 这是**传输层的信封**，不是访问控制：文件 + 钥匙一起给就等于没加密（README 必须原样写）。
+import { ArtifactError } from "./artifact-types.js";
 
 /** 分享文件格式版本。 */
 export const SHARE_FORMAT = 1;
@@ -23,7 +24,7 @@ const AAD_FIELDS = ["v", "title", "expiresAt", "mode"];
 function cryptoApi() {
   const api = /** @type {any} */ (globalThis).crypto;
   if (api === undefined || api.subtle === undefined) {
-    throw new Error("WebCrypto is not available in this runtime");
+    throw new ArtifactError("artifacts/failed", "WebCrypto is not available in this runtime");
   }
   return api;
 }
@@ -93,7 +94,8 @@ export async function encryptShare(input) {
   let shareKey = null;
   if (mode === "password") {
     const password = String(input.password ?? "");
-    if (password.length < 8) throw new Error("password must be at least 8 characters");
+    if (password.length < 8)
+      throw new ArtifactError("artifacts/invalid", "password must be at least 8 characters");
     const salt = api.getRandomValues(new Uint8Array(16));
     const iterations = Math.max(100_000, Number(input.iterations ?? DEFAULT_ITERATIONS));
     const base = await api.subtle.importKey("raw", utf8(password), "PBKDF2", false, ["deriveKey"]);

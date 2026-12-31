@@ -11,6 +11,7 @@ import { Remote, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import { describeAudit, formatAudit } from "./audit.js";
 import { createArtifactLibrary, LIBRARY_METHODS } from "./library.js";
 import { resolveDataRoot } from "./paths.js";
+import { initializePrivateStorage } from "./private-storage.js";
 import { createRouteHandler } from "./route.js";
 import { createArtifactStore } from "./store.js";
 import { createToolDefinition } from "./tool.js";
@@ -54,6 +55,9 @@ export class ArtifactsService extends TypertRemoteService {
     this.config = config ?? {};
     this.logger = ctx?.logger ?? console;
     this.dataRoot = resolveDataRoot(this.config);
+    // 激活时收紧插件私有目录/已知文件（失败只 warn 并返回 false，不阻断注册，不产生未处理 rejection）；
+    // 每次读写仍走 private-storage 守卫，不依赖初始化完成。可 await this.privateStorageReady 观察结果。
+    this.privateStorageReady = initializePrivateStorage(this.dataRoot, this.logger);
     this.store = createArtifactStore({ root: this.dataRoot });
     this.library = createArtifactLibrary({ store: this.store, routePrefix: ROUTE_PREFIX });
 

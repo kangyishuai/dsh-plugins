@@ -50,7 +50,7 @@
     "packages/artifacts/lib/client.js::ArtifactPanel": 565,
     "packages/artifacts/lib/client.library.js::ArtifactLibrary": 612,
     "packages/artifacts/lib/library.js::createArtifactLibrary": 557,
-    "packages/artifacts/lib/store.js::createArtifactStore": 545,
+    "packages/artifacts/lib/store.js::createArtifactStore": 436,
     "packages/btw/lib/client.btw-body.js::buildBtwBody": 883,
     "packages/casefile/lib/actions.js::readPlistAsJson": 636,
     "packages/casefile/lib/autonomy-actions.js::createAutonomyActions": 563,
