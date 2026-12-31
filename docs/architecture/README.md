@@ -249,12 +249,12 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 36         | `row-subtitle.js`                       | 线程行的副标题/工具态投影（纯函数）                                                                                                                                                                                                      |
 | 125        | `session-scope.js`                      | 项目目录 ↔ 会话作用域的映射（**纯函数**）：目录关系（exact/ancestor/inside）+ 直接候选/宿主会话的分阶段候选择序                                                                                                                          |
 
-### session-delete（20 个领域模块 / 6007 行）
+### session-delete（20 个领域模块 / 6020 行）
 
 | 行数 | 模块                 | 职责                                                                                          |
 | ---- | -------------------- | --------------------------------------------------------------------------------------------- |
 | 1284 | `operations.js`      | 操作编排层：不依赖 typert，可在单元测试里用假 ctx 跑（真实宿主交互全部经 capability.js 探测） |
-| 1083 | `private-storage.js` | session-trash 私有存储守卫：0700/0600 权限、迁移、symlink/硬链接/越界拒绝与启动初始化         |
+| 1096 | `private-storage.js` | session-trash 私有存储守卫：0700/0600 权限、迁移、symlink/硬链接/越界拒绝与启动初始化         |
 | 25   | `errors.js`          | 错误原语（`messageOf` / `failure`）：把宿主异常归一成可展示的失败行                           |
 | 469  | `service.js`         | Typert Remote 包装层：把 operations 的方法暴露给浏览器，一条 /api 通道                        |
 | 479  | `recovery.js`        | 启动对账（AUD-SD-01）：journal 里的 intent 只说明「打算做什么」，真相在磁盘上                 |
