@@ -9,9 +9,8 @@
 //
 // 依赖面全部显式注入：取 store、数据根、宿主时区、宿主的 schedule 服务、协调者与线程投递。
 
-import { mkdirSync } from "node:fs";
-
 import { projectCwd } from "./paths.js";
+import { ensureProjectCwdSync } from "./private-storage.js";
 import {
   appendRoutineHistory,
   buildRoutineTiming,
@@ -179,7 +178,7 @@ export function createRoutineEngine(input) {
       // AUD-PROJ-01：定时投递的会话 cwd 统一走 projectCwd（绝不回落插件数据根）。
       const cwd = projectCwd(project, dataRoot);
       try {
-        mkdirSync(cwd, { recursive: true });
+        ensureProjectCwdSync(dataRoot, project, cwd);
       } catch {
         /* 目录已存在/无权限：宿主 create 会报出真正原因 */
       }
@@ -369,7 +368,7 @@ export function createRoutineEngine(input) {
       // AUD-PROJ-01：定时投递的会话 cwd 统一走 projectCwd（绝不回落插件数据根）。
       const cwd = projectCwd(project, dataRoot);
       try {
-        mkdirSync(cwd, { recursive: true });
+        ensureProjectCwdSync(dataRoot, project, cwd);
       } catch {
         /* 目录已存在/无权限：宿主 create 会报出真正原因 */
       }

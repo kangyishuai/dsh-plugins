@@ -4,8 +4,7 @@
 // 先用带原子写的 JSON 仓储，把 schema 版本与迁移握在自己手里；M2 再评估迁到 storageDomain
 // （届时用同一套 spec 形状，迁移点集中在 load/save 两处）。
 
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import {
   appendApproval as appendApprovalIn,
   claimApproval as claimApprovalIn,
@@ -16,10 +15,16 @@ import {
   resolveApproval as resolveApprovalIn,
 } from "./approvals.js";
 import { DEFAULT_BUDGET } from "./budget.js";
-import { writeFileAtomicSync } from "./fs-atomic.js";
 import { mergeArtifactRefs, normalizeArtifactRef } from "./library.js";
 import { DEFAULT_NOTIFY_PREFS } from "./notify.js";
 import { REPLAY_EVENT_CAP } from "./overview.js";
+import {
+  ensurePrivateDirSync,
+  movePrivateEntrySync,
+  readPrivateFileSync,
+  removePrivateRootSync,
+  writePrivateFileAtomicSync,
+} from "./private-storage.js";
 import {
   APPROVAL_CLAIM_TTL_MS,
   assertSafeDirs,
@@ -109,12 +114,14 @@ export class ProjectStore {
   }
 
   load() {
-    if (!existsSync(this.file)) {
-      mkdirSync(dirname(this.file), { recursive: true });
+    // 守卫读：缺失 → 空状态并确保私有根 0700；符号链接/越界/非普通文件 fail-closed，
+    // 绝不读取链接目标（readPrivateFileSync 用 O_NOFOLLOW + fd fstat 复核）。
+    const text = readPrivateFileSync(this.root, this.file);
+    if (text === null) {
+      ensurePrivateDirSync(this.root, this.root);
       this.state = emptyState(this.root);
       return this;
     }
-    const text = readFileSync(this.file, "utf8");
     /** @type {any} */
     let raw;
     try {
@@ -123,7 +130,8 @@ export class ProjectStore {
       // 不认识的/损坏的文件不删：改名隔离后从空状态起步（硬性约定 1：保留而非 rm -rf）
       const quarantine = `${this.file}.corrupt-${this.now()}`;
       try {
-        renameSync(this.file, quarantine);
+        // 隔离搬移走守卫：符号链接/越界 fail-closed，不跟随也不搬出私有根。
+        movePrivateEntrySync(this.root, this.file, quarantine);
       } catch {
         /* 隔离失败就保留原文件 */
       }
@@ -139,8 +147,9 @@ export class ProjectStore {
       this.saveTimer = null;
     }
     // 紧凑 JSON：pretty 版本实测大 57%（2.36MB 时单次写 6ms），落盘体积/耗时都是纯浪费。
-    // 原子写原语见 ./fs-atomic.js（唯一临时名 + rename + 失败清理）。
-    writeFileAtomicSync(this.file, `${JSON.stringify(this.state)}\n`, { mode: 0o600 });
+    // 写前经守卫收紧父目录并拒绝符号链接/非普通/硬链接；原子写原语见 ./fs-atomic.js
+    //（唯一临时名 + rename + 失败清理；mode:0600 由守卫封装传入）。
+    writePrivateFileAtomicSync(this.root, this.file, `${JSON.stringify(this.state)}\n`);
     this.lastSaveError = "";
     return this;
   }
@@ -258,13 +267,21 @@ export class ProjectStore {
     const source = /** @type {{ name?: unknown, filter?: unknown, query?: unknown }} */ (
       input && typeof input === "object" ? input : {}
     );
-    const view = normalizeView({
-      id: nextViewId(now ? () => now : undefined),
-      name: source.name,
-      filter: source.filter,
-      query: source.query,
-    });
-    if (!view) throw new Error("projects: view name is required");
+    // 与既有 views 比对后再写入：极低概率的随机重复（或旧数据遗留重复）会重新取 id，
+    // 绝不让重复 id 在 normalizeViews 去重时把上限检查架空（静默丢视图）。
+    /** @type {{ id: string, name: string, filter: string, query: string } | null} */
+    let view = null;
+    for (let attempt = 0; attempt < 4 && view === null; attempt += 1) {
+      const candidate = normalizeView({
+        id: nextViewId(now ? () => now : undefined),
+        name: source.name,
+        filter: source.filter,
+        query: source.query,
+      });
+      if (!candidate) throw new Error("projects: view name is required");
+      if (!views.some((item) => item.id === candidate.id)) view = candidate;
+    }
+    if (view === null) throw new Error("projects: could not allocate a unique view id");
     views.push(view);
     this.state.projects[projectId] = { ...current, views, updatedAt: iso(this.now()) };
     return view;
@@ -1193,6 +1210,7 @@ export class ProjectStore {
 
   /** 清空（仅测试与"删除数据"的显式动作使用）。 */
   destroy() {
-    rmSync(this.root, { recursive: true, force: true });
+    // 仅测试/显式销毁：只删真实非 symlink 的私有根；内部符号链接只 unlink 链接本身。
+    removePrivateRootSync(this.root);
   }
 }

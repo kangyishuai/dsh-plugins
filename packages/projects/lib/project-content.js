@@ -4,12 +4,19 @@
 // 为什么单独一个模块（ADR 0028 判据 1）：这四个方法只依赖「取 store」与「数据根」两个能力，
 // 不碰服务的其它状态；它们原先散在 4,600 行的 service 里，与挂载、事件、RPC 混在一起。
 // 抽出来后「项目内容由哪些文件组成」集中在一处（此前 readProjectFiles / parseMemoryBlocks /
-// listMemoryFiles 的调用点隔着几百行）。
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// listMemoryFiles 的调用点隔着几百行）。所有读写/删除都经 private-storage.js 守卫：
+// 目录 0700、文件 0600，符号链接/越界/非普通文件 fail-closed，写入拒绝硬链接。
+
 import { dirname } from "node:path";
 
 import { appendEntry, parseMemoryBlocks } from "./memory.js";
 import { instructionsPath, memoryIndexPath } from "./memory-layout.js";
+import {
+  ensurePrivateDirSync,
+  readPrivateFileSync,
+  removePrivateFileSync,
+  writePrivateFileSync,
+} from "./private-storage.js";
 import { INSTRUCTION_CHAR_LIMIT, listMemoryFiles, readProjectFiles } from "./project-files.js";
 
 /**
@@ -50,6 +57,7 @@ export function createProjectContent(deps) {
   /**
    * 保存项目常设规则（instructions.md）。走查发现「记忆」页签只读，用户没法自己写规则。
    * 有上限（20k 字符）：这个文件每次请求都会注入，太长会持续吃上下文。
+   * 目录/文件都走私有守卫；空文本 = 守卫删除文件（绝不删符号链接目标）。
    * @param {{ projectId?: string, text?: string }} [options]
    */
   function setProjectInstructions(options) {
@@ -64,15 +72,15 @@ export function createProjectContent(deps) {
       return { ok: false, reason: "too-long", limit: MAX };
     }
     const file = instructionsPath(deps.dataRoot, projectId);
-    mkdirSync(dirname(file), { recursive: true });
+    ensurePrivateDirSync(deps.dataRoot, dirname(file));
     if (text.trim() === "") {
       // 清空 = 删文件：留一个空文件会让"有没有规则"变得难以判断
-      if (existsSync(file)) rmSync(file, { force: true });
+      removePrivateFileSync(deps.dataRoot, file);
       store.appendAudit({ action: "project/instructions-cleared", projectId });
       store.save();
       return { ok: true, chars: 0 };
     }
-    writeFileSync(file, text.endsWith("\n") ? text : `${text}\n`, { mode: 0o600 });
+    writePrivateFileSync(deps.dataRoot, file, text.endsWith("\n") ? text : `${text}\n`);
     store.appendAudit({ action: "project/instructions-saved", projectId, chars: text.length });
     store.save();
     // 无需刷新挂载：上下文条目是函数，宿主每次请求都会重新读（见 attach.js）
@@ -81,6 +89,7 @@ export function createProjectContent(deps) {
 
   /**
    * 往项目记忆里追加一条（幂等、有上限；写盘后写审计）。
+   * 索引读取与写入都走私有守卫（0700/0600、符号链接/硬链接 fail-closed）。
    * @param {string} projectId
    * @param {string} text
    */
@@ -88,7 +97,7 @@ export function createProjectContent(deps) {
     const store = deps.requireStore();
     if (!store.getProject(projectId)) throw new Error(`projects: unknown project ${projectId}`);
     const file = memoryIndexPath(deps.dataRoot, projectId);
-    const existing = existsSync(file) ? readFileSync(file, "utf8") : "";
+    const existing = readPrivateFileSync(deps.dataRoot, file) ?? "";
     const result = appendEntry(existing, text, { at: new Date().toISOString() });
     if (!result.ok) {
       store.appendAudit({ action: "memory/rejected", projectId, reason: result.reason });
@@ -96,8 +105,8 @@ export function createProjectContent(deps) {
       return { ok: false, reason: result.reason, added: false };
     }
     if (result.added) {
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, result.text, { mode: 0o600 });
+      ensurePrivateDirSync(deps.dataRoot, dirname(file));
+      writePrivateFileSync(deps.dataRoot, file, result.text);
       store.appendAudit({ action: "memory/appended", projectId, chars: result.text.length });
       store.save();
       // 无需刷新挂载：上下文条目是函数，宿主每次请求都会重新渲染（见 attach.js）

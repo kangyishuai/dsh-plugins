@@ -344,11 +344,17 @@ describe("审查 P2（第五批）：删除项目的事务顺序", () => {
     const removeAt = region.indexOf("store.removeProject(id)");
     assert.ok(manifestAt > 0 && moveAt > manifestAt, "manifest 必须在搬内容之前");
     assert.ok(removeAt > moveAt, "删记录必须在内容搬完之后");
-    assert.match(region, /rmSync\(trashDir/u); // 失败路径清理回收站残留
-    assert.match(region, /renameSync\(`\$\{trashDir\}\/content`, preview\.contentDir\)/u);
+    assert.match(region, /removePrivateEntrySync\(rootOf\(\), trashDir\)/u); // 失败路径清理回收站残留
+    assert.match(
+      region,
+      /movePrivateEntrySync\(rootOf\(\), `\$\{trashDir\}\/content`, preview\.contentDir\)/u,
+    );
     // 无目录项目的 workspaces 目录同样是插件资产：进回收站、失败时一起回滚
     assert.match(region, /moveInto\(preview\.workspaceDir/u);
-    assert.match(region, /renameSync\(`\$\{trashDir\}\/workspace`, preview\.workspaceDir\)/u);
+    assert.match(
+      region,
+      /movePrivateEntrySync\(rootOf\(\), `\$\{trashDir\}\/workspace`, preview\.workspaceDir\)/u,
+    );
     // 事务里 detachSession 只跑一次（以前复制粘贴成两遍）
     assert.equal(region.split("detachSession(thread.sessionId)").length - 1, 1);
   });
@@ -532,9 +538,9 @@ describe("第 3 轮复审 P0/P1 守卫", () => {
   it("restoreTrash 把 workspace 搬回去（不是只恢复 content）", () => {
     const start = projectTrashSource.indexOf("  function restoreTrash(");
     assert.ok(start >= 0, "restoreTrash 现在在 lib/project-trash.js");
-    const region = projectTrashSource.slice(start, start + 4200);
+    const region = projectTrashSource.slice(start, start + 9000);
     assert.match(region, /restoreDir\("workspace"/u);
-    assert.match(region, /workspaces/u);
+    assert.match(region, /projectWorkspaceDir/u);
   });
 
   it("cleanupBranches 删 worktree 需要 confirm 并写 worktree/removed 审计", () => {

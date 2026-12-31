@@ -8,37 +8,75 @@
 //   任何一处改动都可能悄悄破坏「数据不丢」这条底线。
 //
 // 依赖面全部是端口：取 store、数据根、线程实时状态/忙判定、宿主定时的项目级对账、解绑上下文。
+// 所有路径都走 private-storage.js 守卫：preview 不跟随 content/workspace 符号链接，
+// dirSize 跳过符号链接（不统计外部 inode），trash 创建/manifest/搬移/回滚都只在私有根内
+// 且拒绝符号链接；正常删除仍是「先进回收站、可恢复」。
 
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { projectWorkspaceDir } from "./paths.js";
+import {
+  ensurePrivateDirSync,
+  lstatPrivateEntrySync,
+  movePrivateEntrySync,
+  ProjectsStorageError,
+  removePrivateEntrySync,
+  writePrivateFileSync,
+} from "./private-storage.js";
 import { collectHostSchedules } from "./schedules.js";
 import { impactOf, trashDirFor } from "./trash.js";
 
 /**
  * 递归统计目录体积（只用于影响面展示，不追求精确到字节）。
+ * 不跟随符号链接：目录本身/任何子项是符号链接都跳过，绝不统计外部 inode。
  * @param {string} dir
  * @returns {number}
  */
 function dirSize(dir) {
+  let rootInfo;
+  try {
+    rootInfo = lstatSync(dir);
+  } catch {
+    return 0;
+  }
+  if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) return 0;
   let total = 0;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = `${dir}/${entry.name}`;
     try {
-      if (entry.isDirectory()) total += dirSize(path);
-      else if (entry.isFile()) total += statSync(path).size;
+      const child = lstatSync(path);
+      if (child.isSymbolicLink()) continue;
+      if (child.isDirectory()) total += dirSize(path);
+      else if (child.isFile()) total += child.size;
     } catch {
       /* 读不到就跳过，不因为统计失败阻断删除 */
     }
   }
   return total;
+}
+
+/**
+ * 删除/预览的目标必须是真实非 symlink 目录（缺失返回 null，符号链接/非目录 fail-closed）。
+ * @param {string} root
+ * @param {string} target
+ * @param {string} label
+ * @returns {import("node:fs").Stats | null}
+ */
+function privateDirectoryOrNull(root, target, label) {
+  const info = lstatPrivateEntrySync(root, target);
+  if (info === null) return null;
+  if (info.isSymbolicLink()) {
+    throw new ProjectsStorageError(
+      "projects-storage-symlink",
+      `refusing symlinked private storage directory: ${target}`,
+    );
+  }
+  if (!info.isDirectory()) {
+    throw new ProjectsStorageError(
+      "projects-storage-not-directory",
+      `private storage ${label} is not a directory: ${target}`,
+    );
+  }
+  return info;
 }
 
 /**
@@ -62,6 +100,7 @@ export function createProjectDeletion(input) {
 
   /**
    * dry-run：删除这个项目会影响什么（数量/体积/是否在跑/能否恢复）。
+   * contentDir/workspaceDir 是符号链接时 fail-closed（不跟随、不计外部体积）。
    * @param {unknown} id
    */
   async function previewDeleteProject(id) {
@@ -72,23 +111,16 @@ export function createProjectDeletion(input) {
     const contentDir = `${rootOf()}/${id}`;
     let contentBytes = 0;
     let hasContentDir = false;
-    try {
-      if (existsSync(contentDir)) {
-        hasContentDir = true;
-        contentBytes = dirSize(contentDir);
-      }
-    } catch {
-      hasContentDir = false;
+    const contentInfo = privateDirectoryOrNull(rootOf(), contentDir, "content");
+    if (contentInfo !== null) {
+      hasContentDir = true;
+      contentBytes = dirSize(contentDir);
     }
     // 无目录项目的会话 cwd 在 dataRoot/workspaces/<id>：也是插件资产，随删除一起进回收站
     // AUD-PROJ-01：路径只有一个出口（`projectWorkspaceDir`），删/恢复/新建不会各写一份。
     const workspaceDir = projectWorkspaceDir(rootOf(), id);
-    let hasWorkspaceDir = false;
-    try {
-      hasWorkspaceDir = existsSync(workspaceDir);
-    } catch {
-      hasWorkspaceDir = false;
-    }
+    const workspaceInfo = privateDirectoryOrNull(rootOf(), workspaceDir, "workspace");
+    const hasWorkspaceDir = workspaceInfo?.isDirectory() === true;
     // worktree 不会随删除消失：把它们列进影响面，别让用户以为点了删除就清空了磁盘
     const worktrees = threads
       .filter((/** @type {any} */ thread) => String(thread?.worktree ?? "") !== "")
@@ -190,7 +222,8 @@ export function createProjectDeletion(input) {
     const trashDir = trashDirFor({ dataRoot: rootOf(), projectId: id });
     const projectRecord = store.getProject(id);
     const threadRecords = store.listThreads(id);
-    mkdirSync(trashDir, { recursive: true, mode: 0o700 });
+    // 守卫创建回收站条目（trash/ 与条目目录都收紧为 0700，不跟随符号链接）。
+    ensurePrivateDirSync(rootOf(), trashDir);
     // 事务顺序（审查指出：以前先 removeProject 再搬内容，搬失败就"记录没了、内容还在"）：
     // ① 先写 manifest（moved:false，崩溃也能从回收站看懂）→ ② 搬内容 → ③ 改 manifest → ④ 删记录。
     const manifest = (/** @type {boolean} */ moved) =>
@@ -212,8 +245,9 @@ export function createProjectDeletion(input) {
         null,
         2,
       )}\n`;
-    writeFileSync(`${trashDir}/manifest.json`, manifest(false), { mode: 0o600 });
-    const hasContent = preview.impact.hasContentDir && existsSync(preview.contentDir);
+    const manifestFile = `${trashDir}/manifest.json`;
+    writePrivateFileSync(rootOf(), manifestFile, manifest(false));
+    const hasContent = preview.impact.hasContentDir === true;
     const hasWorkspace = preview.hasWorkspaceDir === true;
     /** @type {Array<{ from: string, to: string }>} */
     const movedMoves = [];
@@ -222,13 +256,15 @@ export function createProjectDeletion(input) {
       // 以前 catch 里直接 rmSync(trashDir)，会把已经搬成功的 content 一起删掉（复审 P1）。
       for (const move of movedMoves.reverse()) {
         try {
-          if (existsSync(move.to)) renameSync(move.to, move.from);
+          if (lstatPrivateEntrySync(rootOf(), move.to) !== null) {
+            movePrivateEntrySync(rootOf(), move.to, move.from);
+          }
         } catch {
           /* 单项回滚失败时保留在回收站，至少没删 */
         }
       }
       try {
-        rmSync(trashDir, { recursive: true, force: true });
+        removePrivateEntrySync(rootOf(), trashDir);
       } catch {
         /* ignore */
       }
@@ -238,9 +274,10 @@ export function createProjectDeletion(input) {
       /** @type {string} */ to,
       /** @type {string} */ label,
     ) => {
-      if (!existsSync(from)) return false;
       try {
-        renameSync(from, to);
+        // 搬移前复核：源必须是真实非 symlink 目录（符号链接 fail-closed，不搬入回收站）。
+        if (privateDirectoryOrNull(rootOf(), from, label) === null) return false;
+        movePrivateEntrySync(rootOf(), from, to);
         movedMoves.push({ from, to });
         return true;
       } catch (error) {
@@ -256,7 +293,7 @@ export function createProjectDeletion(input) {
     const movedWorkspace = hasWorkspace
       ? moveInto(preview.workspaceDir, `${trashDir}/workspace`, "workspace")
       : false;
-    writeFileSync(`${trashDir}/manifest.json`, manifest(true), { mode: 0o600 });
+    writePrivateFileSync(rootOf(), manifestFile, manifest(true));
     /** @type {any} */
     let removed;
     try {
@@ -264,13 +301,13 @@ export function createProjectDeletion(input) {
     } catch (error) {
       // 删记录失败：把内容搬回去、删掉回收站残留，保持"项目还在、内容也在"
       try {
-        if (movedContent && existsSync(`${trashDir}/content`)) {
-          renameSync(`${trashDir}/content`, preview.contentDir);
+        if (movedContent && lstatPrivateEntrySync(rootOf(), `${trashDir}/content`) !== null) {
+          movePrivateEntrySync(rootOf(), `${trashDir}/content`, preview.contentDir);
         }
-        if (movedWorkspace && existsSync(`${trashDir}/workspace`)) {
-          renameSync(`${trashDir}/workspace`, preview.workspaceDir);
+        if (movedWorkspace && lstatPrivateEntrySync(rootOf(), `${trashDir}/workspace`) !== null) {
+          movePrivateEntrySync(rootOf(), `${trashDir}/workspace`, preview.workspaceDir);
         }
-        rmSync(trashDir, { recursive: true, force: true });
+        removePrivateEntrySync(rootOf(), trashDir);
       } catch {
         /* 回滚失败时保留回收站目录，至少内容没丢 */
       }

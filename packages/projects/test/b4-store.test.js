@@ -2,7 +2,7 @@
 // B4 落盘单测：F52 preset / F36 routines / F30 reminders 三个字段的读写往返与上限。
 // 仓储是「写→回读」的证据链起点：UI 上看到的东西必须能从磁盘再读回来。
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 
 /**
  * 轮询等待条件成立（异步写盘/定时器在 CI 满载时会晚到）。
@@ -364,7 +364,6 @@ describe("setThreadTask：行标题的原始任务", () => {
 
 describe("saveSoon：写盘失败不再静默", () => {
   it("目录不可写时 lastSaveError 与 onSaveError 都会给出", async () => {
-    if (typeof process.getuid === "function" && process.getuid() === 0) return; // root 用户下权限无效
     const root = mkdtempSync(join(tmpdir(), "dsh-save-error-"));
     try {
       const store = new ProjectStore({ root }).load();
@@ -372,13 +371,14 @@ describe("saveSoon：写盘失败不再静默", () => {
       /** @type {string[]} */
       const seen = [];
       store.onSaveError = (/** @type {any} */ error) => seen.push(String(error?.message ?? error));
-      chmodSync(root, 0o500);
+      // 私有守卫会把目录收紧回 0700 再写盘，所以「目录 0500」不再是稳定失败条件；
+      // 用守卫必然拒绝的目标（projects.json 被目录占据）验证 saveSoon 的失败回传仍生效。
+      mkdirSync(join(root, "projects.json"));
       store.saveSoon(10);
       await waitUntilForTest(() => store.lastSaveError !== "", { timeoutMs: 3000 });
       assert.notEqual(store.lastSaveError, "");
       assert.equal(seen.length > 0, true);
     } finally {
-      chmodSync(root, 0o700);
       rmSync(root, { recursive: true, force: true });
     }
   });
