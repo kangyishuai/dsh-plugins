@@ -1,5 +1,11 @@
 # @kangyishuai/dsh-session-delete
 
+## 0.6.9
+
+### Patch Changes
+
+- [#611](https://github.com/kangyishuai/dsh-plugins/pull/611) [`df0868e`](https://github.com/kangyishuai/dsh-plugins/commit/df0868e7ec67b40b04f8096add423b0ae3300833) Thanks [@kangyishuai](https://github.com/kangyishuai)! - Harden session-trash private metadata on POSIX: `<dataRoot>/session-trash` and its known metadata directories are `0700`; known metadata (`meta.json`, receipts, preferences, journal records, `audit.log`/`.1`, legacy `.history` JSON and recognizable atomic-write temp leftovers) is `0600`. Startup migration changes permissions only and never descends into trash entry `data/` subtrees, so moved original session files keep their modes, contents and mtimes; unknown/foreign/corrupt/meta-less entries, symlinks and hard-linked files are untouched, and the shared `dataRoot`/`sessions/`/`storages/` are never chmod'ed. All metadata reads/writes/appends/atomic writes/renames/deletes and audit-log rotation go through symlink-safe guards that fail closed on out-of-root paths, symlinks, non-regular files and hard-linked write targets; unsafe roots are refused using both lexical and canonical realpaths (including symlinked HOME aliases, missing-root nearest-ancestor resolution, and any filesystem/drive root candidate), while startup hardening failure only warns and keeps the service running.
+
 ## 0.6.8
 
 ### Patch Changes
