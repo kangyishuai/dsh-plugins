@@ -39,7 +39,7 @@
 | ---- | ----------------------------------------------- | ----- | ---------------- | ------ |
 | R-1  | `packages/projects/lib/client.js`               | 5,402 | 按基线限制增长   | 已完成 |
 | R-2  | `packages/projects/lib/service.js`              | 4,467 | 按基线限制增长   | 已完成 |
-| R-3  | `packages/session-rewind/lib/client.js`         | 3,972 | 按基线限制增长   | 已完成 |
+| R-3  | `packages/session-rewind/lib/client.js`         | 3,974 | 按基线限制增长   | 已完成 |
 | R-4  | `packages/session-rewind/lib/files.js`          | 355   | 已降至通用上限内 | 已完成 |
 | R-5  | `packages/advisor/lib/client.js`                | 2,464 | 按基线限制增长   | 已完成 |
 | R-6  | `packages/session-delete/lib/client.js`         | 1,978 | 已降至通用上限内 | 已完成 |
