@@ -13,10 +13,10 @@
 //   - 0.2 起 meta 带 `kind`（html/markdown/json/csv/image）与归属字段（projectId/sessionId/
 //     threadId/source）；旧 meta 缺这些字段时按 html + 无归属读，不迁移、不改名（见 ADR 0020）；
 //   - 删除遵循 ADR 0002：默认移入 `<root>/artifacts-trash/`，硬删只发生在 purge（清回收站）。
+//   - 所有私有读写都经 ./artifact-storage-io.js → ./private-storage.js 守卫（根 0700、文件 0600、
+//     符号链接/硬链接/越界 fail-closed）；本模块不直接 import node:fs。
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { normalizeNotes } from "./annotations.js";
+import { join } from "node:path";
 import {
   attributionOf,
   defaultMime,
@@ -37,9 +37,8 @@ import {
   summarizeArtifacts,
   totalBytes,
 } from "./artifact-meta.js";
+import { assertSafeArtifactId, createArtifactStorageIo } from "./artifact-storage-io.js";
 import { ARTIFACT_KINDS, ArtifactError, KIND_INFO, MAX_BYTES } from "./artifact-types.js";
-import { publishFileExclusive, writeJsonAtomic } from "./fs-atomic.js";
-import { artifactsDir, artifactsTrashDir } from "./paths.js";
 
 /**
  * @typedef {import("./artifact-types.js").ArtifactMeta} ArtifactMeta
@@ -95,51 +94,18 @@ function corruptVersionError(id, version, detail) {
   );
 }
 
-/**
- * 校验并返回 id；不合法就抛 `artifacts/invalid`（调用方按 §8.4 的信封处理）。
- * `base` 给了就再核对一次 `dirname(join(base, id)) === base`（纵深防御，防未来有人把
- * 单段校验放宽后留下 `..` 口子）。
- * @param {unknown} id
- * @param {string} [base]
- * @returns {string}
- */
-function assertSafeArtifactId(id, base) {
-  const text = typeof id === "string" ? id : "";
-  if (!isSafeArtifactId(text))
-    throw new ArtifactError(
-      "artifacts/invalid",
-      `unsafe artifact id: ${text === "" ? "(empty)" : text}`,
-    );
-  if (base !== undefined && dirname(join(base, text)) !== base)
-    throw new ArtifactError("artifacts/invalid", `artifact id escapes the store root: ${text}`);
-  return text;
-}
-
 /** @param {Buffer | string} value */
 function digest(value) {
   return createHash("sha256").update(value).digest("hex");
 }
 
 /**
- * 路径是否存在（不区分文件/目录；权限错误按"不存在"处理，交给后续操作报错）。
- * @param {string} path
- * @returns {Promise<boolean>}
- */
-async function exists(path) {
-  try {
-    await stat(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
  * @param {{ root: string }} options
  */
 export function createArtifactStore({ root }) {
-  const dir = artifactsDir(root);
-  const trashDir = artifactsTrashDir(root);
+  const io = createArtifactStorageIo({ root });
+  const dir = io.root;
+  const trashDir = io.trashRoot;
 
   /**
    * 进程内按 artifact id 串行化的写队列（append/archive/remove/restore 共用）。
@@ -173,109 +139,14 @@ export function createArtifactStore({ root }) {
     }
   }
 
-  /** @param {string} id */
-  const artifactDir = (id) => join(dir, assertSafeArtifactId(id, dir));
-  /** @param {string} id */
-  const metaPath = (id) => join(artifactDir(id), "meta.json");
   /** @param {string} id @returns {Promise<ArtifactMeta | undefined>} */
-  async function readMeta(id) {
-    try {
-      return normalizeMeta(JSON.parse(await readFile(metaPath(id), "utf8")));
-    } catch (error) {
-      // 不安全的 id 必须原样抛出去（`artifacts/invalid`），不能伪装成"没有这个工件"。
-      if (error instanceof ArtifactError) throw error;
-      return undefined;
-    }
-  }
-
-  /**
-   * 原子写 meta（原语见 ./fs-atomic.js）。
-   *
-   * **写入时带 `schema`**：meta 是持久格式，没有版本号时「以后改结构」无法安全迁移——
-   * 旧条目会被新代码按新语义读错。读侧 `normalizeMeta` 忽略不认识的字段，所以这是纯增量。
-   * @param {string} id @param {ArtifactMeta} meta
-   */
-  async function writeMeta(id, meta) {
-    await writeJsonAtomic(metaPath(id), { ...meta, schema: META_SCHEMA });
-  }
-
-  /**
-   * 批注文件与 meta 同目录（v0.3）：一个工件一份，独立于契约行。
-   * @param {string} id
-   * @returns {string}
-   */
-  const notesPath = (id) => join(artifactDir(id), "notes.json");
-
-  /**
-   * 读批注：没有文件 = 空数组；**解析失败抛错**（绝不返回空数组假装"没有批注"，
-   * 否则下一次写入会把用户的批注整份覆盖掉）。
-   * @param {string} id
-   * @returns {Promise<import("./annotations.js").ArtifactNote[]>}
-   */
-  async function readNotes(id) {
-    const meta = await readMeta(id);
-    if (meta === undefined)
-      throw new ArtifactError("artifacts/not-found", `unknown artifact: ${id}`);
-    try {
-      const raw = await readFile(notesPath(id), "utf8");
-      return normalizeNotes(JSON.parse(raw));
-    } catch (error) {
-      if (/** @type {any} */ (error)?.code === "ENOENT") return [];
-      throw new ArtifactError(
-        "artifacts/failed",
-        `notes.json is unreadable for ${id}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-  }
-
-  /**
-   * 原子写批注（整份替换；条目上限由 ./annotations.js 保证）。
-   * @param {string} id
-   * @param {import("./annotations.js").ArtifactNote[]} notes
-   * @returns {Promise<void>}
-   */
-  async function writeNotes(id, notes) {
-    const meta = await readMeta(id);
-    if (meta === undefined)
-      throw new ArtifactError("artifacts/not-found", `unknown artifact: ${id}`);
-    await writeJsonAtomic(notesPath(id), normalizeNotes(notes));
-  }
-
-  /**
-   * 独占创建一个版本文件（`wx`，即 O_EXCL）：目标已存在就抛 EEXIST，由调用方重算版本号。
-   * 先占名字（空文件），再把完整字节写进唯一 tmp 后 rename 覆盖占位：读者要么看到占位
-   * （此时 meta 还没声明这个版本，不会被引用），要么看到完整字节——中途崩溃不会留下
-   * 被当成正文的"半个版本"。
-   * @param {string} file
-   * @param {Buffer} data
-   * @returns {Promise<void>}
-   */
-  function publishVersionFile(file, data) {
-    return publishFileExclusive(file, data);
-  }
-
-  /**
-   * 目录里已经出现的最大版本号（含未登记进 meta 的占位/残留文件）。
-   * @param {string} id
-   * @returns {Promise<number>}
-   */
-  async function maxVersionOnDisk(id) {
-    /** @type {string[]} */
-    let names = [];
-    try {
-      names = await readdir(artifactDir(id));
-    } catch {
-      return 0;
-    }
-    let max = 0;
-    for (const name of names) {
-      const match = /^v(\d+)\.[a-z0-9]{1,8}$/u.exec(name);
-      if (match === null) continue;
-      const version = Number(match[1]);
-      if (Number.isInteger(version) && version > max) max = version;
-    }
-    return max;
-  }
+  const readMeta = (id) => io.readMeta(id);
+  /** @param {string} id @param {ArtifactMeta} meta @returns {Promise<void>} */
+  const writeMeta = (id, meta) => io.writeMeta(id, meta);
+  /** @param {string} id @returns {Promise<import("./annotations.js").ArtifactNote[]>} */
+  const readNotes = (id) => io.readNotes(id);
+  /** @param {string} id @param {import("./annotations.js").ArtifactNote[]} notes */
+  const writeNotes = (id, notes) => io.writeNotes(id, notes);
 
   /**
    * 落一个版本文件并更新 meta。
@@ -300,11 +171,10 @@ export function createArtifactStore({ root }) {
       const version =
         attempt === 1
           ? meta.latest + 1
-          : Math.max(meta.latest + 1, (await maxVersionOnDisk(id)) + 1);
-      const file = join(artifactDir(id), `v${version}.${meta.ext}`);
+          : Math.max(meta.latest + 1, (await io.maxVersionOnDisk(id)) + 1);
       try {
-        await mkdir(artifactDir(id), { recursive: true });
-        await publishVersionFile(file, payload.data);
+        await io.ensureDir("artifacts", id);
+        await io.publishVersion(id, version, meta.ext, payload.data);
       } catch (error) {
         if (/** @type {any} */ (error)?.code !== "EEXIST") throw error;
         lastConflict = `v${version}`;
@@ -354,7 +224,9 @@ export function createArtifactStore({ root }) {
     const now = Date.now();
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const id = `${slugify(title)}-${randomBytes(3).toString("hex")}`;
-      if (await exists(metaPath(id))) continue;
+      // 先读 meta（符号链接/非普通文件由守卫 fail-closed）；再 lstat 兜住损坏 JSON 的同名残留。
+      if ((await readMeta(id)) !== undefined) continue;
+      if ((await io.lstatEntry("artifacts", join(id, "meta.json"))) !== null) continue;
       const source = normalizeSource(input.source);
       /** @type {ArtifactVersion} */
       const record = {
@@ -378,8 +250,8 @@ export function createArtifactStore({ root }) {
         ...attributionOf(input),
       };
       try {
-        await mkdir(artifactDir(id), { recursive: true });
-        await publishVersionFile(join(artifactDir(id), `v1.${payload.ext}`), payload.data);
+        await io.ensureDir("artifacts", id);
+        await io.publishVersion(id, 1, payload.ext, payload.data);
       } catch (error) {
         // 极小概率撞上同名 id 的孤儿 v1（崩溃残留）：换一个随机后缀重来。
         if (/** @type {any} */ (error)?.code === "EEXIST") continue;
@@ -419,23 +291,28 @@ export function createArtifactStore({ root }) {
 
   /**
    * 扫描一个根目录下的 artifact 目录；不认识的条目跳过并告警（ADR 0002 §5）。
-   * @param {string} base
+   * @param {"artifacts" | "trash"} area
    * @returns {Promise<ArtifactMeta[]>}
    */
-  async function scan(base) {
-    /** @type {import("node:fs").Dirent[]} */
-    let entries = [];
-    try {
-      entries = await readdir(base, { withFileTypes: true });
-    } catch {
-      return [];
-    }
+  async function scan(area) {
+    const base = area === "trash" ? trashDir : dir;
+    const entries = await io.listDir(area);
     /** @type {ArtifactMeta[]} */
     const metas = [];
     for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
       if (entry.name.startsWith(".")) continue;
-      const meta = await readMetaFrom(base, entry.name);
+      if (!isSafeArtifactId(entry.name)) {
+        console.warn(`[artifacts] skipping unknown entry: ${join(base, entry.name)}`);
+        continue;
+      }
+      const info = await io.lstatEntry(area, entry.name);
+      if (info === null) continue;
+      if (info.isSymbolicLink() || !info.isDirectory()) {
+        if (info.isSymbolicLink())
+          console.warn(`[artifacts] skipping symlinked entry: ${join(base, entry.name)}`);
+        continue;
+      }
+      const meta = await io.readMetaFrom(area, entry.name);
       if (meta === undefined) {
         console.warn(`[artifacts] skipping unknown entry: ${join(base, entry.name)}`);
         continue;
@@ -454,28 +331,12 @@ export function createArtifactStore({ root }) {
   }
 
   /**
-   * 从任意根目录（回收站也用）读 meta。
-   * @param {string} base
-   * @param {string} id
-   * @returns {Promise<ArtifactMeta | undefined>}
-   */
-  async function readMetaFrom(base, id) {
-    const safe = assertSafeArtifactId(id, base);
-    try {
-      return normalizeMeta(JSON.parse(await readFile(join(base, safe, "meta.json"), "utf8")));
-    } catch (error) {
-      if (error instanceof ArtifactError) throw error;
-      return undefined;
-    }
-  }
-
-  /**
    * 列表：默认全量（不含已归档），`options` 逐条过滤。
    * @param {ListOptions} [options]
    * @returns {Promise<ArtifactMeta[]>}
    */
   async function list(options = {}) {
-    return filterArtifacts(await scan(dir), options);
+    return filterArtifacts(await scan("artifacts"), options);
   }
 
   /**
@@ -509,13 +370,9 @@ export function createArtifactStore({ root }) {
     if (record === undefined) return undefined;
     /** @type {Buffer} */
     let data;
-    try {
-      data = await readFile(join(artifactDir(id), `v${wanted}.${meta.ext}`));
-    } catch (error) {
-      if (/** @type {any} */ (error)?.code === "ENOENT")
-        throw corruptVersionError(id, wanted, "the version file is missing");
-      throw error;
-    }
+    const bytes = await io.readVersionBytes(id, wanted, meta.ext);
+    if (bytes === null) throw corruptVersionError(id, wanted, "the version file is missing");
+    data = bytes;
     if (/^[0-9a-f]{64}$/u.test(record.sha256)) {
       if (data.length !== record.bytes)
         throw corruptVersionError(
@@ -577,11 +434,11 @@ export function createArtifactStore({ root }) {
     return withWriteLock(safe, async () => {
       const meta = await readMeta(safe);
       if (meta === undefined) return false;
-      await mkdir(trashDir, { recursive: true });
+      await io.ensureDir("trash");
       // 回收站目录名（trashKey）是权威键：同名已存在时加时间后缀，绝不覆盖上一条。
       let key = safe;
-      if (await exists(join(trashDir, key))) key = `${safe}.${Date.now().toString(36)}`;
-      await rename(artifactDir(safe), join(trashDir, assertSafeArtifactId(key, trashDir)));
+      if ((await io.lstatEntry("trash", key)) !== null) key = `${safe}.${Date.now().toString(36)}`;
+      await io.moveArtifactToTrash(safe, assertSafeArtifactId(key, trashDir));
       return true;
     });
   }
@@ -592,29 +449,28 @@ export function createArtifactStore({ root }) {
    * @returns {Promise<Array<ArtifactMeta & { trashKey: string, trashedAt: number }>>}
    */
   async function listTrash() {
-    /** @type {import("node:fs").Dirent[]} */
-    let entries = [];
-    try {
-      entries = await readdir(trashDir, { withFileTypes: true });
-    } catch {
-      return [];
-    }
+    const entries = await io.listDir("trash");
     /** @type {Array<ArtifactMeta & { trashKey: string, trashedAt: number }>} */
     const rows = [];
     for (const entry of entries) {
-      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-      const meta = await readMetaFrom(trashDir, entry.name);
+      if (entry.name.startsWith(".")) continue;
+      if (!isSafeArtifactId(entry.name)) {
+        console.warn(`[artifacts] skipping unknown trash entry: ${join(trashDir, entry.name)}`);
+        continue;
+      }
+      const info = await io.lstatEntry("trash", entry.name);
+      if (info === null) continue;
+      if (info.isSymbolicLink() || !info.isDirectory()) {
+        if (info.isSymbolicLink())
+          console.warn(`[artifacts] skipping symlinked trash entry: ${join(trashDir, entry.name)}`);
+        continue;
+      }
+      const meta = await io.readMetaFrom("trash", entry.name);
       if (meta === undefined) {
         console.warn(`[artifacts] skipping unknown trash entry: ${join(trashDir, entry.name)}`);
         continue;
       }
-      let trashedAt = meta.updatedAt;
-      try {
-        trashedAt = (await stat(join(trashDir, entry.name))).mtimeMs;
-      } catch {
-        // 目录刚消失：用 meta 时间兜底。
-      }
-      rows.push({ ...meta, trashKey: entry.name, trashedAt });
+      rows.push({ ...meta, trashKey: entry.name, trashedAt: info.mtimeMs });
     }
     return rows.sort((a, b) => b.trashedAt - a.trashedAt);
   }
@@ -636,7 +492,7 @@ export function createArtifactStore({ root }) {
   async function restore(trashKey) {
     const key = assertSafeArtifactId(trashKey, trashDir);
     return withWriteLock(trashLockKey(key), async () => {
-      const meta = await readMetaFrom(trashDir, key);
+      const meta = await io.readMetaFrom("trash", key);
       if (meta === undefined) return false;
       const target = /** @type {string} */ (meta.id);
       // 旧数据里可能有 id 不安全的 meta：留在回收站（不猜、不动），由调用方记为 unknown。
@@ -644,8 +500,8 @@ export function createArtifactStore({ root }) {
       // 内层再锁目标 id：与 append/remove 串行（顺序固定 trash → artifact，无死锁）。
       return withWriteLock(target, async () => {
         if ((await readMeta(target)) !== undefined) return false;
-        await mkdir(dir, { recursive: true });
-        await rename(join(trashDir, key), artifactDir(target));
+        await io.ensureDir("artifacts");
+        await io.moveTrashToArtifact(key, target);
         return true;
       });
     });
@@ -659,8 +515,8 @@ export function createArtifactStore({ root }) {
   async function purge(trashKey) {
     const key = assertSafeArtifactId(trashKey, trashDir);
     return withWriteLock(trashLockKey(key), async () => {
-      if ((await readMetaFrom(trashDir, key)) === undefined) return false;
-      await rm(join(trashDir, key), { recursive: true, force: true });
+      if ((await io.readMetaFrom("trash", key)) === undefined) return false;
+      await io.removeTrashEntry(key);
       return true;
     });
   }

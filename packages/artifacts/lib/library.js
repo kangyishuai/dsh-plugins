@@ -14,6 +14,7 @@
 import { readFileSync } from "node:fs";
 import { appendNote, normalizeNotes, removeNote, summarizeNotes } from "./annotations.js";
 import { createShareFile, encryptShare } from "./encrypted-share.js";
+import { ArtifactsStorageError } from "./private-storage.js";
 import {
   ARTIFACT_CONTRACT,
   ARTIFACT_KINDS,
@@ -117,9 +118,11 @@ function failureOf(error, extra = {}) {
   const code =
     error instanceof ArtifactError
       ? error.code
-      : typeof (/** @type {any} */ (error)?.code) === "string"
-        ? /** @type {any} */ (error).code
-        : "artifacts/failed";
+      : error instanceof ArtifactsStorageError
+        ? "artifacts/failed"
+        : typeof (/** @type {any} */ (error)?.code) === "string"
+          ? /** @type {any} */ (error).code
+          : "artifacts/failed";
   const message = error instanceof Error ? error.message : String(error);
   const reason =
     error instanceof ArtifactError && typeof error.reason === "string" ? error.reason : undefined;
