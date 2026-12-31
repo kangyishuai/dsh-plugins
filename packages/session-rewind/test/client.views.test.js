@@ -586,6 +586,8 @@ describe("settings section (AUD-REW-16/17)", () => {
       data: {
         ok: true,
         version: 1,
+        pluginVersion: "0.8.8",
+        usageAvailable: true,
         dataRoot: "/tmp/d",
         usage: { bytes: 1, entries: 2, sessions: 3, blobs: 4 },
         checks: [
@@ -625,10 +627,117 @@ describe("settings section (AUD-REW-16/17)", () => {
     // 诊断项标题走 nameKey、detail 走 detailKey（英文界面不再混中文/中文界面不再混英文）。
     assert.ok(text.includes("health.dataRoot"));
     assert.ok(text.includes("health.storageLine"));
+    assert.ok(text.includes('settings.pluginVersion|{"version":"0.8.8"}'));
+    assert.ok(text.includes('settings.schemaVersion|{"version":1}'));
+    assert.ok(text.includes("settings.usage|"), "健康时仍显示占用");
+    assert.equal(text.includes("settings.version"), false, "不再把 schema 版本标成 Version");
     assert.equal(text.includes("raw english"), false);
     // 首屏保留常用偏好。
     assert.ok(text.includes("settings.defaultMode"));
     assert.ok(text.includes("settings.recall"));
+  });
+
+  it("SettingsTab: 诊断显示真实插件版本与数据格式版本（中英文/旧 host 回退）", () => {
+    const prefs = {
+      defaultMode: "chat",
+      pageSize: 100,
+      confirmOnList: true,
+      recallEnabled: true,
+    };
+    /** @param {"zh" | "en"} lang */
+    const localizedT =
+      (lang) =>
+      (/** @type {string} */ key, /** @type {Record<string, any>} */ params = {}) => {
+        const template = testApi.dictionaries[lang][key];
+        if (typeof template !== "string") return key;
+        return template.replace(/\{(\w+)\}/gu, (_match, name) => String(params[name] ?? ""));
+      };
+    const healthWith = (/** @type {Record<string, any>} */ data) => ({
+      loading: false,
+      errorKey: null,
+      errorParams: null,
+      data,
+    });
+    const data = {
+      ok: true,
+      version: 1,
+      pluginVersion: "0.8.8",
+      dataRoot: "/tmp/d",
+      usage: { bytes: 1, entries: 2, sessions: 3, blobs: 4 },
+      checks: [],
+    };
+    const props = {
+      prefs,
+      api: { updatePrefs: () => {}, loadHealth: () => {} },
+      onRefreshHealth: () => {},
+    };
+
+    const zhText = elementText(
+      testApi.SettingsTab({ ...props, health: healthWith(data), t: localizedT("zh") }),
+    );
+    assert.ok(zhText.includes("插件版本 0.8.8"), zhText);
+    assert.ok(zhText.includes("数据格式 v1"), zhText);
+
+    const enText = elementText(
+      testApi.SettingsTab({ ...props, health: healthWith(data), t: localizedT("en") }),
+    );
+    assert.ok(enText.includes("Plugin version 0.8.8"), enText);
+    assert.ok(enText.includes("Data format v1"), enText);
+
+    // 旧 host 没有 pluginVersion：只显示数据格式版本，不显示假插件版本。
+    const legacyText = elementText(
+      testApi.SettingsTab({
+        ...props,
+        health: healthWith({ ...data, pluginVersion: undefined }),
+        t: localizedT("zh"),
+      }),
+    );
+    assert.equal(legacyText.includes("插件版本"), false, legacyText);
+    assert.ok(legacyText.includes("数据格式 v1"), legacyText);
+  });
+
+  it("SettingsTab: usage 不可用时显示不可用提示，而不是全 0 占用", () => {
+    const prefs = {
+      defaultMode: "chat",
+      pageSize: 100,
+      confirmOnList: true,
+      recallEnabled: true,
+    };
+    const health = {
+      loading: false,
+      errorKey: null,
+      errorParams: null,
+      data: {
+        ok: false,
+        version: 1,
+        pluginVersion: "0.8.8",
+        usageAvailable: false,
+        dataRoot: "/tmp/d",
+        usage: { bytes: 0, entries: 0, sessions: 0, blobs: 0 },
+        checks: [
+          {
+            name: "private storage",
+            nameKey: "health.storageInit",
+            ok: false,
+            detail: "refusing symlinked private storage directory",
+            detailKey: "health.storageInitFailed",
+            detailParams: { message: "refusing symlinked private storage directory" },
+          },
+        ],
+      },
+    };
+    const tree = testApi.SettingsTab({
+      prefs,
+      health,
+      api: { updatePrefs: () => {}, loadHealth: () => {} },
+      t: tr,
+      onRefreshHealth: () => {},
+    });
+    const text = elementText(tree);
+    assert.ok(text.includes("settings.usageUnavailable"), text);
+    assert.equal(text.includes("settings.usage|"), false, text);
+    assert.ok(text.includes('settings.pluginVersion|{"version":"0.8.8"}'));
+    assert.ok(text.includes("health.storageInitFailed"));
   });
 
   it("healthCheckLabel/Detail: 缺键时退回 host 的 name/detail", () => {

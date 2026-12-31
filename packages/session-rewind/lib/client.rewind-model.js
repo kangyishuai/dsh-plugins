@@ -1253,6 +1253,11 @@ window.__ModuleLoader__.load({
         return {
           ok: source.ok === true,
           version: version,
+          pluginVersion:
+            typeof source.pluginVersion === "string" ? source.pluginVersion.trim() : "",
+          // 旧 host 没有 usageAvailable：只在整体健康时信任 usage，失败时不让「0 B」冒充空数据。
+          usageAvailable:
+            typeof source.usageAvailable === "boolean" ? source.usageAvailable : source.ok === true,
           dataRoot: typeof source.dataRoot === "string" ? source.dataRoot : "",
           checks: checks,
           usage: {

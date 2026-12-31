@@ -540,20 +540,36 @@ describe("ghost / audit / rescue normalization", () => {
     });
   });
 
-  it("normalizes health including a numeric version", () => {
+  it("normalizes health including schema version and plugin version", () => {
     const health = testApi.normalizeHealth({
       ok: true,
       version: 1,
+      pluginVersion: "0.8.8",
+      usageAvailable: true,
       dataRoot: "/tmp/x",
       checks: [{ name: "数据根", ok: true, detail: "/tmp/x" }, { nope: 1 }],
       usage: { bytes: 10, entries: 2, sessions: 1, blobs: 3 },
     });
     assert.equal(health.ok, true);
     assert.equal(health.version, "1");
+    assert.equal(health.pluginVersion, "0.8.8");
+    assert.equal(health.usageAvailable, true);
     assert.equal(health.dataRoot, "/tmp/x");
     assert.equal(health.checks.length, 1);
     assert.equal(health.usage.blobs, 3);
+    // 旧 host 没有 pluginVersion（或给的不是字符串）时回落空串，不显示假版本。
+    assert.equal(testApi.normalizeHealth({ version: 1 }).pluginVersion, "");
+    assert.equal(testApi.normalizeHealth({ pluginVersion: 8 }).pluginVersion, "");
+    // 旧 host 没有 usageAvailable 时只在整体健康时展示 usage；host 明确标记优先。
+    assert.equal(testApi.normalizeHealth({ ok: false }).usageAvailable, false);
+    assert.equal(
+      testApi.normalizeHealth({ ok: true, usageAvailable: false }).usageAvailable,
+      false,
+    );
+    assert.equal(testApi.normalizeHealth({ ok: false, usageAvailable: true }).usageAvailable, true);
     assert.equal(testApi.normalizeHealth(null).ok, false);
+    assert.equal(testApi.normalizeHealth(null).pluginVersion, "");
+    assert.equal(testApi.normalizeHealth(null).usageAvailable, false);
   });
 });
 
@@ -733,8 +749,14 @@ describe("dictionaries", () => {
       "toast.trashRestored",
       "toast.trashPartial",
       "settings.more",
+      "settings.pluginVersion",
+      "settings.schemaVersion",
+      "settings.usageUnavailable",
       "health.dataRoot",
       "health.tracking",
+      "health.storageInit",
+      "health.initialized",
+      "health.storageInitFailed",
       "health.storage",
       "health.storageLine",
       "health.audit",
