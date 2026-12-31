@@ -7,7 +7,6 @@
 // 依赖面：`store`（案子数据）、`dataRoot`（产物落盘位置）、`requireProject`（未知项目一律抛）。
 // 纯计算交给 `core/brief.js`、`core/bundle.js`、`core/report.js`、`core/ingest*.js`。
 
-import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { buildSpecPack, redactPack, writeSpecPack } from "./core/brief.js";
@@ -25,6 +24,18 @@ import {
 } from "./core/report.js";
 import { evaluateStop, latestBuild } from "./core/runs.js";
 import { homeDir } from "./paths.js";
+import { ensurePrivateDirSync, writePrivateFileSync } from "./private-storage.js";
+
+/**
+ * 写一个导出文本文件：父目录逐段收紧 0700、文件 0600 由私有守卫统一处理。
+ * @param {string} root
+ * @param {string} dir
+ * @param {string} name
+ * @param {string} text
+ */
+function writeExportFile(root, dir, name, text) {
+  writePrivateFileSync(root, join(dir, name), text);
+}
 
 /**
  * @param {{
@@ -61,6 +72,7 @@ export function createSpecActions(input) {
       );
     }
     const written = writeSpecPack({
+      root: store.rootDir,
       projectDir: store.projectDir(project.id),
       pack,
       redact: options?.redact !== false,
@@ -90,7 +102,6 @@ export function createSpecActions(input) {
       summary: `规格包已写入 ${written.dir}（${pack.claims.length} 条结论 / ${pack.unknowns.length} 个未知项）`,
     };
   }
-
   /**
    * 导出报告。
    * 与 brief/bundle 共用脱敏（redactPack），默认 true：报告自称"可外发归档"，
@@ -131,20 +142,20 @@ export function createSpecActions(input) {
       : built;
     const stamp = String(report.generatedAt).replace(/[:.]/g, "-");
     const dir = join(store.projectDir(project.id), "reports", stamp);
-    mkdirSync(dir, { recursive: true });
+    ensurePrivateDirSync(store.rootDir, dir);
     /** @type {string[]} */
     const files = [];
     if (format === "md" || format === "both") {
-      writeFileSync(join(dir, "report.md"), `${renderReportMarkdown(report)}\n`, "utf8");
+      writeExportFile(store.rootDir, dir, "report.md", `${renderReportMarkdown(report)}\n`);
       files.push("report.md");
     }
     if (format === "html" || format === "both") {
-      writeFileSync(join(dir, "report.html"), `${renderReportHtml(report)}\n`, "utf8");
+      writeExportFile(store.rootDir, dir, "report.html", `${renderReportHtml(report)}\n`);
       files.push("report.html");
     } else {
       // md 模式保持旧行为：仍然写 report.json 供程序消费
     }
-    writeFileSync(join(dir, "report.json"), `${JSON.stringify(report, null, 2)}\n`, "utf8");
+    writeExportFile(store.rootDir, dir, "report.json", `${JSON.stringify(report, null, 2)}\n`);
     files.push("report.json");
     store.audit(project.id, {
       actor: "agent",
@@ -194,9 +205,9 @@ export function createSpecActions(input) {
     });
     const stamp = String(build.generatedAt).replace(/[:.]/g, "-");
     const dir = join(store.projectDir(project.id), "bundles", stamp);
-    mkdirSync(dir, { recursive: true });
+    ensurePrivateDirSync(store.rootDir, dir);
     const file = join(dir, "bundle.json");
-    writeFileSync(file, `${JSON.stringify(build, null, 2)}\n`, "utf8");
+    writePrivateFileSync(store.rootDir, file, `${JSON.stringify(build, null, 2)}\n`);
     store.audit(project.id, {
       actor: "agent",
       action: "bundle/export",

@@ -11,6 +11,7 @@ import { createRecords, RECORD_FILES } from "../lib/core/records.js";
 /** @param {string} dataRoot */
 function make(dataRoot) {
   return createRecords({
+    root: dataRoot,
     projectDir: (id) => join(dataRoot, "projects", id),
     logger: { warn: () => {} },
   });

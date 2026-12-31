@@ -6,8 +6,14 @@
 //   ① **集合语义**：同一 id 不重复记账（重复行只会让文件无界增长）；
 //   ② **有界**：只增不减的文件必须压缩，触发条件按字节数（避免每次写入都重写整个文件）；
 //   ③ **容错一致**：压缩与读取用同一个「坏行丢弃」口径，否则压缩会把能读的行删掉。
-import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+
+import {
+  appendPrivateFileSync,
+  assertPrivateReadableSync,
+  writePrivateFileSync,
+} from "../private-storage.js";
 
 /** 索引文件超过这个字节数就压缩一次（只增不减的文件必须设上限）。 */
 const MAX_BYTES = 256 * 1024;
@@ -25,28 +31,6 @@ const MAX_ROWS = 5000;
 export const BUILDER_SESSIONS_FILE = "builder-sessions.jsonl";
 
 /**
- * 读索引里的 id 集合（坏行跳过：宁可少拦，不影响主记录）。
- * @param {string} file
- * @returns {Set<string>}
- */
-function readIds(file) {
-  /** @type {Set<string>} */
-  const out = new Set();
-  if (!existsSync(file)) return out;
-  for (const line of readFileSync(file, "utf8").split("\n")) {
-    const text = line.trim();
-    if (text === "") continue;
-    try {
-      const record = JSON.parse(text);
-      if (typeof record?.sessionId === "string") out.add(record.sessionId);
-    } catch {
-      /* 坏行跳过 */
-    }
-  }
-  return out;
-}
-
-/**
  * 建一个 builder 会话索引门面。
  * @param {{ dataRoot: string }} deps
  * @returns {{
@@ -59,8 +43,31 @@ function readIds(file) {
 export function createBuilderSessions(deps) {
   const file = join(deps.dataRoot, BUILDER_SESSIONS_FILE);
 
+  /**
+   * 读索引里的 id 集合（坏行跳过：宁可少拦，不影响主记录）。
+   * @param {string} target
+   * @returns {Set<string>}
+   */
+  function readIds(target) {
+    /** @type {Set<string>} */
+    const out = new Set();
+    if (!assertPrivateReadableSync(deps.dataRoot, target)) return out;
+    for (const line of readFileSync(target, "utf8").split("\n")) {
+      const text = line.trim();
+      if (text === "") continue;
+      try {
+        const record = JSON.parse(text);
+        if (typeof record?.sessionId === "string") out.add(record.sessionId);
+      } catch {
+        /* 坏行跳过 */
+      }
+    }
+    return out;
+  }
+
   /** 把索引压回「只留最新 N 条唯一 id」；未超阈值时不动文件。 */
   function compact() {
+    if (!assertPrivateReadableSync(deps.dataRoot, file)) return;
     let size = 0;
     try {
       size = statSync(file).size;
@@ -100,7 +107,11 @@ export function createBuilderSessions(deps) {
       kept.push(rows[i]);
     }
     kept.reverse();
-    writeFileSync(file, kept.map((row) => `${JSON.stringify(row)}\n`).join(""), "utf8");
+    writePrivateFileSync(
+      deps.dataRoot,
+      file,
+      kept.map((row) => `${JSON.stringify(row)}\n`).join(""),
+    );
   }
 
   return {
@@ -110,10 +121,10 @@ export function createBuilderSessions(deps) {
       const id = String(sessionId ?? "").trim();
       if (id === "") return;
       if (readIds(file).has(id)) return;
-      appendFileSync(
+      appendPrivateFileSync(
+        deps.dataRoot,
         file,
         `${JSON.stringify({ sessionId: id, at: new Date().toISOString() })}\n`,
-        "utf8",
       );
       compact();
     },

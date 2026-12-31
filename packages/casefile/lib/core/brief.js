@@ -7,9 +7,8 @@
 //   - 未知项必须随包导出，不能"整理"掉；
 //   - 默认脱敏：本机绝对路径、home、常见 token 形态。
 
-import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-
+import { writePrivateFileSync } from "../private-storage.js";
 import { sha256Text } from "./digest.js";
 
 /** 规格包版本。 */
@@ -290,6 +289,7 @@ export function renderSpecMarkdown(pack) {
 /**
  * 写规格包到项目目录：`spec/<timestamp>/{spec.json,brief.md}`。
  * @param {{
+ *   root: string,
  *   projectDir: string,
  *   pack: Record<string, any>,
  *   redact?: boolean,
@@ -300,11 +300,10 @@ export function renderSpecMarkdown(pack) {
 export function writeSpecPack(input) {
   const stamp = String(input.pack.generatedAt).replace(/[:.]/g, "-");
   const dir = join(input.projectDir, "spec", stamp);
-  mkdirSync(dir, { recursive: true });
   const pack = input.redact === false ? input.pack : redactPack(input.pack, input.redactOptions);
   const specFile = join(dir, "spec.json");
   const briefFile = join(dir, "brief.md");
-  writeFileSync(specFile, `${JSON.stringify(pack, null, 2)}\n`, "utf8");
-  writeFileSync(briefFile, `${renderSpecMarkdown(pack)}\n`, "utf8");
+  writePrivateFileSync(input.root, specFile, `${JSON.stringify(pack, null, 2)}\n`);
+  writePrivateFileSync(input.root, briefFile, `${renderSpecMarkdown(pack)}\n`);
   return { dir, files: [specFile, briefFile] };
 }

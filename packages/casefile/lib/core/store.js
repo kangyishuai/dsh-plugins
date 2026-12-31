@@ -11,10 +11,17 @@
 //   - JSONL append-only，修改用新记录 + supersedes（M0 先只追加）；
 //   - 所有路径从 dataRoot 派生，不写死 ~/.dsh（可在临时目录里测）。
 
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 
-import { writeJsonAtomicSync } from "../fs-atomic.js";
+import {
+  assertPrivateReadableSync,
+  ensurePrivateDirSync,
+  initializePrivateStorage,
+  movePrivateEntrySync,
+  writePrivateFileSync,
+  writePrivateJsonAtomicSync,
+} from "../private-storage.js";
 import { createAuditStore } from "./audit-store.js";
 import { createBuilderSessions } from "./builder-sessions.js";
 import { hashBytes } from "./digest.js";
@@ -57,6 +64,9 @@ export class CaseStore {
     }
     this.dataRoot = options.dataRoot;
     this.logger = options.logger ?? { warn: () => {} };
+    // 构造即初始化：CasefileService 激活与直接 new CaseStore 的测试都覆盖。
+    // 失败只 warn 并置 false，不阻断启动；写入路径不安全时守卫仍会拒绝。
+    this.storageReady = initializePrivateStorage(this.dataRoot, this.logger);
     const configuredMaxArtifactBytes = options.maxArtifactBytes;
     /** @type {number} */
     this.maxArtifactBytes =
@@ -70,6 +80,7 @@ export class CaseStore {
     // 项目回收站（搬迁/列表/恢复/彻底删除）见 core/trash.js；这里只把能力注入进去。
     // 项目内 JSONL 记录（证据/结论/功能/…）见 core/records.js。
     this.records = createRecords({
+      root: this.dataRoot,
       projectDir: (/** @type {string} */ id) => this.projectDir(id),
       logger: this.logger,
     });
@@ -110,7 +121,9 @@ export class CaseStore {
 
   /** 创建数据根与 projects 目录。 */
   ensureRoot() {
-    mkdirSync(join(this.dataRoot, "projects"), { recursive: true });
+    // 初始化失败（例如私有根是符号链接）时不抛错阻断插件启动；后续写入仍会被守卫拒绝。
+    if (this.storageReady === false) return;
+    ensurePrivateDirSync(this.dataRoot, join(this.dataRoot, "projects"));
   }
 
   /**
@@ -298,18 +311,29 @@ export class CaseStore {
    * @returns {Record<string, any> | null}
    */
   readJson(file) {
-    if (!existsSync(file)) return null;
+    // 读前守卫：只读已有的普通文件，不跟随符号链接、不创建目录；坏文件改名行为不变。
+    if (!assertPrivateReadableSync(this.dataRoot, file)) return null;
     let parsed;
     try {
       parsed = JSON.parse(readFileSync(file, "utf8"));
     } catch (error) {
       const broken = `${file}.broken`;
+      let renamed = false;
+      /** @type {unknown} */
+      let renameError = error;
       try {
-        renameSync(file, broken);
-      } catch {
-        /* ignore */
+        movePrivateEntrySync(this.dataRoot, file, broken);
+        renamed = true;
+      } catch (problem) {
+        renameError = problem;
       }
-      this.logger.warn(`casefile: 坏文件已改名 ${broken}：${String(error)}`);
+      if (renamed) {
+        this.logger.warn(`casefile: 坏文件已改名 ${broken}：${String(error)}`);
+      } else {
+        this.logger.warn(
+          `casefile: 坏文件改名 ${broken} 失败（原文件保留）：${String(renameError)}；JSON 解析错误：${String(error)}`,
+        );
+      }
       return null;
     }
     if (!isRecord(parsed)) return null;
@@ -330,7 +354,7 @@ export class CaseStore {
    * @param {Record<string, any>} value
    */
   writeJson(file, value) {
-    writeJsonAtomicSync(file, value);
+    writePrivateJsonAtomicSync(this.dataRoot, file, value);
   }
 
   /**
@@ -401,13 +425,15 @@ export class CaseStore {
     const bytes = readFileSync(source);
     const digest = hashBytes(bytes);
     const dir = join(this.projectDir(projectId), "artifacts");
-    mkdirSync(dir, { recursive: true });
+    ensurePrivateDirSync(this.dataRoot, dir);
     const name = basename(source);
     const ext = extname(name);
     const file = join("artifacts", `${digest.slice(0, 16)}${ext}`);
     const target = join(this.projectDir(projectId), file);
     // 同样的内容只存一份：同一 sha256 已存在就直接复用
-    if (!existsSync(target)) writeFileSync(target, bytes);
+    if (!assertPrivateReadableSync(this.dataRoot, target)) {
+      writePrivateFileSync(this.dataRoot, target, bytes);
+    }
     return { sha256: digest, bytes: bytes.length, file, originalName: name };
   }
 }
