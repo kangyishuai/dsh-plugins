@@ -77,11 +77,12 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 行数是本轮的实测值（会漂移，以代码为准）；`service.js` 只做 Remote 转发与跨领域编排；
 `client.js` 是 classic script 入口，非首帧功能按 [ADR 0030](../adr/0030-client-half-chunk-split.md) 拆分。ARCH016 校验领域模块清单。
 
-### advisor（27 个领域模块 / 5871 行）
+### advisor（29 个领域模块 / 6590 行）
 
 | 36 | `format.js` | **可读性格式化**：成本行的 token 数（K/M/B/T 四档，999.5 进位；与 `format-canonical` 规格一致，见 ADR 0032） |
 | 148 | `command-handler.js` | **`/advisor` 命令处理**：子命令解析 → 改设置 / 跑顾问 / 出报告 / 体检 → 拼回执（依赖显式注入） |
-`service.js` · `run-advisor.js` · `decisions.js` · `settings.js` · `ledger.js` · `prompt.js` · `call.js` · `transcript.js` · `guard.js` · `catalog.js` · `tool-schema.js` · `redact.js` · `anchors.js` · `command-text.js` · `route.js` · `budget.js` · `messages.js` · `verifier.js` · `adoption.js` · `deadline.js` · `money.js` · `twopass.js` · `tool-result.js` · `day.js` · `trace.js` · `abort-reason.js`
+| 678 | `private-storage.js` | **私有存储守卫（异步）**：`<dataRoot>/advisor` 0700 / 文件 0600、`advisor.settings.json` 0600、激活迁移（含滚动 `.1` / 临时残留）、读写符号链接与越界 fail-closed、硬链接迁移跳过/写入拒绝；service 构造时激活，所有私有读写共用 |
+`service.js` · `run-advisor.js` · `decisions.js` · `settings.js` · `private-storage.js` · `ledger.js` · `prompt.js` · `call.js` · `transcript.js` · `guard.js` · `catalog.js` · `tool-schema.js` · `redact.js` · `anchors.js` · `command-text.js` · `route.js` · `budget.js` · `messages.js` · `verifier.js` · `adoption.js` · `deadline.js` · `money.js` · `twopass.js` · `tool-result.js` · `day.js` · `trace.js` · `abort-reason.js`
 
 **client 半的 chunk（ADR 0030）**：`client.advisor-settings.js`（设置分节：模型/路由/预算/追踪/范围，1706 行；`createAdvisorSettings(deps)`，client 侧经 `AdvisorSettingsLazy` 惰性挂载）
 | 565 | `client.advisor-fields.js`（chunk） | **设置字段原语**：`group`/`subgroup` 分组壳、`fieldShell` 字段壳、数字/开关/下拉/模型/强度控件渲染器；`createAdvisorFields(deps)` → `buildAdvisorFields(env)`（env 每帧注入，ADR 0030 Stage 5b） |

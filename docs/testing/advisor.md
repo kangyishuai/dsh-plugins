@@ -705,3 +705,13 @@ cd packages/advisor && node --test
 ### 2026-11-29 gate 复跑：空白会话分支
 
 - 若活动会话列表里没有可用历史会话（例如刚重启、gate 切到空会话），自愈会落到空白会话；命令卡片 DOM 只在有历史的会话渲染，此时两条卡片 DOM 断言改记 **SKIP**（原因写明「回执与会话日志断言已覆盖」），不再误报 FAIL。自愈还会在点击会话后轮询等待导航完成（大会话 >1s），避免把历史会话误判成不可用。
+
+## 0.6.11 私有存储权限收紧（2026-12-31，POSIX）
+
+对应 `packages/advisor/lib/private-storage.js` 与 `packages/advisor/test/private-storage-permissions.test.js`（11 项）。
+
+- **激活/构造迁移。** `<dataRoot>/advisor` 收紧为 `0700`；已知文件 `usage.jsonl`、`usage.jsonl.1`、`advice.jsonl`、`decisions.jsonl`、`decisions.jsonl.1`、`budget.json` 及其用 canonical `isTempSibling` 识别的临时残留收紧为 `0600`；`<dataRoot>/advisor.settings.json` 及其临时残留收紧为 `0600`。只改权限、不改内容；公共 `dataRoot` 不 chmod（缺失时才按默认权限创建）；未知顶层/`advisor/` 内未知条目（含未知符号链接）、外部兄弟与硬链接不迁移；已知路径的符号链接/非目录/非普通文件 fail-closed（warn 并返回 `false`，不阻断启动，logger.warn 同步抛错或返回 rejected Promise 也不产生未处理 rejection）。
+- **读写守卫。** 目录从私有根向内逐段 lstat，拒绝符号链接/非目录/越界；缺失段以 `0700` 创建并显式收紧；文件读写用 `O_NOFOLLOW` + fstat 复查类型，写入/追加/原子写拒绝现有符号链接、非普通文件与 `nlink > 1` 硬链接；读取缺失返回 `null`/`false`/`[]`，不安全路径抛稳定的 `AdvisorStorageError`（不跟随目标）。`appendPrivateJsonLine` 保留 canonical 滚动语义（超过 `rotateBytes` 先 rename 到 `rotateTo`；旋转失败继续往旧文件追加），按 per-path `serializeByPath` 串行，rotation 目标（越界/符号链接/硬链接/非普通文件）同样受守卫；滚动源先收紧为 `0600`，所以 `.1` 也是 `0600`。
+- **模块接入。** `settings.js`（读取回落默认值并 warn、保存 `0600`）、`ledger.js`（usage/advice 读守卫、append 滚动）、`budget.js`（读取降级每日零值并 warn、原子写）、`decisions.js`（append/滚动、backfill 读改写整份、保留无 guard 的 `readDecisions(path)` 兼容外部脚本；service 路径用带 `{root}` 的守卫重载）、`service.js` 构造器在 `this.dataRoot` 解析后、创建 `ledger`/`decisions`/`pool` 前触发 `initializePrivateStorage`。`service.js` 依赖宿主包、单测环境导入不了，所以接线沿用仓库既有源码守卫（同时断言先后顺序），初始化与各读写行为由上述行为测试覆盖。
+
+实跑（2026-12-31）：`node --test packages/advisor/test/private-storage-permissions.test.js` **11 pass / 0 fail**；`node --test packages/advisor/test/*.test.js` **283 pass / 0 fail**；`pnpm smoke:advisor` **16 PASS / 0 SKIP / 0 FAIL**；`pnpm verify` 通过。
