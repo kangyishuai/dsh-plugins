@@ -85,6 +85,7 @@ const AUDIT_ACTIONS = [
   "project/instructions-saved",
   "project/pinned",
   "project/policy-changed",
+  "project/restore-cleanup-failed",
   "project/restore-content-failed",
   "project/restore-refused",
   "project/restored",

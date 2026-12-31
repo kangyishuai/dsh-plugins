@@ -2,18 +2,8 @@
 // host 半的 Typert Remote Service：项目 CRUD、会话归属、上下文注入的挂载点。
 // 注意（docs/runtime/0.2.1-rc.5.md §6.10）：Remote 方法必须声明在**这个被导出的类自身原型**上，
 // 否则网关不会 claim 端点，所有 /api/projects/* 返回 404。
-import {
-  accessSync,
-  constants,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname, join } from "node:path";
+import { accessSync, constants, existsSync } from "node:fs";
+import { join } from "node:path";
 import { Remote, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import { withApprovalImpact } from "./approval-view.js";
 import { artifactRefFromToolResult } from "./artifact-ref.js";
@@ -43,7 +33,7 @@ import { applyFolderDecision, folderAuthSummary } from "./folder-auth.js";
 import { githubCheckResult, parseGhAuthStatus, parseGhRepoList } from "./github.js";
 import { summarizeArtifactRefs } from "./library.js";
 import { createLibraryView } from "./library-view.js";
-import { INSTRUCTIONS_FILE, instructionsPath } from "./memory-layout.js";
+import { instructionsPath } from "./memory-layout.js";
 import { addFragment, forgetMemoryItem, listFragments, readFragment } from "./memory-store.js";
 import { buildMentionItems } from "./mentions.js";
 import { isQuietFolder } from "./merge-flow.js";
@@ -87,9 +77,17 @@ import { createPrFlow } from "./pr-flow.js";
 import { nextPollDelay, realtimeCiSpec } from "./pr-poll.js";
 import { createPrPollRunner } from "./pr-poll-runner.js";
 import { createPresetApplication } from "./preset-application.js";
+import {
+  clearPrivateTrashEntriesSync,
+  initializePrivateStorage,
+  inspectPrivateTrashEntriesSync,
+  prepareProjectCwdSync,
+  privateTreeSizeSync,
+} from "./private-storage.js";
 import { createProjectContent } from "./project-content.js";
 import { createProjectDeletion } from "./project-deletion.js";
 import { readProjectFiles } from "./project-files.js";
+import { applyManagedTemplateSync, createProjectTemplateSync } from "./project-template-io.js";
 import { createProjectTrash } from "./project-trash.js";
 import { createReminderTimers } from "./reminder-timers.js";
 import {
@@ -110,12 +108,7 @@ import { decideRoute } from "./routing.js";
 import { deriveSubtitle, deriveToolState } from "./row-subtitle.js";
 import { checkProjectAcceptsAutomation, scheduleTargetForDirectory } from "./schedules.js";
 import { APPROVAL_CLAIM_TTL_MS, localDateKey, ProjectStore } from "./store.js";
-import {
-  MANAGED_BEGIN,
-  mergeManagedBlock,
-  planTemplate,
-  renderManagedAgentsBlock,
-} from "./template.js";
+import { MANAGED_BEGIN } from "./template.js";
 import { reclaimThreadWorktree, reconcileWorktrees } from "./thread.js";
 import { createThreadProvisioning } from "./thread-provisioning.js";
 import { REQUESTABLE_ACTIONS } from "./tools.js";
@@ -212,6 +205,8 @@ export class ProjectsService extends TypertRemoteService {
     this.logger = ctx?.logger ?? console;
     /** @type {ProjectStore|undefined} */
     this.store = undefined;
+    /** 构造时私有存储迁移/收紧是否成功（false 只 warn，不阻断；读写守卫仍逐次生效）。 */
+    this.privateStorageReady = false;
     /**
      * 数据根必须**在构造时就定**：下面这些协作对象（projectTrash / content / routines /
      * provisioning / projectDeletion）都在构造期按值接收它；若留到 init 阶段才赋值，
@@ -560,6 +555,9 @@ export class ProjectsService extends TypertRemoteService {
 
     try {
       this.dataRoot = projectsRoot(config);
+      // 激活/构造时同步收紧私有根与已知路径（0700/0600；失败只 warn 并返回 false，不阻断启动）。
+      // 必须在 store.load() 之前完成，之后每个读写入口仍各自走守卫复查边界。
+      this.privateStorageReady = initializePrivateStorage(this.dataRoot, this.logger);
       this.store = new ProjectStore({ root: this.dataRoot }).load();
       this.store.onSaveError = (/** @type {any} */ error) =>
         this.logger?.warn?.(
@@ -1575,28 +1573,9 @@ export class ProjectsService extends TypertRemoteService {
     // 一键建项目模板（规格 §7.7.6）：只在显式要求时动作，失败不阻断建项目
     if (input?.template === true) {
       try {
-        // 无目录时写到插件数据根的项目内容目录（与 applyProjectTemplate 一致），
-        // 以前写相对路径 = 进程 CWD（DSH 安装目录），是"死但错"的 Remote 分支。
-        const dir =
-          Array.isArray(project.dirs) && project.dirs.length > 0
-            ? project.dirs[0]
-            : `${this.dataRoot}/${project.id}`;
-        if (dir !== "") mkdirSync(dir, { recursive: true });
-        const agentsPath = `${dir.replace(/\/+$/u, "")}/AGENTS.md`;
-        const instructionsPath = `${dir.replace(/\/+$/u, "")}/instructions.md`;
-        const plan = planTemplate({
-          dir,
-          exists: {
-            dirExists: dir === "" ? true : existsSync(dir),
-            agentsMd: existsSync(agentsPath),
-            instructionsMd: existsSync(instructionsPath),
-          },
-        });
-        for (const mkdir of plan.mkdirs) mkdirSync(mkdir, { recursive: true });
-        for (const file of plan.files) {
-          mkdirSync(dirname(file.path), { recursive: true });
-          writeFileSync(file.path, file.content, { flag: "wx" }); // wx：绝不覆盖用户已有文件
-        }
+        // 落盘逻辑在 project-template-io.js（可单测）：无目录项目写插件根守卫路径，
+        // 绑定用户目录保持原 mkdir/writeFileSync 语义（不改用户目录/文件权限）。
+        const { plan } = createProjectTemplateSync({ dataRoot: this.dataRoot, project });
         store.appendAudit({
           action: "project/template",
           projectId: project.id,
@@ -2316,13 +2295,12 @@ export class ProjectsService extends TypertRemoteService {
   emptyTrash(options) {
     const input = options ?? {};
     const root = join(this.dataRoot, TRASH_DIR);
-    const names = existsSync(root) ? readdirSync(root) : [];
-    let bytes = 0;
-    for (const name of names) bytes += this.sizeOf(join(root, name));
+    // 守卫 helper 先全量预检真实非 symlink 条目（trash 根/条目符号链接 fail-closed）并统计字节。
+    const { names, bytes } = inspectPrivateTrashEntriesSync(this.dataRoot, root);
     if (input.confirm !== true) {
       return { ok: false, reason: "confirm-required", count: names.length, bytes };
     }
-    for (const name of names) rmSync(join(root, name), { recursive: true, force: true });
+    clearPrivateTrashEntriesSync(this.dataRoot, root);
     const store = this.requireStore();
     store.appendAudit({ action: "trash/emptied", count: names.length, bytes });
     store.save();
@@ -2335,25 +2313,12 @@ export class ProjectsService extends TypertRemoteService {
    * @returns {number}
    */
   sizeOf(dir) {
-    let total = 0;
-    let items = [];
     try {
-      items = readdirSync(dir, { withFileTypes: true });
+      // 受守卫的体积统计：只在 root 内、全程 lstat、不跟随 symlink/不统计外部 inode。
+      return privateTreeSizeSync(this.dataRoot, dir);
     } catch {
       return 0;
     }
-    for (const item of items) {
-      const full = join(dir, item.name);
-      if (item.isDirectory()) total += this.sizeOf(full);
-      else {
-        try {
-          total += statSync(full).size;
-        } catch {
-          /* 忽略读不到的文件 */
-        }
-      }
-    }
-    return total;
   }
 
   /**
@@ -3652,51 +3617,28 @@ export class ProjectsService extends TypertRemoteService {
     const store = this.requireStore();
     const project = store.getProject(String(projectId ?? ""));
     if (!project) throw new Error(`projects: unknown project ${projectId}`);
-    const dir =
-      Array.isArray(project.dirs) && project.dirs.length > 0 ? String(project.dirs[0]) : "";
-    const base = dir === "" ? join(this.dataRoot, project.id) : dir.replace(/\/+$/u, "");
-    mkdirSync(base, { recursive: true });
-    const agentsPath = join(base, "AGENTS.md");
-    const block = renderManagedAgentsBlock({
-      name: project.name,
-      budget: project.budget,
-    });
-    const existing = existsSync(agentsPath) ? readFileSync(agentsPath, "utf8") : "";
-    const merged = mergeManagedBlock(existing, block);
-    writeFileSync(agentsPath, merged.text, { mode: 0o600 });
     // instructions.md 的**读路径**固定在数据根（project-files.js）；写进用户仓库等于
     // 模板永远读不到 + 往别人仓库丢未跟踪文件（审查实测）。AGENTS.md 仍写项目目录（受管块）。
     const instructions = instructionsPath(this.dataRoot, project.id);
-    let instructionsCreated = false;
-    if (!existsSync(instructions)) {
-      const plan = planTemplate({
-        dir: base,
-        exists: { dirExists: true, agentsMd: false, instructionsMd: false },
-      });
-      const template = plan.files.find((file) => String(file.path).endsWith(INSTRUCTIONS_FILE));
-      mkdirSync(dirname(instructions), { recursive: true });
-      try {
-        writeFileSync(instructions, template?.content ?? "", { flag: "wx" });
-        instructionsCreated = true;
-      } catch {
-        /* 并发创建：已存在就跳过 */
-      }
-    }
+    // 落盘逻辑在 project-template-io.js（可单测）：绑定用户目录保持原语义（不 chmod 用户目录）；
+    // 无目录项目的 AGENTS.md 在插件根（守卫 + 0600）；instructions.md 始终在插件根。
+    const applied = applyManagedTemplateSync({ dataRoot: this.dataRoot, project, instructions });
+    const { agentsPath, agentsCreated, agentsReplaced, instructionsCreated } = applied;
     store.appendAudit({
       action: "project/template-applied",
       projectId: project.id,
       agents: agentsPath,
-      replaced: merged.replaced,
+      replaced: agentsReplaced,
       instructionsCreated,
     });
     store.save();
     return {
       ok: true,
       agentsPath,
-      agentsCreated: merged.created,
-      agentsReplaced: merged.replaced,
+      agentsCreated,
+      agentsReplaced,
       instructionsCreated,
-      managed: { begin: MANAGED_BEGIN, chars: block.length },
+      managed: { begin: MANAGED_BEGIN, chars: applied.block.length },
     };
   }
 
@@ -4197,10 +4139,11 @@ export class ProjectsService extends TypertRemoteService {
       }
       // AUD-PROJ-01：提醒（schedule 档）的投递会话 cwd 也统一走 projectCwd。
       const cwd = projectCwd(project, this.dataRoot);
-      try {
-        mkdirSync(cwd, { recursive: true });
-      } catch {
-        /* 目录问题由宿主 create 报出真正原因 */
+      // 无目录项目 workspace 准备失败必须中止（不调用 schedule.create）；
+      // 绑定用户目录沿用原语义（目录问题由宿主 create 报出真正原因）。
+      const prepared = prepareProjectCwdSync(this.dataRoot, project, cwd);
+      if (!prepared.ok) {
+        return { ok: false, reason: prepared.reason };
       }
       try {
         const target = await scheduleTargetForDirectory(cwd, this.workspaceRegistry);

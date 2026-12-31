@@ -2,9 +2,8 @@
 // 建「隔离线程」：先建 worktree，再建会话（cwd 建后不可变，顺序不能反），最后落归属记录。
 // 依赖通过 deps 注入，所以能用真实 git + 假 sessionController 做集成测试。
 
-import { mkdirSync } from "node:fs";
-
 import { projectWorkspaceDir } from "./paths.js";
+import { ensureProjectWorkspaceDirSync } from "./private-storage.js";
 import {
   branchName,
   nextThreadIndex,
@@ -59,12 +58,10 @@ export async function createIsolatedThread(input) {
   if (!Array.isArray(project.dirs) || project.dirs.length === 0) {
     // 单一出口（审计 AUD-PROJ-01）：协调者/定时器/提醒用的是同一个 `projectWorkspaceDir`。
     fallbackDir = projectWorkspaceDir(dataRoot, projectId);
-    try {
-      mkdirSync(fallbackDir, { recursive: true });
-    } catch {
-      // 连专用工作区都建不出来时仍然**不能**退回数据根（那里是 projects.json/trash/其它项目）。
-      // 保留路径形态：后续 git 探测失败 → 共享目录降级，但 cwd 仍是这个专用目录。
-    }
+    // 守卫创建/收紧 `<root>/workspaces/<key>`（0700），不递归 chmod 工作区内部用户文件。
+    // 失败（例如 workspace 是符号链接/越界）必须直接中止创建：绝不把链接/不可用目录交给宿主，
+    // 也绝不退回数据根（那里是 projects.json/trash/其它项目）。
+    ensureProjectWorkspaceDirSync(dataRoot, projectId);
   }
   const candidates =
     Array.isArray(project.dirs) && project.dirs.length > 0

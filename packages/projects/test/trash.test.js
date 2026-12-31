@@ -37,6 +37,30 @@ describe("trashDirFor", () => {
     assert.throws(() => trashDirFor({ dataRoot: "/x", projectId: "" }), /requires projectId/u);
     assert.throws(() => trashDirFor({ dataRoot: "/x", projectId: "../.." }), /requires projectId/u);
   });
+
+  it("项目 id 可逆编码：常规 id 保持原文件名，空格/Emoji/Unicode/连字符/波浪号往返一致且无冲突", async () => {
+    const { trashProjectIdOf } = await import("../lib/trash.js");
+    const now = Date.parse("2026-11-16T12:00:00Z");
+    for (const id of ["prj_abc", "my project", "😀", "我的项目", "prj_foo-bar", "a~20b"]) {
+      const dir = trashDirFor({ dataRoot: root, projectId: id, now });
+      const name = String(dir.split("/").at(-1));
+      assert.equal(trashProjectIdOf(name), id, `往返 ${JSON.stringify(id)}`);
+    }
+    assert.match(
+      trashDirFor({ dataRoot: root, projectId: "my project", now }),
+      /trash\/my~20project-2026-11-16T12-00-00-000Z$/u,
+    );
+    assert.match(
+      trashDirFor({ dataRoot: root, projectId: "prj_foo-bar", now }),
+      /trash\/prj_foo-bar-2026-11-16T12-00-00-000Z$/u,
+      "常规 [A-Za-z0-9_-] id 保持旧文件名兼容",
+    );
+    assert.notEqual(
+      trashDirFor({ dataRoot: root, projectId: "my project", now }),
+      trashDirFor({ dataRoot: root, projectId: "myproject", now }),
+      "编码后的 id 不能与未编码 id 冲突",
+    );
+  });
 });
 
 describe("impactOf", () => {
@@ -133,6 +157,18 @@ describe("回收站：worktree 影响面与目录名解析", () => {
     );
     assert.equal(trashProjectIdOf(""), "");
     assert.equal(trashProjectIdOf("../evil-2026"), "evil", "路径字符必须被剥掉，不能留 ../");
+  });
+
+  it("trashProjectIdOf 从末尾剥离时间戳：id 含连字符/Unicode 不再被截断", async () => {
+    const { isSafeTrashEntryId, trashProjectIdOf } = await import("../lib/trash.js");
+    assert.equal(trashProjectIdOf("prj_foo-bar-2026-11-27T09-00-00-000Z"), "prj_foo-bar");
+    assert.equal(trashProjectIdOf("我的项目-2026-11-27T09-00-00-000Z"), "我的项目");
+    assert.equal(trashProjectIdOf("p1-2026-11-27T09-00-00-000Z"), "p1");
+    assert.equal(isSafeTrashEntryId("."), false);
+    assert.equal(isSafeTrashEntryId(".."), false);
+    assert.equal(isSafeTrashEntryId(""), false);
+    assert.equal(isSafeTrashEntryId("a/b"), false);
+    assert.equal(isSafeTrashEntryId("我的项目-2026-11-27T09-00-00-000Z"), true);
   });
 });
 

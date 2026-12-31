@@ -8,8 +8,6 @@
 // 依赖面显式注入（全部是端口）：取 store、数据根、等宿主就绪、会话控制器、工作区注册表、
 // 协调者工具挂载、以及 preset 应用/warmup 两个动作。
 
-import { mkdirSync } from "node:fs";
-
 import {
   checkThreadBudget,
   checkTokenBudget,
@@ -18,6 +16,7 @@ import {
 } from "./budget.js";
 import { runCommand } from "./exec.js";
 import { projectCwd } from "./paths.js";
+import { ensureProjectWorkspaceDirSync } from "./private-storage.js";
 import { createIsolatedThread } from "./thread.js";
 import { selectModelParams, selectThreadModelCore } from "./write-paths.js";
 
@@ -229,7 +228,7 @@ export function createThreadProvisioning(input) {
     }
     // 无目录项目才需要建目录（专用工作区不会预先存在）；绑了目录就用用户的目录，不动它。
     if (!Array.isArray(project.dirs) || project.dirs.length === 0) {
-      mkdirSync(cwd, { recursive: true });
+      ensureProjectWorkspaceDirSync(dataRoot, projectId);
     }
     const created = await sc.create({ cwd });
     const sessionId = String(created.sessionId);

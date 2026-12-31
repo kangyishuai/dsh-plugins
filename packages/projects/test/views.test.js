@@ -1,7 +1,7 @@
 // @ts-check
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { MAX_VIEWS, normalizeView, normalizeViews } from "../lib/views.js";
+import { MAX_VIEWS, nextViewId, normalizeView, normalizeViews } from "../lib/views.js";
 
 describe("自定义视图（Add view）的收敛规则", () => {
   it("合法视图保留 name/filter/query", () => {
@@ -34,6 +34,18 @@ describe("自定义视图（Add view）的收敛规则", () => {
       { id: "v_x", name: "b" },
     ]);
     assert.equal(dup.length, 1);
+  });
+
+  it("固定 now 批量生成 5000 个 id 全部唯一，形状/长度仍符合既有约定", () => {
+    const now = 1_700_000_000_000;
+    const stamp = Math.max(0, Math.trunc(now % 0xffffffff)).toString(16);
+    const ids = Array.from({ length: 5000 }, () => nextViewId(() => now));
+    assert.equal(new Set(ids).size, 5000, "同一毫秒批量生成不得碰撞");
+    for (const id of ids) {
+      assert.match(id, /^v_[0-9a-f]+$/u);
+      assert.ok(id.length <= 40, `id 不能超过 normalizeView 的 40 字符截断：${id}`);
+      assert.ok(id.startsWith(`v_${stamp}`), `id 保留时间戳前缀：${id}`);
+    }
   });
 });
 
@@ -78,6 +90,25 @@ describe("视图落盘（addView / deleteView）", () => {
         store.addView(project.id, { name: `v${index}` });
       }
       assert.throws(() => store.addView(project.id, { name: "overflow" }), /too many views/u);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("同一固定 now 连续 addView：8 个 id 全唯一，第 MAX_VIEWS+1 个必抛 too many views", () => {
+    const root = mkdtempSync(join(tmpdir(), "dsh-projects-views3-"));
+    try {
+      const store = new ProjectStore({ root }).load();
+      const project = store.createProject("视图上限（固定时钟）");
+      const now = 1_700_000_000_000;
+      const ids = new Set();
+      for (let index = 0; index < MAX_VIEWS; index += 1) {
+        const view = store.addView(project.id, { name: `v${index}`, filter: "working" }, now);
+        ids.add(view.id);
+      }
+      assert.equal(ids.size, MAX_VIEWS, "同毫秒连续 addView 的 id 必须全部唯一");
+      assert.equal(normalizeViews(store.getProject(project.id).views).length, MAX_VIEWS);
+      assert.throws(() => store.addView(project.id, { name: "overflow" }, now), /too many views/u);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
