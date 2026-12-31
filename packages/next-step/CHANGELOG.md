@@ -1,5 +1,11 @@
 # @kangyishuai/dsh-next-step
 
+## 0.5.7
+
+### Patch Changes
+
+- [#605](https://github.com/kangyishuai/dsh-plugins/pull/605) [`cc9c9a7`](https://github.com/kangyishuai/dsh-plugins/commit/cc9c9a7279a2ef569d1a969385abf39a329a640b) Thanks [@kangyishuai](https://github.com/kangyishuai)! - Tighten next-step private storage (POSIX): `<dataRoot>/next-step` is `0700`; the known events/report files and recognizable atomic-write temp leftovers, plus `<dataRoot>/next-step.settings.json` and its temp leftovers, are `0600`. Activation migration changes permissions only and skips unknown entries and hard-linked files; the public `dataRoot` is never chmod'ed. Event/report/settings reads, writes, rotation and report cleanup now go through guarded paths that reject symlinks and out-of-root targets fail-closed, with concurrency-safe directory creation.
+
 ## 0.5.6
 
 ### Patch Changes
