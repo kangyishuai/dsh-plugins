@@ -2,11 +2,18 @@
 // 回收站：原子移动 + meta.json + 恢复 + 彻底删除。
 // 回收站目录固定放在数据根下（同卷，rename 才是 O(1)），陌生条目一律保留并告警。
 import { randomUUID } from "node:crypto";
-import { cp, mkdir, readdir, readFile, readlink, rename, rm, stat } from "node:fs/promises";
+import { cp, lstat, mkdir, readdir, readlink, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { writeJsonAtomic } from "./fs-atomic.js";
 import { isInside, requireInside, requireSessionId, trashRoot } from "./paths.js";
+import {
+  assertPrivateDir,
+  ensurePrivateDir,
+  readdirPrivate,
+  readPrivateFile,
+  removePrivateEntry,
+  writePrivateJsonAtomic,
+} from "./private-storage.js";
 
 /** meta.json 的格式版本；新版本读旧条目，旧版本忽略新字段。 */
 const TRASH_SCHEMA = 1;
@@ -239,9 +246,15 @@ export async function moveIntoTrash({ dataRoot, sessionId, sourceDir, meta }) {
   const target = join(root, entryId);
   requireInside(dataRoot, target);
   if (!isInside(root, target)) throw new Error("trash entry escaped the trash root");
-
-  await mkdir(root, { recursive: true });
-  await mkdir(target, { recursive: false });
+  const sourceInfo = await lstat(sourceDir);
+  if (sourceInfo.isSymbolicLink() || !sourceInfo.isDirectory()) {
+    throw Object.assign(new Error("session source is not a real directory"), {
+      code: "session-delete/unsafe-path",
+    });
+  }
+  // 只收紧私有根/条目目录容器；源 sessions/ 目录与移入后的 data/ 子树不做任何 chmod。
+  await ensurePrivateDir(dataRoot, root);
+  await ensurePrivateDir(dataRoot, target);
   const dataDir = join(target, "data");
   await moveDirectory(sourceDir, dataDir);
 
@@ -261,7 +274,7 @@ export async function moveIntoTrash({ dataRoot, sessionId, sourceDir, meta }) {
     originPath: sourceDir,
     plugin: TRASH_PLUGIN,
   };
-  await writeJsonAtomic(entryMetaPath(dataRoot, entryId), full);
+  await writePrivateJsonAtomic(dataRoot, entryMetaPath(dataRoot, entryId), full);
   return { entryId, meta: full };
 }
 
@@ -271,7 +284,12 @@ export async function moveIntoTrash({ dataRoot, sessionId, sourceDir, meta }) {
  * @returns {Promise<TrashMeta>}
  */
 export async function readEntry(dataRoot, entryId) {
-  const raw = await readFile(entryMetaPath(dataRoot, entryId), "utf8");
+  const raw = await readPrivateFile(dataRoot, entryMetaPath(dataRoot, entryId));
+  if (raw === null) {
+    throw Object.assign(new Error(`trash entry metadata is missing: ${entryId}`), {
+      code: "ENOENT",
+    });
+  }
   const parsed = JSON.parse(raw);
   if (parsed?.plugin !== TRASH_PLUGIN || typeof parsed?.sessionId !== "string") {
     throw Object.assign(new Error("trash entry was not created by this plugin"), {
@@ -291,7 +309,7 @@ export async function listEntries(dataRoot) {
   /** @type {string[]} */
   let names = [];
   try {
-    names = (await readdir(root, { withFileTypes: true }))
+    names = (await readdirPrivate(dataRoot, root))
       .filter(
         (entry) =>
           entry.isDirectory() &&
@@ -301,6 +319,7 @@ export async function listEntries(dataRoot) {
       )
       .map((entry) => entry.name);
   } catch {
+    // 根缺失或不可枚举（包括根是符号链接时 fail-closed）：不读取任何外部内容，按空列表返回。
     return { entries: [], unknown: [] };
   }
   /** @type {TrashMeta[]} */
@@ -333,13 +352,20 @@ export async function restoreEntry({ dataRoot, entryId, destinationDir }) {
   const dataDir = entryDataDir(dataRoot, entryId);
   requireInside(dataRoot, dataDir);
 
+  let destinationExists = false;
   try {
-    await stat(destination);
+    await lstat(destination);
+    destinationExists = true;
+  } catch {
+    // 目标缺失（或暂时不可读）：冲突检查终止，后续 mkdir/rename 会报告真正的错误。
+  }
+  if (destinationExists) {
     throw Object.assign(new Error("the original session directory already exists"), {
       code: "session-delete/restore-conflict",
     });
-  } catch (error) {
-    if (/** @type {any} */ (error)?.code === "session-delete/restore-conflict") throw error;
+  }
+  if (!(await assertPrivateDir(dataRoot, dataDir))) {
+    throw Object.assign(new Error("trash entry data directory is missing"), { code: "ENOENT" });
   }
 
   await mkdir(dirname(destination), { recursive: true });
@@ -360,7 +386,8 @@ export async function restoreEntry({ dataRoot, entryId, destinationDir }) {
  * @returns {Promise<void>}
  */
 export async function finalizeRestoreEntry({ dataRoot, entryId }) {
-  await rm(entryDir(dataRoot, entryId), { recursive: true, force: true });
+  // 只删除 session-trash 下真实条目目录；内部符号链接只 unlink 链接本身，缺失不报错。
+  await removePrivateEntry(dataRoot, entryDir(dataRoot, entryId));
 }
 
 /**
@@ -374,6 +401,6 @@ export async function purgeEntry({ dataRoot, entryId }) {
   const meta = await readEntry(dataRoot, entryId);
   const dir = entryDir(dataRoot, entryId);
   requireInside(dataRoot, dir);
-  await rm(dir, { recursive: true, force: false });
+  await removePrivateEntry(dataRoot, dir);
   return { bytes: meta.bytes ?? 0 };
 }

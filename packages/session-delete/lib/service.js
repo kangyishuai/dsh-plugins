@@ -9,6 +9,7 @@ import {
 } from "./agent-tool.js";
 import { createOperations } from "./operations.js";
 import { resolveDataRoot } from "./paths.js";
+import { initializePrivateStorage } from "./private-storage.js";
 
 // >>> canonical:start declare-remote
 /**
@@ -76,6 +77,13 @@ export class SessionDeleteService extends TypertRemoteService {
     this.recoveryRequested = false;
     /** 补跑一轮的开关：宿主晚挂载的服务在首轮对账时还探不到。 */
     this.recoveryRetried = false;
+    // 启动时收紧 <dataRoot>/session-trash 私有元数据（0700/0600）；只 warn、不阻断注册/
+    // 启动对账，也绝不产生未处理 rejection（Promise 始终 resolve 为 boolean，可 await 验证）。
+    /** @type {Promise<boolean>} */
+    this.privateStorageReady = initializePrivateStorage(
+      resolveDataRoot(this.config),
+      this.ctx?.logger ?? console,
+    ).catch(() => false);
     this.installAgentTool();
     this.installStartupRecovery();
   }

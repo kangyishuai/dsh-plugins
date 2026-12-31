@@ -1,9 +1,13 @@
 // @ts-check
 // 审计日志：append-only JSONL，一次操作一行。进程内串行写入，单行保持在 4KB 内，
 // 保证多窗口并发时不会出现交错的半行（POSIX 上 O_APPEND 的小写入是原子的）。
-import { appendFile, mkdir, readFile, rename, rm, stat } from "node:fs/promises";
-import { dirname } from "node:path";
 import { auditPath } from "./paths.js";
+import {
+  appendPrivateFile,
+  inspectPrivateFile,
+  readPrivateFile,
+  renamePrivateFile,
+} from "./private-storage.js";
 
 /** 单行上限：超过就把自由文本字段截断，避免破坏原子写与可读性。 */
 const MAX_LINE = 4096;
@@ -56,18 +60,15 @@ export function createAudit(dataRoot) {
       line = JSON.stringify({ ...record, detail: clip(record.detail).slice(0, 80) });
     const rolled = `${file}.1`;
     const job = chain.then(async () => {
-      await mkdir(dirname(file), { recursive: true });
-      // 超上限先滚动：把当前文件改名为 `.1` 再从空文件写（不把刚写的这行留在外面）。
-      try {
-        const stats = await stat(file);
-        if (stats.size + line.length + 1 > AUDIT_MAX_BYTES) {
-          await rm(rolled, { force: true }).catch(() => {});
-          await rename(file, rolled);
-        }
-      } catch (error) {
-        if (/** @type {any} */ (error)?.code !== "ENOENT") throw error;
+      // 守卫 session-trash 根与 audit.log（拒绝符号链接/非普通/硬链接）。
+      const stats = await inspectPrivateFile(dataRoot, file);
+      // 超上限先滚动：把当前文件改名（原子替换）为 `.1`，再从空文件追加（不把刚写的这行留在外面）。
+      // 源/目标任一为符号链接或硬链接时 renamePrivateFile fail-closed，绝不 rm 外部目标。
+      if (stats !== null && stats.size + line.length + 1 > AUDIT_MAX_BYTES) {
+        await renamePrivateFile(dataRoot, file, rolled);
       }
-      await appendFile(file, `${line}\n`, { encoding: "utf8", mode: 0o600 });
+      // O_NOFOLLOW + O_APPEND + 0600，打开后按 fd 复查普通文件与 nlink === 1。
+      await appendPrivateFile(dataRoot, file, `${line}\n`);
       return { ok: true };
     });
     chain = job.catch(() => undefined);
@@ -86,16 +87,15 @@ export function createAudit(dataRoot) {
     let text = "";
     try {
       // 先读滚动历史再读当前文件：拼起来就是「旧 → 新」，与「新的在后」的约定一致。
+      // 守卫读取：缺失按空；符号链接/非普通文件 fail-closed，绝不跟随链接目标。
       const chunks = [];
       for (const target of [`${file}.1`, file]) {
-        try {
-          chunks.push(await readFile(target, "utf8"));
-        } catch (error) {
-          if (/** @type {any} */ (error)?.code !== "ENOENT") throw error;
-        }
+        const chunk = await readPrivateFile(dataRoot, target);
+        if (chunk !== null) chunks.push(chunk);
       }
       text = chunks.join("");
     } catch {
+      // 缺失/损坏/不安全路径（符号链接等）：按空审计返回，不跟随链接目标。
       return [];
     }
     const lines = text.split("\n").filter((line) => line.trim().length > 0);
