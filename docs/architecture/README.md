@@ -320,6 +320,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `host-boot.mjs`                           | 本地宿主启动日志里的访问地址契约（`parseBootUrl`）                                                 |
 | `host-tokens-snapshot.mjs`                | 宿主主题 token 快照的读取侧（路径 + 解析）                                                         |
 | `index-build.mjs`                         | 插件索引构建（`build/index.json`，`pnpm index`）                                                   |
+| `next-step-dismiss-fixture.mjs`           | next-step 冒烟在临时 HOME 中自建带可交互卡记录的确定性 v4 会话夹具                                 |
 | `pnpm-run.mjs`                            | 跑一次 pnpm 子命令，边跑边转发输出，回传 code 与完整输出                                           |
 | `remote-contracts.mjs`                    | Remote 端点契约静态扫描（`classBodyOf` / `declaredRemotes`）                                       |
 | `repo.mjs`                                | 仓库级路径/名称/入口判定（`REPO_ROOT`、`NAME_RE`、`isMain`、`toCamel` 等）                         |
