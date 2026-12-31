@@ -1,5 +1,11 @@
 # @kangyishuai/dsh-advisor
 
+## 0.6.11
+
+### Patch Changes
+
+- [#603](https://github.com/kangyishuai/dsh-plugins/pull/603) [`4c06903`](https://github.com/kangyishuai/dsh-plugins/commit/4c06903fc71f6d9e617ece093cc1c3b5058ed2a9) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 收紧 advisor 的私有存储权限：在 POSIX 上，插件激活/构造时会创建或收紧 `<dataRoot>/advisor` 为 `0700`，并把已知数据文件（`usage.jsonl`、`usage.jsonl.1`、`advice.jsonl`、`decisions.jsonl`、`decisions.jsonl.1`、`budget.json`）及可识别的原子写临时残留收紧为 `0600`；`<dataRoot>/advisor.settings.json` 及其可识别临时残留收紧为 `0600`。迁移只改权限、不改内容；公共 `<dataRoot>` 本身绝不 chmod（仅缺失时按默认权限创建），未知顶层/`advisor/` 内未知条目（含未知符号链接）与硬链接不迁移，已知路径的符号链接/非目录/非普通文件 fail-closed 并只 warn、不阻断启动。每次私有读写都经过异步守卫：目录逐段 lstat 拒绝符号链接/非目录/越界并以 `0700` 创建缺失段，并发创建遇到 `mkdir EEXIST` 会重新 lstat 确认真实目录（符号链接/普通文件 fail-closed）；文件读写使用 `O_NOFOLLOW` 并按 fd 复查类型，写入/追加/原子写拒绝符号链接、非普通文件与 `nlink > 1` 硬链接；读取不安全路径抛稳定的 `AdvisorStorageError`（调用方按既有语义告警降级），缺失返回空。`appendPrivateJsonLine` 保留滚动语义（超过阈值 rename 到 `.1`，旋转失败继续往旧文件追加）并让滚动目标同样受守卫，滚动后的 `.1` 也为 `0600`。设置、账本、建议、预算池、决策日志与 `AdvisorService` 激活路径全部接入；`dataRoot` 是公共、可共享的 DSH 数据根，只有 `<dataRoot>/advisor` 是插件专用私有目录（以及插件自有的 `<dataRoot>/advisor.settings.json`），公共 dataRoot 及其上层符号链接不 chmod、不作为私有越界边界；`pluginDataDir` 不适用。`pnpm advisor:review` 也通过同一守卫读取决策日志（符号链接/越界 fail-closed，缺失与坏行语义不变）。这些模式保证只在 POSIX 上成立（Windows 跳过整组权限测试）。
+
 ## 0.6.10
 
 ### Patch Changes
