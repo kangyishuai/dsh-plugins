@@ -74,6 +74,21 @@ export function settingsPath(home) {
 }
 
 /**
+ * 日志钩子自身失败不能把设置读写的降级路径变成异常或未处理 rejection。
+ * @param {{ warn?: (message: string) => unknown } | undefined} logger
+ * @param {string} message
+ * @returns {Promise<void>}
+ */
+async function warnSafely(logger, message) {
+  try {
+    // await 同时覆盖 logger.warn 同步抛错与返回 rejected Promise。
+    await logger?.warn?.(message);
+  } catch {
+    // 日志钩子失败时仍由调用方返回既有降级结果（默认值 / merged）。
+  }
+}
+
+/**
  * 把一个数字字段夹紧到合法区间并取整。
  * @param {unknown} value
  * @param {number} fallback
@@ -156,7 +171,7 @@ export function migrateSettings(raw) {
 
 /**
  * 读设置文件原文；不存在或损坏时返回 `{ raw: null }`（绝不抛错，避免拖垮插件加载）。
- * @param {{ home: string, logger?: { warn?: (message: string) => void } }} options
+ * @param {{ home: string, logger?: { warn?: (message: string) => unknown } }} options
  * @returns {Promise<{ raw: any | null, exists: boolean }>}
  */
 export async function readSettingsFile({ home, logger }) {
@@ -168,14 +183,14 @@ export async function readSettingsFile({ home, logger }) {
   } catch (error) {
     const code = /** @type {any} */ (error)?.code;
     const message = error instanceof Error ? error.message : String(error);
-    logger?.warn?.(`next-step: cannot read ${file}: ${message}`);
+    await warnSafely(logger, `next-step: cannot read ${file}: ${message}`);
     return { raw: null, exists: code !== "ENOENT" };
   }
 }
 
 /**
  * 读取设置并附带「是否需要写回迁移结果」的标记（service 用这个）。
- * @param {{ home: string, logger?: { warn?: (message: string) => void } }} options
+ * @param {{ home: string, logger?: { warn?: (message: string) => unknown } }} options
  * @returns {Promise<{ settings: typeof DEFAULT_SETTINGS, migrated: boolean, exists: boolean }>}
  */
 export async function loadSettingsWithMeta({ home, logger }) {
@@ -187,7 +202,7 @@ export async function loadSettingsWithMeta({ home, logger }) {
 
 /**
  * 读取设置文件；不存在或损坏时返回默认值。
- * @param {{ home: string, logger?: { warn?: (message: string) => void } }} options
+ * @param {{ home: string, logger?: { warn?: (message: string) => unknown } }} options
  * @returns {Promise<typeof DEFAULT_SETTINGS>}
  */
 export async function loadSettings({ home, logger }) {
@@ -197,7 +212,7 @@ export async function loadSettings({ home, logger }) {
 
 /**
  * 合并并原子写入设置（tmp + rename），返回写入后的完整设置。
- * @param {{ home: string, patch: unknown, logger?: { warn?: (message: string) => void } }} options
+ * @param {{ home: string, patch: unknown, logger?: { warn?: (message: string) => unknown } }} options
  * @returns {Promise<typeof DEFAULT_SETTINGS>}
  */
 export async function saveSettings({ home, patch, logger }) {
@@ -211,7 +226,7 @@ export async function saveSettings({ home, patch, logger }) {
       await writePrivateSettingsJsonAtomic(home, merged);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      logger?.warn?.(`next-step: cannot write ${file}: ${message}`);
+      await warnSafely(logger, `next-step: cannot write ${file}: ${message}`);
     }
     return merged;
   });

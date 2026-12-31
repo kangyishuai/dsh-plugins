@@ -515,8 +515,9 @@ export async function readPrivateFile(root, file) {
 
 /**
  * 追加一行 JSON 到私有文件：父目录逐段收紧为 0700，目标以 O_NOFOLLOW + O_APPEND + 0600 打开
- * 并按 fd 复查类型/nlink 后 fchmod，再写一行。保留原 appendJsonLine 的滚动语义：
- * 超过 rotateBytes 先 rename 到 rotateTo；滚动失败（目标不安全、平台不允许覆盖等）继续往旧文件追加。
+ * 并按 fd 复查类型/nlink 后 fchmod，再写一行。沿用 next-step 既有 events.js 的滚动语义：
+ * 写入前按「当前文件字节数 + 本行字节数 > rotateBytes」判断，超过则先 rename 到 rotateTo；
+ * 滚动失败（目标不安全、平台不允许覆盖等）继续往旧文件追加（不丢本次记录）。
  * 默认按目标路径进 serializeByPath 队列；`serialize:false` 供已有串行链（events.js 的 chain）
  * 调用，避免同一路径上嵌套两次队列造成自等待。滚动源先收紧为 0600，旧文件改名后也是 0600。
  * @param {string} root
@@ -536,11 +537,13 @@ export function appendPrivateJsonLine(root, file, value, options = {}) {
         "private storage file path is the root itself",
       );
     }
+    const line = `${JSON.stringify(value)}\n`;
+    const lineBytes = Buffer.byteLength(line, "utf8");
     await ensurePrivateDir(rootAbs, dirname(fileAbs));
     const rotateBytes = Number(options.rotateBytes ?? 0) || 0;
     if (rotateBytes > 0) {
       const info = await inspectFileTarget(fileAbs, { rejectHardlinks: true });
-      if (info !== null && info.size > rotateBytes) {
+      if (info !== null && info.size + lineBytes > rotateBytes) {
         // 滚动源先收紧为 0600：改名到 .1 的文件保持私有权限（即使激活迁移还没跑到）。
         await chmodNoFollow(fileAbs, PRIVATE_FILE_MODE, "file");
         const rotateTo = resolve(options.rotateTo ?? `${fileAbs}.1`);
@@ -556,7 +559,7 @@ export function appendPrivateJsonLine(root, file, value, options = {}) {
           await inspectFileTarget(rotateTo, { rejectHardlinks: true });
           await rename(fileAbs, rotateTo);
         } catch {
-          // 滚动失败不该让本次记录丢掉：继续往旧文件追加（canonical appendJsonLine 的语义）。
+          // 滚动失败不该让本次记录丢掉：继续往旧文件追加（next-step 既有 events 语义）。
         }
       }
     }
@@ -569,7 +572,7 @@ export function appendPrivateJsonLine(root, file, value, options = {}) {
     const handle = await openPrivateFile(fileAbs, flags);
     try {
       await prepareOpenFile(handle, fileAbs);
-      await handle.writeFile(`${JSON.stringify(value)}\n`, "utf8");
+      await handle.writeFile(line, "utf8");
     } finally {
       await handle.close();
     }

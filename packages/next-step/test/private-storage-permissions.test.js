@@ -24,6 +24,7 @@ import {
   createEventLog,
   EVENTS_MAX_BYTES,
   eventsPathOf,
+  eventsRolledPathOf,
   metaEvent,
   readAllEventsText,
 } from "../lib/events.js";
@@ -702,8 +703,9 @@ test(
       assert.equal(stats.lines, 4);
       assert.ok(stats.bytes > 0);
 
-      // 2 MiB 滚动：旧文件先收紧为 0600，改名后的 .1 也是 0600；守卫读取跨滚动边界。
-      const big = "x".repeat(EVENTS_MAX_BYTES + 10);
+      // 2 MiB 边界滚动：当前文件正好在阈值（size <= limit），但本行写入会越界 → 仍先滚动；
+      // 旧文件先收紧为 0600，改名后的 .1 也是 0600；守卫读取跨滚动边界。
+      const big = "x".repeat(EVENTS_MAX_BYTES);
       await writeMode(eventsPathOf(dataRoot), big, 0o644);
       assert.equal(
         await log.append(actionEvent({ at: 9, sid: "abcd1234", turn: 9, kind: "dismissed" })),
@@ -817,6 +819,32 @@ test(
     withUmask022(async () => {
       const { base, dataRoot } = await makeDataRoot();
       const root = eventsDirOf(dataRoot);
+      await ensurePrivateDir(root, root);
+
+      // 边界：当前 size <= limit，但 size + 本行字节数 > limit 时必须先滚动；
+      // 恰好不越界（size + lineBytes === limit）时不得滚动。
+      const incoming = `${JSON.stringify({ b: 2 })}\n`;
+      const incomingBytes = Buffer.byteLength(incoming, "utf8");
+      assert.equal(incomingBytes, 8);
+      const noRoll = join(root, "boundary-no-roll.jsonl");
+      const noRollSeed = "x".repeat(100 - incomingBytes);
+      await writeMode(noRoll, noRollSeed, 0o644);
+      await appendPrivateJsonLine(root, noRoll, { b: 2 }, { rotateBytes: 100 });
+      assert.equal(
+        await readFile(noRoll, "utf8"),
+        `${noRollSeed}${incoming}`,
+        "size + lineBytes 恰好等于阈值时不滚动，继续追加",
+      );
+      await assert.rejects(stat(`${noRoll}.1`), /ENOENT/u, "不越界时不应产生 .1");
+      const roll = join(root, "boundary-roll.jsonl");
+      const rollSeed = "x".repeat(100 - incomingBytes + 1);
+      await writeMode(roll, rollSeed, 0o644);
+      await appendPrivateJsonLine(root, roll, { b: 2 }, { rotateBytes: 100 });
+      assert.equal(await readFile(`${roll}.1`, "utf8"), rollSeed, "旧内容必须滚到 .1");
+      assert.equal(await readFile(roll, "utf8"), incoming, "新行必须落在 fresh 文件");
+      assert.equal(await modeOf(`${roll}.1`), 0o600);
+      assert.equal(await modeOf(roll), 0o600);
+
       const file = join(root, "tiny.jsonl");
       const rotateTo = `${file}.1`;
       await appendPrivateJsonLine(root, file, { n: 1 }, { rotateBytes: 30, rotateTo });
@@ -897,6 +925,102 @@ test(
       await assert.rejects(stat(escapedTarget), /ENOENT/u);
       assert.equal(await modeOf(outsideTarget), 0o644);
       assert.equal(await modeOf(dataRoot), 0o755);
+    }),
+);
+
+test(
+  "settings 日志兜底：read/save 遇到 sync-throw 与 async-reject logger 都不 reject、不产生未处理 rejection",
+  POSIX_TEST,
+  async () =>
+    withUmask022(async () => {
+      let unhandled = 0;
+      const onUnhandled = () => {
+        unhandled += 1;
+      };
+      process.on("unhandledRejection", onUnhandled);
+      try {
+        const { dataRoot } = await makeDataRoot();
+        await writeMode(settingsPath(dataRoot), "{ not json", 0o644);
+        const loggers = [
+          {
+            warn() {
+              throw new Error("sync logger down");
+            },
+          },
+          {
+            async warn() {
+              throw new Error("async logger down");
+            },
+          },
+        ];
+        for (const logger of loggers) {
+          await writeMode(settingsPath(dataRoot), "{ not json", 0o644);
+          const loaded = await loadSettings({ home: dataRoot, logger });
+          assert.deepEqual(loaded, { ...DEFAULT_SETTINGS });
+          const merged = await saveSettings({
+            home: dataRoot,
+            patch: { enabled: false },
+            logger,
+          });
+          assert.equal(merged.enabled, false);
+        }
+        assert.equal(await modeOf(settingsPath(dataRoot)), 0o600);
+
+        // settings 是符号链接：读取降级、保存失败只 warn 并返回 merged；日志钩子失败同样不能逃逸。
+        const { base: linkBase, dataRoot: linkRoot } = await makeDataRoot();
+        const outside = join(linkBase, "outside-settings.json");
+        await writeMode(outside, `${JSON.stringify({ enabled: false })}\n`, 0o644);
+        await symlink(outside, settingsPath(linkRoot), "file");
+        for (const logger of loggers) {
+          const loaded = await loadSettings({ home: linkRoot, logger });
+          assert.deepEqual(loaded, { ...DEFAULT_SETTINGS });
+          const merged = await saveSettings({
+            home: linkRoot,
+            patch: { enabled: true },
+            logger,
+          });
+          assert.equal(merged.enabled, true);
+        }
+        assert.equal(await isSymlink(settingsPath(linkRoot)), true);
+        assert.equal(await readFile(outside, "utf8"), `${JSON.stringify({ enabled: false })}\n`);
+        assert.equal(await modeOf(outside), 0o644);
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(unhandled, 0, "日志钩子失败不得产生未处理 rejection");
+      } finally {
+        process.off("unhandledRejection", onUnhandled);
+      }
+    }),
+);
+
+test(
+  "文件名规则等值守卫：eventsPathOf/eventsRolledPathOf/reportFileName/settingsPath 生成名都被迁移识别",
+  POSIX_TEST,
+  async () =>
+    withUmask022(async () => {
+      const { dataRoot } = await makeDataRoot();
+      const root = eventsDirOf(dataRoot);
+      await mkdir(root);
+      await chmod(root, 0o755);
+      const reportAt = (/** @type {number} */ second) =>
+        join(root, reportFileName(Date.UTC(2026, 0, 1, 0, 0, second)));
+      const legacy = [
+        eventsPathOf(dataRoot),
+        eventsRolledPathOf(dataRoot),
+        reportAt(0),
+        `${reportAt(1)}.tmp`,
+        settingsPath(dataRoot),
+        `${settingsPath(dataRoot)}.tmp`,
+      ];
+      for (const file of legacy) await writeMode(file, "legacy\n", 0o644);
+      assert.equal(await initializePrivateStorage(dataRoot), true);
+      for (const file of legacy) {
+        assert.equal(await modeOf(file), 0o600, `${file} 必须被迁移规则识别`);
+      }
+      assert.equal(await modeOf(root), 0o700);
+      assert.equal(await modeOf(dataRoot), 0o755);
+      const generated = reportFileName(Date.UTC(2026, 0, 1, 0, 0, 2));
+      assert.equal(isReportFileName(generated), true);
+      assert.equal(isReportFileName(`${generated}.tmp`), false, "临时残留不是报表名");
     }),
 );
 
