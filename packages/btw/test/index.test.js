@@ -120,26 +120,26 @@ test("clip: 超长截断并标记", () => {
 test("history: 追加按上限裁剪且保持时间顺序", async () => {
   const dir = await tempDir();
   const file = join(dir, "s.jsonl");
-  for (let i = 0; i < 5; i += 1) await appendRecord(file, { id: `r${i}` }, 3);
-  const all = await readRecords(file);
+  for (let i = 0; i < 5; i += 1) await appendRecord(file, { id: `r${i}` }, 3, dir);
+  const all = await readRecords(file, dir);
   assert.deepEqual(
     all.map((r) => r.id),
     ["r2", "r3", "r4"],
   );
-  assert.equal((await lastRecord(file))?.id, "r4");
+  assert.equal((await lastRecord(file, dir))?.id, "r4");
   assert.deepEqual(
-    (await listRecent(file, 2)).map((r) => r.id),
+    (await listRecent(file, 2, dir)).map((r) => r.id),
     ["r3", "r4"],
   );
 });
 
 test("history: 文件不存在返回空，损坏行被跳过", async () => {
   const dir = await tempDir();
-  assert.deepEqual(await readRecords(join(dir, "missing.jsonl")), []);
+  assert.deepEqual(await readRecords(join(dir, "missing.jsonl"), dir), []);
   const file = join(dir, "corrupt.jsonl");
   await writeFile(file, '{"id":"good"}\nnot json\n{"id":"also"}\n', "utf8");
   assert.deepEqual(
-    (await readRecords(file)).map((r) => r.id),
+    (await readRecords(file, dir)).map((r) => r.id),
     ["good", "also"],
   );
 });
@@ -147,7 +147,7 @@ test("history: 文件不存在返回空，损坏行被跳过", async () => {
 test("history: 落盘内容只包含旁问本身（不 dump 会话）", async () => {
   const dir = await tempDir();
   const file = join(dir, "s.jsonl");
-  await appendRecord(file, { id: "x", question: "q", answer: "a" }, 10);
+  await appendRecord(file, { id: "x", question: "q", answer: "a" }, 10, dir);
   const raw = await readFile(file, "utf8");
   assert.equal(raw.trim().split("\n").length, 1);
   assert.ok(!raw.includes("system-reminder"), "历史里不应包含提示词正文");
@@ -162,13 +162,13 @@ test("history: 同一文件并发 append 不丢记录（同会话两次 /btw）"
   const file = join(dir, "s.jsonl");
   // 读全量 → push → 整体重写，之前并发三条只会剩下最后一条（后写覆盖前写）。
   const results = await Promise.all([
-    appendRecord(file, { id: "a" }, 50),
-    appendRecord(file, { id: "b" }, 50),
-    appendRecord(file, { id: "c" }, 50),
+    appendRecord(file, { id: "a" }, 50, dir),
+    appendRecord(file, { id: "b" }, 50, dir),
+    appendRecord(file, { id: "c" }, 50, dir),
   ]);
   assert.equal(results.length, 3);
   assert.deepEqual(
-    (await readRecords(file)).map((record) => record.id),
+    (await readRecords(file, dir)).map((record) => record.id),
     ["a", "b", "c"],
     "并发写入必须串行化，不能互相覆盖",
   );
@@ -180,9 +180,11 @@ test("history: 同一文件并发 append 不丢记录（同会话两次 /btw）"
 test("history: 并发 append 时 lastRecord 仍是最后一条", async () => {
   const dir = await tempDir();
   const file = join(dir, "s.jsonl");
-  await Promise.all(Array.from({ length: 6 }, (_, i) => appendRecord(file, { id: `r${i}` }, 50)));
-  assert.equal((await readRecords(file)).length, 6);
-  assert.equal((await lastRecord(file))?.id, "r5");
+  await Promise.all(
+    Array.from({ length: 6 }, (_, i) => appendRecord(file, { id: `r${i}` }, 50, dir)),
+  );
+  assert.equal((await readRecords(file, dir)).length, 6);
+  assert.equal((await lastRecord(file, dir))?.id, "r5");
 });
 
 // --- prompts ---------------------------------------------------------------
@@ -425,17 +427,17 @@ test("settings: historyLimit 的 1–200 边界只有一个来源，服务端读
 test("history: 降低 historyLimit 后读侧立即只返回 N 条，下次写入物理裁掉", async () => {
   const dir = await tempDir();
   const file = join(dir, "s.jsonl");
-  for (let i = 0; i < 8; i += 1) await appendRecord(file, { id: `r${i}` }, 50);
-  assert.equal((await readRecords(file)).length, 8);
+  for (let i = 0; i < 8; i += 1) await appendRecord(file, { id: `r${i}` }, 50, dir);
+  assert.equal((await readRecords(file, dir)).length, 8);
   // 读侧用配置值：设置一保存就只展示最后 N 条，不需要先全盘重写历史文件。
   assert.deepEqual(
-    (await listRecent(file, 3)).map((record) => record.id),
+    (await listRecent(file, 3, dir)).map((record) => record.id),
     ["r5", "r6", "r7"],
   );
   // 下一次旁问落盘时按新上限裁剪（appendRecord 的 limit 来自同一条设置）。
-  await appendRecord(file, { id: "r8" }, 3);
+  await appendRecord(file, { id: "r8" }, 3, dir);
   assert.deepEqual(
-    (await readRecords(file)).map((record) => record.id),
+    (await readRecords(file, dir)).map((record) => record.id),
     ["r6", "r7", "r8"],
   );
 });

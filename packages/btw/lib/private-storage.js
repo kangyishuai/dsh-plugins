@@ -202,34 +202,42 @@ async function ensurePrivateFile(root, file) {
 }
 
 /**
- * 递归收紧 btw 根下既有的私有子目录与文件；遇到符号链接立即拒绝，不跟随、不改目标。
+ * 判断 btw 根下的文件名是否为本插件已知私有文件（settings.json 与历史 *.jsonl）。
+ * 目录里的其它文件（.DS_Store、用户误放文件、临时文件等）不属于迁移范围。
+ * @param {string} name
+ * @returns {boolean}
+ */
+function isKnownPrivateFileName(name) {
+  return name === "settings.json" || /^[A-Za-z0-9][A-Za-z0-9_$.-]{0,127}\.jsonl$/u.test(name);
+}
+
+/**
+ * 只收紧 btw 根下已知的私有文件（settings.json、历史 *.jsonl 及其临时文件）。
+ * 不递归 chmod 任意目录/文件；遇到符号链接立即拒绝（不跟随、不改目标）；
+ * nlink > 1 的硬链接跳过（chmod inode 会误伤该 inode 在 btw 目录外的其它链接）。
  * @param {string} root
- * @param {string} dir
  * @returns {Promise<void>}
  */
-async function tightenPrivateTree(root, dir) {
+async function tightenPrivateFiles(root) {
   let items;
   try {
-    items = await readdir(dir, { withFileTypes: true });
+    items = await readdir(root, { withFileTypes: true });
   } catch (error) {
     if (errorCode(error) === "ENOENT") return;
     throw error;
   }
   for (const item of items) {
-    const full = join(dir, item.name);
+    const full = join(root, item.name);
     if (item.isSymbolicLink()) {
       throw new BtwStorageError(
         "btw-storage-symlink",
         `refusing symlinked private storage entry: ${full}`,
       );
     }
-    if (item.isDirectory()) {
-      await ensurePrivateDir(root, full);
-      await tightenPrivateTree(root, full);
-      continue;
-    }
-    if (!item.isFile()) continue;
-    await assertFileTarget(root, full);
+    if (!item.isFile() || !isKnownPrivateFileName(item.name)) continue;
+    const info = await lstatOrNull(full);
+    if (info === null || info.isSymbolicLink() || !info.isFile()) continue;
+    if (info.nlink > 1) continue;
     await chmodNoFollow(full, PRIVATE_FILE_MODE, "file");
   }
 }
@@ -282,12 +290,13 @@ export async function initializePrivateStorage(dataRoot, options = {}) {
   try {
     const root = btwRoot(dataRoot);
     await ensurePrivateDir(root, root);
-    await tightenPrivateTree(root, root);
+    await tightenPrivateFiles(root);
     return true;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     try {
-      logger?.warn?.(`[btw] unable to harden private storage: ${message}`);
+      // await 同时覆盖同步抛错与返回 rejected Promise 的 logger.warn。
+      await logger?.warn?.(`[btw] unable to harden private storage: ${message}`);
     } catch {
       // 日志钩子自身失败也不能变成未处理的 rejection；初始化失败仍由返回值 false 表示。
     }

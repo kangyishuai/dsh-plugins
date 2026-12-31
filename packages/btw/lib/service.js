@@ -16,7 +16,7 @@ import { createLiveTracker } from "./live.js";
 import { parseMarkdown } from "./markdown.js";
 import { FALLBACK, format, loadMessagesSync, pickLanguage } from "./messages.js";
 import { createNoticeTracker } from "./notice.js";
-import { historyFile, resolveDataRoot } from "./paths.js";
+import { btwRoot, historyFile, resolveDataRoot } from "./paths.js";
 import { initializePrivateStorage } from "./private-storage.js";
 import { buildSettingsPatch, loadSettings, readHistoryLimit, saveSettings } from "./settings.js";
 import { observeUsage } from "./subagent.js";
@@ -182,7 +182,11 @@ export class BtwService extends TypertRemoteService {
     // 读侧上限也来自设置：降低上限后不必等下一次落盘，面板立刻只展示最后 N 条。
     const historyLimit = await readHistoryLimit(this.dataRoot);
     const limit = Math.min(Number(input.limit) || LIMITS.replayRecords, historyLimit);
-    return listRecent(historyFile(this.dataRoot, String(input.sessionId ?? "")), limit);
+    return listRecent(
+      historyFile(this.dataRoot, String(input.sessionId ?? "")),
+      limit,
+      btwRoot(this.dataRoot),
+    );
   }
 
   /**
@@ -195,6 +199,7 @@ export class BtwService extends TypertRemoteService {
     const records = await listRecent(
       historyFile(this.dataRoot, String(input.sessionId ?? "")),
       await readHistoryLimit(this.dataRoot),
+      btwRoot(this.dataRoot),
     );
     return {
       records: records.length,
@@ -218,6 +223,7 @@ export class BtwService extends TypertRemoteService {
     const records = await listRecent(
       historyFile(this.dataRoot, String(input.sessionId ?? "")),
       limit,
+      btwRoot(this.dataRoot),
     );
     return listThreads(records);
   }
@@ -269,6 +275,7 @@ export class BtwService extends TypertRemoteService {
     const records = await listRecent(
       historyFile(this.dataRoot, String(input.sessionId ?? "")),
       await readHistoryLimit(this.dataRoot),
+      btwRoot(this.dataRoot),
     );
     const threadId = String(input.threadId ?? "");
     const wanted = String(input.recordId ?? "");
@@ -307,7 +314,10 @@ export class BtwService extends TypertRemoteService {
    */
   async last(request) {
     const input = request ?? {};
-    return lastRecord(historyFile(this.dataRoot, String(input.sessionId ?? "")));
+    return lastRecord(
+      historyFile(this.dataRoot, String(input.sessionId ?? "")),
+      btwRoot(this.dataRoot),
+    );
   }
 
   /**
@@ -380,6 +390,7 @@ export class BtwService extends TypertRemoteService {
     const records = await listRecent(
       historyFile(this.dataRoot, sessionId),
       await readHistoryLimit(this.dataRoot),
+      btwRoot(this.dataRoot),
     ).catch(() => []);
     return buildCostHint({
       pressureTokens: Number(pressure?.pressureTokens),

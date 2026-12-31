@@ -24,6 +24,7 @@ export function createCommandHandler(input) {
     const agent = invocation?.agent;
     // 回执/历史都按父会话 id 归属；抽出来避免多处 `agent?.id ?? ""` 漂移。
     const parentSessionId = String(agent?.id ?? "");
+    const privateRoot = btwRoot(deps.dataRoot);
     const file = historyFile(deps.dataRoot, parentSessionId);
     // 追问用 `/btw --thread <id> <问题>` 标记线程（见 threads.js 的 parseThreadFlag 说明）。
     const parsed = parseCommandArgs(String(invocation?.rawInput ?? ""));
@@ -43,7 +44,7 @@ export function createCommandHandler(input) {
     const question = clip(rawQuestion, LIMITS.questionChars);
 
     if (question.text === "") {
-      const previous = await lastRecord(file).catch(() => undefined);
+      const previous = await lastRecord(file, privateRoot).catch(() => undefined);
       if (previous === undefined)
         return { kind: "error", text: deps.messages.noHistory ?? FALLBACK.noHistory };
       return { kind: "success", text: deps.formatReopen(previous) };
@@ -66,7 +67,7 @@ export function createCommandHandler(input) {
       stored === undefined ? deps.configAllowedTools : new Set(stored.allowedTools);
     // 回放给模型的历史也不超过保留上限（降低上限后不必等下一次落盘就一致）。
     const replayLimit = Math.min(LIMITS.replayRecords, historyLimit);
-    const sessionHistory = await listRecent(file, replayLimit).catch(() => []);
+    const sessionHistory = await listRecent(file, replayLimit, privateRoot).catch(() => []);
     // 成本提示（Phase 1，只提示不阻断）：父会话 contextPressure 粗估 + 上次真实 prompt 总量。
     // 探针结论：fork prompt 约为 contextPressure 的 0.75–1.2 倍，见 notes/btw/fork-cost.md §5。
     const pressure = deps.pressureOf(parentSessionId);
@@ -189,7 +190,7 @@ export function createCommandHandler(input) {
       ms: outcome.ms,
       at: Date.now(),
     };
-    await appendRecord(file, record, historyLimit, btwRoot(deps.dataRoot)).catch(() => {});
+    await appendRecord(file, record, historyLimit, privateRoot).catch(() => {});
     // 成功回执：只带答案预览与耗时（完整答案在面板/命令结果里）。
     deps.notices.done(parentSessionId, {
       threadId: recordThreadId,

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import {
   chmod,
+  link,
   mkdir,
   mkdtemp,
   readdir,
@@ -16,7 +17,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { appendRecord, listRecent, readRecords } from "../lib/history.js";
+import { createCommandHandler } from "../lib/handle.js";
+import { appendRecord, lastRecord, listRecent, readRecords } from "../lib/history.js";
+import { FALLBACK } from "../lib/messages.js";
 import { btwRoot, historyFile } from "../lib/paths.js";
 import {
   BtwStorageError,
@@ -108,11 +111,11 @@ test(
         await appendRecord(file, { id: "r2", question: "q2", answer: "a2" }, 50, privateRoot);
         assert.equal(await modeOf(file), 0o600);
         assert.deepEqual(
-          (await readRecords(file)).map((record) => record.id),
+          (await readRecords(file, privateRoot)).map((record) => record.id),
           ["r1", "r2"],
         );
         assert.deepEqual(
-          (await listRecent(file, 1)).map((record) => record.id),
+          (await listRecent(file, 1, privateRoot)).map((record) => record.id),
           ["r2"],
         );
 
@@ -173,7 +176,7 @@ test(
         assert.equal(loaded.echoAnswer, false);
         assert.equal(loaded.boundedContext, true);
         assert.deepEqual(
-          (await readRecords(history)).map((record) => record.id),
+          (await readRecords(history, privateRoot)).map((record) => record.id),
           ["r1", "r2"],
         );
 
@@ -191,8 +194,75 @@ test(
         await appendRecord(history, { id: "r3", question: "q3", answer: "a3" }, 5, privateRoot);
         assert.equal(await modeOf(history), 0o600);
         assert.deepEqual(
-          (await readRecords(history)).map((record) => record.id),
+          (await readRecords(history, privateRoot)).map((record) => record.id),
           ["r1", "r2", "r3"],
+        );
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    }),
+);
+
+test(
+  "迁移范围：只收紧已知私有文件；硬链接、.DS_Store、用户文件与目录不动",
+  {
+    skip: SKIP_POSIX,
+  },
+  async () =>
+    withUmask022(async () => {
+      const { root, dataRoot } = await makeDataRoot("btw-perm-scope-");
+      try {
+        const privateRoot = btwRoot(dataRoot);
+        await mkdir(privateRoot);
+        await chmod(privateRoot, 0o755);
+        const history = historyFile(dataRoot, "s1");
+        assert.ok(history !== undefined);
+        await writeFile(history, '{"id":"known"}\n');
+        await chmod(history, 0o644);
+
+        const dsStore = join(privateRoot, ".DS_Store");
+        await writeFile(dsStore, "mac metadata\n");
+        await chmod(dsStore, 0o644);
+        const notes = join(privateRoot, "user-notes.txt");
+        await writeFile(notes, "user\n");
+        await chmod(notes, 0o644);
+        const miscDir = join(privateRoot, "misc");
+        await mkdir(miscDir);
+        await chmod(miscDir, 0o755);
+
+        // 已知私有文件名但 nlink > 1：chmod inode 会误伤 btw 目录外的同一 inode。
+        const externalSettings = join(root, "external-settings.json");
+        await writeFile(externalSettings, '{"historyLimit":3}\n');
+        await chmod(externalSettings, 0o644);
+        const settings = settingsPath(dataRoot);
+        await link(externalSettings, settings);
+        const externalHistory = join(root, "external-history.jsonl");
+        await writeFile(externalHistory, '{"id":"old"}\n');
+        await chmod(externalHistory, 0o644);
+        const hardHistory = historyFile(dataRoot, "hard");
+        assert.ok(hardHistory !== undefined);
+        await link(externalHistory, hardHistory);
+
+        assert.equal(await initializePrivateStorage(dataRoot), true);
+        assert.equal(await modeOf(privateRoot), 0o700);
+        assert.equal(await modeOf(history), 0o600, "普通已知历史文件要迁移");
+        assert.equal(await readFile(history, "utf8"), '{"id":"known"}\n');
+        assert.equal(await modeOf(dsStore), 0o644, ".DS_Store 不属于迁移范围");
+        assert.equal(await modeOf(notes), 0o644, "用户误放文件不属于迁移范围");
+        assert.equal(await modeOf(miscDir), 0o755, "无关子目录不被递归 chmod");
+        assert.equal(await modeOf(settings), 0o644, "硬链接不 chmod");
+        assert.equal(await modeOf(externalSettings), 0o644);
+        assert.equal(await modeOf(hardHistory), 0o644);
+        assert.equal(await modeOf(externalHistory), 0o644);
+
+        // 之后的写入用原子替换断开硬链接，新文件 0600，外部链接仍是旧的 0644 内容。
+        await appendRecord(hardHistory, { id: "new" }, 50, privateRoot);
+        assert.equal(await modeOf(hardHistory), 0o600);
+        assert.equal(await modeOf(externalHistory), 0o644);
+        assert.equal(await readFile(externalHistory, "utf8"), '{"id":"old"}\n');
+        assert.deepEqual(
+          (await readRecords(hardHistory, privateRoot)).map((record) => record.id),
+          ["old", "new"],
         );
       } finally {
         await rm(root, { recursive: true, force: true });
@@ -249,6 +319,26 @@ test(
           },
         });
         assert.equal(failed, false);
+        // 异步拒绝的 logger.warn 也不能留下 unhandledRejection。
+        let unhandled = 0;
+        const onUnhandled = () => {
+          unhandled += 1;
+        };
+        process.on("unhandledRejection", onUnhandled);
+        try {
+          const asyncFailed = await initializePrivateStorage(dataRoot, {
+            logger: {
+              async warn() {
+                throw new Error("async logger down");
+              },
+            },
+          });
+          await new Promise((resolve) => setImmediate(resolve));
+          assert.equal(asyncFailed, false);
+          assert.equal(unhandled, 0);
+        } finally {
+          process.off("unhandledRejection", onUnhandled);
+        }
       } finally {
         await rm(root, { recursive: true, force: true });
       }
@@ -299,7 +389,7 @@ test(
         // 读取不跟随链接；保存/追加拒绝。
         assert.deepEqual((await loadSettings(dataRoot)).allowedTools, []);
         assert.equal((await loadSettings(dataRoot)).historyLimit, 50);
-        await assert.rejects(readRecords(history), (error) =>
+        await assert.rejects(readRecords(history, privateRoot), (error) =>
           isStorageError(error, "btw-storage-symlink"),
         );
         await assert.rejects(saveSettings(dataRoot, { historyLimit: 4 }), (error) =>
@@ -371,21 +461,114 @@ test(
 
 test("service 激活接线：构造期调用 initializePrivateStorage，失败只 warn 不阻断", async () => {
   const source = await readFile(new URL("../lib/service.js", import.meta.url), "utf8");
+  const code = source.replace(/\/\/[^\n]*/gu, "").replace(/\/\*[\s\S]*?\*\//gu, "");
   assert.match(
-    source,
+    code,
     /import \{ initializePrivateStorage \} from "\.\/private-storage\.js";/u,
     "service.js 必须接入私有存储初始化",
   );
   assert.ok(
-    source.includes("void initializePrivateStorage(this.dataRoot, { logger: this.logger });"),
+    code.includes("void initializePrivateStorage(this.dataRoot, { logger: this.logger });"),
     "构造期不 await 初始化（失败已在初始化函数内 warn），避免阻断宿主或产生未处理 rejection",
   );
 });
 
-test("handle 写入历史时显式传入插件私有根（不把任意父目录当信任边界）", async () => {
-  const source = await readFile(new URL("../lib/handle.js", import.meta.url), "utf8");
-  assert.ok(
-    source.includes("appendRecord(file, record, historyLimit, btwRoot(deps.dataRoot))"),
-    "handle.js 必须把 btwRoot(dataRoot) 作为私有根传给 appendRecord",
-  );
-});
+test(
+  "history API 缺少显式 root 时拒绝读写，不收紧任意父目录",
+  {
+    skip: SKIP_POSIX,
+  },
+  async () =>
+    withUmask022(async () => {
+      const root = await mkdtemp(join(tmpdir(), "btw-perm-root-required-"));
+      try {
+        await chmod(root, 0o755);
+        const file = join(root, "s.jsonl");
+        await assert.rejects(appendRecord(file, { id: "x" }), (error) =>
+          isStorageError(error, "btw-storage-root-required"),
+        );
+        await assert.rejects(readRecords(file), (error) =>
+          isStorageError(error, "btw-storage-root-required"),
+        );
+        await assert.rejects(listRecent(file, 5), (error) =>
+          isStorageError(error, "btw-storage-root-required"),
+        );
+        await assert.rejects(lastRecord(file), (error) =>
+          isStorageError(error, "btw-storage-root-required"),
+        );
+        assert.equal(await modeOf(root), 0o755, "缺 root 时绝不能把任意父目录 chmod 为 0700");
+        assert.deepEqual(await readdir(root), [], "缺 root 时不应写入任何文件");
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    }),
+);
+
+test(
+  "handle 真实命令路径：把 btwRoot(dataRoot) 传给追加历史，写入 0700 目录 / 0600 文件",
+  {
+    skip: SKIP_POSIX,
+  },
+  async () =>
+    withUmask022(async () => {
+      const { root, dataRoot } = await makeDataRoot("btw-perm-handle-");
+      try {
+        const notices = { begin() {}, done() {}, fail() {} };
+        const liveTracker = { begin: () => ({}), attachChild() {}, finish() {} };
+        const scoped = {
+          subagents: {
+            async startActivation() {
+              return {
+                childId: "child-1",
+                result: Promise.resolve({
+                  output: [{ type: "text", text: "side answer" }],
+                  stopReason: "end_turn",
+                }),
+              };
+            },
+          },
+          agents: { get: () => undefined },
+        };
+        const handler = createCommandHandler({
+          deps: {
+            messages: FALLBACK,
+            notices,
+            liveTracker,
+            followUps: { take: () => undefined },
+            configAllowedTools: new Set(),
+            scoped,
+            dataRoot,
+            usageBySession: new Map(),
+            observeAgentCreated: undefined,
+            logger: { warn() {} },
+            withCostHint: (/** @type {string} */ text) => text,
+            pressureOf: () => ({}),
+            formatReopen: (/** @type {any} */ record) => String(record?.answer ?? ""),
+            formatAnswer: (/** @type {any} */ record) => String(record?.answer ?? ""),
+          },
+        });
+        const result = await handler({
+          agent: { id: "session-handle" },
+          rawInput: "what is this?",
+          signal: undefined,
+        });
+        assert.equal(result.kind, "success");
+        assert.equal(result.text, "side answer");
+
+        const privateRoot = btwRoot(dataRoot);
+        assert.equal(await modeOf(privateRoot), 0o700);
+        assert.equal(await modeOf(dataRoot), 0o755);
+        const file = historyFile(dataRoot, "session-handle");
+        assert.ok(file !== undefined);
+        assert.equal(await modeOf(file), 0o600);
+        const records = await readRecords(file, privateRoot);
+        assert.equal(records.length, 1);
+        assert.equal(records[0].question, "what is this?");
+        assert.equal(records[0].answer, "side answer");
+        assert.equal(records[0].status, "done");
+        assert.equal(records[0].childSessionId, "child-1");
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    }),
+);
