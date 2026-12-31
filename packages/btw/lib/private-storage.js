@@ -212,7 +212,7 @@ function isKnownPrivateFileName(name) {
 }
 
 /**
- * 只收紧 btw 根下已知的私有文件（settings.json、历史 *.jsonl 及其临时文件）。
+ * 只收紧 btw 根下已知的私有文件（settings.json、历史 *.jsonl）。
  * 不递归 chmod 任意目录/文件；遇到符号链接立即拒绝（不跟随、不改目标）；
  * nlink > 1 的硬链接跳过（chmod inode 会误伤该 inode 在 btw 目录外的其它链接）。
  * @param {string} root
