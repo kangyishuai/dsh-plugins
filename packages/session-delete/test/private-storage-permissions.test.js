@@ -20,7 +20,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { after, test } from "node:test";
 import { pathToFileURL } from "node:url";
 
@@ -46,6 +46,7 @@ import {
   ensurePrivateDir,
   initializePrivateStorage,
   inspectPrivateFile,
+  isFilesystemRootPath,
   isPrivateDirectory,
   lstatPrivate,
   readdirPrivate,
@@ -748,6 +749,16 @@ test(
       assert.deepEqual(listed.unknown.sort(), [corruptEntry, foreignEntry, shapeEntry].sort());
     }),
 );
+
+test("危险根纯函数：任意盘符/文件系统根都被识别，普通目录与临时根不误伤", () => {
+  assert.equal(isFilesystemRootPath("C:\\", win32), true);
+  assert.equal(isFilesystemRootPath("D:\\", win32), true);
+  assert.equal(isFilesystemRootPath("z:/", win32), true);
+  assert.equal(isFilesystemRootPath("D:\\session-trash-data", win32), false);
+  assert.equal(isFilesystemRootPath("C:\\Users\\me\\.dsh", win32), false);
+  assert.equal(isFilesystemRootPath("/"), true);
+  assert.equal(isFilesystemRootPath("/tmp/dsh-session-trash-data"), false);
+});
 
 test(
   "危险根：HOME 位于符号链接路径时 home/父目录/指向它的 symlink 全部拒绝且不创建 session-trash",

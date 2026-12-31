@@ -108,9 +108,21 @@ async function dangerousRootPaths(home = homedir()) {
 }
 
 /**
+ * 路径是否是所在文件系统/盘符的根：用当前平台 path（或注入 path 实现供跨平台单测）解析后
+ * 与 parse(...).root 比较。覆盖任意 Windows 盘符根（home 在 C: 而 dataRoot 为 D:\ 等情况）。
+ * @param {string} target
+ * @param {{ resolve: (...parts: string[]) => string, parse: (path: string) => { root: string } }} [pathApi]
+ * @returns {boolean}
+ */
+export function isFilesystemRootPath(target, pathApi = { resolve, parse }) {
+  const abs = pathApi.resolve(target);
+  return abs === pathApi.parse(abs).root;
+}
+
+/**
  * 拒绝把文件系统根、用户 home 或其直接父目录（如 /home、/Users）当作 dataRoot。
  * dataRoot 的 lexical 与 canonical（含缺失时最近存在祖先 + 后缀）都要与危险根全集比较，
- * 任何一对相等都拒绝。
+ * 任何一对相等都拒绝；此外每个候选自身若等于其所在文件系统/盘符根也拒绝（任意盘符）。
  * @param {string} abs 已 resolve 的 dataRoot
  * @param {Set<string>} dangerous 危险根 lexical+canonical 全集
  * @returns {Promise<void>}
@@ -118,7 +130,7 @@ async function dangerousRootPaths(home = homedir()) {
 async function assertSafeDataRootPath(abs, dangerous) {
   const candidates = new Set([abs, await canonicalPathOf(abs)]);
   for (const candidate of candidates) {
-    if (dangerous.has(candidate)) {
+    if (dangerous.has(candidate) || isFilesystemRootPath(candidate)) {
       throw new SessionDeleteStorageError(
         "session-delete/storage-unsafe-root",
         `refusing unsafe session-trash data root: ${abs}`,
@@ -938,8 +950,9 @@ async function tightenMetadataDir(dirAbs, failures) {
 
 /**
  * 收紧一个回收站条目：只认领真实非 symlink 目录、安全单段 id，且 meta.json 是可安全读取的
- * 普通非硬链接文件、JSON 合法、带本插件标记与字符串 sessionId（与 trash.js readEntry /
- * listEntries 同口径）；条目目录 0700、meta.json 0600；绝不进入/不 chmod data/ 子树。
+ * 普通文件（symlink/非普通 fail-closed）、JSON 合法、带本插件标记与字符串 sessionId
+ * （与 trash.js readEntry / listEntries 同口径）；条目目录 0700、meta.json 0600；绝不进入/
+ * 不 chmod data/ 子树。合法硬链接 meta 仍校验收紧条目目录，但不改 meta inode（跳过 chmod）。
  * foreign/corrupt 条目与未知目录/未知符号链接一样跳过不触碰；meta.json 是符号链接/非普通
  * 文件时记录失败并跳过该条目（不改目标、不 chmod 条目目录）。
  * @param {string} dataRootAbs 已校验安全的 dataRoot 绝对路径
