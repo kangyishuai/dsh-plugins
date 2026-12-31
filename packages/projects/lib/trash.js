@@ -13,7 +13,8 @@ export const TRASH_DIR = "trash";
 export function trashDirFor(input) {
   const dataRoot = String(input?.dataRoot ?? "").replace(/\/+$/u, "");
   if (dataRoot === "") throw new Error("projects: trashDirFor requires dataRoot");
-  const projectId = String(input?.projectId ?? "").replace(/[^A-Za-z0-9_-]/gu, "");
+  // 允许 Unicode 字母/数字、下划线与 `-`（旧/自定义项目 id 也安全落盘）；路径分隔符与控制字符剥掉。
+  const projectId = String(input?.projectId ?? "").replace(/[^\p{L}\p{N}_-]/gu, "");
   if (projectId === "") throw new Error("projects: trashDirFor requires projectId");
   const stamp = new Date(
     Number.isFinite(input?.now) ? Number(input.now) : Date.now(),
@@ -91,13 +92,33 @@ export function formatBytes(bytes) {
 
 /**
  * 从回收站目录名里取项目 id（目录名形如 `<projectId>-<ISO 时间戳>`）。
- * projectId 是 `prj_xxx`，本身不含 “-”；时间戳里才有。
+ * 从**末尾**剥离时间戳，id 本身可含 `-`/Unicode（旧/自定义 id 不再被截断）。
  * @param {string} name
  * @returns {string}
  */
 export function trashProjectIdOf(name) {
   const raw = String(name ?? "").trim();
   if (raw === "") return "";
+  const match = /^(.+)-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/u.exec(raw);
+  if (match) return String(match[1]);
+  // 旧式/无时间戳名字的兼容口径：只取第一段并剥掉路径字符。
   const [id] = raw.split("-");
   return String(id ?? "").replace(/[^A-Za-z0-9_-]/gu, "");
+}
+
+/**
+ * 回收站条目名（trash/ 下的单段子目录名）是否安全：非空、非 `.`/`..`、长度合理、
+ * 不含路径分隔符/`..`/控制字符。允许 Unicode/空格等安全文件名字符。
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isSafeTrashEntryId(value) {
+  const id = String(value ?? "");
+  if (id === "" || id === "." || id === ".." || id.length > 200) return false;
+  if (id.includes("/") || id.includes("\\") || id.includes("..")) return false;
+  for (const ch of id) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code < 0x20 || code === 0x7f) return false;
+  }
+  return true;
 }

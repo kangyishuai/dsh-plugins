@@ -32,6 +32,7 @@ import {
   readPrivateFileSync,
   removePrivateFileSync,
   statPrivateFileSync,
+  writePrivateFileAtomicSync,
   writePrivateFileSync,
 } from "./private-storage.js";
 
@@ -227,7 +228,7 @@ export function addFragment(dataRoot, projectId, title, text) {
       return { ok: false, reason: appended.reason };
     }
     try {
-      writePrivateFileSync(dataRoot, indexFile, appended.text);
+      writePrivateFileAtomicSync(dataRoot, indexFile, appended.text);
     } catch (error) {
       try {
         removePrivateFileSync(dataRoot, file);
@@ -284,24 +285,49 @@ export function forgetMemoryItem(dataRoot, projectId, kind, id) {
     if (!target) return { ok: false, reason: "forget/not-found" };
     /** @type {string} */
     let fragmentFile = "";
+    let fragmentText = "";
+    let hadFragment = false;
     if (safeKind === "fragment") {
       fragmentFile = join(fragmentDir(dataRoot, projectId), `${safeId}.md`);
-      // 先验证碎片目标：符号链接/非普通文件必须在改写索引前拒绝（不删链接目标）。
+      // 先验证/读取碎片：符号链接/非普通文件必须在任何变更前拒绝（不删链接目标）。
       const info = lstatPrivateEntrySync(dataRoot, fragmentFile);
       if (info !== null && (info.isSymbolicLink() || !info.isFile())) {
         return { ok: false, reason: "forget/unsafe-path" };
       }
+      if (info !== null) {
+        const text = readPrivateFileSync(dataRoot, fragmentFile);
+        if (text !== null) {
+          fragmentText = text;
+          hadFragment = true;
+        }
+      }
     }
     const removed = removeMemoryBlock(current, target.id);
     if (removed.ok !== true) return { ok: false, reason: "forget/failed" };
-    if (removed.text === "") removePrivateFileSync(dataRoot, indexFile);
-    else writePrivateFileSync(dataRoot, indexFile, removed.text);
+    // 先删碎片再原子更新索引：碎片删除失败时索引保持原样；索引失败时回滚已删碎片。
     if (safeKind === "fragment" && fragmentFile !== "") {
       removePrivateFileSync(dataRoot, fragmentFile);
+    }
+    try {
+      if (removed.text === "") removePrivateFileSync(dataRoot, indexFile);
+      else writePrivateFileAtomicSync(dataRoot, indexFile, removed.text);
+    } catch (error) {
+      if (hadFragment) {
+        try {
+          writePrivateFileSync(dataRoot, fragmentFile, fragmentText);
+        } catch {
+          /* 回滚失败也不掩盖原始错误；调用方仍收到失败结果 */
+        }
+      }
+      throw error;
     }
     return { ok: true, kind: safeKind, id: safeId, removed: removed.removed.slice(0, 200) };
   } catch (error) {
     if (isProjectsStorageError(error)) return { ok: false, reason: "forget/unsafe-path" };
+    const code = /** @type {any} */ (error)?.code;
+    if (typeof code === "string" && /^E[A-Z]+$/u.test(code)) {
+      return { ok: false, reason: "forget/failed" };
+    }
     throw error;
   }
 }

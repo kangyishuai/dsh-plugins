@@ -7,10 +7,11 @@
 // 所有路径都走 private-storage.js 守卫：trash 根/条目/manifest/content/workspace 的符号链接
 // 一律 fail-closed（不读、不删、不搬移链接目标）；删除只作用于私有根内真实非 symlink 条目。
 
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { projectWorkspaceDir } from "./paths.js";
 import {
+  assertProjectContentDirSafeSync,
   ensurePrivateDirSync,
   ensureProjectWorkspaceDirSync,
   lstatPrivateEntrySync,
@@ -24,7 +25,7 @@ import {
 } from "./private-storage.js";
 import { buildPurgeManifest, DEFAULT_RETENTION_DAYS, selectExpired } from "./purge.js";
 import { isSafeRecordKey } from "./store.js";
-import { TRASH_DIR, trashProjectIdOf } from "./trash.js";
+import { isSafeTrashEntryId, TRASH_DIR, trashProjectIdOf } from "./trash.js";
 
 /**
  * 认不出的条目保留在列表里并标不可恢复，绝不静默忽略（约定 1）。
@@ -50,7 +51,14 @@ function unrestorableTrashEntry(entryId) {
  * @returns {string}
  */
 function trashEntryDirOf(dataRoot, entryId) {
-  const dir = join(dataRoot, TRASH_DIR, entryId);
+  const trashRoot = join(dataRoot, TRASH_DIR);
+  const dir = join(trashRoot, entryId);
+  // 条目必须是 trash/ 下的直接真实子目录：拒绝空/`.`/`..`/路径分隔符/根自身/越界。
+  const trashAbs = resolve(trashRoot);
+  const dirAbs = resolve(dir);
+  if (dirAbs === trashAbs || dirname(dirAbs) !== trashAbs) {
+    throw new Error("projects: invalid trash entry");
+  }
   const info = lstatPrivateEntrySync(dataRoot, dir);
   if (info === null) throw new Error(`projects: trash entry not found ${entryId}`);
   if (info.isSymbolicLink() || !info.isDirectory()) {
@@ -86,6 +94,9 @@ function assertRestoreTargetsSafe(dataRoot, dir, entryId, projectId) {
         `refusing unsafe trash ${name} entry: ${entryId}`,
       );
     }
+    // 回收站 content 的完整已知布局（instructions/AGENTS/memory/fragments）只读预检：
+    // 嵌套 symlink/非预期类型必须在 store.restoreProject() 与任何搬移之前 fail-closed。
+    if (name === "content") assertProjectContentDirSafeSync(dataRoot, source);
     const targetInfo = lstatPrivateEntrySync(dataRoot, target);
     if (targetInfo !== null && (targetInfo.isSymbolicLink() || !targetInfo.isDirectory())) {
       throw new ProjectsStorageError(
@@ -97,20 +108,58 @@ function assertRestoreTargetsSafe(dataRoot, dir, entryId, projectId) {
 }
 
 /**
- * 搬回一个回收站目录（content/workspace），失败写入审计并抛出；成功后收紧权限。
- * @param {{ dataRoot: string, store: any, dir: string, name: string, target: string, label: string, projectId: string }} input
+ * 只保留可以恢复到仓储的线程（同 sessionId 已属于别的项目时不覆盖）。
+ * @param {any} manifest
+ * @param {any} store
+ * @param {string} projectId
+ * @returns {any[]}
+ */
+function restorableThreads(manifest, store, projectId) {
+  return (Array.isArray(manifest.threads) ? manifest.threads : []).filter(
+    (/** @type {any} */ thread) => {
+      const sessionId = String(thread?.sessionId ?? "");
+      if (sessionId === "") return false;
+      const current = store.state?.threads?.[sessionId];
+      return !current || String(current.projectId ?? "") === projectId;
+    },
+  );
+}
+
+/**
+ * 把本次已搬出回收站的目录搬回原位（失败时尽量回滚，至少不丢数据）。
+ * @param {string} dataRoot
+ * @param {Array<{ source: string, target: string }>} moved
  * @returns {void}
  */
-function restoreTrashDir(input) {
-  const { dataRoot, store, dir, name, target, label, projectId } = input;
+function rollbackMovedDirs(dataRoot, moved) {
+  for (const move of moved.reverse()) {
+    try {
+      if (lstatPrivateEntrySync(dataRoot, move.target) !== null) {
+        movePrivateEntrySync(dataRoot, move.target, move.source);
+      }
+    } catch {
+      /* 单项回滚失败时保留原位（至少不丢数据）；条目可继续重试/手动处理 */
+    }
+  }
+}
+
+/**
+ * 搬回一个回收站目录（content/workspace）并收紧权限；失败时回滚本次已搬目录并写审计。
+ * @param {{ dataRoot: string, store: any, dir: string, name: string, target: string, label: string, projectId: string, moved: Array<{ source: string, target: string }> }} input
+ * @returns {void}
+ */
+function restoreTrashDirectory(input) {
+  const { dataRoot, store, dir, name, target, label, projectId, moved } = input;
   const source = join(dir, name);
   if (lstatPrivateEntrySync(dataRoot, source) === null) return;
   try {
     movePrivateEntrySync(dataRoot, source, target);
+    moved.push({ source, target });
     // 恢复 content 后复查 metadata 权限；workspace 只收紧容器（用户内容不动）。
     if (name === "content") tightenProjectContentDirSync(dataRoot, target);
     else ensureProjectWorkspaceDirSync(dataRoot, projectId);
   } catch (error) {
+    rollbackMovedDirs(dataRoot, moved);
     store.appendAudit({
       action: "project/restore-content-failed",
       projectId,
@@ -193,12 +242,7 @@ export function createProjectTrash(input) {
   function deleteTrashEntry(options) {
     const input = options ?? {};
     const entryId = String(input.entryId ?? "");
-    if (
-      !/^[A-Za-z0-9_.-]+$/u.test(entryId) ||
-      entryId === "." ||
-      entryId === ".." ||
-      entryId.includes("..")
-    ) {
+    if (!isSafeTrashEntryId(entryId)) {
       throw new Error("projects: invalid trash entry");
     }
     const dir = trashEntryDirOf(dataRoot, entryId);
@@ -223,7 +267,7 @@ export function createProjectTrash(input) {
   function restoreTrash(entryId) {
     const store = getStore();
     const id = String(entryId ?? "");
-    if (!/^[A-Za-z0-9_.-]+$/u.test(id) || id.includes("..")) {
+    if (!isSafeTrashEntryId(id)) {
       throw new Error("projects: invalid trash entry");
     }
     const dir = trashEntryDirOf(dataRoot, id);
@@ -254,35 +298,46 @@ export function createProjectTrash(input) {
       store.save();
       throw new Error("projects: trash manifest has an unsafe project id");
     }
-    // 恢复前预检：content/workspace 的源与目标若为符号链接/非目录立即 fail-closed。
+    // 恢复前预检：content/workspace 的源与目标若为符号链接/非目录立即 fail-closed；
+    // content 的完整已知布局（含 memory/fragments 嵌套）也在 store.restoreProject 之前只读校验。
     assertRestoreTargetsSafe(dataRoot, dir, id, String(project.id));
 
     // 同一 sessionId 可能已被挂到别的项目：恢复时不能静默覆盖那条线程（复审 P2）。
-    const restoredThreads = (Array.isArray(manifest.threads) ? manifest.threads : []).filter(
-      (/** @type {any} */ thread) => {
-        const sessionId = String(thread?.sessionId ?? "");
-        if (sessionId === "") return false;
-        const current = store.state?.threads?.[sessionId];
-        return !current || String(current.projectId ?? "") === String(project.id);
-      },
-    );
+    const restoredThreads = restorableThreads(manifest, store, String(project.id));
     const skippedThreads =
       (Array.isArray(manifest.threads) ? manifest.threads : []).length - restoredThreads.length;
-    const restored = store.restoreProject({
-      project,
-      threads: restoredThreads,
-      usage: manifest?.usage ?? null,
-    });
-    // 内容目录与 workspace 都搬回原位（失败则报错，元数据已恢复但数据留在回收站，可再试）
-    const restoreDir = (
-      /** @type {string} */ name,
-      /** @type {string} */ target,
-      /** @type {string} */ label,
-    ) =>
-      restoreTrashDir({ dataRoot, store, dir, name, target, label, projectId: String(project.id) });
+    // 先搬内容目录与 workspace（在任何 store 元数据变更之前）；记录已搬目录，失败时回滚进回收站。
+    /** @type {Array<{ source: string, target: string }>} */
+    const moved = [];
+    const rollbackMoved = () => rollbackMovedDirs(dataRoot, moved);
+    /** @param {string} name @param {string} target @param {string} label */
+    const restoreDir = (name, target, label) =>
+      restoreTrashDirectory({
+        dataRoot,
+        store,
+        dir,
+        name,
+        target,
+        label,
+        projectId: String(project.id),
+        moved,
+      });
     restoreDir("content", join(dataRoot, String(project.id)), "content");
     // 无目录项目的线程 cwd 在 dataRoot/workspaces/<id>：删除时搬进回收站，恢复必须搬回去
     restoreDir("workspace", projectWorkspaceDir(dataRoot, project.id), "workspace");
+    // 元数据在搬移之后恢复；若 store 拒绝（例如同 id 已存在），把已搬目录回滚回收站，保持可重试。
+    /** @type {any} */
+    let restored;
+    try {
+      restored = store.restoreProject({
+        project,
+        threads: restoredThreads,
+        usage: manifest?.usage ?? null,
+      });
+    } catch (error) {
+      rollbackMoved();
+      throw error;
+    }
     removePrivateEntrySync(dataRoot, dir);
     store.appendAudit({
       action: "project/restored",

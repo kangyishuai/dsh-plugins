@@ -10,7 +10,7 @@
 // 依赖面全部显式注入：取 store、数据根、宿主时区、宿主的 schedule 服务、协调者与线程投递。
 
 import { projectCwd } from "./paths.js";
-import { ensureProjectCwdSync } from "./private-storage.js";
+import { prepareProjectCwdSync } from "./private-storage.js";
 import {
   appendRoutineHistory,
   buildRoutineTiming,
@@ -32,6 +32,25 @@ import {
   reconcileHostSchedules,
   scheduleTargetForDirectory,
 } from "./schedules.js";
+
+/**
+ * 无目录项目 workspace 准备失败：写审计并返回明确的失败 reason（不调用宿主 schedule.create）。
+ * @param {any} store
+ * @param {string} action
+ * @param {Record<string, any>} fields
+ * @param {{ ok: false, reason: string, detail: string }} prepared
+ * @returns {{ ok: false, reason: string }}
+ */
+function routineWorkspaceFailure(store, action, fields, prepared) {
+  store.appendAudit({
+    action,
+    ...fields,
+    reason: prepared.reason,
+    detail: prepared.detail.slice(0, 200),
+  });
+  store.save();
+  return { ok: false, reason: prepared.reason };
+}
 
 /**
  * @param {{
@@ -177,10 +196,15 @@ export function createRoutineEngine(input) {
       }
       // AUD-PROJ-01：定时投递的会话 cwd 统一走 projectCwd（绝不回落插件数据根）。
       const cwd = projectCwd(project, dataRoot);
-      try {
-        ensureProjectCwdSync(dataRoot, project, cwd);
-      } catch {
-        /* 目录已存在/无权限：宿主 create 会报出真正原因 */
+      // 无目录项目 workspace 准备失败必须中止（不调用 schedule.create）；用户目录保持原语义。
+      const prepared = prepareProjectCwdSync(dataRoot, project, cwd);
+      if (!prepared.ok) {
+        return routineWorkspaceFailure(
+          store,
+          "routine/create-failed",
+          { projectId, frequency: value.frequency },
+          prepared,
+        );
       }
       try {
         const created = await schedule.create({
@@ -367,10 +391,15 @@ export function createRoutineEngine(input) {
       }
       // AUD-PROJ-01：定时投递的会话 cwd 统一走 projectCwd（绝不回落插件数据根）。
       const cwd = projectCwd(project, dataRoot);
-      try {
-        ensureProjectCwdSync(dataRoot, project, cwd);
-      } catch {
-        /* 目录已存在/无权限：宿主 create 会报出真正原因 */
+      // 无目录项目 workspace 准备失败必须中止（不调用 schedule.create）；用户目录保持原语义。
+      const prepared = prepareProjectCwdSync(dataRoot, project, cwd);
+      if (!prepared.ok) {
+        return routineWorkspaceFailure(
+          store,
+          "routine/update-failed",
+          { projectId: project.id, routineId },
+          prepared,
+        );
       }
       try {
         const created = await schedule.create({

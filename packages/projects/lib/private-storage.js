@@ -10,7 +10,7 @@
 //   projects.json（含 .corrupt-* 隔离与 .tmp 残留）、workspaces/<key>/、trash/、
 //   <projectId>/{instructions.md, AGENTS.md, memory/MEMORY.md, memory/fragments/*.md}。
 // workspaces/<key>/ 与 trash/<entry>/workspace/ 可能含用户工作成果：只收紧容器目录本身的 0700，
-// 绝不递归 chmod 内部用户文件（可执行位/脚本权限必须保留）。未知顶层条目（例如 briefs/）不读、
+// 绝不递归 chmod 内部用户文件（可执行位/脚本权限必须保留）。未知顶层条目（插件未引用的目录）不读、
 // 不删、不 chmod，只受根 0700 保护。
 
 import {
@@ -33,7 +33,8 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
 import { isTempSibling, writeFileAtomicSync, writeJsonAtomicSync } from "./fs-atomic.js";
-import { projectWorkspaceDir } from "./paths.js";
+import { FRAGMENT_DIR, INSTRUCTIONS_FILE, MEMORY_DIR, MEMORY_INDEX_FILE } from "./memory-layout.js";
+import { projectWorkspaceDir, resolveDataRoot } from "./paths.js";
 
 /** 插件私有目录权限位（仅 projects 数据根及其子目录）。 */
 const PRIVATE_DIR_MODE = 0o700;
@@ -41,20 +42,103 @@ const PRIVATE_DIR_MODE = 0o700;
 /** 插件私有文件权限位（元数据、指令、记忆、回收站清单、清理记录）。 */
 const PRIVATE_FILE_MODE = 0o600;
 
-/** `newProjectId()` 的形状：`prj_` + 小写字母数字（并限制在安全记录键的 120 字符内）。 */
-const PROJECT_ID_PATTERN = /^prj_[A-Za-z0-9_]+$/u;
+/** 没有 `projects.json` 可参考时的旧版 `prj_` 兼容形状（允许 `-`）。 */
+const LEGACY_PROJECT_ID_PATTERN = /^prj_[A-Za-z0-9_-]+$/u;
 
 /** release 前遗留的目录名也可能是任意安全项目 id；workspaces 下直接子目录用同一形状约束。 */
 const WORKSPACE_KEY_PATTERN = /^[A-Za-z0-9_-]{1,120}$/u;
-
-/** 回收站条目目录：`trashDirFor()` 产出的 `<projectId>-<ISO 时间戳（: . 换成 -）>`。 */
-const TRASH_ENTRY_PATTERN = /^prj_[A-Za-z0-9_]+-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/u;
 
 /** 回收站保留期清理留下的可读清单：`purge-<ISO 时间戳>.md`。 */
 const PURGE_FILE_PATTERN = /^purge-[A-Za-z0-9._-]+\.md$/u;
 
 /** 项目内容目录里由插件维护的已知文件。 */
-const KNOWN_CONTENT_FILES = new Set(["instructions.md", "AGENTS.md"]);
+const KNOWN_CONTENT_FILES = new Set([INSTRUCTIONS_FILE, "AGENTS.md"]);
+
+/**
+ * 与 store 的 `isSafeRecordKey` 同口径的单段安全名：非空、非 `.`/`..`、≤120、
+ * 不含路径分隔符与控制字符（允许 Unicode、`-` 等旧/自定义项目 id）。
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function isSafeDirectoryKey(value) {
+  const id = String(value ?? "");
+  if (id === "" || id === "." || id === ".." || id.length > 120) return false;
+  if (id.includes("/") || id.includes("\\")) return false;
+  for (const ch of id) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code < 0x20 || code === 0x7f) return false;
+  }
+  return true;
+}
+
+/**
+ * 从回收站条目名取项目 id（按尾部 ISO 时间戳解析；id 本身可含 `-`/Unicode）。
+ * @param {string} name
+ * @returns {string | null}
+ */
+function trashEntryProjectId(name) {
+  const match = /^(.+)-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/u.exec(String(name ?? ""));
+  if (!match) return null;
+  const id = String(match[1]);
+  return isSafeDirectoryKey(id) ? id : null;
+}
+
+/**
+ * 拒绝把文件系统根、用户 home 或公共 DSH 数据根当作 projects 私有根。
+ * 这些目录是共享/危险目录，绝不能被 chmod 0700、迁移、读取或删除。
+ * @param {string} rootAbs 已 resolve 的私有根
+ * @returns {void}
+ */
+export function assertPrivateRootSafeSync(rootAbs) {
+  const target = resolve(rootAbs);
+  const fsRoot = parse(target).root;
+  const home = resolve(homedir());
+  // 公共 DSH 根（默认 ~/.dsh，或 $DSH_HOME）。默认的 ~/.dsh/projects 是其子目录，仍允许。
+  const sharedRoot = resolve(resolveDataRoot(undefined));
+  if (target === fsRoot || target === home || target === sharedRoot) {
+    throw new ProjectsStorageError(
+      "projects-storage-unsafe-root",
+      `refusing shared directory as projects private storage root: ${target}`,
+    );
+  }
+}
+
+/**
+ * 从根上的 projects.json 收集项目 id（只读、守卫；无效 JSON 返回空集，由调用方走
+ * `prj_` 兼容形状兜底）。符号链接/非普通文件按守卫 fail-closed。
+ * @param {string} rootAbs
+ * @returns {Set<string>}
+ */
+function readProjectIdsFromRoot(rootAbs) {
+  const file = join(rootAbs, "projects.json");
+  const text = readPrivateFileSync(rootAbs, file);
+  if (text === null) return new Set();
+  try {
+    const raw = JSON.parse(text);
+    const projects = raw && typeof raw === "object" ? raw.projects : null;
+    if (!projects || typeof projects !== "object") return new Set();
+    return new Set(
+      Object.keys(/** @type {Record<string, unknown>} */ (projects)).filter(isSafeDirectoryKey),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * 没有 projects.json 可参考时，用已知内容布局识别旧/自定义 id 的项目目录：
+ * 真实目录内存在 instructions.md/AGENTS.md（任意条目）或真实的 memory/ 目录。
+ * 只做 lstat，不读取内容；普通未知顶层目录（例如只含 .md 笔记）不会被误认。
+ * @param {string} dirAbs
+ * @returns {boolean}
+ */
+function looksLikeProjectContentDir(dirAbs) {
+  for (const name of KNOWN_CONTENT_FILES) {
+    if (lstatOrNull(join(dirAbs, name)) !== null) return true;
+  }
+  const memory = lstatOrNull(join(dirAbs, MEMORY_DIR));
+  return memory !== null && !memory.isSymbolicLink() && memory.isDirectory();
+}
 
 /**
  * 根级已知文件：`projects.json`、它的损坏隔离兄弟 `.corrupt-*`，以及可识别的原子写临时残留
@@ -250,6 +334,7 @@ function mkdirDirVerified(target) {
  * @returns {void}
  */
 function ensurePrivateDir(rootAbs, dirAbs) {
+  assertPrivateRootSafeSync(rootAbs);
   const rel = assertContained(rootAbs, dirAbs);
   const rootInfo = lstatOrNull(rootAbs);
   if (rootInfo === null) {
@@ -291,6 +376,7 @@ export function ensurePrivateDirSync(root, dir) {
  */
 export function assertPrivateDirSync(root, dir) {
   const rootAbs = resolve(root);
+  assertPrivateRootSafeSync(rootAbs);
   const dirAbs = resolve(dir);
   const rel = assertContained(rootAbs, dirAbs);
   const rootInfo = lstatOrNull(rootAbs);
@@ -719,6 +805,7 @@ function treeSizeNoFollow(dirAbs) {
  */
 export function privateTreeSizeSync(root, dir) {
   const rootAbs = resolve(root);
+  assertPrivateRootSafeSync(rootAbs);
   const dirAbs = resolve(dir);
   const rel = assertContained(rootAbs, dirAbs);
   const info = lstatOrNull(dirAbs);
@@ -876,8 +963,9 @@ function tightenTrashEntry(rootAbs, entryAbs) {
 }
 
 /**
- * 收紧 `trash/`：容器 0700；只识别真实回收站条目目录（`<prj_...>-<ISO 时间戳>` 形状）、
- * 条目内已知文件/目录、以及根级 `purge-*.md` 清理记录。未知条目/未知符号链接不触碰；
+ * 收紧 `trash/`：容器 0700；只识别真实回收站条目目录（`<安全 id>-<ISO 时间戳>` 形状，
+ * id 可含 `-`/Unicode 等安全记录键字符）、条目内已知文件/目录、以及根级 `purge-*.md`
+ * 清理记录。未知条目/未知符号链接不触碰；
  * 已知条目/manifest 符号链接或类型不对 fail-closed（不跟随）。
  * @param {string} rootAbs
  * @param {string} trashAbs
@@ -893,7 +981,7 @@ function tightenTrashDir(rootAbs, trashAbs) {
       tightenPrivateFile(full);
       continue;
     }
-    if (!TRASH_ENTRY_PATTERN.test(name)) continue;
+    if (trashEntryProjectId(name) === null) continue;
     const info = lstatOrNull(full);
     if (info === null) continue;
     assertRealDirInfo(full, info);
@@ -924,23 +1012,136 @@ export function tightenProjectContentDirSync(root, dir) {
 }
 
 /**
+ * 只读校验一个已知私有文件：缺失跳过；符号链接/非普通文件 fail-closed；不 chmod、不读内容。
+ * @param {string} file
+ * @returns {void}
+ */
+function assertKnownFileSafe(file) {
+  const info = lstatOrNull(file);
+  if (info === null) return;
+  if (info.isSymbolicLink()) {
+    throw new ProjectsStorageError(
+      "projects-storage-symlink",
+      `refusing symlinked private storage file: ${file}`,
+    );
+  }
+  if (!info.isFile()) {
+    throw new ProjectsStorageError(
+      "projects-storage-not-file",
+      `private storage file is not a regular file: ${file}`,
+    );
+  }
+}
+
+/**
+ * 只读校验项目内容目录的完整已知布局（与 tightenProjectContentDir 同一遍历规则）：
+ * instructions.md、AGENTS.md、memory/、memory/MEMORY.md、memory/fragments/、
+ * fragments 下非隐藏 `*.md`。目录/文件是 symlink 或非预期类型时 fail-closed；
+ * 未知子项不触碰。不 chmod、不写入。
+ * @param {string} dirAbs
+ * @returns {boolean} 目录存在且安全返回 true；缺失返回 false
+ */
+function assertProjectContentLayoutSafe(dirAbs) {
+  const dirInfo = lstatOrNull(dirAbs);
+  if (dirInfo === null) return false;
+  assertRealDirInfo(dirAbs, dirInfo);
+  for (const entry of readdirSync(dirAbs, { withFileTypes: true })) {
+    const full = join(dirAbs, entry.name);
+    if (KNOWN_CONTENT_FILES.has(entry.name)) {
+      assertKnownFileSafe(full);
+      continue;
+    }
+    if (entry.name !== MEMORY_DIR) continue;
+    const memoryInfo = lstatOrNull(full);
+    if (memoryInfo === null) continue;
+    assertRealDirInfo(full, memoryInfo);
+    for (const memoryEntry of readdirSync(full, { withFileTypes: true })) {
+      const memoryFull = join(full, memoryEntry.name);
+      if (memoryEntry.name === MEMORY_INDEX_FILE) {
+        assertKnownFileSafe(memoryFull);
+        continue;
+      }
+      if (memoryEntry.name !== FRAGMENT_DIR) continue;
+      const fragmentsInfo = lstatOrNull(memoryFull);
+      if (fragmentsInfo === null) continue;
+      assertRealDirInfo(memoryFull, fragmentsInfo);
+      for (const fragment of readdirSync(memoryFull, { withFileTypes: true })) {
+        const fragmentName = String(fragment.name);
+        if (fragmentName.startsWith(".") || !fragmentName.endsWith(".md")) continue;
+        assertKnownFileSafe(join(memoryFull, fragmentName));
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * 只读预检项目内容目录（例如回收站 `content/` 搬回前）：不 chmod、不写内容。
+ * 目录缺失返回 false；已知路径为符号链接/非预期类型时抛 ProjectsStorageError（fail-closed）；
+ * 未知子项保持不触碰。
+ * @param {string} root
+ * @param {string} dir
+ * @returns {boolean}
+ */
+export function assertProjectContentDirSafeSync(root, dir) {
+  const rootAbs = resolve(root);
+  assertPrivateRootSafeSync(rootAbs);
+  const dirAbs = resolve(dir);
+  const rel = assertContained(rootAbs, dirAbs);
+  if (rel === "") {
+    throw new ProjectsStorageError(
+      "projects-storage-not-directory",
+      "project content directory is the root itself",
+    );
+  }
+  if (!assertPrivateDirSync(rootAbs, dirname(dirAbs))) return false;
+  return assertProjectContentLayoutSafe(dirAbs);
+}
+
+/**
+ * 这个顶层目录名是否是已知项目内容目录：
+ *  - projects.json 里的项目 id（任意安全键，含 `p1`、`prj_foo-bar`、Unicode）；
+ *  - 旧的 `prj_*` 兼容形状（无 projects.json 时仍可收紧）；
+ *  - 没有登记但看起来像项目内容目录的安全键真实目录（含 instructions.md/AGENTS.md/memory）。
+ * 普通未知顶层目录（例如只含笔记的目录）不会被误认。
+ * @param {string} rootAbs
+ * @param {string} name
+ * @param {Set<string>} projectIds
+ * @returns {boolean}
+ */
+function isKnownProjectDirectoryName(rootAbs, name, projectIds) {
+  if (projectIds.has(name)) return true;
+  if (LEGACY_PROJECT_ID_PATTERN.test(name) && name.length <= 120) return true;
+  if (!isSafeDirectoryKey(name)) return false;
+  const full = join(rootAbs, name);
+  const info = lstatOrNull(full);
+  if (info === null || info.isSymbolicLink() || !info.isDirectory()) return false;
+  return looksLikeProjectContentDir(full);
+}
+
+/**
  * 激活/构造时收紧 projects 私有根：
  *  - root 0700；
  *  - 已知根文件（projects.json、.corrupt-*、可识别临时残留）0600；
  *  - workspaces/ 0700，安全 key 的直接子目录 0700（不递归用户内容）；
- *  - `<prj_...>/` 0700，instructions.md / AGENTS.md / memory/** 收紧（未知子项不触碰）；
+ *  - 项目内容目录（projects.json 里的 id / 旧 `prj_*` / 可识别内容布局的安全键目录）0700，
+ *    instructions.md / AGENTS.md / memory/** 收紧（未知子项不触碰）；
  *  - trash/ 0700，真实条目目录、manifest.json、content/**、workspace/ 容器、purge-*.md 收紧。
- * 未知顶层条目（例如 briefs/）、未知条目、未知符号链接不 chmod、不递归、不跟随。
+ * 未知顶层条目、未知条目、未知符号链接不 chmod、不递归、不跟随。
  * 已有文件只改权限，绝不改内容。失败只记录 warn 并返回 false（不产生未处理 rejection）；
  * 写入不安全路径仍会在各入口 fail-closed。
  * @param {string} root projects 私有根（projectsRoot(config)）
  * @param {{ warn?: (message: string) => unknown } | undefined} [logger]
+ * @param {{ projectIds?: Iterable<string> }} [options] 调用方已知的项目 id（缺省时安全读取 projects.json）
  * @returns {boolean}
  */
-export function initializePrivateStorage(root, logger = console) {
+export function initializePrivateStorage(root, logger = console, options = {}) {
   try {
     const rootAbs = resolve(root);
     ensurePrivateDir(rootAbs, rootAbs);
+    const projectIds = options?.projectIds
+      ? new Set([...options.projectIds].filter(isSafeDirectoryKey))
+      : readProjectIdsFromRoot(rootAbs);
     for (const entry of readdirSync(rootAbs, { withFileTypes: true })) {
       const name = String(entry.name);
       const full = join(rootAbs, name);
@@ -956,14 +1157,14 @@ export function initializePrivateStorage(root, logger = console) {
         tightenTrashDir(rootAbs, full);
         continue;
       }
-      if (PROJECT_ID_PATTERN.test(name) && name.length <= 120) {
+      if (isKnownProjectDirectoryName(rootAbs, name, projectIds)) {
         const info = lstatOrNull(full);
         if (info === null) continue;
         assertRealDirInfo(full, info);
         chmodNoFollow(full, PRIVATE_DIR_MODE, "dir");
         tightenProjectContentDir(rootAbs, full);
       }
-      // 其它顶层条目（briefs/、.DS_Store、用户文件、未知目录、未知符号链接）：
+      // 其它顶层条目（.DS_Store、用户文件、未知目录、未知符号链接）：
       // 不 chmod、不递归、不跟随（由 root 0700 保护）。
     }
     return true;
@@ -1021,6 +1222,89 @@ export function ensureProjectCwdSync(dataRoot, project, cwd) {
   }
   // 用户目录：保持原语义，只确保目录存在。
   mkdirSync(cwd, { recursive: true });
+}
+
+/**
+ * 创建会话/定时任务前准备 cwd，返回可判定结果而不吞掉无目录项目的失败：
+ *  - 无目录项目：`ensureProjectWorkspaceDirSync` 失败 → `{ok:false, reason:"workspace-unavailable"}`；
+ *    调用方必须中止创建（不得把符号链接/不可用 workspace 交给宿主）。
+ *  - 绑定用户目录：保持历史语义（mkdirSync 失败留给宿主 create 报真正原因）→ `{ok:true}`。
+ * @param {string} dataRoot
+ * @param {{ dirs?: unknown, id?: unknown }} project
+ * @param {string} cwd
+ * @returns {{ ok: true, reason: "" } | { ok: false, reason: "workspace-unavailable", detail: string }}
+ */
+export function prepareProjectCwdSync(dataRoot, project, cwd) {
+  const dirs = Array.isArray(project?.dirs)
+    ? project.dirs.filter(
+        (/** @type {unknown} */ dir) => typeof dir === "string" && dir.trim() !== "",
+      )
+    : [];
+  if (dirs.length > 0) {
+    try {
+      mkdirSync(cwd, { recursive: true });
+    } catch {
+      /* 用户目录：目录问题由宿主 create 报出真正原因（原语义） */
+    }
+    return { ok: true, reason: "" };
+  }
+  try {
+    ensureProjectWorkspaceDirSync(dataRoot, project?.id);
+    return { ok: true, reason: "" };
+  } catch (error) {
+    return {
+      ok: false,
+      reason: "workspace-unavailable",
+      detail: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+/**
+ * 列出并校验回收站根下的真实条目（文件或目录）：符号链接/特殊文件 fail-closed；
+ * trash 根是符号链接时 readdirPrivateSync 直接抛稳定错误。返回名称与不跟随链接的字节数。
+ * @param {string} root
+ * @param {string} trashDir
+ * @returns {{ names: string[], bytes: number }}
+ */
+export function inspectPrivateTrashEntriesSync(root, trashDir) {
+  const rootAbs = resolve(root);
+  const dirAbs = resolve(trashDir);
+  assertPrivateRootSafeSync(rootAbs);
+  assertContained(rootAbs, dirAbs);
+  const names = [];
+  let bytes = 0;
+  for (const entry of readdirPrivateSync(rootAbs, dirAbs)) {
+    const name = String(entry.name);
+    const full = join(dirAbs, name);
+    const info = lstatPrivateEntrySync(rootAbs, full);
+    if (info === null) continue;
+    if (info.isSymbolicLink() || (!info.isDirectory() && !info.isFile())) {
+      throw new ProjectsStorageError(
+        info.isSymbolicLink() ? "projects-storage-symlink" : "projects-storage-not-file",
+        `refusing unsafe trash entry: ${name}`,
+      );
+    }
+    names.push(name);
+    bytes += privateTreeSizeSync(rootAbs, full);
+  }
+  return { names, bytes };
+}
+
+/**
+ * 清空回收站根下的真实条目：先预检（符号链接/特殊文件在动手前 fail-closed），再逐项守卫删除。
+ * @param {string} root
+ * @param {string} trashDir
+ * @returns {string[]} 已删除条目名
+ */
+export function clearPrivateTrashEntriesSync(root, trashDir) {
+  const rootAbs = resolve(root);
+  const dirAbs = resolve(trashDir);
+  const { names } = inspectPrivateTrashEntriesSync(rootAbs, dirAbs);
+  for (const name of names) {
+    removePrivateEntrySync(rootAbs, join(dirAbs, name));
+  }
+  return names;
 }
 
 /**
@@ -1131,6 +1415,7 @@ export function removePrivateEntrySync(root, target) {
  */
 export function removePrivateRootSync(root) {
   const rootAbs = resolve(root);
+  assertPrivateRootSafeSync(rootAbs);
   const info = lstatOrNull(rootAbs);
   if (info === null) return;
   if (info.isSymbolicLink()) {
@@ -1143,12 +1428,6 @@ export function removePrivateRootSync(root) {
     throw new ProjectsStorageError(
       "projects-storage-not-directory",
       `private storage directory is not a directory: ${rootAbs}`,
-    );
-  }
-  if (rootAbs === parse(rootAbs).root || rootAbs === resolve(homedir())) {
-    throw new ProjectsStorageError(
-      "projects-storage-outside-root",
-      `refusing to remove a shared directory as private storage: ${rootAbs}`,
     );
   }
   removeTreeNoFollow(rootAbs);

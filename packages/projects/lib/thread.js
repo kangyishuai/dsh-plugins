@@ -58,13 +58,10 @@ export async function createIsolatedThread(input) {
   if (!Array.isArray(project.dirs) || project.dirs.length === 0) {
     // 单一出口（审计 AUD-PROJ-01）：协调者/定时器/提醒用的是同一个 `projectWorkspaceDir`。
     fallbackDir = projectWorkspaceDir(dataRoot, projectId);
-    try {
-      // 守卫创建/收紧 `<root>/workspaces/<key>`（0700），不递归 chmod 工作区内部用户文件。
-      ensureProjectWorkspaceDirSync(dataRoot, projectId);
-    } catch {
-      // 连专用工作区都建不出来时仍然**不能**退回数据根（那里是 projects.json/trash/其它项目）。
-      // 保留路径形态：后续 git 探测失败 → 共享目录降级，但 cwd 仍是这个专用目录。
-    }
+    // 守卫创建/收紧 `<root>/workspaces/<key>`（0700），不递归 chmod 工作区内部用户文件。
+    // 失败（例如 workspace 是符号链接/越界）必须直接中止创建：绝不把链接/不可用目录交给宿主，
+    // 也绝不退回数据根（那里是 projects.json/trash/其它项目）。
+    ensureProjectWorkspaceDirSync(dataRoot, projectId);
   }
   const candidates =
     Array.isArray(project.dirs) && project.dirs.length > 0

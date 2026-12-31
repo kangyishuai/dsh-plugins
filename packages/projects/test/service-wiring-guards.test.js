@@ -490,7 +490,13 @@ describe("第二轮独立复审修复（P0/P1）", () => {
     const start = projectTrashSource.indexOf("  function deleteTrashEntry(");
     assert.ok(start >= 0, "deleteTrashEntry 现在在 lib/project-trash.js");
     const region = projectTrashSource.slice(start, start + 900);
-    assert.match(region, /entryId === "\."/u);
+    assert.match(region, /isSafeTrashEntryId\(entryId\)/u);
+    const trashSource = readFileSync(join(here, "..", "lib", "trash.js"), "utf8");
+    const helperStart = trashSource.indexOf("export function isSafeTrashEntryId(");
+    assert.ok(helperStart >= 0, "trash.js 必须有单段安全条目名判定");
+    const helper = trashSource.slice(helperStart, helperStart + 500);
+    assert.match(helper, /id === "\."/u);
+    assert.match(helper, /id === "\.\."/u);
   });
 
   it("mergePr 先判全部门禁再 pr ready（草稿转正不再是失败前的副作用）", () => {

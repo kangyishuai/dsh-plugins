@@ -1,14 +1,15 @@
 // @ts-check
 // 项目模板的**落盘**（从 service 抽出，纯文件系统行为，可单测）：
-//  - `createProjectTemplateSync`：一键建项目模板（AGENTS.md 不写；只按 planTemplate 写 instructions.md）；
-//  - `applyManagedTemplateSync`：补全受管 AGENTS.md 区块 + instructions.md。
+//  - `createProjectTemplateSync`：一键建项目模板（AGENTS.md 不写；只按 planTemplate 写 instructions.md）。
+//    绑定用户目录时保留旧行为（instructions.md 仍写用户目录）；无目录项目才写插件根。
+//  - `applyManagedTemplateSync`：补全受管 AGENTS.md 区块 + instructions.md；此路径的 instructions.md 始终在插件根。
 //
 // 两条路径都严格区分「绑定用户目录」与「无目录项目的插件私有目录」：
 //  - 绑定用户目录：保持历史语义（只 mkdir + writeFileSync / existsSync / readFileSync），
 //    绝不 chmod 用户目录，也不把用户目录当私有根校验；
 //  - 无目录项目：写进插件私有根 `<dataRoot>/<projectId>/`，全部走 private-storage.js 守卫
-//    （目录 0700、文件 0600、wx 独占、符号链接/硬链接 fail-closed）。instructions.md 始终
-//    落在插件根的 `<projectId>/instructions.md`（与读路径 project-files.js 同源）。
+//    （目录 0700、文件 0600、wx 独占、符号链接/硬链接 fail-closed）。`applyManagedTemplateSync`
+//    的 instructions.md 落在插件根的 `<projectId>/instructions.md`（与读路径 project-files.js 同源）。
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

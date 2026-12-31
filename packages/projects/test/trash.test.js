@@ -37,6 +37,21 @@ describe("trashDirFor", () => {
     assert.throws(() => trashDirFor({ dataRoot: "/x", projectId: "" }), /requires projectId/u);
     assert.throws(() => trashDirFor({ dataRoot: "/x", projectId: "../.." }), /requires projectId/u);
   });
+
+  it("支持 Unicode 字母/数字与连字符项目 id（旧/自定义 id 不丢目录名）", () => {
+    const myDir = trashDirFor({
+      dataRoot: root,
+      projectId: "我的项目",
+      now: Date.parse("2026-11-16T12:00:00Z"),
+    });
+    assert.match(myDir, /trash\/我的项目-2026-11-16T12-00-00-000Z$/u);
+    const hyphenDir = trashDirFor({
+      dataRoot: root,
+      projectId: "prj_foo-bar",
+      now: Date.parse("2026-11-16T12:00:00Z"),
+    });
+    assert.match(hyphenDir, /trash\/prj_foo-bar-2026-11-16T12-00-00-000Z$/u);
+  });
 });
 
 describe("impactOf", () => {
@@ -133,6 +148,18 @@ describe("回收站：worktree 影响面与目录名解析", () => {
     );
     assert.equal(trashProjectIdOf(""), "");
     assert.equal(trashProjectIdOf("../evil-2026"), "evil", "路径字符必须被剥掉，不能留 ../");
+  });
+
+  it("trashProjectIdOf 从末尾剥离时间戳：id 含连字符/Unicode 不再被截断", async () => {
+    const { isSafeTrashEntryId, trashProjectIdOf } = await import("../lib/trash.js");
+    assert.equal(trashProjectIdOf("prj_foo-bar-2026-11-27T09-00-00-000Z"), "prj_foo-bar");
+    assert.equal(trashProjectIdOf("我的项目-2026-11-27T09-00-00-000Z"), "我的项目");
+    assert.equal(trashProjectIdOf("p1-2026-11-27T09-00-00-000Z"), "p1");
+    assert.equal(isSafeTrashEntryId("."), false);
+    assert.equal(isSafeTrashEntryId(".."), false);
+    assert.equal(isSafeTrashEntryId(""), false);
+    assert.equal(isSafeTrashEntryId("a/b"), false);
+    assert.equal(isSafeTrashEntryId("我的项目-2026-11-27T09-00-00-000Z"), true);
   });
 });
 

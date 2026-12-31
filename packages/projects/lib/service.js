@@ -78,13 +78,11 @@ import { nextPollDelay, realtimeCiSpec } from "./pr-poll.js";
 import { createPrPollRunner } from "./pr-poll-runner.js";
 import { createPresetApplication } from "./preset-application.js";
 import {
-  ensureProjectCwdSync,
+  clearPrivateTrashEntriesSync,
   initializePrivateStorage,
-  lstatPrivateEntrySync,
-  ProjectsStorageError,
+  inspectPrivateTrashEntriesSync,
+  prepareProjectCwdSync,
   privateTreeSizeSync,
-  readdirPrivateSync,
-  removePrivateEntrySync,
 } from "./private-storage.js";
 import { createProjectContent } from "./project-content.js";
 import { createProjectDeletion } from "./project-deletion.js";
@@ -2297,27 +2295,12 @@ export class ProjectsService extends TypertRemoteService {
   emptyTrash(options) {
     const input = options ?? {};
     const root = join(this.dataRoot, TRASH_DIR);
-    // trash 根是符号链接时 readdirPrivateSync 直接 fail-closed（不读外部目录）。
-    const names = readdirPrivateSync(this.dataRoot, root).map((entry) => String(entry.name));
-    let bytes = 0;
-    for (const name of names) {
-      const info = lstatPrivateEntrySync(this.dataRoot, join(root, name));
-      if (info === null) continue;
-      // 清空只删真实非 symlink 条目：先全量预检，遇符号链接/特殊文件在动手前 fail-closed。
-      if (info.isSymbolicLink() || (!info.isDirectory() && !info.isFile())) {
-        throw new ProjectsStorageError(
-          info.isSymbolicLink() ? "projects-storage-symlink" : "projects-storage-not-file",
-          `refusing unsafe trash entry: ${name}`,
-        );
-      }
-      bytes += this.sizeOf(join(root, name));
-    }
+    // 守卫 helper 先全量预检真实非 symlink 条目（trash 根/条目符号链接 fail-closed）并统计字节。
+    const { names, bytes } = inspectPrivateTrashEntriesSync(this.dataRoot, root);
     if (input.confirm !== true) {
       return { ok: false, reason: "confirm-required", count: names.length, bytes };
     }
-    for (const name of names) {
-      removePrivateEntrySync(this.dataRoot, join(root, name));
-    }
+    clearPrivateTrashEntriesSync(this.dataRoot, root);
     const store = this.requireStore();
     store.appendAudit({ action: "trash/emptied", count: names.length, bytes });
     store.save();
@@ -4156,11 +4139,11 @@ export class ProjectsService extends TypertRemoteService {
       }
       // AUD-PROJ-01：提醒（schedule 档）的投递会话 cwd 也统一走 projectCwd。
       const cwd = projectCwd(project, this.dataRoot);
-      try {
-        // 只有无目录项目才走私有工作区助手（0700）；用户目录保持 mkdirSync 原语义。
-        ensureProjectCwdSync(this.dataRoot, project, cwd);
-      } catch {
-        /* 目录问题由宿主 create 报出真正原因 */
+      // 无目录项目 workspace 准备失败必须中止（不调用 schedule.create）；
+      // 绑定用户目录沿用原语义（目录问题由宿主 create 报出真正原因）。
+      const prepared = prepareProjectCwdSync(this.dataRoot, project, cwd);
+      if (!prepared.ok) {
+        return { ok: false, reason: prepared.reason };
       }
       try {
         const target = await scheduleTargetForDirectory(cwd, this.workspaceRegistry);

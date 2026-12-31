@@ -15,7 +15,7 @@ import {
   ensurePrivateDirSync,
   readPrivateFileSync,
   removePrivateFileSync,
-  writePrivateFileSync,
+  writePrivateFileAtomicSync,
 } from "./private-storage.js";
 import { INSTRUCTION_CHAR_LIMIT, listMemoryFiles, readProjectFiles } from "./project-files.js";
 
@@ -80,7 +80,7 @@ export function createProjectContent(deps) {
       store.save();
       return { ok: true, chars: 0 };
     }
-    writePrivateFileSync(deps.dataRoot, file, text.endsWith("\n") ? text : `${text}\n`);
+    writePrivateFileAtomicSync(deps.dataRoot, file, text.endsWith("\n") ? text : `${text}\n`);
     store.appendAudit({ action: "project/instructions-saved", projectId, chars: text.length });
     store.save();
     // 无需刷新挂载：上下文条目是函数，宿主每次请求都会重新读（见 attach.js）
@@ -106,7 +106,7 @@ export function createProjectContent(deps) {
     }
     if (result.added) {
       ensurePrivateDirSync(deps.dataRoot, dirname(file));
-      writePrivateFileSync(deps.dataRoot, file, result.text);
+      writePrivateFileAtomicSync(deps.dataRoot, file, result.text);
       store.appendAudit({ action: "memory/appended", projectId, chars: result.text.length });
       store.save();
       // 无需刷新挂载：上下文条目是函数，宿主每次请求都会重新渲染（见 attach.js）
