@@ -23,7 +23,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { readRecords } from "../packages/btw/lib/history.js";
-import { historyFile, resolveDataRoot } from "../packages/btw/lib/paths.js";
+import { btwRoot, historyFile, resolveDataRoot } from "../packages/btw/lib/paths.js";
+
+/** 当前 DSH 数据根下 btw 的私有根（--deep 只读校验落盘记录用）。 @returns {string} */
+function btwPrivateRoot() {
+  return btwRoot(resolveDataRoot(undefined));
+}
+
 import { sleep } from "./lib/async-utils.mjs";
 import { clearTestDraft, connectDesktopCdp, pressEnter, pressEscape } from "./lib/desktop-cdp.mjs";
 import { fail } from "./lib/smoke-report.mjs";
@@ -481,14 +487,14 @@ const main = async () => {
       // 仅认当前会话新写入的测试记录。达到历史上限后总行数不再增长。
       const file = historyFile(resolveDataRoot(undefined), initial.sessionId);
       if (!file) throw new Error("无法定位当前会话的旁问历史");
-      const before = new Set((await readRecords(file)).map((row) => row.id));
+      const before = new Set((await readRecords(file, btwPrivateRoot())).map((row) => row.id));
       await cdp.evaluate(`document.querySelector('[data-btw-toggle]')?.click()`);
       await sleep(600);
       await sendTestQuestion(cdp, initial.sessionId);
       let lastRecord;
       for (let i = 0; i < 40; i += 1) {
         await sleep(2000);
-        lastRecord = (await readRecords(file)).find(
+        lastRecord = (await readRecords(file, btwPrivateRoot())).find(
           (row) =>
             row.id &&
             !before.has(row.id) &&
