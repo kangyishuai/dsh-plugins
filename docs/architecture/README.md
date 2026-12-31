@@ -98,7 +98,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 **client 半的 chunk（ADR 0030）**：`client.library.js`（674 行，工件库视图：列表/搜索/类型筛选/回收站浮层；空态区分「搜索无结果 / 还没有工件」、回收站空态带引导（0.6.0）；`createLibraryView(deps)` → `ArtifactLibrary`，只在用户打开页签时渲染，chunk 未就绪返回 null）
 
-### btw（19 个领域模块 / 3654 行）
+### btw（19 个领域模块 / 3712 行）
 
 `markdown.js` · `handle.js` · `service.js` · `threads.js` · `subagent.js` · `bounded.js` · `settings.js` · `private-storage.js` · `live.js` · `messages.js` · `notice.js` · `history.js` · `cost-hint.js` · `prompts.js` · `followup-queue.js` · `format.js` · `limits.js` · `badge.js` · `config.js`
 
