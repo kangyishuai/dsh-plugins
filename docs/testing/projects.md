@@ -1246,3 +1246,42 @@ projectId 丢弃，不会污染状态行或写错项目。
 ### 2026-11-28 gate 复跑：Routine 删除确认
 
 - O3 起删除改为两步（确认框 → 真正删除），web 冒烟同步：点 `[data-projects-routine-delete]` 后等 `[data-projects-routine-delete-dialog]` 出现、点 `[data-projects-routine-delete-confirm]`，再断言行消失（`pnpm smoke:projects` 271 PASS / 1 SKIP / 0 FAIL）。
+
+## 私有存储硬化与视图 ID 碰撞修复（0.12.7，2026-12-31）
+
+对应 `packages/projects/lib/private-storage.js`（同步守卫 + 激活迁移）、`lib/project-template-io.js`（模板落盘）与
+`test/private-storage-permissions.test.js`（18 项）、`test/views.test.js`（新增 2 项回归）。全部场景在
+`mkdtemp` 临时目录里用真实模块执行，不读不写真实 `~/.dsh`。
+
+### 覆盖范围
+
+- **迁移**：根/已知根文件（`projects.json`、`.corrupt-*`、可识别 `.tmp` 残留）/`workspaces` 容器与安全 key 的直接子目录/`<prj_...>/` 已知内容/`trash` 容器、条目、`manifest.json`、`content/`、`workspace/` 容器、`purge-*.md`
+  收紧为 `0700`/`0600`；文件内容与 `mtime` 前后逐字节/逐时间戳一致。`workspaces/<key>` 与 `trash/<entry>/workspace/` 内用户脚本 `0755`、数据 `0644` 不被递归修改。未知顶层（含模拟 `briefs/`）、未知条目、未知符号链接、硬链接（迁移跳过）一律不触碰；公共父目录保持 `0755`；根缺失只创建私有根 `0700`；根/已知文件/已知目录/trash 条目/manifest 为符号链接或非目录时 fail-closed（`warn` + `false`），logger 同步抛错/异步 reject 都被吞掉且无未处理 rejection。
+- **守卫**：逐段 `lstat` 建目录、缺失段 `0700`、`mkdir` 遇 `EEXIST` 重新 `lstat` 复核真实目录（不绕过符号链接/非目录）；越界拒绝；覆盖写截断 + `0600`；独占创建 `O_CREAT|O_EXCL|O_NOFOLLOW` + `fd fstat`/`nlink` + `fchmod 0600`（已存在为真实 `EEXIST`）；原子 JSON `0600` 无临时残留；硬链接只读允许（不改 inode/权限），覆盖/追加/原子写/独占创建拒绝；读取缺失保持 `null`/`false`/`[]`；删除/搬移/体积统计不跟随符号链接；`removePrivateRootSync` 拒绝 symlink 根/文件系统根/家目录。
+- **真实模块行为**：`ProjectStore.load()/save()` 0600、根缺失创建 `0700`、损坏 JSON 隔离走守卫并保留原错误信息、`projects.json` symlink 读写 fail-closed、`destroy()` 安全；`project-files` 缺失空语义/枚举跳过 symlink/读取 symlink 拒绝；`memory-store` 碎片与索引 `0600`、目录 `0700`、索引不可安全读时回滚新碎片、列表跳过 symlink、`readFragment`/`forgetMemoryItem` 安全返回 `unsafe-path` 且不删链接目标、正常 forget 仍工作；`project-content` 写入 `0600`/空文本守卫删除/追加记忆、指令与索引 symlink 拒绝；`project-trash` list/delete/restore/purge 正常路径、dry-run/confirm、恢复后 content metadata 复查权限、workspace 用户脚本保留执行位，以及 trash 根/条目/manifest/content/workspace/恢复目标 symlink 全部 fail-closed；`project-deletion` 正常删除进回收站可恢复、preview 对 content/workspace symlink fail-closed、manifest 被换成 symlink 时拒绝写入且内容未搬移；`project-template-io` folderless 模板走私有根 `0700`/`0600`、绑定用户目录保持原语义且不 chmod 用户目录/已有 AGENTS.md；`ensureProjectCwdSync` 只对无目录项目用 workspace 助手。
+- **视图 ID**：固定 `now` 批量生成 5000 个 id 全部唯一、形状 `v_<hex>` 且 ≤40 字符；同一固定 `now` 连续 `addView` 8 个 id 全唯一，第 9 个必抛 `too many views`（不再因随机碰撞/去重静默绕过上限）。
+- **源码守卫**：`ProjectsService` 构造器在 `new ProjectStore(...).load()` 前调用 `initializePrivateStorage(...)` 并记录 `privateStorageReady`；store/project-trash/project-content/project-files 不再直接 import `node:fs`；memory-store/project-deletion 的剩余直接 fs 仅限安全的独立 `lstat/readdir` 统计/枚举，所有私有读写/搬移/删除均经 `private-storage.js`。
+
+### 实跑结果（2026-12-31）
+
+- `node --test packages/projects/test/private-storage-permissions.test.js`：**18 pass / 0 fail**。
+- `node --test packages/projects/test/*.test.js`：**942 pass / 0 fail**（原 922 + 18 权限 + 2 视图）。
+- `pnpm verify`：**通过**（EXIT=0；lint / typecheck / check / check:docs / check:public / 全量单测；projects 包自动发现 **945 pass / 0 fail**）。
+- `node scripts/check-architecture.mjs`：**726 个源文件，0 error**。
+- `node scripts/test-counts-report.mjs`：**349 文件 / 3,112 用例**（projects：78 文件 / 941 声明用例，实际运行 942）。
+- `node --test scripts/test/audit-numbers-freshness.test.js scripts/test/docs-module-inventory.test.js`：**5 pass / 0 fail**。
+- `pnpm smoke:projects`：**274 PASS / 0 SKIP / 0 FAIL**（临时 `DSH_HOME` + 真实宿主 + ego-browser；未触碰 live profile）。
+- `pnpm smoke:projects-desktop` **未运行**：需要运行中的桌面 CDP 端点，按任务要求不触碰 live 桌面/profile。
+
+### 边界与已知限制
+
+- POSIX mode 只在 POSIX 上强制与断言；Windows 上整组权限测试跳过，不强制 POSIX mode。
+- 迁移只覆盖已知路径（根文件、workspaces 容器、安全 key 的 workspace 直接子目录、`prj_*` 项目内容、trash 已知条目/内容/容器）；
+  未知顶层/嵌套条目（例如 `briefs/` 与未知符号链接）、用户 workspace 内部文件、硬链接不改权限。已知路径符号链接/非目录会让迁移
+  `warn` 并返回 `false`（不阻断服务，写入不安全路径仍 fail-closed；迁移可能已收紧部分路径）。
+- `config.dataRoot` 显式时就是插件目录本身，必须是专用目录；不要指向共享 DSH 数据根、家目录或其它插件目录。
+- 原子写沿用 canonical `fs-atomic.js`（临时文件按进程 umask 创建、`chmod 0600` 后 `rename`），不修改 canonical 块；
+  写前由守卫收紧父目录并拒绝符号链接/非目录/硬链接。canonical 临时文件在极短窗口内可能按 umask 可读（与 next-step 同款边界）。
+- `listTrash` 对 symlink 条目/manifest 保留不可恢复列表行但不读目标；`deleteTrashEntry`/`emptyTrash`/`purgeTrash` 只删私有根内真实
+  非 symlink 条目（条目内部符号链接只 unlink 链接本身，不跟随目标）。
+- 未在本轮对真实 live `~/.dsh/projects` 跑迁移演练（任务要求不触碰真实数据）；迁移逻辑只在临时目录回归中验证。
