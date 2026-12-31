@@ -4,6 +4,8 @@
 // 只存"筛选条件"，不存数据快照：视图是**怎么筛**，不是筛出来的结果。
 // 读盘只收敛类型、非法条目丢弃——旧数据/坏数据不能让整份 projects.json 读不出来。
 
+import { randomBytes } from "node:crypto";
+
 /** 每个项目最多保存多少个视图（再多不如直接用搜索）。 */
 export const MAX_VIEWS = 8;
 /** 视图名上限（面板 chip 一行放得下）。 */
@@ -53,12 +55,14 @@ export function normalizeViews(list) {
 }
 
 /**
- * 视图保存时的 id：`v_` + 小写十六进制（稳定、可读、不与用户输入冲突）。
+ * 视图保存时的 id：`v_` + 时间戳（小写十六进制）+ 6 字节 crypto 随机（12 位十六进制）。
+ * 以前用 16-bit Math.random 盐，紧密循环/同毫秒会碰撞，重复 id 又被 normalizeViews 去重，
+ * 导致 MAX_VIEWS 上限检查被架空（Node 22 CI 偶发 "Missing expected exception"）。
+ * 现在用足够熵的 crypto 随机；保留 `now` 参数只为兼容已有调用/测试。
  * @param {() => number} [now]
  * @returns {string}
  */
 export function nextViewId(now) {
   const stamp = Math.max(0, Math.trunc((now ? now() : Date.now()) % 0xffffffff));
-  const salt = Math.floor(Math.random() * 0x10000);
-  return `v_${stamp.toString(16)}${salt.toString(16).padStart(4, "0")}`;
+  return `v_${stamp.toString(16)}${randomBytes(6).toString("hex")}`;
 }
