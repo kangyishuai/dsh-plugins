@@ -2,11 +2,10 @@
 // 插件设置：落在 DSH 数据根下的一个 JSON 文件，host 每次征询前重读（1s 缓存）。
 // 单独成文件的理由与 next-step 相同：冒烟脚本改文件即可验证行为，不需要重启宿主。
 // 数据根必须可注入（config.dataRoot > $DSH_HOME > ~/.dsh），见 docs/plugin-conventions.md §2。
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { writeJsonAtomic } from "./fs-atomic.js";
 import { fromUsd, normalizeCurrency } from "./money.js";
+import { readPrivateSettingsFile, writePrivateSettingsJsonAtomic } from "./private-storage.js";
 
 /** 设置文件名（位于数据根下）。 */
 export const SETTINGS_FILE = "advisor.settings.json";
@@ -304,9 +303,10 @@ export function mergeSettings(current, patch) {
  * @returns {Promise<typeof DEFAULT_SETTINGS>}
  */
 export async function loadSettings(options) {
-  const path = settingsPath(options.home);
   try {
-    const text = await readFile(path, "utf8");
+    // 读前守卫：设置文件是符号链接/非普通文件时不跟随（抛稳定存储错误），按既有语义回落默认值。
+    const text = await readPrivateSettingsFile(options.home);
+    if (text === null) return normalizeSettings(DEFAULT_SETTINGS);
     const parsed = JSON.parse(text);
     return normalizeSettings(parsed);
   } catch (error) {
@@ -325,7 +325,8 @@ export async function loadSettings(options) {
  */
 export async function saveSettings(options) {
   const next = normalizeSettings(options.settings);
-  await writeJsonAtomic(settingsPath(options.home), next);
+  // 私有原子写：设置文件 0600、现有符号链接/非普通文件/硬链接拒绝；dataRoot 本身不 chmod。
+  await writePrivateSettingsJsonAtomic(options.home, next);
   return next;
 }
 

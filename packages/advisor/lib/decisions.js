@@ -11,8 +11,13 @@
 import { join } from "node:path";
 
 import { signalsOf } from "./adoption.js";
-import { appendJsonLine, readJsonLines, serializeByPath, writeFileAtomic } from "./fs-atomic.js";
+import { readJsonLines, serializeByPath } from "./fs-atomic.js";
 import { pluginDataDir } from "./paths.js";
+import {
+  appendPrivateJsonLine,
+  readPrivateJsonLines,
+  writePrivateFileAtomic,
+} from "./private-storage.js";
 import { isInjectedContext, textOf, toolCallsOf } from "./transcript.js";
 
 /** 决策日志文件名（与 usage.jsonl / advice.jsonl 同目录）。 */
@@ -241,10 +246,14 @@ export function summarize(records) {
 
 /**
  * 读决策日志（一行一条；坏行跳过，不让一行脏数据毁掉整份复盘）。
+ * 不带 `guard` 时保持对外部脚本/既有测试的兼容语义（直接读 path）；插件内部（回填）
+ * 传 `{ root }`，走私有读守卫，不跟随符号链接。
  * @param {string} path
+ * @param {{ root: string }} [guard]
  * @returns {Promise<any[]>}
  */
-export function readDecisions(path) {
+export function readDecisions(path, guard) {
+  if (guard && typeof guard.root === "string") return readPrivateJsonLines(guard.root, path);
   return readJsonLines(path);
 }
 
@@ -297,7 +306,7 @@ export function createDecisionLog(options) {
     append(record) {
       return trackWrite(async () => {
         try {
-          await appendJsonLine(path, record, {
+          await appendPrivateJsonLine(dir, path, record, {
             rotateBytes: DECISIONS_MAX_BYTES,
             rotateTo: `${path}.1`,
           });
@@ -324,7 +333,7 @@ export function createDecisionLog(options) {
       return trackWrite(async () => {
         try {
           return await serializeByPath(path, async () => {
-            const records = await readDecisions(path);
+            const records = await readDecisions(path, { root: dir });
             let changed = false;
             for (let index = records.length - 1; index >= 0; index -= 1) {
               const record = records[index];
@@ -337,7 +346,8 @@ export function createDecisionLog(options) {
               }
             }
             if (!changed) return false;
-            await writeFileAtomic(
+            await writePrivateFileAtomic(
+              dir,
               path,
               `${records.map((item) => JSON.stringify(item)).join("\n")}\n`,
             );
