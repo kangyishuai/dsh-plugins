@@ -6,8 +6,10 @@
 //   ① 项目的生命周期（创建 → 更新 → 归档）在一个地方读得完整；
 //   ② 依赖由调用方注入（读/写/锁/审计/路径），本模块不 import 宿主、不碰 ctx；
 //   ③ 「最近打开」这类**提示性**状态与项目本体放在一起，避免再散到 service 层。
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+
+import { ensurePrivateDirSync } from "../private-storage.js";
 
 import { CaseStoreError } from "./errors.js";
 
@@ -102,7 +104,7 @@ export function createProjectRepo(deps) {
       createdAt: now,
       updatedAt: now,
     };
-    mkdirSync(dir, { recursive: true });
+    ensurePrivateDirSync(deps.dataRoot, dir);
     deps.writeJson(join(dir, "project.json"), project);
     deps.audit(project.id, {
       actor: "user",

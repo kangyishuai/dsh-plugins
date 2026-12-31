@@ -6,8 +6,10 @@
 //   ① **集合语义**：同一 id 不重复记账（重复行只会让文件无界增长）；
 //   ② **有界**：只增不减的文件必须压缩，触发条件按字节数（避免每次写入都重写整个文件）；
 //   ③ **容错一致**：压缩与读取用同一个「坏行丢弃」口径，否则压缩会把能读的行删掉。
-import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+
+import { appendPrivateFileSync, writePrivateFileSync } from "../private-storage.js";
 
 /** 索引文件超过这个字节数就压缩一次（只增不减的文件必须设上限）。 */
 const MAX_BYTES = 256 * 1024;
@@ -100,7 +102,11 @@ export function createBuilderSessions(deps) {
       kept.push(rows[i]);
     }
     kept.reverse();
-    writeFileSync(file, kept.map((row) => `${JSON.stringify(row)}\n`).join(""), "utf8");
+    writePrivateFileSync(
+      deps.dataRoot,
+      file,
+      kept.map((row) => `${JSON.stringify(row)}\n`).join(""),
+    );
   }
 
   return {
@@ -110,10 +116,10 @@ export function createBuilderSessions(deps) {
       const id = String(sessionId ?? "").trim();
       if (id === "") return;
       if (readIds(file).has(id)) return;
-      appendFileSync(
+      appendPrivateFileSync(
+        deps.dataRoot,
         file,
         `${JSON.stringify({ sessionId: id, at: new Date().toISOString() })}\n`,
-        "utf8",
       );
       compact();
     },

@@ -6,8 +6,10 @@
 //   ① **文件表是唯一权威**（`RECORD_FILES`）：名字写错就是静默读到空数组；
 //   ② **同一 id 后者胜**：更新 = 追加同 id 的新行，读的时候按 id 折叠（文件仍保持 append-only）。
 // 原先它们和回收站/审计/产物/会话索引挤在同一个 store 文件里，规则读不出来。
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { appendPrivateFileSync } from "../private-storage.js";
 
 /** 每个项目的 JSONL 文件表（**唯一权威**：新增记录类型只改这里）。 */
 export const RECORD_FILES = /** @type {const} */ ({
@@ -33,6 +35,7 @@ function isRecord(value) {
 /**
  * 建一个记录门面。
  * @param {{
+ *   root: string,
  *   projectDir: (projectId: string) => string,
  *   logger: any,
  * }} deps
@@ -52,8 +55,7 @@ export function createRecords(deps) {
      */
     appendRecord(projectId, name, record) {
       const file = join(deps.projectDir(projectId), RECORD_FILES[name]);
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, `${JSON.stringify(record)}\n`, { encoding: "utf8", flag: "a" });
+      appendPrivateFileSync(deps.root, file, `${JSON.stringify(record)}\n`);
     },
     /**
      * 读一个 JSONL 文件（跳过空行与坏行；同一 id 后者胜）。

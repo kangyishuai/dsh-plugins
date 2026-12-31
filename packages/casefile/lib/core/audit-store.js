@@ -5,8 +5,10 @@
 //   - 两种审计（项目内 / 数据根级）**写法和读法完全相同**，只差一个路径。原先在 store 里各写一遍，
 //     连容错（坏行跳过）都手抄了两次——形状复制不会报错，只会让两边的容错口径慢慢分叉；
 //   - 「项目目录被移进回收站后就写不进项目内审计，必须写数据根级」这条规则，写在这里比散在 store 里更清楚。
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { appendPrivateFileSync } from "../private-storage.js";
 
 /**
  * 建一个审计落盘门面。
@@ -31,11 +33,11 @@ export function createAuditStore(deps) {
    * @param {Record<string, any>} entry
    */
   function appendLine(file, entry) {
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`, {
-      encoding: "utf8",
-      flag: "a",
-    });
+    appendPrivateFileSync(
+      deps.dataRoot,
+      file,
+      `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`,
+    );
   }
 
   /**

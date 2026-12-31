@@ -7,8 +7,10 @@
 //   ③ 每条路径都必须能解释「这是哪里来的」——所以路径与条目名都在本模块内生成与解析。
 //
 // 依赖由调用方注入（`deps`），因此本模块不碰 CaseStore 实例，可脱离它阅读与测试。
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
+
+import { ensurePrivateDirSync, movePrivateEntrySync } from "../private-storage.js";
 
 import { CaseStoreError } from "./errors.js";
 
@@ -106,9 +108,9 @@ export function createProjectTrash(deps) {
   function dropProject(projectId) {
     const project = deps.getProject(projectId);
     if (!project) throw new CaseStoreError("project-not-found", `项目不存在：${projectId}`);
-    mkdirSync(trashRoot(), { recursive: true });
+    ensurePrivateDirSync(deps.dataRoot, trashRoot());
     const target = expectedTrashPath(projectId);
-    renameSync(deps.projectDir(projectId), target);
+    movePrivateEntrySync(deps.dataRoot, deps.projectDir(projectId), target);
     return { trashedTo: target, project };
   }
 
@@ -219,8 +221,8 @@ export function createProjectTrash(deps) {
         `回收站条目的 project.json 与条目名不一致（${manifestId || "空"} ≠ ${projectId}），未移动：${entry}`,
       );
     }
-    mkdirSync(join(deps.dataRoot, "projects"), { recursive: true });
-    renameSync(path, projectDir);
+    ensurePrivateDirSync(deps.dataRoot, join(deps.dataRoot, "projects"));
+    movePrivateEntrySync(deps.dataRoot, path, projectDir);
     /** @type {Record<string, any> | null} */
     let project = null;
     try {
@@ -231,7 +233,7 @@ export function createProjectTrash(deps) {
     if (!project) {
       // 搬家后仍读不到（例如并发把文件写坏）：回滚，别让项目在 projects/ 里变成幽灵。
       try {
-        renameSync(projectDir, path);
+        movePrivateEntrySync(deps.dataRoot, projectDir, path);
       } catch {
         deps.logger.warn(`casefile: 恢复回滚失败，项目留在 projects/${projectId}`);
       }

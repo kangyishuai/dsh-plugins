@@ -159,7 +159,7 @@ test("writeSpecPack 落盘 spec.json 与 brief.md", () => {
   const dir = mkdtempSync(join(tmpdir(), "casefile-brief-"));
   dirs.push(dir);
   const pack = buildSpecPack({ project, evidence, claims, features, unknowns });
-  const written = writeSpecPack({ projectDir: dir, pack, redact: false });
+  const written = writeSpecPack({ root: dir, projectDir: dir, pack, redact: false });
   assert.equal(written.files.length, 2);
   const spec = JSON.parse(readFileSync(join(written.dir, "spec.json"), "utf8"));
   assert.equal(spec.claims.length, 1);

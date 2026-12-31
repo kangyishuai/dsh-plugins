@@ -177,7 +177,7 @@ test("writeSpecPack 默认脱敏：落盘的 spec.json / brief.md 不含 /Applic
     features: [],
     unknowns: [],
   });
-  const written = writeSpecPack({ projectDir: root, pack });
+  const written = writeSpecPack({ root, projectDir: root, pack });
   const spec = readFileSync(join(written.dir, "spec.json"), "utf8");
   const brief = readFileSync(join(written.dir, "brief.md"), "utf8");
   for (const file of [spec, brief]) {
@@ -185,7 +185,7 @@ test("writeSpecPack 默认脱敏：落盘的 spec.json / brief.md 不含 /Applic
     assert.match(file, /<path>/u);
   }
   // redact:false 时保持原样（导出确实可以选择不脱敏）
-  const raw = writeSpecPack({ projectDir: root, pack, redact: false });
+  const raw = writeSpecPack({ root, projectDir: root, pack, redact: false });
   assert.match(readFileSync(join(raw.dir, "spec.json"), "utf8"), /\/Applications\/Foo\.app/u);
   assert.match(renderSpecMarkdown(pack), /\/Applications\/Foo\.app/u);
 });
