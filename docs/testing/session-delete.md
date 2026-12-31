@@ -223,7 +223,7 @@ pnpm smoke:session-delete
 | G7  | P1     | 删除后 1.5s 内用活句柄把目录写回来（复活守卫）  | 目录被**再次移入回收站**（新条目）并写 `operator=system` 审计 + 回执，不再只是记一条日志                                                                                                            |
 | G8  | P2     | 跨卷数据根（`DSH_HOME` 指到另一个卷）删一个会话 | 复制后逐项校验（条目/大小/总字节）；校验不过**不删源**并报 `copy-verify-failed`                                                                                                                     |
 | G5  | P1     | 卸载插件                                        | 回收站目录与条目不被删除                                                                                                                                                                            |
-| G6  | P2     | 恢复后看 projcache                              | 冷读不报错、列表没有空壳行                                                                                                                                                                          |
+| G6  | P2     | 删除后、恢复后看 projcache                      | 删除后 `session_projcache` 无该 id（宿主 detach 回写不会复活缓存）；恢复后冷读不报错、列表没有空壳行                                                                                                |
 
 ### H. 动效与视觉
 

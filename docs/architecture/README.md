@@ -243,7 +243,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 36         | `row-subtitle.js`                       | 线程行的副标题/工具态投影（纯函数）                                                                                                                                                                                                |
 | 125        | `session-scope.js`                      | 项目目录 ↔ 会话作用域的映射（**纯函数**）：目录关系（exact/ancestor/inside）+ 直接候选/宿主会话的分阶段候选择序                                                                                                                    |
 
-### session-delete（19 个领域模块 / 4820 行）
+### session-delete（19 个领域模块 / 4826 行）
 
 | 行数 | 模块                 | 职责                                                                                          |
 | ---- | -------------------- | --------------------------------------------------------------------------------------------- |
@@ -251,7 +251,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 25   | `errors.js`          | 错误原语（`messageOf` / `failure`）：把宿主异常归一成可展示的失败行                           |
 | 461  | `service.js`         | Typert Remote 包装层：把 operations 的方法暴露给浏览器，一条 /api 通道                        |
 | 478  | `recovery.js`        | 启动对账（AUD-SD-01）：journal 里的 intent 只说明「打算做什么」，真相在磁盘上                 |
-| 383  | `refs.js`            | 7 处引用的适配器表。每一处都实现同一组动作：snapshot / remove / restore / inspect             |
+| 389  | `refs.js`            | 7 处引用的适配器表。每一处都实现同一组动作：snapshot / remove / restore / inspect             |
 | 379  | `trash.js`           | 回收站：原子移动 + meta.json + 恢复 + 彻底删除                                                |
 | 275  | `health.js`          | session-delete 的「体检」（只读扫描 + 清理失效引用）                                          |
 | 209  | `agent-tool.js`      | 模型工具的两段式控制器：先 plan 拿一次性 token，再 delete                                     |

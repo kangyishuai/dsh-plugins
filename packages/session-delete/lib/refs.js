@@ -203,20 +203,10 @@ export function buildRefs(caps, logger, options = {}) {
     },
   });
 
-  refs.push({
-    id: "projection-cache",
-    label: "投影缓存",
-    tier: check["storage.domain"] ? "internal" : "unknown",
-    remove: async (sessionId) => {
-      const domain = storageDomain?.get?.("session_projcache");
-      if (!domain) throw new Error("session_projcache domain unavailable");
-      const table = domain.table?.("sessions");
-      if (!table || typeof table.delete !== "function")
-        throw new Error("projection table unavailable");
-      await table.delete(sessionId);
-    },
-  });
-
+  // host-memory 必须在 projection-cache 之前移除：sessionStore.detachEntered() 会同步派发
+  // session/disposed，宿主的 projection-cache 监听随后把该会话写回 session_projcache。先删
+  // 缓存的话，这次写回会在删除完成后把条目复活；storageDomain 的写入队列是 FIFO，先 detach
+  // 让宿主把 put 入队，再由 projection-cache 的 delete 收尾，最终状态才是真正清空。
   refs.push({
     id: "host-memory",
     label: "宿主内存条目",
@@ -242,6 +232,20 @@ export function buildRefs(caps, logger, options = {}) {
             status: "failed",
             detail: "宿主仍持有该会话",
           };
+    },
+  });
+
+  refs.push({
+    id: "projection-cache",
+    label: "投影缓存",
+    tier: check["storage.domain"] ? "internal" : "unknown",
+    remove: async (sessionId) => {
+      const domain = storageDomain?.get?.("session_projcache");
+      if (!domain) throw new Error("session_projcache domain unavailable");
+      const table = domain.table?.("sessions");
+      if (!table || typeof table.delete !== "function")
+        throw new Error("projection table unavailable");
+      await table.delete(sessionId);
     },
   });
 
@@ -286,6 +290,8 @@ export async function snapshotAllRefs(refs, sessionId, logger) {
 
 /**
  * 摘掉所有还指向该会话的引用。幂等：恢复/补做会重复调用它。
+ * 顺序有意义：按 buildRefs 的顺序串行执行；host-memory 先于 projection-cache，
+ * 因为宿主 detach 时会同步触发 projection-cache 写回。
  * @param {RefAdapter[]} refs
  * @param {string} sessionId
  * @param {Record<string, RefSnapshot>} snapshots
