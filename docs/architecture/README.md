@@ -104,21 +104,21 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 **client 半的 chunk（ADR 0030）**：`client.btw-body.js`（911 行，旁白面板主体 `BtwBody`：答案渲染 / 草稿同步 / 工具栏 / 折叠；`createBtwBody(deps)` → `buildBtwBody(env)`，env 每次 apply 注入）
 
-### casefile（36 个领域模块 / 9789 行）
+### casefile（36 个领域模块 / 9764 行）
 
 | 行数 | 模块                       | 职责                                                                                                                           |
 | ---- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | 1075 | `tools.js`                 | tools.js：模型可调用的 12 个 casefile 工具                                                                                     |
 | 765  | `actions.js`               | actions.js：casefile 的全部业务动作（纯 Node，不 import 宿主包，可单测）                                                       |
 | 244  | `obligation-actions.js`    | **义务与检查**：增改、检查记录、关闭/重开闸门、陈旧刷新（原 actions.js 里 200 行）                                             |
-| 638  | `private-storage.js`       | **私有存储守卫（同步）**：数据根 0700 / 文件 0600、旧数据迁移、读写符号链接 fail-closed、硬链接跳过/写入拒绝；所有读写入口共用 |
+| 639  | `private-storage.js`       | **私有存储守卫（同步）**：数据根 0700 / 文件 0600、旧数据迁移、读写符号链接 fail-closed、硬链接跳过/写入拒绝；所有读写入口共用 |
 | 439  | `core/store.js`            | core/store.js：项目文件的读写、版本守卫、审计。纯 Node，可单测                                                                 |
 | 99   | `core/records.js`          | **项目内 JSONL 记录**：文件表是唯一权威 + 同一 id 后者胜（文件仍 append-only）                                                 |
 | 37   | `core/errors.js`           | **两种错误类型**（存储层 `CaseStoreError` / 业务层 `CasefileActionError`）的唯一定义处                                         |
 | 255  | `core/projects.js`         | **项目库**：建/读/改/归档 + 列表 + 「最近打开」（写入原子、更新走锁、列表可降级）                                              |
 | 136  | `core/builder-sessions.js` | **builder 会话索引**：集合语义（重复不记账）+ 按字节压缩 + 与读取同一套坏行容错                                                |
 | 93   | `core/audit-store.js`      | **审计落盘**：项目内 / 数据根级 `audit.jsonl` 的唯一读写处（两种读法原本各抄一份）                                             |
-| 346  | `core/trash.js`            | **项目回收站**：搬迁/列表/恢复/彻底删除 + 条目名与路径的唯一生成处（不认识的条目保留并计数）                                   |
+| 320  | `core/trash.js`            | **项目回收站**：搬迁/列表/恢复/彻底删除 + 条目名与路径的唯一生成处（不认识的条目保留并计数）                                   |
 | 743  | `service.js`               | service.js：casefile 的 Host 半。**薄桥接**：数据根解析 + Remote 声明 + 工具注册                                               |
 | 614  | `autonomy-actions.js`      | **自主度 / 构建者 / 构建循环**：把「案子推进到下一步」的自动化编排                                                             |
 | 511  | `core/report.js`           | core/report.js：覆盖率、关闭闸门与报告渲染。纯 Node，可单测                                                                    |
