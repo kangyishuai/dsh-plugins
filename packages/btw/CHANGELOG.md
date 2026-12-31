@@ -1,5 +1,11 @@
 # @kangyishuai/dsh-btw
 
+## 0.6.9
+
+### Patch Changes
+
+- [#596](https://github.com/kangyishuai/dsh-plugins/pull/596) [`34b1636`](https://github.com/kangyishuai/dsh-plugins/commit/34b1636bff632a91bc0957158812fd2839f6504f) Thanks [@kangyishuai](https://github.com/kangyishuai)! - 收紧 btw 的私有存储权限：在 POSIX 上，插件激活时会创建或收紧 `<dataRoot>/btw/` 为 `0700`，把既有的已知设置与旁问历史文件收紧为 `0600` 且保留内容，新写入或覆盖写的 `settings.json` 与 `<父会话id>.jsonl` 为 `0600`；无关文件与硬链接不触碰，符号链接的私有存储路径会被拒绝。公共数据根和其它目录不受影响。
+
 ## 0.6.8
 
 ### Patch Changes
