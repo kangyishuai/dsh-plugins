@@ -12,10 +12,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { scanDshVersionReferences } from "../lib/dsh-version.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
-const VERSION = /\d+\.\d+\.\d+-rc\.\d+/u;
 
 /** `docs/runtime/` 下已有的版本号。 */
 function documentedVersions() {
@@ -41,10 +41,11 @@ test("README 里提到的 DSH 版本都有勘察记录", () => {
   for (const [file, text] of markdownCorpus()) {
     if (!file.startsWith("packages/") && !file.startsWith("README")) continue;
     if (!/README/.test(file)) continue;
-    for (const match of text.matchAll(new RegExp(`(${VERSION.source})`, "gu"))) {
-      const version = String(match[1]);
-      if (!documented.has(version))
-        problems.push(`${file}: 提到 ${version}，但没有 docs/runtime/${version}.md`);
+    for (const reference of scanDshVersionReferences(text)) {
+      if (!reference.valid || !documented.has(reference.version))
+        problems.push(
+          `${file}: 提到 ${reference.version}，但没有 docs/runtime/${reference.version}.md`,
+        );
     }
   }
   assert.deepEqual(problems, [], problems.join("\n"));

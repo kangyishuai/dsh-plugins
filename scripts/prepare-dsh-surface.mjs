@@ -19,10 +19,15 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 
+import { DSH_VERSION_SOURCE } from "./lib/dsh-version.mjs";
 import { isMain, REPO_ROOT } from "./lib/repo.mjs";
 
 const exec = promisify(execFile);
 const AGENTS_MD = join(REPO_ROOT, "AGENTS.md");
+const TARGET_VERSION_RE = new RegExp(
+  `目标运行时：\\*\\*DSH 桌面版 (${DSH_VERSION_SOURCE})\\*\\*`,
+  "u",
+);
 
 /** 探针依赖的宿主包：装完至少抽一个文件确认树是完整的。 */
 const PROBE_SMOKE_FILE = "dsh-client-ui-chat/lib/client.js";
@@ -41,8 +46,12 @@ export async function readTargetVersion(file = AGENTS_MD) {
   } catch {
     throw new Error(`读不到 ${file}；无法确定要装哪个版本的 DSH 宿主面`);
   }
-  const match = /目标运行时：\*\*DSH 桌面版 (\d+\.\d+\.\d+-rc\.\d+)\*\*/u.exec(text);
-  if (!match) throw new Error(`${file} 里没找到「目标运行时：**DSH 桌面版 <版本>**」`);
+  const match = TARGET_VERSION_RE.exec(text);
+  if (!match) {
+    throw new Error(
+      `${file} 里没找到「目标运行时：**DSH 桌面版 <版本>**」（版本须为 x.y.z 或 x.y.z-<prerelease>）`,
+    );
+  }
   return match[1];
 }
 

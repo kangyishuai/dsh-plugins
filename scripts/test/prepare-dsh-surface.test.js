@@ -22,6 +22,38 @@ test("readTargetVersion：读 AGENTS.md 的目标运行时版本", async () => {
   assert.equal(await readTargetVersion(file), "0.2.2-rc.5");
 });
 
+test("readTargetVersion：稳定版与一般预发布版都能读", async () => {
+  for (const version of [
+    "0.4.0",
+    "0.4.0-alpha.1",
+    "0.4.0-beta.2",
+    "0.4.0-rc.10",
+    "0.4.0-rc.1.2",
+    "0.4.0-alpha-1",
+  ]) {
+    const file = join(scratch, `AGENTS-${version}.md`);
+    writeFileSync(file, `目标运行时：**DSH 桌面版 ${version}**（Electron）\n`);
+    assert.equal(await readTargetVersion(file), version);
+  }
+});
+
+test("readTargetVersion：非法版本拒绝（不能猜一个版本去装）", async () => {
+  for (const version of [
+    "0.4",
+    "0.4.0-",
+    "0.4.0-.rc",
+    "0.4.0-01",
+    "0.4.0-rc.01",
+    "v0.4.0",
+    "0.4.0+build.1",
+    "latest",
+  ]) {
+    const file = join(scratch, `AGENTS-bad-${version.replace(/[^a-z0-9]/giu, "_")}.md`);
+    writeFileSync(file, `目标运行时：**DSH 桌面版 ${version}**（Electron）\n`);
+    await assert.rejects(() => readTargetVersion(file), /没找到「目标运行时/);
+  }
+});
+
 test("readTargetVersion：指针缺失就报错（不能猜一个版本去装）", async () => {
   const file = join(scratch, "AGENTS-bad.md");
   writeFileSync(file, "目标运行时：0.2.2-rc.5\n");
