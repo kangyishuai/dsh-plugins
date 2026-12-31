@@ -44,6 +44,11 @@ import { ArtifactError, createArtifactStore } from "../lib/store.js";
 import { createToolDefinition } from "../lib/tool.js";
 
 const SKIP_POSIX = process.platform === "win32" ? "POSIX permission bits only" : false;
+const SKIP_UNREADABLE =
+  SKIP_POSIX ||
+  (typeof process.getuid === "function" && process.getuid() === 0
+    ? "unreadable directory semantics require a non-root POSIX user"
+    : false);
 const FIXED_TIME = new Date("2026-01-01T00:00:00.000Z");
 
 /** @type {string[]} */
@@ -607,7 +612,69 @@ test(
     }),
 );
 
-test("危险根防线：拒绝文件系统根/home/公共 DSH 根作为插件私有根；dataRoot 共享根仍允许", async () => {
+test(
+  "迁移：不可读未知顶层目录（0000）告警跳过，不使初始化失败、不中断真实条目",
+  { skip: SKIP_UNREADABLE },
+  async () =>
+    withUmask022(async () => {
+      const { dataRoot, artifacts, trash } = makeLayout("dsh-art-unreadable-");
+      mkdirSync(artifacts);
+      chmodSync(artifacts, 0o755);
+      mkdirSync(trash);
+      chmodSync(trash, 0o755);
+      const unreadable = join(artifacts, "unreadable-unknown");
+      mkdirSync(unreadable);
+      const unreadableMeta = join(unreadable, "meta.json");
+      legacyFile(unreadableMeta, "{}\n");
+      chmodSync(unreadable, 0o000);
+      const unreadableTrash = join(trash, "unreadable-trash-entry");
+      mkdirSync(unreadableTrash);
+      const unreadableTrashMeta = join(unreadableTrash, "meta.json");
+      legacyFile(unreadableTrashMeta, "{}\n");
+      chmodSync(unreadableTrash, 0o000);
+
+      const real = seedArtifact(artifacts, "real-555555", "<h1>real</h1>");
+      chmodSync(real, 0o755);
+      chmodSync(join(real, "meta.json"), 0o644);
+      chmodSync(join(real, "v1.html"), 0o644);
+      const realTrash = join(trash, "real-555555.abc");
+      mkdirSync(realTrash);
+      chmodSync(realTrash, 0o755);
+      const realTrashMeta = join(realTrash, "meta.json");
+      legacyFile(realTrashMeta, "{}\n");
+
+      /** @type {string[]} */
+      const warnings = [];
+      try {
+        const ok = await initializePrivateStorage(dataRoot, {
+          warn(/** @type {unknown} */ message) {
+            warnings.push(String(message));
+          },
+        });
+        assert.equal(ok, true);
+        assert.ok(
+          warnings.some((message) => /skipping unreadable top-level entry/u.test(message)),
+          "unreadable directory should be warned about",
+        );
+        assertMode(unreadable, 0o000, "unreadable unknown dir is not chmod'ed");
+        assertMode(unreadableTrash, 0o000, "unreadable unknown trash dir is not chmod'ed");
+        assertMode(real, 0o700, "real artifact after unreadable entry still tightened");
+        assertMode(join(real, "meta.json"), 0o600);
+        assertMode(join(real, "v1.html"), 0o600);
+        assertMode(realTrash, 0o700, "real trash entry still tightened");
+        assertMode(realTrashMeta, 0o600);
+      } finally {
+        chmodSync(unreadable, 0o700);
+        chmodSync(unreadableTrash, 0o700);
+      }
+      assertMode(unreadableMeta, 0o644, "unreadable unknown file untouched");
+      assertMode(unreadableTrashMeta, 0o644, "unreadable unknown trash file untouched");
+    }),
+);
+
+test("危险根防线：拒绝文件系统根/home/公共 DSH 根作为插件私有根；dataRoot 共享根仍允许", {
+  skip: SKIP_POSIX,
+}, async () => {
   const home = resolve(homedir());
   /** @param {string} target */
   const rejectsUnsafe = (target) => {
@@ -634,10 +701,28 @@ test("危险根防线：拒绝文件系统根/home/公共 DSH 根作为插件私
   const homeLink = join(linkBase, "home-link");
   symlinkSync(homedir(), homeLink, "dir");
   rejectsUnsafe(join(homeLink, "artifacts"));
-  assert.equal(await initializePrivateStorage(homeLink, { warn() {} }), false);
   const rootLink = join(linkBase, "root-link");
   symlinkSync("/", rootLink, "dir");
   rejectsUnsafe(join(rootLink, "artifacts"));
+  // 初始化回归只在进程内 fake HOME 上执行，绝不对真实 home 路径调用初始化。
+  const fakeBase = tempDir("dsh-art-safe-fakehome-");
+  const fakeHome = join(fakeBase, "home");
+  mkdirSync(fakeHome);
+  chmodSync(fakeHome, 0o755);
+  const fakeHomeLink = join(fakeBase, "home-link");
+  symlinkSync(fakeHome, fakeHomeLink, "dir");
+  const previousHome = process.env.HOME;
+  process.env.HOME = fakeHome;
+  try {
+    assert.equal(resolve(homedir()), resolve(fakeHome), "HOME override should isolate homedir()");
+    rejectsUnsafe(join(fakeHomeLink, "artifacts"));
+    assert.equal(await initializePrivateStorage(fakeHomeLink, { warn() {} }), false);
+    assert.equal(existsSync(join(fakeHome, "artifacts")), false);
+    assertMode(fakeHome, 0o755, "fake home untouched");
+  } finally {
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+  }
 
   // dataRoot 符号链接指向公共 DSH 根的父目录，使 <link>/artifacts 撞上 DSH 根：canonical 拒绝。
   const collisionBase = tempDir("dsh-art-safe-canonical-");
@@ -1481,7 +1566,7 @@ test(
 );
 
 test(
-  "错误映射：library/tool 对 EACCES 与 storage symlink 统一 artifacts/failed，不泄漏绝对路径或内部 code",
+  "错误映射：library/tool 对 EACCES、无 code 错误与 storage symlink 统一 artifacts/failed，不泄漏绝对路径或内部 code",
   { skip: SKIP_POSIX },
   async () =>
     withUmask022(async () => {
@@ -1517,6 +1602,54 @@ test(
       assert.match(toolList.error, /EACCES/u);
       assert.equal(toolList.error.includes(secretPath), false);
       assert.equal(toolList.error.includes("EACCES: permission denied, open"), false);
+
+      // 无 .code 的 Error（message 含路径）与原始字符串：最终兜底固定通用文案，不返回原 message。
+      const noCodeError = new Error(`open failed at ${secretPath}`);
+      const noCodeStub = {
+        ...store,
+        list: async () => {
+          throw noCodeError;
+        },
+      };
+      const noCodeLibrary = createArtifactLibrary({ store: noCodeStub });
+      const noCodeTool = createToolDefinition({
+        store: noCodeStub,
+        baseUrl: () => "http://127.0.0.1:1234",
+      });
+      const noCodePage = await noCodeLibrary.list({});
+      assert.equal(noCodePage.ok, false);
+      assert.equal(noCodePage.code, "artifacts/failed");
+      assert.equal(noCodePage.message, "artifact operation failed");
+      assert.equal(noCodePage.message.includes(secretPath), false);
+      const noCodeToolResult = await noCodeTool.execute({ action: "list" });
+      assert.equal(noCodeToolResult.ok, false);
+      assert.equal(noCodeToolResult.code, "artifacts/failed");
+      assert.equal(noCodeToolResult.error, "artifact operation failed");
+      assert.equal(noCodeToolResult.error.includes(secretPath), false);
+
+      const rawStringFailure = `raw path ${secretPath}`;
+      const stringStub = {
+        ...store,
+        list: async () => {
+          throw rawStringFailure;
+        },
+      };
+      const stringLibrary = createArtifactLibrary({ store: stringStub });
+      const stringTool = createToolDefinition({
+        store: stringStub,
+        baseUrl: () => "http://127.0.0.1:1234",
+      });
+      const stringPage = await stringLibrary.list({});
+      assert.equal(stringPage.ok, false);
+      assert.equal(stringPage.code, "artifacts/failed");
+      assert.equal(stringPage.message, "artifact operation failed");
+      assert.equal(stringPage.message.includes(secretPath), false);
+      const stringToolResult = await stringTool.execute({ action: "list" });
+      assert.equal(stringToolResult.ok, false);
+      assert.equal(stringToolResult.code, "artifacts/failed");
+      assert.equal(stringToolResult.error, "artifact operation failed");
+      assert.equal(stringToolResult.error.includes(secretPath), false);
+
       // ArtifactError 的契约 code/message 保持原样。
       const missing = await library.latest({ id: "ghost-000000" });
       assert.equal(missing.ok, false);

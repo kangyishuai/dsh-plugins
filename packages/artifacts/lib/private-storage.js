@@ -904,11 +904,22 @@ async function tightenKnownEntryDir(dirAbs) {
  * 目录里是否存在已知插件文件布局：只看直接子项名字并 lstat 至少一个
  * meta.json / notes.json / vN.<ext> / 可识别临时残留。不读内容、不读 JSON；
  * 已知名字的子项是 symlink/非普通文件时仍返回 true，由 tightenKnownEntryDir fail-closed。
+ * 目录读取遇 EACCES/EPERM 时无法判定布局，返回 null（调用方告警跳过，不中断后续条目）；
+ * 其它读取错误照常抛出（initialize fail-closed）。
  * @param {string} dirAbs
- * @returns {Promise<boolean>}
+ * @returns {Promise<boolean | null>}
  */
 async function hasKnownArtifactLayout(dirAbs) {
-  for (const entry of await readdir(dirAbs, { withFileTypes: true })) {
+  /** @type {import("node:fs").Dirent[]} */
+  let entries;
+  try {
+    entries = await readdir(dirAbs, { withFileTypes: true });
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === "EACCES" || code === "EPERM") return null;
+    throw error;
+  }
+  for (const entry of entries) {
     if (!isKnownArtifactFileName(entry.name)) continue;
     const info = await lstatOrNull(join(dirAbs, entry.name));
     if (info !== null) return true;
@@ -935,6 +946,8 @@ async function warnSkipped(logger, message) {
  * 才认为它是 artifact/trash 条目并收紧为 0700、收紧其中已知文件。
  * 无已知布局的目录、顶层普通文件、顶层 symlink、特殊文件一律视为未知：
  * 告警/跳过，不 chmod、不递归、不跟随、不抛错（不使初始化 false）。
+ * 目录自身不可读（readdir EACCES/EPERM）同样无法判定布局：告警跳过、不影响后续条目；
+ * 其它严重 readdir 错误保留 fail-closed。
  * @param {string} dirAbs
  * @param {{ warn?: (message: string) => unknown } | undefined} logger
  * @returns {Promise<void>}
@@ -950,7 +963,12 @@ async function tightenAreaEntries(dirAbs, logger) {
       await warnSkipped(logger, `[artifacts] skipping unknown top-level entry: ${name}`);
       continue;
     }
-    if (!(await hasKnownArtifactLayout(full))) {
+    const layout = await hasKnownArtifactLayout(full);
+    if (layout === null) {
+      await warnSkipped(logger, `[artifacts] skipping unreadable top-level entry: ${name}`);
+      continue;
+    }
+    if (!layout) {
       await warnSkipped(logger, `[artifacts] skipping unknown artifact layout: ${name}`);
       continue;
     }
@@ -966,7 +984,7 @@ async function tightenAreaEntries(dirAbs, logger) {
  * trashKey 的 .base36 后缀兼容）0700；
  * 其中的 meta.json、notes.json、vN.<ext> 与可识别 isTempSibling 残留 0600。
  * 只改权限、不改内容；未知顶层（无已知布局的目录、普通文件、symlink、特殊文件）/
- * 未知子项/未知符号链接不 chmod、不递归、不跟随，只告警/跳过；
+ * 不可读目录（EACCES/EPERM）/未知子项/未知符号链接不 chmod、不递归、不跟随，只告警/跳过；
  * 已识别条目内的已知路径若是符号链接/非普通文件则 fail-closed（返回 false 并 warn，安全前缀可能已收紧）；
  * 硬链接跳过。
  * 失败只记录 warn 并返回 false：绝不抛出未处理 rejection，也不阻断 ArtifactsService 启动。

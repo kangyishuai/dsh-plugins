@@ -31,7 +31,8 @@ const FS_ERROR_CODE = /^[A-Z][A-Z0-9_]*$/u;
  *  - ArtifactsStorageError（symlink/硬链接/越界/类型不对）统一 artifacts/failed，
  *    message 不含本机绝对路径或内部存储细节；
  *  - 带 fs 错误码的内部错误统一 artifacts/failed，只保留错误码，不带路径/系统调用细节；
- *  - 其它非 ArtifactError 也统一 artifacts/failed（不泄漏任意内部 code）。
+ *  - 其它非 ArtifactError（包括无 .code 的 Error/字符串）也统一 artifacts/failed，
+ *    使用固定通用文案，不返回原始 message（避免泄漏绝对路径/内部细节）。
  * @param {unknown} error
  * @returns {{ code: string, message: string, reason?: string }}
  */
@@ -54,10 +55,7 @@ export function describeArtifactFailure(error) {
   if (FS_ERROR_CODE.test(code)) {
     return { code: "artifacts/failed", message: `artifact filesystem operation failed (${code})` };
   }
-  return {
-    code: "artifacts/failed",
-    message: error instanceof Error ? error.message : String(error),
-  };
+  return { code: "artifacts/failed", message: "artifact operation failed" };
 }
 
 /**

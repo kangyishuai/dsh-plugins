@@ -766,7 +766,7 @@ test("破坏性方法：文件系统异常也返回信封（不 reject），并�
     await wait(4);
     const second = await lib.store.create({ title: "Second", html: "<p>2</p>", projectId: "p" });
 
-    // 第一条"成功"、第二条抛 ENOSPC：失败信封里必须能看到已经处理过谁。
+    // 第一条"成功"、第二条抛无 code 的内部错误：失败信封用通用文案，但必须能看到已经处理过谁。
     // 注意 list 按 updatedAt 倒序，所以"第一条"不一定是创建顺序的第一个——按回调顺序断言。
     let calls = 0;
     /** @type {string[]} */
@@ -785,7 +785,7 @@ test("破坏性方法：文件系统异常也返回信封（不 reject），并�
     const removed = await flib.remove({ projectId: "p" });
     assert.equal(removed.ok, false);
     assert.equal(removed.code, "artifacts/failed");
-    assert.match(removed.message, /ENOSPC/u);
+    assert.equal(removed.message, "artifact operation failed");
     assert.equal(removed.dryRun, false);
     assert.equal(handled.length, 1);
     assert.deepEqual(removed.processed, [handled[0]]);
@@ -806,11 +806,11 @@ test("破坏性方法：文件系统异常也返回信封（不 reject），并�
     const archived = await blib.archive({ projectId: "p" });
     assert.equal(archived.ok, false);
     assert.equal(archived.code, "artifacts/failed");
-    assert.match(archived.message, /EACCES/u);
+    assert.equal(archived.message, "artifact operation failed");
     assert.deepEqual(archived.processed, []);
     const restored = await blib.restore({ ids: [first.id] });
     assert.equal(restored.ok, false);
-    assert.match(restored.message, /EIO/u);
+    assert.equal(restored.message, "artifact operation failed");
     const trash = await blib.trash();
     assert.equal(trash.ok, false);
     assert.equal((await blib.purge({ ids: [first.id] })).ok, false);

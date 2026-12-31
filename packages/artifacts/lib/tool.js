@@ -155,7 +155,7 @@ export function decodeImageContent(content, declaredMime) {
   }
   const compact = raw.replace(/\s+/gu, "");
   if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(compact))
-    throw new Error("image content must be a data: URL or base64");
+    throw new ArtifactError("artifacts/invalid", "image content must be a data: URL or base64");
   return { data: Buffer.from(compact, "base64"), mime: declaredMime };
 }
 
