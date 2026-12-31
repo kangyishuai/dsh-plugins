@@ -10,10 +10,16 @@
 // - **每个指标都印分母**：避免"忽略率 86%"这种没有分母、无法复核的数字。
 // - 判读句写成「现象 + 该动什么（只动一类）」：复盘要能落成一个具体改动。
 
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { eventsDirOf } from "./paths.js";
+import {
+  ensurePrivateDir,
+  isReportFileName,
+  listPrivateRegularFiles,
+  removePrivateFileIfRegular,
+  writePrivateFileAtomic,
+} from "./private-storage.js";
 
 /** 判读的最小样本：少于这个数只列计数。 */
 export const MIN_TURNS = 80;
@@ -646,24 +652,25 @@ export function reportFileName(at) {
  * @returns {Promise<string>} 写入的绝对路径
  */
 export async function writeReport({ home, markdown, now, keep }) {
-  const dir = eventsDirOf(home);
+  const root = eventsDirOf(home);
   const at = typeof now === "number" ? now : Date.now();
   const limit =
     Number.isSafeInteger(keep) && /** @type {number} */ (keep) > 0
       ? /** @type {number} */ (keep)
       : REPORT_KEEP;
-  await mkdir(dir, { recursive: true });
-  const path = join(dir, reportFileName(at));
-  await writeFile(path, markdown, "utf8");
+  await ensurePrivateDir(root, root);
+  const path = join(root, reportFileName(at));
+  await writePrivateFileAtomic(root, path, markdown);
   try {
-    const entries = (await readdir(dir))
-      .filter((name) => /^report-\d{8}-\d{6}\.md$/u.test(name))
+    // 只统计私有根内的普通文件：符号链接/非普通条目/硬链接不跟随、不删除、也不占保留名额。
+    const entries = (await listPrivateRegularFiles(root, root))
+      .filter((name) => isReportFileName(name))
       .sort();
     for (const stale of entries.slice(0, Math.max(0, entries.length - limit))) {
-      await rm(join(dir, stale), { force: true });
+      await removePrivateFileIfRegular(root, join(root, stale));
     }
   } catch (_error) {
-    // 清理失败不影响本次报告
+    // 清理失败不影响本次报告（报告已成功写入；不安全条目会被跳过或整体放弃清理）。
   }
   return path;
 }

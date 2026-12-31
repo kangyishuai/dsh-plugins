@@ -13,9 +13,9 @@
 // 可靠性：所有写入都是「尽力而为」——失败只 warn 一次，绝不抛进回合流程。
 
 import { createHash } from "node:crypto";
-import { appendFile, mkdir, readFile, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { eventsDirOf } from "./paths.js";
+import { appendPrivateJsonLine, readPrivateFile, statPrivateFile } from "./private-storage.js";
 import { PROMPT_VERSION, SCHEME } from "./scheme.js";
 
 /** 事件文件名。 */
@@ -51,18 +51,24 @@ export function eventsRolledPathOf(home) {
  *
  * `report()` 需要跨滚动边界统计，这段读取顺序是滚动语义的一部分，因此收在这里。
  * @param {string} home 数据根
- * @param {{ readFile: (path: string, encoding: "utf8") => Promise<string> }} io 读取端口（测试可注入）
+ * @param {{ readFile: (path: string, encoding: "utf8") => Promise<string> }} [io] 读取端口（测试可注入；省略时走私有读守卫）
  * @returns {Promise<string>}
  */
 export async function readAllEventsText(home, io) {
   /** @type {string[]} */
   const chunks = [];
   for (const file of [eventsRolledPathOf(home), eventsPathOf(home)]) {
-    try {
-      chunks.push(await io.readFile(file, "utf8"));
-    } catch {
-      /* 文件不存在是正常情况（首次运行 / 还没滚动过） */
+    if (io !== undefined) {
+      try {
+        chunks.push(await io.readFile(file, "utf8"));
+      } catch {
+        /* 文件不存在是正常情况（首次运行 / 还没滚动过）；注入端口保持既有「缺失按空串」契约 */
+      }
+      continue;
     }
+    // 生产路径：不跟随符号链接、不读私有根之外；缺失返回 null 跳过，不安全路径抛出交给调用方。
+    const data = await readPrivateFile(eventsDirOf(home), file);
+    if (data !== null) chunks.push(data.text);
   }
   return chunks.join("\n");
 }
@@ -191,7 +197,7 @@ export function metaEvent(input) {
  * - 所有写入串行（内部 promise 链），避免滚动与追加交错；
  * - 超过上限时把 `events.jsonl` 改名成 `events.jsonl.1`（旧 `.1` 被覆盖）；
  * - 任何失败只 warn 一次，返回 false，不抛错。
- * @param {{ home: string, pkg?: string, logger?: { warn?: (message: string) => void }, now?: () => number }} options
+ * @param {{ home: string, pkg?: string, logger?: { warn?: (message: string) => unknown }, now?: () => number }} options
  * @returns {{
  *   path: string,
  *   append: (event: any) => Promise<boolean>,
@@ -201,7 +207,7 @@ export function metaEvent(input) {
  */
 export function createEventLog({ home, pkg, logger, now }) {
   const path = eventsPathOf(home);
-  const dir = eventsDirOf(home);
+  const root = eventsDirOf(home);
   const clock = typeof now === "function" ? now : () => Date.now();
   const packageVersion = typeof pkg === "string" ? pkg : "";
   let chain = Promise.resolve();
@@ -212,13 +218,18 @@ export function createEventLog({ home, pkg, logger, now }) {
   /**
    * @param {string} message
    * @param {unknown} [error]
-   * @returns {void}
+   * @returns {Promise<void>}
    */
-  function warnOnce(message, error) {
+  async function warnOnce(message, error) {
     if (warned) return;
     warned = true;
     const detail = error instanceof Error ? `: ${error.message}` : "";
-    logger?.warn?.(`next-step: ${message}${detail}`);
+    try {
+      // await 同时覆盖 logger.warn 同步抛错与返回 rejected Promise。
+      await logger?.warn?.(`next-step: ${message}${detail}`);
+    } catch {
+      // 日志钩子自身失败不能把「尽力而为」的写入变成异常；失败仍由返回值 false 表示。
+    }
   }
 
   /**
@@ -233,19 +244,18 @@ export function createEventLog({ home, pkg, logger, now }) {
       ...(packageVersion === "" ? {} : { pkg: packageVersion }),
       ...event,
     };
-    const line = `${JSON.stringify(row)}\n`;
     try {
-      await mkdir(dir, { recursive: true });
-      const info = await stat(path).catch(() => null);
-      if (info !== null && info.size + line.length > EVENTS_MAX_BYTES) {
-        // 滚动：改名保留一份历史（旧的 .1 自然被覆盖）
-        await rename(path, `${path}.1`).catch(() => undefined);
-      }
-      await appendFile(path, line, "utf8");
+      // events 的 chain 负责本实例所有写入的串行；serialize:false 避免同一路径再入一层
+      // serializeByPath 队列（嵌套会自等待）。滚动阈值/滚动目标仍由本模块的常量与路径决定。
+      await appendPrivateJsonLine(root, path, row, {
+        rotateBytes: EVENTS_MAX_BYTES,
+        rotateTo: eventsRolledPathOf(home),
+        serialize: false,
+      });
       statsCache.at = 0;
       return true;
     } catch (error) {
-      warnOnce("cannot write events log", error);
+      await warnOnce("cannot write events log", error);
       return false;
     }
   }
@@ -275,9 +285,14 @@ export function createEventLog({ home, pkg, logger, now }) {
      */
     ensureMeta(input) {
       const run = async () => {
-        const info = await stat(path).catch(() => null);
-        if (info !== null && info.size > 0) return false;
-        return write(metaEvent({ at: clock(), tier: input.tier }));
+        try {
+          const info = await statPrivateFile(root, path);
+          if (info !== null && info.size > 0) return false;
+          return await write(metaEvent({ at: clock(), tier: input.tier }));
+        } catch (error) {
+          await warnOnce("cannot write events log", error);
+          return false;
+        }
       };
       const next = chain.then(run);
       chain = next.then(
@@ -296,12 +311,14 @@ export function createEventLog({ home, pkg, logger, now }) {
         return { path, bytes: statsCache.bytes, lines: statsCache.lines };
       }
       try {
-        const info = await stat(path);
-        const text = await readFile(path, "utf8");
-        const lines = text === "" ? 0 : text.split("\n").filter((row) => row !== "").length;
-        statsCache = { at, bytes: info.size, lines };
-        return { path, bytes: info.size, lines };
+        const data = await readPrivateFile(root, path);
+        if (data === null) return { path, bytes: 0, lines: 0 };
+        const lines =
+          data.text === "" ? 0 : data.text.split("\n").filter((row) => row !== "").length;
+        statsCache = { at, bytes: data.size, lines };
+        return { path, bytes: data.size, lines };
       } catch (_error) {
+        // 读取失败或路径不安全（符号链接/越界）时诊断降级为零值，不抛进设置页。
         return { path, bytes: 0, lines: 0 };
       }
     },

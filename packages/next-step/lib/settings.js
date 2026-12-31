@@ -1,11 +1,11 @@
 // @ts-check
 // 插件设置：落在 DSH 数据根下一个 JSON 文件，host 每次生成前重读（1s 缓存）。
 // 单独成文件是为了让「关闭 = 不再发起请求」可被冒烟脚本直接验证：改文件即可，不需要重启宿主。
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { serializeByPath, writeJsonAtomic } from "./fs-atomic.js";
+import { serializeByPath } from "./fs-atomic.js";
 import { DEFAULT_BASE_TOKENS } from "./generation-budget.js";
+import { readPrivateSettingsFile, writePrivateSettingsJsonAtomic } from "./private-storage.js";
 import { isCardTier } from "./scheme.js";
 
 /** 设置文件名（位于数据根下，与 dsh-input-prediction 的落盘方式一致）。 */
@@ -162,14 +162,13 @@ export function migrateSettings(raw) {
 export async function readSettingsFile({ home, logger }) {
   const file = settingsPath(home);
   try {
-    const text = await readFile(file, "utf8");
+    const text = await readPrivateSettingsFile(home);
+    if (text === null) return { raw: null, exists: false };
     return { raw: JSON.parse(text), exists: true };
   } catch (error) {
     const code = /** @type {any} */ (error)?.code;
-    if (code !== "ENOENT") {
-      const message = error instanceof Error ? error.message : String(error);
-      logger?.warn?.(`next-step: cannot read ${file}: ${message}`);
-    }
+    const message = error instanceof Error ? error.message : String(error);
+    logger?.warn?.(`next-step: cannot read ${file}: ${message}`);
     return { raw: null, exists: code !== "ENOENT" };
   }
 }
@@ -208,7 +207,8 @@ export async function saveSettings({ home, patch, logger }) {
     const current = await loadSettings({ home, logger });
     const merged = normalizeSettings({ ...current, .../** @type {any} */ (patch ?? {}) });
     try {
-      await writeJsonAtomic(file, merged);
+      // 外层 serializeByPath 已负责读-改-写顺序；私有原子写不再对同一路径二次入队。
+      await writePrivateSettingsJsonAtomic(home, merged);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       logger?.warn?.(`next-step: cannot write ${file}: ${message}`);
