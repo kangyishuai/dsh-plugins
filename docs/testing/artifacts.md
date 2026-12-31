@@ -172,7 +172,7 @@ pnpm verify
 `lib/artifact-storage-io.js`（store 的受守卫存储适配层）、`lib/store.js`（全部私有读写入接入守卫）、
 `lib/library.js` / `lib/tool.js`（共用安全错误映射）、`lib/service.js`（构造器设置
 `privateStorageReady = initializePrivateStorage(...)`）与
-`test/private-storage-permissions.test.js`（16 项）。全部场景在 `mkdtemp` 临时目录里用真实模块执行，
+`test/private-storage-permissions.test.js`（17 项）。全部场景在 `mkdtemp` 临时目录里用真实模块执行，
 不读不写真实 `~/.dsh`。
 
 ### 覆盖范围
@@ -188,6 +188,9 @@ pnpm verify
   未知项与真实条目混排时顺序无关，所有真实条目仍被收紧。未知子项/未知符号链接不触碰；硬链接跳过
   （两个目录项与外部 inode 的 mode/nlink 不变）。已识别条目内的已知文件若是 symlink/非普通文件则
   fail-closed（warn + 返回 `false`，不改目标；安全前缀可能已收紧）。
+  因 `readdir` 返回 `EACCES`/`EPERM` 而无法判定布局的未知顶层目录（`0000` 回归，非 root/POSIX）
+  同样告警跳过、不 chmod、不递归、不中断后续真实条目（`initializePrivateStorage` 返回 `true`）；
+  其它严重 `readdir` 错误仍 fail-closed（文档明确保留该取舍）。
   `dataRoot` 是共享目录或符号链接路径时只收紧其 `artifacts/` 子目录，公共根/父目录/其它插件/用户文件不变；
   公共父链缺失时按默认权限（umask 022 下 `0755`）创建、绝不 `0700`。logger 同步抛错、异步 reject 都被吞掉，
   不产生未处理 rejection；失败不阻断 `ArtifactsService` 注册，每次读写仍逐次走守卫。
@@ -219,7 +222,9 @@ pnpm verify
   越界 id 仍是 `artifacts/invalid`。library 与 `artifact` 工具共用安全错误映射：`ArtifactError` 保留契约
   code/reason；`ArtifactsStorageError`、真实文件系统错误（`EACCES`/`ENOSPC`/`EIO`）与其它非 `ArtifactError`
   一律映射 `artifacts/failed`，message/error 不含本机绝对路径或内部存储 code（EACCES 回归用含绝对路径的
-  伪造 fs 错误验证，storage symlink 回归用真实 symlink root 验证）。
+  伪造 fs 错误验证，storage symlink 回归用真实 symlink root 验证；无 `.code` 且 message 含路径的 Error
+  与原始字符串都回落到固定文案 `artifact operation failed`，不返回原 message；工具自身的校验错误
+  （图片 base64、分享弱口令）改为 `ArtifactError` 以保留既有契约文案）。
   导出/分享（明文/加密 HTML）只读取私有数据并由客户端产生外部文件，
   现有 `share`/`encrypted-share` 测试在本套件内通过，插件不 chmod 导出物。
 - **并发**：并发 `initializePrivateStorage`、`ensurePrivateAreaDir` 与多个首次写（不同 id）全部成功且不丢数据，
@@ -230,15 +235,16 @@ pnpm verify
   `private-storage.js` 的守卫方法读写/发布/搬移/删除；守卫用 canonical `writeFileAtomic`/`writeJsonAtomic`
   的 `mode` 并含 `O_CREAT|O_EXCL|O_NOFOLLOW`；读/stat 的预打开 `inspectFileTarget`、布局识别
   `hasKnownArtifactLayout`、canonical 根检查 `canonicalPath` 以及 library/tool 共用 `describeArtifactFailure`
-  均在源码守卫中核对；`lib/` 非 `fs-atomic.js` 文件不出现 `.tmp` 字面量（ARCH010）。
+  均在源码守卫中核对；危险根行为回归只在临时 fake HOME 上调用初始化（真实 home 只做纯函数拒绝断言，
+  不创建/不改真实 home）；`lib/` 非 `fs-atomic.js` 文件不出现 `.tmp` 字面量（ARCH010）。
 
 ### 实跑结果（2026-12-31）
 
-- `node --test packages/artifacts/test/private-storage-permissions.test.js`：**16 pass / 0 fail**。
-- `node --test packages/artifacts/test/*.test.js`：**174 pass / 0 fail**（原 158 + 16 新回归）。
-- `pnpm verify`：**通过**（EXIT=0；lint / typecheck / check / check:docs / check:public / 全量单测；artifacts 包自动发现 174 pass / 0 fail）。
+- `node --test packages/artifacts/test/private-storage-permissions.test.js`：**17 pass / 0 fail**。
+- `node --test packages/artifacts/test/*.test.js`：**175 pass / 0 fail**（原 158 + 17 新回归）。
+- `pnpm verify`：**通过**（EXIT=0；lint / typecheck / check / check:docs / check:public / 全量单测；artifacts 包自动发现 175 pass / 0 fail）。
 - `node scripts/check-architecture.mjs`：**731 个源文件，0 error**。
-- `node scripts/test-counts-report.mjs`：**352 文件 / 3,146 用例**（artifacts：21 文件 / 174 用例）。
+- `node scripts/test-counts-report.mjs`：**352 文件 / 3,147 用例**（artifacts：21 文件 / 175 用例）。
 - `node --test scripts/test/audit-numbers-freshness.test.js scripts/test/docs-module-inventory.test.js`：**5 pass / 0 fail**。
 - `pnpm smoke:artifacts`：**18 PASS / 0 SKIP / 0 FAIL**（临时 `DSH_HOME` + 真实宿主 + ego-browser；未触碰 live profile）。
 - `pnpm smoke:artifacts-desktop` **未运行**：需要运行中的桌面 CDP 端点，按任务要求不触碰 live 桌面/profile。
@@ -250,7 +256,8 @@ pnpm verify
   符号链接仍可能被跟随（已知限制）。
 - 迁移只覆盖可识别条目：根、安全单段名字 + 真实目录 + 至少一个已知插件文件布局的条目、其中
   `meta.json`/`notes.json`/`vN.<ext>` 及可识别临时残留；无已知布局的顶层目录、普通文件、未知 symlink/特殊文件、
-  未知嵌套条目与硬链接不改权限且不使初始化失败。已识别条目内的已知路径不安全时迁移会 `warn` 并返回 `false`
+  不可读目录（`EACCES`/`EPERM`）、未知嵌套条目与硬链接不改权限且不使初始化失败（其它 `readdir` 严重错误
+  仍 fail-closed）。已识别条目内的已知路径不安全时迁移会 `warn` 并返回 `false`
   （安全前缀可能已收紧、后续满足布局的条目可能尚未处理；不阻断服务注册，后续读写守卫仍 fail-closed）。
 - 原子写沿用 canonical `fs-atomic.js`（临时文件按进程 umask 创建、`chmod 0600` 后 `rename`），
   不修改 canonical 块；临时文件在极短窗口内可能按 umask 可读（由插件根 `0700` 保护）。
