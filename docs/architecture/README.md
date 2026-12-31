@@ -269,11 +269,11 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 
 **client 半的 chunk（ADR 0030）**：`client.sd-views.js`（1740 行，删除/回收站 UI 组件：删除确认框 / 回收站面板 / 回执行 / 设置分节 / toast；`createSdViews(deps)`，client 侧保留同名转发包装）
 
-### session-rewind（23 个领域模块 / 7555 行）
+### session-rewind（24 个领域模块 / 7664 行）
 
 | 行数 | 模块                | 职责                                                                                                                               |
 | ---- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| 1023 | `service.js`        | Typert Remote 包装层：服务名 sessionRewind                                                                                         |
+| 1035 | `service.js`        | Typert Remote 包装层：服务名 sessionRewind                                                                                         |
 | 743  | `file-tracking.js`  | 文件追踪层：把宿主的工具执行事件接到 files.js 的存储上                                                                             |
 | 755  | `store-io.js`       | 文件引擎的**存储层**：布局（哪个目录放什么）、原子写、blob、entries、审计文件                                                      |
 | 49   | `workspace-path.js` | 工作区路径原语（`safeRelativePath` / `isInside`）：拒绝越界路径的唯一实现                                                          |
@@ -289,7 +289,8 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | 261  | `tool.js`           | 只读 agent 工具 `session_rewind_candidates`：让模型自己看清「能退回到哪几步、退回去会丢什么」                                      |
 | 253  | `trash.js`          | **回收站**：回溯时被移走的文件暂存在这里，可以逐个恢复，也可以彻底清理                                                             |
 | 246  | `rewind-flow.js`    | 一次回溯的编排状态机（可注入、可单测，AUD-REW-10）                                                                                 |
-| 185  | `health.js`         | 诊断（doctor）检查项构造：把宿主/文件引擎的事实拼成 checks，**不 import 任何 @deepseek-ai/***，                                    |
+| 236  | `health.js`         | 诊断（doctor）检查项构造：把宿主/文件引擎的事实拼成 checks，**不 import 任何 @deepseek-ai/***，                                    |
+| 46   | `startup.js`        | 启动维护编排：先初始化私有存储（失败 fail-closed 并 warn），再清理孤儿数据与无引用 blob                                            |
 | 201  | `command.js`        | `/rewind` 命令：解析、`both` 模式的预览/确认/冲突文案、回执格式化，以及 `createRewindCommandHandler`（注入 preview/executeRewind） |
 | 108  | `agent-settle.js`   | 回溯前把运行中的回合停下来：取消（保留 inbox）→ 等 idle → 丢弃尚未投递的 steering                                                  |
 | 90   | `ghost.js`          | 幽灵历史：把每次回溯遮蔽掉的消息还原成可读列表（只读，不改任何状态）                                                               |
