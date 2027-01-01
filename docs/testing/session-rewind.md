@@ -189,6 +189,7 @@ pnpm smoke:session-rewind
 
 - `node scripts/check-smoke-browser-scripts.mjs`：**10 PASS / 0 SKIP / 0 FAIL**；`node --test scripts/test/smoke-browser-scripts.test.js`：**14 pass**。
 - 最终脚本在 8 个 CPU 压力进程下连续 4 次 `pnpm smoke:session-rewind`：**65 PASS / 0 SKIP / 0 FAIL**（每次 62–68 秒）。
+- `pnpm gate:all --skip-verify --skip-desktop --port 9444`（仅网页全量）：`session-rewind` 在整批中 **65 PASS / 0 SKIP / 0 FAIL**，其余 7 个插件中 6 个通过；唯一失败是 `next-step` 的真实模型在 120 秒内没有产出 assistant-step（8 项失败），与本次脚本改动无关，未放宽其断言。
 - 本轮未重新启动完整隔离桌面执行 `gate:all --deep`；桌面只读与 `--deep` 的上一轮结果仍为 35/0/0、62/0/0，本次只改浏览器冒烟脚本与文档。
 
 ## 2.4 只读工具与状态提示（单测覆盖，不单独冒烟）
