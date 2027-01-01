@@ -150,6 +150,19 @@ describe("回收站长项目 id：hash 条目名（0.12.8）", () => {
     assert.equal(longAscii, `${"a".repeat(120)}-2026-11-16T12-00-00-000Z`);
     assert.equal(isHashedTrashEntryName(longAscii), false);
     assert.equal(trashProjectIdOf(longAscii), "a".repeat(120));
+    // 条目名 200/201 字符精确边界：编码后的 id 段分别为 175/176 字符。
+    const atBoundary = `${"a".repeat(91)}${" ".repeat(28)}`;
+    const overBoundary = `${"a".repeat(92)}${" ".repeat(28)}`;
+    const atName = nameOf(atBoundary);
+    const overName = nameOf(overBoundary);
+    assert.equal(atName.length, 200);
+    assert.equal(Buffer.byteLength(atName, "utf8"), 200);
+    assert.equal(isHashedTrashEntryName(atName), false);
+    assert.equal(trashProjectIdOf(atName), atBoundary);
+    assert.equal(overName.length, 91);
+    assert.match(overName, /^h~[0-9a-f]{64}-/u);
+    assert.equal(isHashedTrashEntryName(overName), true);
+    assert.equal(trashProjectIdOf(overName), "");
   });
 
   it("trashProjectIdOf/isHashedTrashEntryName：hash 名明确不可解码，不返回截断 id；旧无时间戳兼容不变", () => {
@@ -169,6 +182,14 @@ describe("回收站长项目 id：hash 条目名（0.12.8）", () => {
     );
     assert.equal(trashProjectIdOf("../evil-2026"), "evil");
     assert.equal(trashProjectIdOf(""), "");
+    for (const id of [`h~${"a".repeat(64)}`, `h~${"a".repeat(64)}-suffix`]) {
+      const name = String(
+        trashDirFor({ dataRoot: "/x", projectId: id, now: FIXED_NOW }).split("/").at(-1),
+      );
+      assert.equal(isHashedTrashEntryName(name), false, "普通自定义 ID 不能被当成 hash 条目");
+      assert.ok(name.includes("~7E"), "ID 里的 ~ 必须按 ~HH 转义");
+      assert.equal(trashProjectIdOf(name), id, "自定义 hash-like ID 可逆往返");
+    }
   });
 
   it("isSafeTrashEntryId：旧式 >200 长编码条目放宽到 255；超字符/超字节/危险名仍拒绝", () => {
@@ -184,6 +205,9 @@ describe("回收站长项目 id：hash 条目名（0.12.8）", () => {
     assert.equal(isSafeTrashEntryId(legacyEncodedTrashEntry("项".repeat(26), stamp)), false);
     assert.equal(isSafeTrashEntryId("a".repeat(MAX_TRASH_ENTRY_NAME)), true);
     assert.equal(isSafeTrashEntryId("a".repeat(MAX_TRASH_ENTRY_NAME + 1)), false);
+    assert.equal(Buffer.byteLength("汉".repeat(85), "utf8"), 255);
+    assert.equal(isSafeTrashEntryId("汉".repeat(85)), true, "恰好 255 UTF-8 字节合法");
+    assert.equal(Buffer.byteLength("汉".repeat(86), "utf8"), 258);
     assert.equal(isSafeTrashEntryId("汉".repeat(86)), false, "258 UTF-8 字节超过 255");
     assert.equal(isSafeTrashEntryId("我的项目-2026-11-27T09-00-00-000Z"), true);
     for (const bad of ["", ".", "..", "a/b", "a\\b", "a..b", "bad\u0000name", "bad\nname"]) {

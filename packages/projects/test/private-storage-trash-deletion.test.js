@@ -1195,13 +1195,18 @@ test(
 );
 
 test(
-  "真实模块：120 字符 CJK 项目 id 的 delete→listTrash→restore→再次删除+deleteTrashEntry 全流程（hash 条目）",
+  "真实模块：80 个汉字项目 id（原始 240 UTF-8 字节、编码后条目名 >200）的 delete→listTrash→restore→再次删除+deleteTrashEntry 全流程（hash 条目）",
   { skip: SKIP_POSIX },
   async () =>
     withUmask022(async () => {
       const { root } = makeLayout("dsh-proj-long-id-trash-");
       const store = new ProjectStore({ root }).load();
-      const longId = "长".repeat(120);
+      // Linux/POSIX 的 NAME_MAX 按 UTF-8 字节计：120 个汉字 = 360 字节，连
+      // `<dataRoot>/<projectId>/memory` 都建不出来；80 个汉字 = 240 字节 ≤255，
+      // 但可逆编码后的条目名 80*9+25=745 字符会触发 trashDirFor 的 hash 条目名。
+      const longId = "长".repeat(80);
+      assert.equal(Buffer.byteLength(longId, "utf8"), 240);
+      assert.ok(Buffer.byteLength(longId, "utf8") <= 255);
       const projectName = "Long ID 项目 😀";
       store.restoreProject({
         project: {
@@ -1247,6 +1252,11 @@ test(
       assert.equal(isHashedTrashEntryName(entryId), true);
       assert.equal(isSafeTrashEntryId(entryId), true);
       assert.ok(entryId.length <= 200);
+      assert.equal(
+        entryId,
+        String(trashDirFor({ dataRoot: root, projectId: longId, now: fixedNow }).split("/").at(-1)),
+        "hash 条目名必须由同一个 80 汉字 ID 生成",
+      );
       const manifest = JSON.parse(
         readFileSync(join(root, "trash", entryId, "manifest.json"), "utf8"),
       );
@@ -1310,8 +1320,10 @@ test(
     withUmask022(async () => {
       const { root } = makeLayout("dsh-proj-purge-long-hash-");
       const store = new ProjectStore({ root }).load();
-      const idA = "甲".repeat(120);
-      const idB = "乙".repeat(120);
+      const idA = "甲".repeat(80);
+      const idB = "乙".repeat(80);
+      assert.ok(Buffer.byteLength(idA, "utf8") <= 255);
+      assert.ok(Buffer.byteLength(idB, "utf8") <= 255);
       for (const [id, name, switchOn] of [
         [idA, "Long A", true],
         [idB, "Long B", false],
@@ -1348,6 +1360,7 @@ test(
       const nameB = String(entryB.split("/").at(-1));
       assert.equal(isHashedTrashEntryName(nameA), true);
       assert.equal(isHashedTrashEntryName(nameB), true);
+      assert.notEqual(nameA, nameB, "两个不同长 ID 的 hash 条目名不能碰撞");
       const trash = createProjectTrash({
         getStore: () => store,
         dataRoot: root,
@@ -1414,8 +1427,10 @@ test(
       const { base, root } = makeLayout("dsh-proj-purge-hash-manifest-");
       const outside = join(base, "outside");
       mkdirSync(outside);
-      const idA = "甲".repeat(120);
-      const idB = "乙".repeat(120);
+      const idA = "甲".repeat(80);
+      const idB = "乙".repeat(80);
+      assert.ok(Buffer.byteLength(idA, "utf8") <= 255);
+      assert.ok(Buffer.byteLength(idB, "utf8") <= 255);
       const outsideText = JSON.stringify({
         format: 1,
         project: { id: idA, name: "Outside" },
