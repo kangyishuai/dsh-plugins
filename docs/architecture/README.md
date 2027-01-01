@@ -343,7 +343,7 @@ index.js ──▶ service.js ──▶ <domain>.js ──▶ paths.js / node: �
 | `smoke-projects-helpers.mjs`              | projects 浏览器侧公共 harness（页面探针与断言辅助）                                                |
 | `smoke-report.mjs`                        | web 冒烟断言报告：失败打印与进程退出码                                                             |
 | `smoke-session-delete-helpers.mjs`        | 会话删除冒烟按预览定位父会话，核对桌面操作回执的展开与加载状态                                     |
-| `smoke-session-rewind-browser-script.mjs` | session-rewind 冒烟的 `browser.mjs` 模板（约 1.3k 行字符串）                                       |
+| `smoke-session-rewind-browser-script.mjs` | session-rewind 冒烟的 `browser.mjs` 模板（模块级 `String.raw`，生成约 1.9k 行脚本）                |
 | `workspace-register.mjs`                  | `--deep` 桌面冒烟的测试工作区注册核心                                                              |
 
 ## 3. 机器可执行的架构规则

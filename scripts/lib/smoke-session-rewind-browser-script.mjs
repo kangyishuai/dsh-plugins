@@ -1,129 +1,15 @@
 // @ts-check
-// session-rewind 冒烟的 browser.mjs **模板**（约 1.3k 行字符串）：从 smoke-session-rewind.mjs 迁出，
-// 让冒烟主体保持可读规模、离 ARCH006 的 2,000 行上限更远（任务池 R-11 的同一手法）。
+// session-rewind 冒烟的 browser.mjs **模板**（约 1.9k 行字符串）：从 smoke-session-rewind.mjs 迁出，
+// 让冒烟主体保持可读规模，离 ARCH006 的 2,000 行上限更远（任务池 R-11 的同一手法）。
 //
 // 纯字符串构造：不碰宿主、不发请求；语法由 scripts/test/smoke-browser-scripts.test.js 渲染后
 // `node --check` 守护（模板里正则少一层转义就会红）。
+//
+// 2027-01-01：大段静态浏览器脚本保存在模块级 String.raw 模板里，只在渲染时替换少量占位符，
+// 这样 renderSessionRewindBrowserScript 保持很小，不触碰函数行数棘轮（ARCH018）。
 import { AUTH_BOOTSTRAP_SOURCE, NOTICE_DISMISS_SOURCE } from "./browser-helpers.mjs";
 
-// A6 独立校验插件召回开关与原生编辑器的按键归属，运行在已选会话的浏览器上下文。
-const RECALL_TOGGLE_CHECKS = `
-  const drawerOpenedForRecall = await page.evaluate(() => {
-    const btn = [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").includes("回溯面板"));
-    if (!btn) return false;
-    btn.click();
-    return true;
-  });
-  const settingsOpenedForRecall = await openRewindSettings();
-  const recallToggleOff = await page.evaluate(() => {
-    const panel = document.querySelector("[data-srw-settings]");
-    if (!panel) return "no-section";
-    const label = [...panel.querySelectorAll("label")].find((el) => /召回|recalls earlier/iu.test(el.textContent || ""));
-    const box = label ? label.querySelector('input[type="checkbox"]') : null;
-    if (!box) return "no-checkbox";
-    if (box.checked) box.click();
-    return box.checked ? "still-checked" : "unchecked";
-  });
-  await page.waitForTimeout(500);
-  await closeRewindSettings();
-  const recallPrefsOff = await page.evaluate(() => localStorage.getItem("dsh-session-rewind.prefs.v1"));
-  const clearedForA6 = await clearRecallDraft();
-  await focusRecallComposer();
-  await installRecallKeyProbe();
-  await page.keyboard.press("ArrowUp");
-  await page.waitForTimeout(1200);
-  const afterA6 = await composerDetail();
-  const stagesA6 = await readRecallStages();
-  const consumedA6 = lastRecallStage(stagesA6, "ArrowUp", "window-late");
-  // 0.3.0 的编辑器先于 window 固定快捷键处理空草稿。必须在元素阶段已消费且填的是最新输入；
-  // 旧版没有原生召回，仍要求空草稿、未消费。两种情况下插件都不能吃掉键。
-  const editorConsumed = lastRecallStage(stagesA6, "ArrowUp", "element");
-  check(
-    "关掉插件召回后空草稿 ↑ 只保留编辑器原有行为",
-    drawerOpenedForRecall === true &&
-      recallToggleOff === "unchecked" &&
-      /"recallEnabled":false/u.test(recallPrefsOff || "") &&
-      clearedForA6.ok === true &&
-      editorConsumed !== null && consumedA6 === editorConsumed &&
-      (editorConsumed ? sameRecallText(afterA6.text, recallNewest) : afterA6.text.trim() === ""),
-    JSON.stringify({
-      drawerOpened: drawerOpenedForRecall,
-      toggle: recallToggleOff,
-      prefs: (recallPrefsOff || "").slice(0, 120),
-      draft: afterA6.text.slice(0, 40),
-      consumedAtWindow: consumedA6,
-      stages: stagesA6,
-    }),
-  );
-  // 非空草稿是插件独有的接管条件。复用 A4 的同一输入，确认关闭后不改草稿也不吞键。
-  await clearRecallDraft();
-  await focusRecallComposer();
-  await page.keyboard.insertText(ownDraft);
-  await waitForRecallDraft(ownDraft, 3000);
-  await putRecallCaretOnFirstLine();
-  await installRecallKeyProbe();
-  await page.keyboard.press("ArrowUp");
-  await page.waitForTimeout(500);
-  const untouched = await composerDetail();
-  const ownStages = await readRecallStages();
-  check(
-    "关掉插件召回后非空草稿 ↑ 不改写、不吞键",
-    untouched.text.trim() === ownDraft && lastRecallStage(ownStages, "ArrowUp", "window-late") === false,
-    JSON.stringify({ stages: ownStages, text: untouched.text.slice(0, 40) }),
-  );
-  // 恢复开关，免得污染后面的既有断言（设置页偏好恢复那段）
-  await page.evaluate(() => {
-    const btn = [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").includes("回溯面板"));
-    if (btn) btn.click();
-  });
-  await openRewindSettings();
-  const recallToggleOn = await page.evaluate(() => {
-    const panel = document.querySelector("[data-srw-settings]");
-    if (!panel) return "no-section";
-    const label = [...panel.querySelectorAll("label")].find((el) => /召回|recalls earlier/iu.test(el.textContent || ""));
-    const box = label ? label.querySelector('input[type="checkbox"]') : null;
-    if (!box) return "no-checkbox";
-    if (!box.checked) box.click();
-    return box.checked ? "checked" : "still-unchecked";
-  });
-  await page.waitForTimeout(500);
-  const recallPrefsOn = await page.evaluate(() => localStorage.getItem("dsh-session-rewind.prefs.v1"));
-  check(
-    "召回设置可以恢复为开启",
-    recallToggleOn === "checked" && /"recallEnabled":true/u.test(recallPrefsOn || ""),
-    JSON.stringify({ toggle: recallToggleOn, prefs: (recallPrefsOn || "").slice(0, 120) }),
-  );
-  await closeRewindSettings();
-  await clearRecallDraft();
-  // 关掉设置面板后焦点不一定回到输入框（原来关的是抽屉，焦点会还回去）。
-  await focusRecallComposer();
-  const leftoverRecallDraft = await composerDetail();
-  check(
-    "召回测试后草稿清空（不残留影响后续回溯回填）",
-    leftoverRecallDraft.text.trim() === "" && leftoverRecallDraft.active === true,
-    JSON.stringify({ draft: leftoverRecallDraft.text.slice(0, 40), active: leftoverRecallDraft.active }),
-  );
-`;
-
-/**
- * 渲染 session-rewind 冒烟的 browser.mjs。
- * @param {{
- *   url: string,
- *   shots: string,
- *   home: string,
- *   decodeZstdFrames: (buffer: Buffer) => string,
- *   readSessionDigest: (args: any, deps: any) => Promise<any>,
- * }} options
- * @returns {string}
- */
-export function renderSessionRewindBrowserScript({
-  url,
-  shots,
-  home,
-  decodeZstdFrames,
-  readSessionDigest,
-}) {
-  return `(async () => {
+const BROWSER_TEMPLATE = String.raw`(async () => {
 // 失败/超时也必须关掉 TaskSpace：漏掉的 Page 会占满页面额度，把后续所有 web 冒烟卡到超时。
 const checks = [];
 let task = null;
@@ -142,14 +28,14 @@ for (const stale of await task.pages().catch(() => [])) {
 }
 // task.page() 只能引用已存在的页面；本次运行自己新建一个，跑完关掉。
 const page = await task.newPage();
-const SHOTS = ${JSON.stringify(shots)};
-const HOME = ${JSON.stringify(home)};
+const SHOTS = @@SHOTS_JSON@@;
+const HOME = @@HOME_JSON@@;
 // 期望文本从会话日志读：ego-browser 的 nodejs 运行时是完整 Node，可以直接 fs。
 const { readFile, readdir } = await import("node:fs/promises");
 const { join } = await import("node:path");
 const { zstdDecompressSync, gunzipSync } = await import("node:zlib");
-const decodeZstdFrames = ${decodeZstdFrames.toString()};
-const readSessionDigest = ${readSessionDigest.toString()};
+const decodeZstdFrames = @@DECODE_ZSTD@@;
+const readSessionDigest = @@READ_DIGEST@@;
 const digestDeps = {
   readFile: readFile,
   readdir: readdir,
@@ -170,7 +56,7 @@ const LABELS = {
   confirm: ["开始回退", "Start rewind"],
 };
 const matches = (text, list) => list.some((item) => String(text || "").trim() === item);
-${NOTICE_DISMISS_SOURCE}
+@@NOTICE_DISMISS_SOURCE@@
 const dismiss = async () => {
   await dismissNoticesOn(page);
   for (let i = 0; i < 3; i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(150); }
@@ -180,7 +66,31 @@ const expandWorkspaces = () => page.evaluate(() => {
 });
 const sessionRows = () => page.evaluate(() =>
   [...document.querySelectorAll("[data-row-key^='session:']")].map((el) => el.getAttribute("data-row-key")));
+// 条件轮询：负载高时固定 sleep 会读到 loading / 半渲染状态（2027-01-01 整批 gate 偶发失败的根因）。
+// 所有「等待异步 UI」都走这里：既能等够，又在条件满足时立即继续。
+const waitForValue = async (target, probe, accept, timeoutMs, intervalMs) => {
+  const limit = typeof timeoutMs === "number" ? timeoutMs : 8000;
+  const interval = typeof intervalMs === "number" ? intervalMs : 150;
+  const deadline = Date.now() + limit;
+  let value = await probe();
+  while (!accept(value) && Date.now() < deadline) {
+    await target.waitForTimeout(interval);
+    value = await probe();
+  }
+  return value;
+};
+const waitForShell = (target, timeoutMs) => waitForValue(
+  target,
+  () => target.evaluate(() => ({
+    workspaces: document.querySelectorAll('[data-row-key^="workspace:"]').length,
+    sessions: document.querySelectorAll('[data-row-key^="session:"]').length,
+  })),
+  (value) => value.workspaces > 0,
+  timeoutMs || 15000,
+  200,
+);
 const openSession = async (rowKey) => {
+  const expected = String(rowKey).startsWith("session:") ? String(rowKey).slice(8) : "";
   const ok = await page.evaluate((key) => {
     const row = document.querySelector('[data-row-key="' + key + '"]');
     if (!row) return false;
@@ -188,8 +98,21 @@ const openSession = async (rowKey) => {
     row.click();
     return true;
   }, rowKey);
-  await page.waitForTimeout(1100);
-  return ok;
+  if (!ok || expected === "") return false;
+  const state = await waitForValue(
+    page,
+    () => page.evaluate((id) => {
+      const root = document.querySelector("[data-conversation-session]");
+      return {
+        session: root ? root.getAttribute("data-conversation-session") : null,
+        composer: !!document.querySelector("[data-composer-input]"),
+      };
+    }, expected),
+    (value) => value.session === expected && value.composer,
+    8000,
+    150,
+  );
+  return state.session === expected && state.composer;
 };
 const userBubbles = () => page.evaluate(() =>
   [...document.querySelectorAll('[data-chat-flow-kind="user"]')].map((row) => {
@@ -215,14 +138,85 @@ const dialogInfo = () => page.evaluate(() => {
   if (!dlg) return null;
   const rows = [...dlg.querySelectorAll(".dsh-srw-row")];
   const footerButtons = [...dlg.querySelectorAll("button")].map((b) => (b.textContent || "").trim()).filter(Boolean);
+  const errorEl = dlg.querySelector(".dsh-srw-error");
+  const searchEl = dlg.querySelector('input[type="search"]');
+  const confirmBtn = [...dlg.querySelectorAll("button")].find((b) => {
+    const label = (b.textContent || "").trim();
+    return label === "开始回退" || label === "Start rewind";
+  });
+  const error = errorEl ? (errorEl.textContent || "").trim() : "";
+  const listReady = dlg.querySelector(".dsh-srw-list") !== null;
   return {
     title: dlg.getAttribute("aria-label") || "",
-    text: (dlg.textContent || "").replace(/\\s+/g, " "),
+    text: (dlg.textContent || "").replace(/\s+/g, " "),
     rows: rows.map((row) => (row.textContent || "").trim()),
     preview: (() => { const el = dlg.querySelector(".dsh-srw-preview"); return el ? (el.textContent || "").trim() : ""; })(),
     buttons: footerButtons,
+    error: error,
+    searchValue: searchEl ? String(searchEl.value || "") : null,
+    listReady: listReady,
+    listSettled: listReady || error !== "",
+    confirmReady: !!confirmBtn && !confirmBtn.disabled,
   };
 });
+const waitForListDialog = (timeoutMs) => waitForValue(
+  page,
+  dialogInfo,
+  (dialog) => dialog !== null &&
+    matches(dialog.title, LABELS.dialogList) &&
+    dialog.listSettled === true,
+  timeoutMs || 12000,
+  150,
+);
+const waitForConfirmDialog = (timeoutMs) => waitForValue(
+  page,
+  dialogInfo,
+  (dialog) => dialog !== null &&
+    matches(dialog.title, LABELS.dialogConfirm) &&
+    (dialog.confirmReady === true || dialog.error !== ""),
+  timeoutMs || 12000,
+  150,
+);
+// 重载后宿主 shortcuts 服务与插件观察者的挂载晚于侧栏/会话 DOM；在它就绪前，
+// 插件连 Esc Esc 都收不到，↑ 也不会触发召回。用一次真实的 Esc Esc → 取消作为
+// 「快捷键接线已生效」的就绪探针，再测召回，避免把初始化窗口误判成召回回归。
+const waitForRewindShortcutsReady = async (timeoutMs) => {
+  const startedAt = Date.now();
+  const deadline = startedAt + (typeof timeoutMs === "number" ? timeoutMs : 20000);
+  let attempts = 0;
+  let lastDialog = null;
+  while (Date.now() < deadline) {
+    attempts += 1;
+    await page.evaluate(() => {
+      const el = document.querySelector("[data-composer-input]");
+      if (el && typeof el.focus === "function") el.focus();
+    });
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(120);
+    await page.keyboard.press("Escape");
+    const dialog = await waitForListDialog(700);
+    lastDialog = dialog;
+    if (dialog !== null) {
+      await clickDialogButton(LABELS.cancel);
+      await waitForValue(page, dialogInfo, (value) => value === null, 3000, 150);
+      return {
+        ready: true,
+        attempts,
+        ms: Date.now() - startedAt,
+        rows: dialog.rows.length,
+        error: dialog.error,
+      };
+    }
+    await page.waitForTimeout(250);
+  }
+  return {
+    ready: false,
+    attempts,
+    ms: Date.now() - startedAt,
+    title: lastDialog ? lastDialog.title : null,
+    error: lastDialog ? lastDialog.error : null,
+  };
+};
 const clickDialogButton = (labels) => page.evaluate((list) => {
   const dlg = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].find((d) => (d.className || "").includes("dsh-srw"));
   if (!dlg) return false;
@@ -330,7 +324,7 @@ const putRecallCaretOnFirstLine = () => page.evaluate(() => {
   selection.addRange(range);
   return true;
 });
-const collapseRecallText = (value) => String(value === null || value === undefined ? "" : value).replace(/\\s+/gu, " ").trim();
+const collapseRecallText = (value) => String(value === null || value === undefined ? "" : value).replace(/\s+/gu, " ").trim();
 const sameRecallText = (left, right) => {
   const a = collapseRecallText(left);
   const b = collapseRecallText(right);
@@ -346,11 +340,32 @@ const waitForRecallDraft = async (expected, timeoutMs) => {
   }
   return state;
 };
+// 冷缓存召回在重载/切会话后依赖宿主 façade 与插件观察者就绪。极少数时机下第一次 ↑
+// 落在初始化窗口里会被编辑器吞掉且不产生草稿；只在草稿仍为空时重发，最多等到总超时。
+// 一旦有文本（无论是期望值还是宿主原生召回的错误值）就立刻停止，避免把错误结果掩盖成重试成功。
+const pressRecallUpForDraft = async (expected, timeoutMs) => {
+  const deadline = Date.now() + (typeof timeoutMs === "number" ? timeoutMs : 8000);
+  let attempts = 0;
+  let lastAttemptAt = 0;
+  let state = null;
+  while (Date.now() < deadline) {
+    if (attempts === 0 || Date.now() - lastAttemptAt >= 800) {
+      await page.keyboard.press("ArrowUp");
+      attempts += 1;
+      lastAttemptAt = Date.now();
+    }
+    await page.waitForTimeout(120);
+    state = await composerDetail();
+    if (sameRecallText(state.text, expected) || state.text.trim() !== "") break;
+  }
+  return { state: state === null ? await composerDetail() : state, attempts };
+};
 const recallDetail = (expected, state) => JSON.stringify({
   expected: collapseRecallText(expected).slice(0, 60),
   got: collapseRecallText(state && state.text).slice(0, 60),
   gotLen: String((state && state.text) || "").length,
   expectedLen: String(expected || "").length,
+  active: state ? state.active : null,
   caret: state ? state.caret : null,
   box: state ? state.box : null,
   lineHeight: state ? state.lineHeight : null,
@@ -379,12 +394,12 @@ const lastRecallStage = (stages, code, stage) => {
   return hits.length > 0 ? hits[hits.length - 1].prevented : null;
 };
 
-${AUTH_BOOTSTRAP_SOURCE}
-const bootNav = await gotoWithAuthCookie(${JSON.stringify(url)});
-await page.waitForTimeout(5000);
+@@AUTH_BOOTSTRAP_SOURCE@@
+const bootNav = await gotoWithAuthCookie(@@URL_JSON@@);
+await waitForShell(page, 15000);
 await dismiss();
 await expandWorkspaces();
-await page.waitForTimeout(600);
+await waitForValue(page, sessionRows, (keys) => keys.length > 0, 8000, 200);
 await shot("01-home");
 
 // 找一个至少有两条用户消息、且带 ↶ 按钮的会话
@@ -393,7 +408,7 @@ let picked = null;
 let probe = "no-session";
 for (const rowKey of rows) {
   if (!(await openSession(rowKey))) continue;
-  const bubbles = await userBubbles();
+  const bubbles = await waitForValue(page, userBubbles, (items) => items.length > 0, 3000, 150);
   const hasButton = (await rewindButtons()).some(Boolean);
   probe = rowKey + ":" + bubbles.length + ":" + hasButton;
   if (bubbles.length >= 2 && hasButton) {
@@ -407,11 +422,10 @@ for (const rowKey of rows) {
     await page.keyboard.press("Escape");
     await page.waitForTimeout(120);
     await page.keyboard.press("Escape");
-    await page.waitForTimeout(800);
-    const candidateDialog = await dialogInfo();
+    const candidateDialog = await waitForListDialog(10000);
     const candidates = candidateDialog ? candidateDialog.rows.length : 0;
     if (candidates > 0) await clickDialogButton(LABELS.cancel);
-    await page.waitForTimeout(300);
+    if (candidates > 0) await waitForValue(page, dialogInfo, (dialog) => dialog === null, 3000, 150);
     probe += ":" + candidates;
     if (candidates >= 2) {
       picked = { rowKey, bubbles };
@@ -485,13 +499,13 @@ if (recallPickRow !== null) {
     }),
   );
   await installRecallKeyProbe();
-  await page.keyboard.press("ArrowUp");
-  const afterA1 = await waitForRecallDraft(recallNewest, 3000);
+  const a1Recall = await pressRecallUpForDraft(recallNewest, 10000);
+  const afterA1 = a1Recall.state;
   const stagesA1 = await readRecallStages();
   check(
     "空草稿按 ↑ 召回最新一条用户输入",
     sameRecallText(afterA1.text, recallNewest),
-    recallDetail(recallNewest, afterA1) + " stages=" + JSON.stringify(stagesA1),
+    recallDetail(recallNewest, afterA1) + " attempts=" + a1Recall.attempts + " stages=" + JSON.stringify(stagesA1),
   );
   // A2：再按 ↑ → 上一条
   await page.keyboard.press("ArrowUp");
@@ -591,6 +605,14 @@ if (recallPickRow !== null) {
 const openRewindSettings = () =>
   page.evaluate(async () => {
     const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const waitUntil = async (probe, timeoutMs) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (probe()) return true;
+        await sleepMs(150);
+      }
+      return probe();
+    };
     const opener = '[data-shortcut-modal="settings"]';
     const isOpen = () => Boolean(document.querySelector(opener));
     if (!isOpen()) {
@@ -599,25 +621,32 @@ const openRewindSettings = () =>
       );
       if (account) {
         account.click();
-        await sleepMs(700);
+        await waitUntil(() => Boolean([...document.querySelectorAll('[role="menu"] button, [role="menuitem"]')].find(
+          (el) => (el.textContent || "").trim().startsWith("设置"),
+        )), 4000);
         const item = [...document.querySelectorAll('[role="menu"] button, [role="menuitem"]')].find(
           (el) => (el.textContent || "").trim().startsWith("设置"),
         );
         if (item) {
           item.click();
-          await sleepMs(900);
+          await waitUntil(isOpen, 5000);
         }
       }
     }
     if (!isOpen()) return "no-settings-panel";
     const shell = document.querySelector(opener);
-    const nav = [...shell.querySelectorAll("button")].find(
-      (b) => (b.textContent || "").trim() === "会话回溯",
-    );
+    let nav = null;
+    const navDeadline = Date.now() + 4000;
+    while (!nav && Date.now() < navDeadline) {
+      nav = [...shell.querySelectorAll("button")].find(
+        (b) => (b.textContent || "").trim() === "会话回溯",
+      );
+      if (!nav) await sleepMs(150);
+    }
     if (!nav) return "no-section-nav";
     nav.click();
-    await sleepMs(1200);
-    return "ok";
+    const ready = await waitUntil(() => Boolean(document.querySelector("[data-srw-settings]")), 8000);
+    return ready ? "ok" : "no-section";
   });
 
 const closeRewindSettings = () =>
@@ -628,15 +657,114 @@ const closeRewindSettings = () =>
       (b) => (b.textContent || "").trim() === "关闭",
     );
     if (close) close.click();
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    const deadline = Date.now() + 3000;
+    while (document.querySelector('[data-shortcut-modal="settings"]') && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
   });
 
-${RECALL_TOGGLE_CHECKS}
+
+  const drawerOpenedForRecall = await page.evaluate(() => {
+    const btn = [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").includes("回溯面板"));
+    if (!btn) return false;
+    btn.click();
+    return true;
+  });
+  const settingsOpenedForRecall = await openRewindSettings();
+  const recallToggleOff = await page.evaluate(() => {
+    const panel = document.querySelector("[data-srw-settings]");
+    if (!panel) return "no-section";
+    const label = [...panel.querySelectorAll("label")].find((el) => /召回|recalls earlier/iu.test(el.textContent || ""));
+    const box = label ? label.querySelector('input[type="checkbox"]') : null;
+    if (!box) return "no-checkbox";
+    if (box.checked) box.click();
+    return box.checked ? "still-checked" : "unchecked";
+  });
+  await page.waitForTimeout(500);
+  await closeRewindSettings();
+  const recallPrefsOff = await page.evaluate(() => localStorage.getItem("dsh-session-rewind.prefs.v1"));
+  const clearedForA6 = await clearRecallDraft();
+  await focusRecallComposer();
+  await installRecallKeyProbe();
+  await page.keyboard.press("ArrowUp");
+  await page.waitForTimeout(1200);
+  const afterA6 = await composerDetail();
+  const stagesA6 = await readRecallStages();
+  const consumedA6 = lastRecallStage(stagesA6, "ArrowUp", "window-late");
+  // 0.3.0 的编辑器先于 window 固定快捷键处理空草稿。必须在元素阶段已消费且填的是最新输入；
+  // 旧版没有原生召回，仍要求空草稿、未消费。两种情况下插件都不能吃掉键。
+  const editorConsumed = lastRecallStage(stagesA6, "ArrowUp", "element");
+  check(
+    "关掉插件召回后空草稿 ↑ 只保留编辑器原有行为",
+    drawerOpenedForRecall === true &&
+      recallToggleOff === "unchecked" &&
+      /"recallEnabled":false/u.test(recallPrefsOff || "") &&
+      clearedForA6.ok === true &&
+      editorConsumed !== null && consumedA6 === editorConsumed &&
+      (editorConsumed ? sameRecallText(afterA6.text, recallNewest) : afterA6.text.trim() === ""),
+    JSON.stringify({
+      drawerOpened: drawerOpenedForRecall,
+      toggle: recallToggleOff,
+      prefs: (recallPrefsOff || "").slice(0, 120),
+      draft: afterA6.text.slice(0, 40),
+      consumedAtWindow: consumedA6,
+      stages: stagesA6,
+    }),
+  );
+  // 非空草稿是插件独有的接管条件。复用 A4 的同一输入，确认关闭后不改草稿也不吞键。
+  await clearRecallDraft();
+  await focusRecallComposer();
+  await page.keyboard.insertText(ownDraft);
+  await waitForRecallDraft(ownDraft, 3000);
+  await putRecallCaretOnFirstLine();
+  await installRecallKeyProbe();
+  await page.keyboard.press("ArrowUp");
+  await page.waitForTimeout(500);
+  const untouched = await composerDetail();
+  const ownStages = await readRecallStages();
+  check(
+    "关掉插件召回后非空草稿 ↑ 不改写、不吞键",
+    untouched.text.trim() === ownDraft && lastRecallStage(ownStages, "ArrowUp", "window-late") === false,
+    JSON.stringify({ stages: ownStages, text: untouched.text.slice(0, 40) }),
+  );
+  // 恢复开关，免得污染后面的既有断言（设置页偏好恢复那段）
+  await page.evaluate(() => {
+    const btn = [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").includes("回溯面板"));
+    if (btn) btn.click();
+  });
+  await openRewindSettings();
+  const recallToggleOn = await page.evaluate(() => {
+    const panel = document.querySelector("[data-srw-settings]");
+    if (!panel) return "no-section";
+    const label = [...panel.querySelectorAll("label")].find((el) => /召回|recalls earlier/iu.test(el.textContent || ""));
+    const box = label ? label.querySelector('input[type="checkbox"]') : null;
+    if (!box) return "no-checkbox";
+    if (!box.checked) box.click();
+    return box.checked ? "checked" : "still-unchecked";
+  });
+  await page.waitForTimeout(500);
+  const recallPrefsOn = await page.evaluate(() => localStorage.getItem("dsh-session-rewind.prefs.v1"));
+  check(
+    "召回设置可以恢复为开启",
+    recallToggleOn === "checked" && /"recallEnabled":true/u.test(recallPrefsOn || ""),
+    JSON.stringify({ toggle: recallToggleOn, prefs: (recallPrefsOn || "").slice(0, 120) }),
+  );
+  await closeRewindSettings();
+  await clearRecallDraft();
+  // 关掉设置面板后焦点不一定回到输入框（原来关的是抽屉，焦点会还回去）。
+  await focusRecallComposer();
+  const leftoverRecallDraft = await composerDetail();
+  check(
+    "召回测试后草稿清空（不残留影响后续回溯回填）",
+    leftoverRecallDraft.text.trim() === "" && leftoverRecallDraft.active === true,
+    JSON.stringify({ draft: leftoverRecallDraft.text.slice(0, 40), active: leftoverRecallDraft.active }),
+  );
+
   await shot("02b-composer-recall");
 }
 if (recallPickRow !== null && !recallSameSession) {
   await openSession(picked.rowKey);
-  await page.waitForTimeout(1200);
+  await waitForValue(page, userBubbles, (items) => items.length === picked.bubbles.length, 6000, 150);
 }
 
 // 多视图一致性：在**另一个真实标签页**里打开同一个会话（它会在挂载时 seed 一次宿主 cuts），
@@ -647,20 +775,40 @@ try {
   page2 = await task.newPage();
   // 偶发 0 行（真机跑 gate:all 时出现过）：第二页刚起来时侧栏/会话还没渲染完，
   // 单次点击会落空。重试「展开 + 点行 + 量行数」，最多 3 轮（每轮重新导航，避免停在半加载态）。
+  const page2Session = String(picked.rowKey).replace("session:", "");
   for (let attempt = 0; attempt < 3 && tab2Before <= 0; attempt += 1) {
-    await page2.goto(${JSON.stringify(url)});
-    await page2.waitForTimeout(4500);
+    await page2.goto(@@URL_JSON@@);
+    await waitForShell(page2, 15000);
     await dismissNoticesOn(page2);
     await page2.evaluate(() => {
       for (const el of document.querySelectorAll('[data-row-key^="workspace:"][aria-expanded="false"]')) el.click();
     });
-    await page2.waitForTimeout(600);
+    const rowReady = await waitForValue(
+      page2,
+      () => page2.evaluate((key) => !!document.querySelector('[data-row-key="' + key + '"]'), picked.rowKey),
+      (ready) => ready === true,
+      8000,
+      200,
+    );
+    if (!rowReady) continue;
     await page2.evaluate((key) => {
       const row = document.querySelector('[data-row-key="' + key + '"]');
       if (row) { row.scrollIntoView({ block: "center" }); row.click(); }
     }, picked.rowKey);
-    await page2.waitForTimeout(1500);
-    tab2Before = await page2.evaluate(() => document.querySelectorAll('[data-chat-flow-kind="user"]').length);
+    const synced = await waitForValue(
+      page2,
+      () => page2.evaluate((id) => {
+        const root = document.querySelector("[data-conversation-session]");
+        return {
+          session: root ? root.getAttribute("data-conversation-session") : null,
+          bubbles: document.querySelectorAll('[data-chat-flow-kind="user"]').length,
+        };
+      }, page2Session),
+      (value) => value.session === page2Session && value.bubbles > 0,
+      10000,
+      200,
+    );
+    tab2Before = synced.bubbles;
   }
 } catch (_error) {
   page2 = null;
@@ -670,9 +818,8 @@ check("第二个标签页打开了同一个会话", tab2Before > 0, String(tab2B
 // 1) ↶ 按钮 → 确认框 → 回退到倒数第二条用户消息
 const composerBefore = await composerText();
 const clicked = await clickRewindOn(picked.bubbles.length - 1);
-await page.waitForTimeout(1400);
-const confirmDialog = await dialogInfo();
-check("点击 ↶ 打开确认框", clicked && confirmDialog !== null && matches(confirmDialog.title, LABELS.dialogConfirm), JSON.stringify(confirmDialog && confirmDialog.title));
+const confirmDialog = await waitForConfirmDialog(12000);
+check("点击 ↶ 打开确认框", clicked && confirmDialog !== null && matches(confirmDialog.title, LABELS.dialogConfirm), JSON.stringify(confirmDialog && { title: confirmDialog.title, ready: confirmDialog.confirmReady, error: confirmDialog.error }));
 check("确认框写明影响面", confirmDialog !== null && /移除|Remove/u.test(confirmDialog.text), confirmDialog && confirmDialog.text.slice(0, 120));
 // B1：新文案是「将截断 N 条上下文记录（撤回 M 条用户/助手消息）」；同时接受旧口径。
 check(
@@ -684,7 +831,7 @@ const modeInfo = await page.evaluate(() => {
   const dialog = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].find((d) => (d.className || "").includes("dsh-srw"));
   if (!dialog) return null;
   const radios = [...dialog.querySelectorAll('input[type="radio"]')].map((r) => ({ value: r.value, disabled: r.disabled, checked: r.checked }));
-  return { radios, text: (dialog.textContent || "").replace(/s+/g, " ") };
+  return { radios, text: (dialog.textContent || "").replace(/\s+/g, " ") };
 });
 check("确认框有仅对话/对话+文件两个范围", modeInfo !== null && modeInfo.radios.length === 2, JSON.stringify(modeInfo && modeInfo.radios));
 // B1：新文案是「本轮没有可追踪的文件改动」；同时接受旧口径。
@@ -730,7 +877,7 @@ const trackingScope = await page.evaluate(() => {
   const el = dialog.querySelector("[data-srw-tracking-scope]");
   return {
     present: !!el,
-    text: el ? (el.textContent || "").replace(/\\s+/g, " ").trim() : "",
+    text: el ? (el.textContent || "").replace(/\s+/g, " ").trim() : "",
   };
 });
 check(
@@ -772,14 +919,31 @@ check(
 const targetHead = confirmDialog && confirmDialog.preview ? confirmDialog.preview.slice(0, 6) : "";
 await shot("03-confirm-dialog");
 const confirmed = await clickDialogButton(LABELS.confirm);
-await page.waitForTimeout(2200);
-const after = await userBubbles();
-const composerAfter = await composerText();
-const toastAfter = await page.evaluate(() => {
-  const el = document.querySelector(".dsh-srw-toast");
-  return el ? (el.textContent || "").trim() : "";
-});
-check("确认后对话被截断（目标行消失）", after.length === picked.bubbles.length - 1, after.length + "/" + (picked.bubbles.length - 1));
+const firstRewindResult = await waitForValue(
+  page,
+  async () => ({
+    dialog: await dialogInfo(),
+    bubbles: await userBubbles(),
+    composer: await composerText(),
+    toast: await page.evaluate(() => {
+      const el = document.querySelector(".dsh-srw-toast");
+      return el ? (el.textContent || "").trim() : "";
+    }),
+  }),
+  (state) => state.dialog === null && state.bubbles.length === picked.bubbles.length - 1,
+  15000,
+  200,
+);
+const after = firstRewindResult.bubbles;
+const composerAfter = targetHead.length >= 1
+  ? await waitForValue(page, composerText, (text) => text.includes(targetHead), 3000, 150)
+  : firstRewindResult.composer;
+const toastAfter = firstRewindResult.toast;
+check(
+  "确认后对话被截断（目标行消失）",
+  confirmed === true && after.length === picked.bubbles.length - 1,
+  after.length + "/" + (picked.bubbles.length - 1) + (firstRewindResult.dialog ? " dialog=" + firstRewindResult.dialog.title + " err=" + firstRewindResult.dialog.error : ""),
+);
 check(
   "确认后输入框回填目标消息文本",
   targetHead.length >= 1 && composerAfter.includes(targetHead),
@@ -825,9 +989,18 @@ check(
 let tab2After = -1;
 let tab1After = -1;
 if (page2 !== null) {
-  await page.waitForTimeout(2500);
-  tab2After = await page2.evaluate(() => document.querySelectorAll('[data-chat-flow-kind="user"]').length);
-  tab1After = await page.evaluate(() => document.querySelectorAll('[data-chat-flow-kind="user"]').length);
+  const syncedTabs = await waitForValue(
+    page,
+    async () => ({
+      tab2: await page2.evaluate(() => document.querySelectorAll('[data-chat-flow-kind="user"]').length),
+      tab1: await page.evaluate(() => document.querySelectorAll('[data-chat-flow-kind="user"]').length),
+    }),
+    (state) => state.tab2 === state.tab1,
+    8000,
+    200,
+  );
+  tab2After = syncedTabs.tab2;
+  tab1After = syncedTabs.tab1;
   await page2.screenshot({ path: SHOTS + "/05-second-tab-synced.png" }).catch(() => {});
 }
 check(
@@ -850,15 +1023,20 @@ const drawerOpened = await page.evaluate(() => {
   btn.click();
   return true;
 });
-await page.waitForTimeout(900);
-const drawer = await page.evaluate(() => {
-  const root = document.querySelector(".dsh-srw-drawer");
-  if (!root) return null;
-  return {
-    text: (root.textContent || "").replace(/s+/g, " "),
-    tabs: [...root.querySelectorAll(".dsh-srw-tab")].map((t) => (t.textContent || "").trim()),
-  };
-});
+const drawer = await waitForValue(
+  page,
+  () => page.evaluate(() => {
+    const root = document.querySelector(".dsh-srw-drawer");
+    if (!root) return null;
+    return {
+      text: (root.textContent || "").replace(/\s+/g, " "),
+      tabs: [...root.querySelectorAll(".dsh-srw-tab")].map((t) => (t.textContent || "").trim()),
+    };
+  }),
+  (value) => value !== null && value.tabs.length >= 3,
+  6000,
+  150,
+);
 check("会话头部图标打开回溯面板", drawerOpened && drawer !== null, JSON.stringify(drawer && drawer.tabs));
 check("回溯面板包含三个页签（设置已迁出）", drawer !== null && ["已撤回", "回溯记录", "救援点"].every((tab) => drawer.tabs.includes(tab)) && !drawer.tabs.includes("设置"), JSON.stringify(drawer && drawer.tabs));
 const auditTab = await page.evaluate(() => {
@@ -867,11 +1045,16 @@ const auditTab = await page.evaluate(() => {
   tab.click();
   return true;
 });
-await page.waitForTimeout(900);
-const auditText = await page.evaluate(() => {
-  const root = document.querySelector(".dsh-srw-drawer");
-  return root ? (root.textContent || "").replace(/s+/g, " ") : "";
-});
+const auditText = await waitForValue(
+  page,
+  () => page.evaluate(() => {
+    const root = document.querySelector(".dsh-srw-drawer");
+    return root ? (root.textContent || "").replace(/\s+/g, " ") : "";
+  }),
+  (text) => (/仅对话|Conversation/u.test(text) && /条|message/u.test(text)),
+  6000,
+  150,
+);
 check("回溯记录页签出现本次回执", auditTab && /仅对话|Conversation/u.test(auditText) && /条|message/u.test(auditText), auditText.slice(0, 160));
 const rescuesTab = await page.evaluate(() => {
   const tab = [...document.querySelectorAll(".dsh-srw-tab")].find((t) => (t.textContent || "").trim() === "救援点");
@@ -879,15 +1062,20 @@ const rescuesTab = await page.evaluate(() => {
   tab.click();
   return { clicked: true };
 });
-await page.waitForTimeout(900);
-const trashSection = await page.evaluate(() => {
-  const root = document.querySelector(".dsh-srw-drawer");
-  const section = root ? root.querySelector("[data-srw-trash]") : null;
-  return {
-    present: !!section,
-    text: section ? (section.textContent || "").replace(/s+/g, " ") : "",
-  };
-});
+const trashSection = await waitForValue(
+  page,
+  () => page.evaluate(() => {
+    const root = document.querySelector(".dsh-srw-drawer");
+    const section = root ? root.querySelector("[data-srw-trash]") : null;
+    return {
+      present: !!section,
+      text: section ? (section.textContent || "").replace(/\s+/g, " ") : "",
+    };
+  }),
+  (section) => section.present === true && (/回收站|Trash/iu.test(section.text)),
+  6000,
+  150,
+);
 check(
   "救援点页签里能看到回收站入口（可恢复/可清空，AUD-REW-08）",
   rescuesTab.clicked === true && trashSection.present === true && /回收站|Trash/iu.test(trashSection.text),
@@ -900,16 +1088,21 @@ await page.evaluate(() => {
   );
   if (tab) tab.click();
 });
-await page.waitForTimeout(600);
-const timeline = await page.evaluate(() => {
-  const root = document.querySelector(".dsh-srw-timeline");
-  if (!root) return null;
-  return {
-    nodes: root.querySelectorAll(".dsh-srw-tl-node").length,
-    kinds: [...root.querySelectorAll(".dsh-srw-tl-node")].map((n) => n.getAttribute("data-kind")),
-    dots: root.querySelectorAll(".dsh-srw-tl-dot").length,
-  };
-});
+const timeline = await waitForValue(
+  page,
+  () => page.evaluate(() => {
+    const root = document.querySelector(".dsh-srw-timeline");
+    if (!root) return null;
+    return {
+      nodes: root.querySelectorAll(".dsh-srw-tl-node").length,
+      kinds: [...root.querySelectorAll(".dsh-srw-tl-node")].map((n) => n.getAttribute("data-kind")),
+      dots: root.querySelectorAll(".dsh-srw-tl-dot").length,
+    };
+  }),
+  (value) => value !== null && value.nodes >= 1 && value.dots === value.nodes,
+  6000,
+  150,
+);
 check(
   "回溯记录以时间线渲染（节点 + 圆点）",
   timeline !== null && timeline.nodes >= 1 && timeline.dots === timeline.nodes,
@@ -919,7 +1112,13 @@ await page.evaluate(() => {
   const btn = [...document.querySelectorAll(".dsh-srw-drawer button")].find((b) => (b.getAttribute("aria-label") || "").includes("关闭") || (b.textContent || "").trim() === "关闭");
   if (btn) btn.click();
 });
-await page.waitForTimeout(400);
+await waitForValue(
+  page,
+  () => page.evaluate(() => document.querySelector(".dsh-srw-drawer") !== null),
+  (open) => open === false,
+  3000,
+  150,
+);
 
 // 2) Esc Esc → 候选对话框 → 选一条 → 回退
 await page.evaluate(() => {
@@ -930,10 +1129,9 @@ await page.waitForTimeout(200);
 await page.keyboard.press("Escape");
 await page.waitForTimeout(120);
 await page.keyboard.press("Escape");
-await page.waitForTimeout(900);
-const listDialog = await dialogInfo();
-check("Esc Esc 打开回溯对话框", listDialog !== null && matches(listDialog.title, LABELS.dialogList), listDialog && listDialog.title);
-check("候选列表列出可回溯消息", listDialog !== null && listDialog.rows.length >= 1, listDialog && String(listDialog.rows.length));
+const listDialog = await waitForListDialog(12000);
+check("Esc Esc 打开回溯对话框", listDialog !== null && matches(listDialog.title, LABELS.dialogList), JSON.stringify(listDialog && { title: listDialog.title, listReady: listDialog.listReady, error: listDialog.error }));
+check("候选列表列出可回溯消息", listDialog !== null && listDialog.listReady === true && listDialog.rows.length >= 1, JSON.stringify({ rows: listDialog ? listDialog.rows.length : null, listReady: listDialog ? listDialog.listReady : null, error: listDialog ? listDialog.error : null }));
 await shot("05-esc-dialog");
 const searchNeedle = listDialog !== null && listDialog.rows.length > 0 ? listDialog.rows[0].slice(0, 2) : "";
 const searched = await page.evaluate((value) => {
@@ -944,65 +1142,144 @@ const searched = await page.evaluate((value) => {
   input.dispatchEvent(new Event("input", { bubbles: true }));
   return true;
 }, searchNeedle);
-await page.waitForTimeout(800);
-const filtered = await dialogInfo();
+const filtered = await waitForValue(
+  page,
+  dialogInfo,
+  (dialog) => dialog !== null &&
+    dialog.listReady === true &&
+    dialog.searchValue === searchNeedle &&
+    dialog.rows.length >= 1 &&
+    dialog.rows.every((row) => row.includes(searchNeedle)),
+  10000,
+  150,
+);
 check(
   "候选列表可以搜索",
   searched && searchNeedle.length > 0 && filtered !== null && filtered.rows.length >= 1 && filtered.rows.every((row) => row.includes(searchNeedle)),
-  JSON.stringify({ needle: searchNeedle, rows: filtered && filtered.rows.length }),
+  JSON.stringify({ needle: searchNeedle, rows: filtered && filtered.rows.length, searchValue: filtered && filtered.searchValue, error: filtered && filtered.error }),
 );
-const loadOlder = await page.evaluate(async () => {
-  const input = document.querySelector('.dsh-srw-dialog input[type="search"]');
-  if (input) {
+let loadOlder = { available: false, reason: "no-ready-list" };
+if (listDialog !== null && listDialog.listReady === true) {
+  await page.evaluate(() => {
+    const input = document.querySelector('.dsh-srw-dialog input[type="search"]');
+    if (!input) return;
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
     setValue.call(input, "");
     input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const restored = await waitForValue(
+    page,
+    dialogInfo,
+    (dialog) => dialog !== null &&
+      dialog.listReady === true &&
+      dialog.searchValue === "" &&
+      dialog.rows.length === listDialog.rows.length &&
+      dialog.rows.every((row, index) => row === listDialog.rows[index]),
+    10000,
+    150,
+  );
+  if (restored !== null && restored.listReady === true && restored.rows.length === listDialog.rows.length) {
+    loadOlder = await page.evaluate(async () => {
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const btn = document.querySelector(".dsh-srw-load-older button");
+      if (!btn) return { available: false };
+      const before = document.querySelectorAll(".dsh-srw-row").length;
+      btn.click();
+      const deadline = Date.now() + 6000;
+      let after = before;
+      let error = "";
+      while (Date.now() < deadline) {
+        await sleep(150);
+        after = document.querySelectorAll(".dsh-srw-row").length;
+        const errorEl = document.querySelector(".dsh-srw-dialog .dsh-srw-error");
+        if (errorEl) {
+          error = (errorEl.textContent || "").trim();
+          break;
+        }
+        if (after > before) break;
+      }
+      return { available: true, before, after, error };
+    });
+  } else {
+    loadOlder = { available: true, error: "search reset did not settle", before: listDialog.rows.length, after: restored ? restored.rows.length : -1 };
   }
-  await new Promise((resolve) => setTimeout(resolve, 700));
-  const btn = [...document.querySelectorAll(".dsh-srw-dialog button")].find((b) => (b.textContent || "").includes("加载更早"));
-  if (!btn) return { available: false };
-  const before = document.querySelectorAll(".dsh-srw-row").length;
-  btn.click();
-  await new Promise((resolve) => setTimeout(resolve, 800));
-  return { available: true, before, after: document.querySelectorAll(".dsh-srw-row").length };
-});
+}
 check("候选列表可以加载更早（无更多候选时记为通过）", loadOlder.available === false || loadOlder.after > loadOlder.before, JSON.stringify(loadOlder));
 const selected = await clickDialogRow(0);
-await page.waitForTimeout(1400);
-const escConfirm = await dialogInfo();
-check("选择候选后进入确认框", selected && escConfirm !== null && matches(escConfirm.title, LABELS.dialogConfirm), escConfirm && escConfirm.title);
+const escConfirm = selected ? await waitForConfirmDialog(12000) : await dialogInfo();
+check("选择候选后进入确认框", selected && escConfirm !== null && matches(escConfirm.title, LABELS.dialogConfirm), JSON.stringify(escConfirm && { title: escConfirm.title, ready: escConfirm.confirmReady, error: escConfirm.error }));
 const escConfirmed = await clickDialogButton(LABELS.confirm);
-await page.waitForTimeout(2200);
-const afterEsc = await userBubbles();
-const composerEsc = await composerText();
-check("Esc 流程确认后对话继续截断", escConfirmed && afterEsc.length < Math.max(after.length, 1), afterEsc.length + "/" + after.length);
+const escResult = escConfirmed
+  ? await waitForValue(
+      page,
+      async () => ({
+        dialog: await dialogInfo(),
+        bubbles: await userBubbles(),
+        composer: await composerText(),
+      }),
+      (state) => state.dialog === null && state.bubbles.length < Math.max(after.length, 1),
+      15000,
+      200,
+    )
+  : { dialog: await dialogInfo(), bubbles: await userBubbles(), composer: await composerText() };
+const afterEsc = escResult.bubbles;
+const composerEsc = escConfirmed
+  ? await waitForValue(page, composerText, (text) => text.trim() !== "", 3000, 150)
+  : escResult.composer;
+check(
+  "Esc 流程确认后对话继续截断",
+  escConfirmed && afterEsc.length < Math.max(after.length, 1),
+  afterEsc.length + "/" + after.length + (escResult.dialog ? " dialog=" + escResult.dialog.title + " err=" + escResult.dialog.error : ""),
+);
 check("Esc 流程回填输入框", composerEsc.trim() !== "", composerEsc.slice(0, 60));
 await shot("06-after-esc-rewind");
 
 // 3) 页面重载后隐藏仍然生效（cuts 兜底路径）
 await page.reload();
-await page.waitForTimeout(4500);
+await waitForShell(page, 15000);
 await dismiss();
 await expandWorkspaces();
-await page.waitForTimeout(600);
+await waitForValue(page, sessionRows, (keys) => keys.includes(picked.rowKey), 8000, 200);
 await openSession(picked.rowKey);
-const afterReload = await userBubbles();
 const expected = afterEsc.length;
+const afterReload = await waitForValue(page, userBubbles, (items) => items.length === expected, 8000, 150);
 check("重载后仍隐藏被撤回的行", afterReload.length === expected, afterReload.length + "/" + expected);
 await shot("07-after-reload");
 
 // 0.3.0 原生输入历史可包含已撤回的消息。用落盘的 cut 独立复算应该召回的文本。
 const cutDigest = await recallDigestOf(picked.rowKey.replace("session:", ""));
 const lastVisible = cutDigest?.visibleTexts.at(-1) ?? "";
+const shortcutGate = await waitForRewindShortcutsReady(20000);
 const clearedAfterCut = await clearRecallDraft();
 await focusRecallComposer();
-await page.keyboard.press("ArrowUp");
-if (lastVisible === "") await page.waitForTimeout(900);
-const recalledAfterCut = await waitForRecallDraft(lastVisible, 3000);
+const recallAfterCutStartedAt = Date.now();
+let recalledAfterCut;
+let recallAfterCutAttempts = 0;
+if (lastVisible === "") {
+  await page.keyboard.press("ArrowUp");
+  await page.waitForTimeout(900);
+  recalledAfterCut = await composerDetail();
+  recallAfterCutAttempts = 1;
+} else {
+  const recallAfterCut = await pressRecallUpForDraft(lastVisible, 12000);
+  recalledAfterCut = recallAfterCut.state;
+  recallAfterCutAttempts = recallAfterCut.attempts;
+}
+const afterCutUi = await page.evaluate(() => {
+  const composer = document.querySelector("[data-composer-input]");
+  return {
+    composerCount: document.querySelectorAll("[data-composer-input]").length,
+    active: composer !== null && composer === document.activeElement,
+    activeTag: document.activeElement ? document.activeElement.tagName : null,
+    pluginHeader: [...document.querySelectorAll("button")].some((b) =>
+      (b.getAttribute("aria-label") || "").includes("回溯面板"),
+    ),
+  };
+});
 check(
   "回溯后重载，↑ 只召回仍在上下文的输入",
-  clearedAfterCut.ok && cutDigest?.cutCount > 0 && sameRecallText(recalledAfterCut.text, lastVisible),
-  recallDetail(lastVisible, recalledAfterCut),
+  shortcutGate.ready === true && clearedAfterCut.ok && cutDigest?.cutCount > 0 && sameRecallText(recalledAfterCut.text, lastVisible),
+  recallDetail(lastVisible, recalledAfterCut) + " attempts=" + recallAfterCutAttempts + " ms=" + (Date.now() - recallAfterCutStartedAt) + " shortcut=" + JSON.stringify(shortcutGate) + " ui=" + JSON.stringify(afterCutUi),
 );
 await clearRecallDraft();
 
@@ -1012,9 +1289,8 @@ if (otherRows.length === 0) {
   check("切走再切回后仍隐藏被撤回的行", false, "临时 profile 里没有第二个会话");
 } else {
   await openSession(otherRows[0]);
-  await page.waitForTimeout(800);
   await openSession(picked.rowKey);
-  const afterSwitch = await userBubbles();
+  const afterSwitch = await waitForValue(page, userBubbles, (items) => items.length === expected, 8000, 150);
   check("切走再切回后仍隐藏被撤回的行", afterSwitch.length === expected, afterSwitch.length + "/" + expected);
 }
 await shot("08-after-switch");
@@ -1025,8 +1301,7 @@ let commandSession = null;
 // 不假设「前 6 个会话里一定有空草稿」：临时 home 是从真实 profile 复制的，会话数量和草稿
 // 状态都会随使用变化。这里遍历全部会话，必要时先把草稿清空再按 Esc。
 for (const rowKey of candidateRows) {
-  await openSession(rowKey);
-  await page.waitForTimeout(700);
+  if (!(await openSession(rowKey))) continue;
   const composer = await composerText();
   if (composer.trim() !== "") {
     const cleared = await page.evaluate(() => {
@@ -1052,17 +1327,16 @@ for (const rowKey of candidateRows) {
   await page.keyboard.press("Escape");
   await page.waitForTimeout(120);
   await page.keyboard.press("Escape");
-  await page.waitForTimeout(800);
-  const list = await dialogInfo();
+  const list = await waitForListDialog(8000);
   const rows = list ? list.rows.length : 0;
   if (rows > 0) {
     await clickDialogButton(LABELS.cancel);
-    await page.waitForTimeout(300);
+    await waitForValue(page, dialogInfo, (dialog) => dialog === null, 3000, 150);
     commandSession = rowKey;
     break;
   }
   await clickDialogButton(LABELS.cancel).catch(() => {});
-  await page.waitForTimeout(300);
+  if (list !== null) await waitForValue(page, dialogInfo, (dialog) => dialog === null, 3000, 150);
 }
 if (commandSession === null) {
   check("/rewind 命令打开候选", false, "没有空闲草稿且候选可达的会话");
@@ -1080,17 +1354,16 @@ if (commandSession === null) {
   });
   await page.waitForTimeout(200);
   await page.keyboard.press("Enter");
-  await page.waitForTimeout(1400);
   // USIM-U2-26：裸 /rewind 现在直接打开本插件自己的候选对话框（不再用宿主 popupSelect，
   // 它的 ↑/↓/Enter 在本插件这条路径上实测失效）。
-  const commandListDialog = await dialogInfo();
+  const commandListDialog = await waitForListDialog(12000);
   check(
     "/rewind 命令打开插件候选对话框（只列会话消息）",
     filled.filled &&
       commandListDialog !== null &&
       matches(commandListDialog.title, LABELS.dialogList) &&
       commandListDialog.rows.length > 0,
-    JSON.stringify({ filled, dialog: commandListDialog && { title: commandListDialog.title, rows: commandListDialog.rows.length } }),
+    JSON.stringify({ filled, dialog: commandListDialog && { title: commandListDialog.title, rows: commandListDialog.rows.length, ready: commandListDialog.listReady, error: commandListDialog.error } }),
   );
   if (commandListDialog !== null && commandListDialog.rows.length > 0) {
     // 键盘路径：↑/↓ 移动选中、Enter 打开确认框（与 Esc Esc 完全同一套交互）。
@@ -1099,15 +1372,14 @@ if (commandSession === null) {
     await page.keyboard.press("ArrowUp");
     await page.waitForTimeout(150);
     await page.keyboard.press("Enter");
-    await page.waitForTimeout(1200);
-    const commandConfirm = await dialogInfo();
+    const commandConfirm = await waitForConfirmDialog(12000);
     check(
       "/rewind 候选可用 ↑/↓ 选择 + Enter 进入确认框",
       commandConfirm !== null && matches(commandConfirm.title, LABELS.dialogConfirm),
-      commandConfirm && commandConfirm.title,
+      JSON.stringify(commandConfirm && { title: commandConfirm.title, ready: commandConfirm.confirmReady, error: commandConfirm.error }),
     );
     await clickDialogButton(LABELS.cancel);
-    await page.waitForTimeout(400);
+    await waitForValue(page, dialogInfo, (dialog) => dialog === null, 3000, 150);
   }
 }
 
@@ -1166,8 +1438,13 @@ if (commandSession !== null) {
     await page.keyboard.insertText("/rewind @" + bothTarget + " both");
     await page.waitForTimeout(300);
     await page.keyboard.press("Enter");
-    await page.waitForTimeout(2000);
-    receiptText = await page.evaluate(() => document.body.innerText || "");
+    receiptText = await waitForValue(
+      page,
+      () => page.evaluate(() => document.body.innerText || ""),
+      (text) => (/Nothing has been written yet|nothing was written|还没有写入任何东西|尚未写入|没有写入/iu.test(text)),
+      6000,
+      200,
+    );
   }
   let afterBoth = null;
   try {
@@ -1201,9 +1478,14 @@ await page.evaluate(() => {
   const btn = [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").includes("回溯面板"));
   if (btn) btn.click();
 });
-await page.waitForTimeout(900);
-const drawerTabs = await page.evaluate(() =>
-  [...document.querySelectorAll(".dsh-srw-tab")].map((t) => (t.textContent || "").trim()),
+const drawerTabs = await waitForValue(
+  page,
+  () => page.evaluate(() =>
+    [...document.querySelectorAll(".dsh-srw-tab")].map((t) => (t.textContent || "").trim()),
+  ),
+  (tabs) => tabs.length === 3,
+  6000,
+  150,
 );
 check(
   "回溯抽屉只剩 3 个会话级页签（设置已迁出）",
@@ -1217,7 +1499,7 @@ const drawerHint = await page.evaluate(() => {
   const buttons = [...root.querySelectorAll("button")].map((b) => (b.textContent || "").trim());
   return {
     present: !!hint,
-    text: hint ? (hint.textContent || "").replace(/\\s+/g, " ").trim() : "",
+    text: hint ? (hint.textContent || "").replace(/\s+/g, " ").trim() : "",
     hasPick: buttons.some((text) => /选择消息回退|Pick a message/iu.test(text)),
   };
 });
@@ -1233,15 +1515,14 @@ const pickOpened = await page.evaluate(() => {
   btn.click();
   return true;
 });
-await page.waitForTimeout(900);
-const pickDialog = await dialogInfo();
+const pickDialog = await waitForListDialog(10000);
 check(
   "「选择消息回退」会关闭面板并打开候选对话框",
   pickOpened === true && pickDialog !== null && matches(pickDialog.title, LABELS.dialogList),
-  pickDialog && pickDialog.title,
+  pickDialog && JSON.stringify({ title: pickDialog.title, rows: pickDialog.rows.length, ready: pickDialog.listReady, error: pickDialog.error }),
 );
 await clickDialogButton(LABELS.cancel);
-await page.waitForTimeout(400);
+await waitForValue(page, dialogInfo, (dialog) => dialog === null, 3000, 150);
 check("抽屉里不再有「设置」页签", !drawerTabs.includes("设置"), JSON.stringify(drawerTabs));
 
 // 关抽屉，改到 设置 → 会话回溯 里验证偏好与诊断
@@ -1249,7 +1530,13 @@ await page.evaluate(() => {
   const btn = [...document.querySelectorAll(".dsh-srw-drawer button")].find((b) => (b.textContent || "").trim() === "关闭");
   if (btn) btn.click();
 });
-await page.waitForTimeout(400);
+await waitForValue(
+  page,
+  () => page.evaluate(() => document.querySelector(".dsh-srw-drawer") !== null),
+  (open) => open === false,
+  3000,
+  150,
+);
 
 const openRewindSettings = () =>
   page.evaluate(async () => {
@@ -1278,7 +1565,16 @@ const openRewindSettings = () =>
   });
 
 const settingsOpened = await openRewindSettings();
-check("设置里出现「会话回溯」分节", settingsOpened === "ok", String(settingsOpened));
+const settingsReady = settingsOpened === "ok"
+  ? await waitForValue(
+      page,
+      () => page.evaluate(() => !!document.querySelector("[data-srw-settings]")),
+      (ready) => ready === true,
+      8000,
+      200,
+    )
+  : false;
+check("设置里出现「会话回溯」分节", settingsOpened === "ok" && settingsReady === true, JSON.stringify({ settingsOpened, settingsReady }));
 
 const moreSettings = await page.evaluate(() => {
   const details = document.querySelector("[data-srw-settings] details[data-srw-more-settings]");
@@ -1299,20 +1595,29 @@ await page.evaluate(() => {
   if (details) details.open = true;
 });
 
-const sectionHealth = await page.evaluate(async () => {
+await page.evaluate(() => {
   const panel = document.querySelector('[data-srw-settings]');
-  if (!panel) return { ok: false, reason: "no-section" };
+  if (!panel) return;
   const refresh = [...panel.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "刷新");
   if (refresh) refresh.click();
-  await new Promise((resolve) => setTimeout(resolve, 1200));
-  return { ok: true, text: (panel.textContent || "").replace(/s+/g, " ") };
 });
+const sectionHealth = await waitForValue(
+  page,
+  () => page.evaluate(() => {
+    const panel = document.querySelector('[data-srw-settings]');
+    if (!panel) return { ok: false, reason: "no-section", text: "" };
+    return { ok: true, text: (panel.textContent || "").replace(/\s+/g, " ") };
+  }),
+  (value) => value.ok === true && /只读工具/u.test(value.text || "") && /条记录|record\(s\)/u.test(value.text || ""),
+  8000,
+  200,
+);
 check(
   "设置分节的诊断报告只读工具已注册",
   sectionHealth.ok === true && /只读工具/u.test(sectionHealth.text || "") && /已启用|已关闭|enabled|disabled/u.test(sectionHealth.text || ""),
   String(sectionHealth.text || "").slice(0, 400),
 );
-const auditCountMatch = String(sectionHealth.text || "").match(/可读\\s*(\\d+)\\s*条记录|(\\d+)\\s*record\\(s\\) readable/u);
+const auditCountMatch = String(sectionHealth.text || "").match(/可读\s*(\d+)\s*条记录|(\d+)\s*record\(s\) readable/u);
 const auditCount = auditCountMatch ? Number(auditCountMatch[1] || auditCountMatch[2]) : null;
 check(
   "诊断的审计条数按真实行数统计（不是恒为 1，USIM-U3-06）",
@@ -1345,8 +1650,13 @@ const changed = await page.evaluate(() => {
   if (checkbox && checkbox.checked) checkbox.click();
   return "changed";
 });
-await page.waitForTimeout(500);
-const savedPrefs = await page.evaluate(() => localStorage.getItem("dsh-session-rewind.prefs.v1"));
+const savedPrefs = await waitForValue(
+  page,
+  () => page.evaluate(() => localStorage.getItem("dsh-session-rewind.prefs.v1") || ""),
+  (value) => value.includes('"defaultMode":"both"') && value.includes('"pageSize":20') && value.includes('"confirmOnList":false'),
+  5000,
+  150,
+);
 check(
   "设置分节修改默认范围/每页数量/列表确认并持久化",
   changed === "changed" && /"defaultMode":"both"/u.test(savedPrefs || "") && /"pageSize":20/u.test(savedPrefs || "") && /"confirmOnList":false/u.test(savedPrefs || ""),
@@ -1370,8 +1680,13 @@ await page.evaluate(() => {
     ) || boxes[0];
   if (checkbox && !checkbox.checked) checkbox.click();
 });
-await page.waitForTimeout(400);
-const restoredPrefs = await page.evaluate(() => localStorage.getItem("dsh-session-rewind.prefs.v1"));
+const restoredPrefs = await waitForValue(
+  page,
+  () => page.evaluate(() => localStorage.getItem("dsh-session-rewind.prefs.v1") || ""),
+  (value) => value.includes('"defaultMode":"chat"') && value.includes('"pageSize":100'),
+  5000,
+  150,
+);
 check(
   "设置分节可以恢复默认偏好",
   /"defaultMode":"chat"/u.test(restoredPrefs || "") && /"pageSize":100/u.test(restoredPrefs || ""),
@@ -1394,4 +1709,37 @@ await finishTask();
 }
 })();
 `;
+
+/**
+ * 渲染 session-rewind 冒烟的 browser.mjs。
+ * @param {{
+ *   url: string,
+ *   shots: string,
+ *   home: string,
+ *   decodeZstdFrames: (buffer: Buffer) => string,
+ *   readSessionDigest: (args: any, deps: any) => Promise<any>,
+ * }} options
+ * @returns {string}
+ */
+export function renderSessionRewindBrowserScript({
+  url,
+  shots,
+  home,
+  decodeZstdFrames,
+  readSessionDigest,
+}) {
+  return BROWSER_TEMPLATE.split("@@SHOTS_JSON@@")
+    .join(JSON.stringify(shots))
+    .split("@@HOME_JSON@@")
+    .join(JSON.stringify(home))
+    .split("@@URL_JSON@@")
+    .join(JSON.stringify(url))
+    .split("@@DECODE_ZSTD@@")
+    .join(decodeZstdFrames.toString())
+    .split("@@READ_DIGEST@@")
+    .join(readSessionDigest.toString())
+    .split("@@NOTICE_DISMISS_SOURCE@@")
+    .join(NOTICE_DISMISS_SOURCE)
+    .split("@@AUTH_BOOTSTRAP_SOURCE@@")
+    .join(AUTH_BOOTSTRAP_SOURCE);
 }

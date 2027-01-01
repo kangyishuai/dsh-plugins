@@ -172,6 +172,26 @@ pnpm smoke:session-rewind
 失败时会打印断言明细并把截图留在 `/tmp/dsh-smoke-rewind-shots/`（截图含临时 home 里的真实
 会话内容，不要提交）。`SMOKE_DEBUG=1` 可看浏览器脚本完整输出。
 
+### 冒烟时序加固（2027-01-01）
+
+整批隔离桌面 `gate:all --skip-verify --deep` 中，本文件的网页冒烟曾出现 **45 PASS / 0 SKIP / 18 FAIL**：首次按钮回溯通过后，候选列表读到 0 行，后续选择、搜索、重载与会话切换连锁失败；同一轮桌面只读 35/0/0，单独复跑网页为 65/0/0。排查确认是脚本假设了异步 UI/快捷键已就绪，不是回溯数据丢失：
+
+- `scripts/lib/smoke-session-rewind-browser-script.mjs` 原先在候选对话框打开后固定等 900ms 就读取 `.dsh-srw-row`，在宿主 RPC 返回前会读到 loading 状态（无行）；确认框、重载、会话切换和第二标签页也有类似固定等待。
+- 把等待改为条件轮询后，又用 **8 个 `yes > /dev/null` 后台进程制造 CPU 压力**复跑出重载后的召回失败（64/0/1：`回溯后重载，↑ 只召回仍在上下文的输入` 得到空草稿）。失败现场显示输入框 `active=true`、插件头部按钮已出现，但 12 秒内 14 次 `↑` 都未生效；稍后 `↑` 才召回，且同一时段 `Esc Esc` 也还没有打开候选。说明宿主 `shortcuts` 接线/插件观察者在重载后晚于会话 DOM 就绪，脚本过早发送召回按键，而不是召回 RPC 慢或候选被过滤。
+
+脚本修复（生产代码未改动，无 Changeset）：
+
+- 新增 `waitForValue` 条件轮询；`dialogInfo` 增加 `listReady` / `listSettled` / `confirmReady` / `searchValue` / `error`，失败明细能区分 loading、RPC 错误与空列表。
+- `openSession` 以 `data-conversation-session` 回读确认切换完成；首次加载、重载、第二标签页、候选搜索、加载更早、确认框、设置分节和抽屉等待都改为等真实 DOM 状态。
+- 重载后用 `Esc Esc` 实际打开候选对话框再取消，作为 `shortcuts` 接线就绪门槛；冷缓存召回仅在草稿仍为空时重发 `↑`，一旦出现任何文本立即停止，避免掩盖宿主原生召回的错误结果；失败明细保留 `attempts`、耗时、聚焦状态与插件头部状态。
+
+验证（均在本机 DSH 0.4.0-rc.2、临时 `DSH_HOME`）：
+
+- `node scripts/check-smoke-browser-scripts.mjs`：**10 PASS / 0 SKIP / 0 FAIL**；`node --test scripts/test/smoke-browser-scripts.test.js`：**14 pass**。
+- 最终脚本在 8 个 CPU 压力进程下连续 4 次 `pnpm smoke:session-rewind`：**65 PASS / 0 SKIP / 0 FAIL**（每次 62–68 秒）。
+- `pnpm gate:all --skip-verify --skip-desktop --port 9444`（仅网页全量）：`session-rewind` 在整批中 **65 PASS / 0 SKIP / 0 FAIL**，其余 7 个插件中 6 个通过；唯一失败是 `next-step` 的真实模型在 120 秒内没有产出 assistant-step（8 项失败），与本次脚本改动无关，未放宽其断言。
+- 本轮未重新启动完整隔离桌面执行 `gate:all --deep`；桌面只读与 `--deep` 的上一轮结果仍为 35/0/0、62/0/0，本次只改浏览器冒烟脚本与文档。
+
 ## 2.4 只读工具与状态提示（单测覆盖，不单独冒烟）
 
 - `test/tool.test.js`：候选列表/搜索/limit 夹紧、过滤注入上下文、影响面、未完成工具调用、
