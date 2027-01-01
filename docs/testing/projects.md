@@ -1290,3 +1290,53 @@ projectId 丢弃，不会污染状态行或写错项目。
 - 路径级守卫防预先放置/非并发 symlink；不防同一用户进程并发替换父目录/目录（`lstat`→`open`/`unlink`/`rename`/`readdir` 之间），`0700` 根是防其他用户的边界。
 - `listTrash` 对 symlink 条目/manifest 保留不可恢复列表行但不读目标；`deleteTrashEntry`/`emptyTrash`/`purgeTrash` 只删私有根内真实非 symlink 条目（条目内部符号链接只 unlink 链接本身，不跟随目标）。
 - 未在本轮对真实 live `~/.dsh/projects` 跑迁移演练（任务要求不触碰真实数据）；迁移逻辑只在临时目录回归中验证。
+
+## 长项目 ID 的回收站条目边界回归（0.12.8，2027-01-01）
+
+对应 `packages/projects/lib/trash.js`、`lib/project-trash.js`、`lib/private-storage.js`（回收站条目名/上限对齐）、
+`test/trash.test.js`（新增 4 项纯函数）、`test/private-storage-trash-deletion.test.js`（新增 4 项真实模块）、
+`test/private-storage-permissions.test.js`（扩展迁移用例覆盖 hash 条目）与 `test/service-wiring-guards.test.js`
+（更新 purge 守卫断言）。全部在 `mkdtemp` 临时目录执行，不读写真实 `~/.dsh`；共享 `fs-atomic.js`/`paths.js`
+canonical 块未改动。
+
+### 问题
+
+- 0.12.7 的 `trashDirFor({ dataRoot, projectId, now })` 把合法项目 ID 做可逆编码（普通 `[A-Za-z0-9_-]` 原样，其余 UTF-8 字节转 `~HH`），目录名为 `<encodedId>-<safeStamp>`。store 允许最长 120 个 UTF-16 单元的任意 ID（含空格、Unicode、Emoji）。注意 store 的 120 是 UTF-16 字符上限，不是文件系统字节上限：真实项目内容目录 `<dataRoot>/<projectId>/` 仍直接用原始 ID 作为单段路径名，Linux/POSIX 的 `NAME_MAX` 按 UTF-8 字节计（常见 255 字节）。因此 80 个汉字（240 字节）可以真实落盘，而 120 个汉字（360 字节）会先卡在项目内容目录的 `mkdir`/`ENAMETOOLONG`（previewDelete/lstat/迁移同样受限），这是既有存储布局限制；工作区目录则经 `workspaceKey(projectId)` 收敛为 `[A-Za-z0-9_-]`（空则 `project`，最多 120 字符），80/120 个汉字都映射为 `workspaces/project`，不受该长字节限制。本次修复只保证回收站**条目名**不再超长。
+- 23 个汉字 ID → 232 字符条目名，`mkdir` 成功，但 `isSafeTrashEntryId` 上限 200 让 `restoreTrash`/`deleteTrashEntry` 报 `invalid trash entry`；25 个汉字 → 250 字符；20 个 Emoji → 265 字符，`mkdir` 直接 `ENAMETOOLONG`，`deleteProject` 移入回收站阶段失败。迁移侧的 `isSafeEncodedTrashKey` 上限 1024，与 200 不一致。普通短 `prj_*` ID 不受影响。
+
+### 设计
+
+- `trashDirFor`：`<encodedId>-<safeStamp>` 总长仍 ≤200 时逐字符沿用旧格式（常规 `prj_*`、120 个 ASCII 字符、`my project`/`我的项目` 等短/可转义 ID 的文件名不变）；超过 200 时改用 `h~<sha256(projectId)>-<safeStamp>`（完整 64 hex，全 ASCII、固定 91 字符）。不同 ID 不碰撞，同 ID 不同时间戳不覆盖，不通过截断 ID 生成名字。该 hash 只改变回收站条目目录名；项目内容目录 `<dataRoot>/<projectId>/` 仍按原布局使用原始 `projectId`（受文件系统单段名上限），工作区 `workspaces/<key>/` 由 `workspaceKey(projectId)` 收敛（80/120 汉字均为 `project`）。
+- `MAX_TRASH_ENTRY_NAME = 255` 与 `isSafeTrashEntryId`：同时校验 UTF-16 长度与 UTF-8 字节长度 ≤255，拒绝空/`.`/`..`/路径分隔符/`..` 子串/控制字符；旧式 23/25 汉字编码条目（232/250 字符）可恢复/删除，26 汉字（259）与 >255 字节名称拒绝。`private-storage.isSafeEncodedTrashKey`/`trashEntryProjectId` 采用同一上限（替代 1024）与相同字符规则（含拒绝 `..` 子串），按尾部 ISO 时间戳 + safe encoded key 识别 hash 条目（无 `prj_` 限制）；迁移把 hash 条目与其中 manifest 收紧为 0700/0600。
+- `trashProjectIdOf` 对 hash 名（`h~<64hex>[-<stamp>]`）明确返回 `""`，不会把 `~<hex>` 当 `~HH` 字节转义解码；新增导出 `isHashedTrashEntryName` 识别生成的 hash 条目名。普通/含 `-`/Unicode 的末尾时间戳剥离与旧无时间戳兼容口径保持不变。
+- `listTrash`/`restoreTrash` 继续从 manifest 取真实 `project.id`（hash 条目自然支持），`deleteTrashEntry` 直接按 entryId 删除；`project-deletion.deleteProject` 原已写含 `project.id` 的 manifest，hash 条目能恢复到原长 ID，再次删除/清理正常。
+- `purgeTrash`：对 hash 条目或名字解析为空的条目，用 `lstatPrivateEntrySync`/`readPrivateFileSync` 守卫只读 `manifest.json`，要求 `project.id` 是字符串且通过 `isSafeRecordKey`；symlink/非普通文件/坏 JSON/非法 id → 空归属（不跟随、不匹配）。`onlyProjectId` 只选归属相等的条目；归属为空的条目在按项目过滤和全局清理中都跳过，避免误删。普通/旧式可逆条目仍直接按名字解码，行为不变。
+
+### 回归用例
+
+- 纯函数（`test/trash.test.js` 4 项）：120 个 UTF-16 单元汉字 / 60 个 Emoji（store 的 120 单元上限）/ 120 空格 / 混合 ID → hash 名 ≤200、全 ASCII、sha256 可复算、互不碰撞、不同时间戳不同；常规与旧格式往返不变；200/201 字符精确边界（编码后生成长度 200 旧名或 91 字符 hash 名）；`h~<64hex>`/`h~<64hex>-suffix` 作为普通自定义 ID 走 `~HH` 编码、不被误判为 hash；旧 23/25 汉字与 255 字符/字节边界（255 字节合法、258 字节拒绝）、超字符/危险名拒绝。
+- 真实模块（`test/private-storage-trash-deletion.test.js` 4 项）：真实 `ProjectStore` + `createProjectDeletion.deleteProject`（80 个汉字 ID：原始 240 UTF-8 字节 ≤255，编码后旧式条目名会到 745 字符从而触发 hash；固定 `Date.now`，并用 `Buffer.byteLength` 断言原始 ID ≤255 字节）→ hash 条目、manifest `project.id`、`listTrash` 显示正确项目名/ID → `restoreTrash` 搬回 content/workspace 并恢复线程、清理条目 → 再次删除（新时间戳条目）→ `deleteTrashEntry` 的 confirm 流程；旧式 23/25 汉字编码条目的 list/restore/delete；两个不同长 ID（各 80 汉字）hash 条目的 `purgeTrash` dry-run/开关/confirm 只清目标、不误删另一条；hash 条目 manifest 为 symlink/坏 JSON 时过滤与全局清理都不跟随/不误删，外部目标不变。`initializePrivateStorage` 迁移用例扩展 hash 条目权限识别；purge 源码守卫同步更新。
+- 平台：非 root POSIX 执行并固定 `umask 022`；Linux/POSIX 的 `NAME_MAX` 按 UTF-8 字节计，真实模块集成用例使用 80 个汉字（240 字节）原始项目内容 ID 并用 `Buffer.byteLength` 断言 ≤255；Windows 按既有测试惯例跳过 POSIX 权限/文件模式集成组，不跳过纯函数/名称测试；不依赖 root。
+
+### 实跑结果（2027-01-01）
+
+- `node --test packages/projects/test/trash.test.js packages/projects/test/purge.test.js packages/projects/test/private-storage-trash-deletion.test.js packages/projects/test/private-storage-permissions.test.js packages/projects/test/service-wiring-guards.test.js`：**122 pass / 0 fail**。
+- `node --test packages/projects/test/*.test.js`：**968 pass / 0 fail / 0 skipped**。
+- `pnpm verify`：**通过（EXIT=0）**（lint / typecheck / check / check:docs / check:public / 全量单测）；projects 自动发现 **971 pass / 0 fail**。
+- `node scripts/check-architecture.mjs`：**733 个源文件，0 error**；`createProjectTrash` 仍为 287 行（基线 279 + 已登记增量 8，无新增基线调整）。
+- `node scripts/test-counts-report.mjs`：**353 文件 / 3,172 用例**（projects：80 文件 / 967 声明用例，实际运行 968）。
+- `node --test scripts/test/audit-numbers-freshness.test.js scripts/test/docs-module-inventory.test.js scripts/test/baseline-adjustments.test.js scripts/test/baseline-tightness.test.js scripts/test/ratchet-table-freshness.test.js scripts/test/arch-rules-documented.test.js`：**13 pass / 0 fail**。
+- `pnpm smoke:projects`：见下方「冒烟说明」。
+
+### 冒烟说明
+
+冒烟在临时 `DSH_HOME` 中运行，不触碰 live profile/桌面。首次实跑（2027-01-01，与仓库其它并行任务同时运行）中，前 170 项（含回收站删除/恢复相关断言）通过，随后页面请求 `/api/projects/*` 返回 `HTTP 401`，最终 **235 PASS / 2 SKIP / 28 FAIL**，失败集中为运行中/设置/例程/权限收窄等后续 API 断言。并行任务结束后隔离重跑第二次：**244 PASS / 17 SKIP / 9 FAIL**，失败为「会话已非空白 / 会话菜单归属入口 / 行内菜单方向键 / 删除确认默认聚焦 / 设置页入口 / 权限收窄默认与写回读」等无关 UI/会话/设置断言；回收站删除、恢复、彻底删除相关断言通过。两次均未发现与回收站改动相关的错误，但不是 274 PASS 的绿灯；需要在稳定环境中重跑确认。本轮未运行 `pnpm smoke:projects-desktop`（需要运行中的桌面 CDP 端点，会触碰 live 桌面）。
+
+### 边界与已知限制
+
+- hash 条目名的真实项目 ID 只保存在 `manifest.json`；`trashProjectIdOf` 返回空，调用方必须像 `listTrash`/`purgeTrash` 一样从 manifest 读取。
+- 按项目过滤的清理和全局清理都要求 hash 条目的 manifest 可安全读取且 `project.id` 合法；manifest 缺失/坏 JSON/符号链接/非法 id 的 hash 条目会保留（`listTrash` 对不可解析条目保留不可恢复行），修复前不会被项目过滤或全局清理删除。
+- 条目名上限同时按 UTF-16 ≤255 与 UTF-8 字节 ≤255 校验（常见 POSIX `NAME_MAX`）。新生成的常规/可逆转义/hash 名均为 ASCII，不受字节上限影响；0.12.7 之前未转义的极长 Unicode 旧名若超过 255 字节会被拒绝（0.12.7 的 `~HH` 编码为 ASCII，不受影响）。
+- Linux/POSIX 的 `NAME_MAX` 按 UTF-8 字节计（常见 255 字节），而 store 的 120 上限按 UTF-16 字符计；项目内容目录 `<dataRoot>/<projectId>/...` 仍把原始 `projectId` 当作单段路径，因此真实落盘的多字节 ID 还必须满足原始 UTF-8 ≤255 字节（80 个汉字=240 字节可落盘，120 个汉字=360 字节在 Linux 上会在创建/预览/读取 content 或迁移时 `ENAMETOOLONG`）。工作区目录使用 `workspaceKey(projectId)`（去掉 `[A-Za-z0-9_-]` 之外的字符、空则 `project`、截 120 字符），80/120 个汉字都变成 `workspaces/project`，不受该长字节限制。本次 trash hash 只保证回收站条目名 ≤200/255 字节；纯函数 `trashDirFor`/`isSafeTrashEntryId` 覆盖 120 字符/120 UTF-16 单元 ID 的命名与校验，不代表 120 个多字节字符的原始项目 ID 能在所有文件系统的项目内容目录中落盘。
+- 旧条目不会被迁移或重命名；hash 条目不会自动回填 manifest。`listTrash`/`restoreTrash` 对 hash 条目的 manifest 符号链接/坏 JSON 继续遵循既有的不可恢复/拒绝语义。
+- 本轮未在真实 live `~/.dsh/projects` 上执行删除/恢复演练；全部在临时目录验证。

@@ -35,6 +35,7 @@ import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:p
 import { isTempSibling, writeFileAtomicSync, writeJsonAtomicSync } from "./fs-atomic.js";
 import { FRAGMENT_DIR, INSTRUCTIONS_FILE, MEMORY_DIR, MEMORY_INDEX_FILE } from "./memory-layout.js";
 import { projectWorkspaceDir, resolveDataRoot } from "./paths.js";
+import { MAX_TRASH_ENTRY_NAME } from "./trash.js";
 
 /** 插件私有目录权限位（仅 projects 数据根及其子目录）。 */
 const PRIVATE_DIR_MODE = 0o700;
@@ -73,14 +74,18 @@ function isSafeDirectoryKey(value) {
 
 /**
  * 回收站条目名里的 id 段可能已被 `trashDirFor` 可逆编码（`~HH`），长度会超过项目 id 上限；
- * 只需拒绝空/`.`/`..`/路径分隔符/控制字符与异常超长。
+ * 对 id 段采用与 `isSafeTrashEntryId` 相同的字符/长度规则（UTF-16 与 UTF-8 字节都 ≤255），
+ * 拒绝空/`.`/`..`/含 `..` 子串/路径分隔符/控制字符与超长；hash 条目名（`h~<sha256>`）
+ * 的 id 段同样满足。
  * @param {unknown} value
  * @returns {boolean}
  */
 function isSafeEncodedTrashKey(value) {
   const id = String(value ?? "");
-  if (id === "" || id === "." || id === ".." || id.length > 1024) return false;
-  if (id.includes("/") || id.includes("\\")) return false;
+  if (id === "" || id === "." || id === "..") return false;
+  if (id.length > MAX_TRASH_ENTRY_NAME || Buffer.byteLength(id, "utf8") > MAX_TRASH_ENTRY_NAME)
+    return false;
+  if (id.includes("/") || id.includes("\\") || id.includes("..")) return false;
   for (const ch of id) {
     const code = ch.codePointAt(0) ?? 0;
     if (code < 0x20 || code === 0x7f) return false;
@@ -94,7 +99,10 @@ function isSafeEncodedTrashKey(value) {
  * @returns {string | null}
  */
 function trashEntryProjectId(name) {
-  const match = /^(.+)-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/u.exec(String(name ?? ""));
+  const raw = String(name ?? "");
+  if (raw.length > MAX_TRASH_ENTRY_NAME || Buffer.byteLength(raw, "utf8") > MAX_TRASH_ENTRY_NAME)
+    return null;
+  const match = /^(.+)-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/u.exec(raw);
   if (!match) return null;
   const id = String(match[1]);
   return isSafeEncodedTrashKey(id) ? id : null;

@@ -203,6 +203,8 @@ test(
       const trashNote = join(entry, "workspace", "data.txt");
       writeFileSync(trashNote, "data\n");
       chmodSync(trashNote, 0o644);
+      const hashedEntry = join(trash, `h~${"a".repeat(64)}-2026-12-31T00-00-00-000Z`);
+      track(join(hashedEntry, "manifest.json"), '{"format":1}\n');
       track(join(trash, "purge-2026-12-31T00-00-00-000Z.md"), "# purge\n");
 
       assert.equal(initializePrivateStorage(root), true);
@@ -220,6 +222,7 @@ test(
       assertMode(customFile, 0o644, "未知子文件不 chmod");
       assertMode(trash, 0o700);
       assertMode(entry, 0o700);
+      assertMode(hashedEntry, 0o700, "hash 回收站条目（h~<sha256>-<stamp>）被识别并收紧");
       assertMode(join(entry, "content"), 0o700);
       assertMode(join(entry, "content", "memory"), 0o700);
       assertMode(join(entry, "content", "memory", "fragments"), 0o700);

@@ -1,13 +1,23 @@
 // @ts-check
 // 删除安全性：回收站路径、影响面表述、体积格式化；以及 store.removeProject 的语义。
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { ProjectStore } from "../lib/store.js";
-import { formatBytes, impactOf, TRASH_DIR, trashDirFor } from "../lib/trash.js";
+import {
+  formatBytes,
+  impactOf,
+  isHashedTrashEntryName,
+  isSafeTrashEntryId,
+  MAX_TRASH_ENTRY_NAME,
+  TRASH_DIR,
+  trashDirFor,
+  trashProjectIdOf,
+} from "../lib/trash.js";
 
 /** @type {string} */
 let root;
@@ -60,6 +70,149 @@ describe("trashDirFor", () => {
       trashDirFor({ dataRoot: root, projectId: "myproject", now }),
       "编码后的 id 不能与未编码 id 冲突",
     );
+  });
+});
+
+/**
+ * 0.12.8 之前的可逆编码条目名（23 汉字 → 232 字符）；只用于兼容性测试。
+ * @param {string} id
+ * @param {string} stamp
+ * @returns {string}
+ */
+function legacyEncodedTrashEntry(id, stamp) {
+  if (/^[A-Za-z0-9_-]+$/u.test(id)) return `${id}-${stamp}`;
+  let encoded = "";
+  for (const byte of Buffer.from(id, "utf8")) {
+    const ch = String.fromCharCode(byte);
+    encoded += /^[A-Za-z0-9_-]$/u.test(ch)
+      ? ch
+      : `~${byte.toString(16).toUpperCase().padStart(2, "0")}`;
+  }
+  return `${encoded}-${stamp}`;
+}
+
+describe("回收站长项目 id：hash 条目名（0.12.8）", () => {
+  const FIXED_NOW = Date.parse("2027-01-01T00:00:00Z");
+  const STAMP = "2027-01-01T00-00-00-000Z";
+  const entryName = (/** @type {string} */ projectId, /** @type {number} */ now = FIXED_NOW) =>
+    String(trashDirFor({ dataRoot: "/tmp/projects-trash-long", projectId, now }).split("/").at(-1));
+
+  it("store 合法的最长 120 UTF-16 单元汉字/Emoji/多空格/混合 id 都生成 ≤200 的 ASCII hash 名且互不碰撞", () => {
+    const mixUnits = ["项", "目", "i", "d", "😀", " ", "-", "~"];
+    let mixed = "";
+    for (let index = 0; mixed.length < 120; index += 1) {
+      const unit = mixUnits[index % mixUnits.length];
+      if (mixed.length + unit.length > 120) break;
+      mixed += unit;
+    }
+    mixed += " ".repeat(120 - mixed.length);
+    assert.equal(mixed.length, 120);
+    const ids = ["项".repeat(120), "😀".repeat(60), " ".repeat(120), mixed];
+    assert.equal(new Set(ids).size, ids.length);
+    const names = ids.map((id) => {
+      const name = entryName(id);
+      assert.match(
+        name,
+        /^h~[0-9a-f]{64}-2027-01-01T00-00-00-000Z$/u,
+        `hash 名 ${JSON.stringify(id)}`,
+      );
+      assert.equal(isHashedTrashEntryName(name), true);
+      assert.equal(isSafeTrashEntryId(name), true);
+      assert.ok(name.length <= 200, "生成的条目名必须 ≤200");
+      assert.equal(Buffer.byteLength(name, "utf8"), name.length, "必须是 ASCII（字节=字符）");
+      assert.equal(trashProjectIdOf(name), "", "hash 名不可反解");
+      return name;
+    });
+    assert.equal(new Set(names).size, ids.length, "不同 id 不能碰撞");
+    const longId = "项".repeat(120);
+    const expected = createHash("sha256").update(longId, "utf8").digest("hex");
+    assert.equal(entryName(longId), `h~${expected}-${STAMP}`);
+    assert.notEqual(entryName(longId, FIXED_NOW + 1000), entryName(longId), "不同时间戳不覆盖");
+    assert.equal(entryName(longId), entryName(longId), "同一 id 同一时间可复现");
+  });
+
+  it("常规/旧式短 id 保持原有 `<encoded>-<stamp>` 格式与可逆往返（120 ASCII 仍走旧格式）", () => {
+    const now = Date.parse("2026-11-16T12:00:00Z");
+    const nameOf = (/** @type {string} */ id) =>
+      String(trashDirFor({ dataRoot: "/x", projectId: id, now }).split("/").at(-1));
+    assert.equal(nameOf("prj_abc"), "prj_abc-2026-11-16T12-00-00-000Z");
+    assert.equal(nameOf("prj_foo-bar"), "prj_foo-bar-2026-11-16T12-00-00-000Z");
+    assert.equal(nameOf("my project"), "my~20project-2026-11-16T12-00-00-000Z");
+    assert.equal(
+      nameOf("我的项目"),
+      "~E6~88~91~E7~9A~84~E9~A1~B9~E7~9B~AE-2026-11-16T12-00-00-000Z",
+    );
+    assert.equal(nameOf("a~20b"), "a~7E20b-2026-11-16T12-00-00-000Z");
+    for (const id of ["prj_abc", "my project", "😀", "我的项目", "prj_foo-bar", "a~20b"]) {
+      assert.equal(trashProjectIdOf(nameOf(id)), id, `旧格式往返 ${JSON.stringify(id)}`);
+    }
+    const longAscii = nameOf("a".repeat(120));
+    assert.equal(longAscii, `${"a".repeat(120)}-2026-11-16T12-00-00-000Z`);
+    assert.equal(isHashedTrashEntryName(longAscii), false);
+    assert.equal(trashProjectIdOf(longAscii), "a".repeat(120));
+    // 条目名 200/201 字符精确边界：编码后的 id 段分别为 175/176 字符。
+    const atBoundary = `${"a".repeat(91)}${" ".repeat(28)}`;
+    const overBoundary = `${"a".repeat(92)}${" ".repeat(28)}`;
+    const atName = nameOf(atBoundary);
+    const overName = nameOf(overBoundary);
+    assert.equal(atName.length, 200);
+    assert.equal(Buffer.byteLength(atName, "utf8"), 200);
+    assert.equal(isHashedTrashEntryName(atName), false);
+    assert.equal(trashProjectIdOf(atName), atBoundary);
+    assert.equal(overName.length, 91);
+    assert.match(overName, /^h~[0-9a-f]{64}-/u);
+    assert.equal(isHashedTrashEntryName(overName), true);
+    assert.equal(trashProjectIdOf(overName), "");
+  });
+
+  it("trashProjectIdOf/isHashedTrashEntryName：hash 名明确不可解码，不返回截断 id；旧无时间戳兼容不变", () => {
+    const hashName = `h~${createHash("sha256").update("长".repeat(120)).digest("hex")}-${STAMP}`;
+    assert.equal(isHashedTrashEntryName(hashName), true);
+    assert.equal(trashProjectIdOf(hashName), "");
+    assert.notEqual(trashProjectIdOf(hashName), hashName.slice(2, 66), "不能把 hex 当项目 id");
+    assert.equal(trashProjectIdOf(`h~${"a".repeat(64)}`), "", "缺时间戳的 hash 形状也不解码");
+    assert.equal(isHashedTrashEntryName(`h~${"a".repeat(64)}`), false);
+    assert.equal(isHashedTrashEntryName(`h~${"a".repeat(63)}-${STAMP}`), false);
+    assert.equal(isHashedTrashEntryName(`prj_abc-${STAMP}`), false);
+    assert.equal(trashProjectIdOf(`prj_foo-bar-${STAMP}`), "prj_foo-bar");
+    assert.equal(trashProjectIdOf(`我的项目-${STAMP}`), "我的项目");
+    assert.equal(
+      trashProjectIdOf("prj_mwxokjhl1xurtiic-2026-11-27T09-00-00-000Z"),
+      "prj_mwxokjhl1xurtiic",
+    );
+    assert.equal(trashProjectIdOf("../evil-2026"), "evil");
+    assert.equal(trashProjectIdOf(""), "");
+    for (const id of [`h~${"a".repeat(64)}`, `h~${"a".repeat(64)}-suffix`]) {
+      const name = String(
+        trashDirFor({ dataRoot: "/x", projectId: id, now: FIXED_NOW }).split("/").at(-1),
+      );
+      assert.equal(isHashedTrashEntryName(name), false, "普通自定义 ID 不能被当成 hash 条目");
+      assert.ok(name.includes("~7E"), "ID 里的 ~ 必须按 ~HH 转义");
+      assert.equal(trashProjectIdOf(name), id, "自定义 hash-like ID 可逆往返");
+    }
+  });
+
+  it("isSafeTrashEntryId：旧式 >200 长编码条目放宽到 255；超字符/超字节/危险名仍拒绝", () => {
+    const stamp = "2027-01-01T00-00-00-000Z";
+    const legacy23 = legacyEncodedTrashEntry("项".repeat(23), stamp);
+    assert.equal(legacy23.length, 232);
+    assert.equal(isSafeTrashEntryId(legacy23), true);
+    assert.equal(trashProjectIdOf(legacy23), "项".repeat(23));
+    const legacy25 = legacyEncodedTrashEntry("项".repeat(25), stamp);
+    assert.equal(legacy25.length, 250);
+    assert.equal(isSafeTrashEntryId(legacy25), true);
+    assert.equal(trashProjectIdOf(legacy25), "项".repeat(25));
+    assert.equal(isSafeTrashEntryId(legacyEncodedTrashEntry("项".repeat(26), stamp)), false);
+    assert.equal(isSafeTrashEntryId("a".repeat(MAX_TRASH_ENTRY_NAME)), true);
+    assert.equal(isSafeTrashEntryId("a".repeat(MAX_TRASH_ENTRY_NAME + 1)), false);
+    assert.equal(Buffer.byteLength("汉".repeat(85), "utf8"), 255);
+    assert.equal(isSafeTrashEntryId("汉".repeat(85)), true, "恰好 255 UTF-8 字节合法");
+    assert.equal(Buffer.byteLength("汉".repeat(86), "utf8"), 258);
+    assert.equal(isSafeTrashEntryId("汉".repeat(86)), false, "258 UTF-8 字节超过 255");
+    assert.equal(isSafeTrashEntryId("我的项目-2026-11-27T09-00-00-000Z"), true);
+    for (const bad of ["", ".", "..", "a/b", "a\\b", "a..b", "bad\u0000name", "bad\nname"]) {
+      assert.equal(isSafeTrashEntryId(bad), false, JSON.stringify(bad));
+    }
   });
 });
 
