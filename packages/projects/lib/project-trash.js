@@ -25,7 +25,12 @@ import {
 } from "./private-storage.js";
 import { buildPurgeManifest, DEFAULT_RETENTION_DAYS, selectExpired } from "./purge.js";
 import { isSafeRecordKey } from "./store.js";
-import { isSafeTrashEntryId, TRASH_DIR, trashProjectIdOf } from "./trash.js";
+import {
+  isHashedTrashEntryName,
+  isSafeTrashEntryId,
+  TRASH_DIR,
+  trashProjectIdOf,
+} from "./trash.js";
 
 /**
  * 认不出的条目保留在列表里并标不可恢复，绝不静默忽略（约定 1）。
@@ -42,6 +47,43 @@ function unrestorableTrashEntry(entryId) {
     sizeBytes: 0,
     restorable: false,
   };
+}
+
+/**
+ * 读取回收站条目 manifest.json 里记录的真实项目 id（hash 条目无法从目录名反解）。
+ * 守卫只读：条目/manifest 必须是真实文件（不跟随符号链接）；坏 JSON/非法 id 返回空串。
+ * 读取异常一律按无法识别处理，不能让清理枚举因此中断或误归属。
+ * @param {string} dataRoot
+ * @param {string} dir
+ * @returns {string}
+ */
+function manifestProjectIdOf(dataRoot, dir) {
+  const manifestPath = join(dir, "manifest.json");
+  try {
+    const info = lstatPrivateEntrySync(dataRoot, manifestPath);
+    if (info === null || info.isSymbolicLink() || !info.isFile()) return "";
+    const text = readPrivateFileSync(dataRoot, manifestPath);
+    if (text === null) return "";
+    const manifest = JSON.parse(text);
+    const id = manifest?.project?.id;
+    return typeof id === "string" && isSafeRecordKey(id) ? id : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * 回收站条目的项目 id：常规/旧式可逆编码名直接解码；hash 条目（或名字解析为空）走
+ * manifest.json（受守卫只读）。无法确认归属时返回空串，调用方不得按项目匹配或清理。
+ * @param {string} dataRoot
+ * @param {string} name
+ * @param {string} dir
+ * @returns {string}
+ */
+function trashEntryProjectIdOf(dataRoot, name, dir) {
+  const fromName = trashProjectIdOf(name);
+  if (fromName !== "" && !isHashedTrashEntryName(name)) return fromName;
+  return manifestProjectIdOf(dataRoot, dir);
 }
 
 /**
@@ -405,9 +447,9 @@ export function createProjectTrash(input) {
       const full = join(dir, name);
       const info = lstatPrivateEntrySync(dataRoot, full);
       if (info === null || info.isSymbolicLink() || !info.isDirectory()) continue;
-      // 目录名是 `<projectId>-<ISO 时间戳>`；projectId 不含 "-"（prj_xxx）
-      const projectId = trashProjectIdOf(name);
-      if (onlyProjectId !== "" && projectId !== onlyProjectId) continue;
+      // 常规名从目录名解码；hash 条目/名字解析为空时安全读 manifest 的 project.id。
+      const projectId = trashEntryProjectIdOf(dataRoot, name, full);
+      if (projectId === "" || (onlyProjectId !== "" && projectId !== onlyProjectId)) continue;
       entries.push({ name, projectId, path: full, bytes: sizeOf(full) });
     }
     // 开关语义：按项目过滤时看该项目的开关；全局清理时"任一项目打开"即可（旧口径）

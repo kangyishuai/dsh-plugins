@@ -28,7 +28,7 @@ import { createProjectTrash } from "../lib/project-trash.js";
 import { createRoutineEngine } from "../lib/routine-engine.js";
 import { ProjectStore } from "../lib/store.js";
 import { createIsolatedThread } from "../lib/thread.js";
-import { trashDirFor } from "../lib/trash.js";
+import { isHashedTrashEntryName, isSafeTrashEntryId, trashDirFor } from "../lib/trash.js";
 
 const SKIP_POSIX = process.platform === "win32" ? "POSIX permission bits only" : false;
 /** @type {string[]} */
@@ -174,6 +174,24 @@ function makeTrashEntry(root, entryId) {
   writeFileSync(note, "data\n");
   chmodSync(note, 0o644);
   return entry;
+}
+
+/**
+ * 0.12.8 之前的可逆条目名（23 汉字 → 232 字符）；只用于旧条目兼容性回归。
+ * @param {string} id
+ * @param {string} stamp
+ * @returns {string}
+ */
+function legacyEncodedTrashEntry(id, stamp) {
+  if (/^[A-Za-z0-9_-]+$/u.test(id)) return `${id}-${stamp}`;
+  let encoded = "";
+  for (const byte of Buffer.from(id, "utf8")) {
+    const ch = String.fromCharCode(byte);
+    encoded += /^[A-Za-z0-9_-]$/u.test(ch)
+      ? ch
+      : `~${byte.toString(16).toUpperCase().padStart(2, "0")}`;
+  }
+  return `${encoded}-${stamp}`;
 }
 
 test(
@@ -1116,5 +1134,365 @@ test(
       } finally {
         chmodSync(entry, 0o700);
       }
+    }),
+);
+
+test(
+  "真实模块：0.12.7 旧式长编码回收站条目（23/25 汉字，>200）可 list/restore/delete",
+  { skip: SKIP_POSIX },
+  async () =>
+    withUmask022(async () => {
+      const { root } = makeLayout("dsh-proj-legacy-long-trash-");
+      const store = new ProjectStore({ root }).load();
+      const oldId23 = "旧".repeat(23);
+      const oldId25 = "删".repeat(25);
+      const stamp = "2026-12-31T00-00-00-000Z";
+      const restoreName = legacyEncodedTrashEntry(oldId23, stamp);
+      const deleteName = legacyEncodedTrashEntry(oldId25, stamp);
+      assert.equal(restoreName.length, 232);
+      assert.equal(deleteName.length, 250);
+      assert.equal(isSafeTrashEntryId(restoreName), true);
+      assert.equal(isSafeTrashEntryId(deleteName), true);
+      const restoreEntry = join(root, "trash", restoreName);
+      mkdirSync(join(restoreEntry, "content"), { recursive: true });
+      writeFileSync(join(restoreEntry, "content", "instructions.md"), "# legacy\n");
+      writeFileSync(
+        join(restoreEntry, "manifest.json"),
+        JSON.stringify({
+          format: 1,
+          deletedAt: "2026-12-31T00:00:00.000Z",
+          project: { id: oldId23, name: "Legacy 23", state: "active" },
+          threads: [],
+        }),
+      );
+      const deleteEntry = join(root, "trash", deleteName);
+      mkdirSync(deleteEntry, { recursive: true });
+      writeFileSync(join(deleteEntry, "manifest.json"), '{"format":1}\n');
+      const trash = createProjectTrash({
+        getStore: () => store,
+        dataRoot: root,
+        sizeOf: (/** @type {string} */ dir) => privateTreeSizeSync(root, dir),
+      });
+      const listed = trash.listTrash();
+      assert.equal(
+        listed.entries.some((/** @type {any} */ entry) => entry.entryId === deleteName),
+        true,
+      );
+      const restored = trash.restoreTrash(restoreName);
+      assert.equal(restored.ok, true);
+      assert.equal(restored.projectId, oldId23);
+      assert.equal(store.getProject(oldId23)?.name, "Legacy 23");
+      assert.equal(readFileSync(join(root, oldId23, "instructions.md"), "utf8"), "# legacy\n");
+      assert.equal(existsSync(restoreEntry), false);
+      const dry = trash.deleteTrashEntry({ entryId: deleteName });
+      assert.equal(dry.ok, false);
+      assert.equal(dry.reason, "confirm-required");
+      assert.equal(existsSync(deleteEntry), true);
+      const removed = trash.deleteTrashEntry({ entryId: deleteName, confirm: true });
+      assert.equal(removed.ok, true);
+      assert.equal(existsSync(deleteEntry), false);
+    }),
+);
+
+test(
+  "真实模块：120 字符 CJK 项目 id 的 delete→listTrash→restore→再次删除+deleteTrashEntry 全流程（hash 条目）",
+  { skip: SKIP_POSIX },
+  async () =>
+    withUmask022(async () => {
+      const { root } = makeLayout("dsh-proj-long-id-trash-");
+      const store = new ProjectStore({ root }).load();
+      const longId = "长".repeat(120);
+      const projectName = "Long ID 项目 😀";
+      store.restoreProject({
+        project: {
+          id: longId,
+          name: projectName,
+          state: "active",
+          policy: { danger: { purgeAfterRetention: false } },
+        },
+        threads: [{ sessionId: "session-long", state: "idle" }],
+      });
+      store.save();
+      const contentDir = join(root, longId);
+      mkdirSync(join(contentDir, "memory"), { recursive: true });
+      writeFileSync(join(contentDir, "instructions.md"), "# long id\n");
+      writeFileSync(join(contentDir, "memory", "MEMORY.md"), "- long\n");
+      const workspaceDir = projectWorkspaceDir(root, longId);
+      mkdirSync(workspaceDir, { recursive: true });
+      writeFileSync(join(workspaceDir, "note.txt"), "workspace data\n");
+      assert.equal(initializePrivateStorage(root), true);
+      const trash = createProjectTrash({
+        getStore: () => store,
+        dataRoot: root,
+        sizeOf: (/** @type {string} */ dir) => privateTreeSizeSync(root, dir),
+      });
+
+      const fixedNow = Date.UTC(2027, 0, 1, 0, 0, 0, 0);
+      const realNow = Date.now;
+      /** @type {string} */
+      let entryId = "";
+      try {
+        Date.now = () => fixedNow;
+        const deletion = createProjectDeletion(deletionDeps(root, store));
+        const preview = await deletion.previewDeleteProject(longId);
+        assert.equal(preview.impact.hasContentDir, true);
+        assert.equal(preview.hasWorkspaceDir, true);
+        const deleted = await deletion.deleteProject(longId);
+        assert.equal(deleted.deleted, true);
+        entryId = String(deleted.trashDir.split("/").at(-1));
+      } finally {
+        Date.now = realNow;
+      }
+      assert.match(entryId, /^h~[0-9a-f]{64}-2027-01-01T00-00-00-000Z$/u);
+      assert.equal(isHashedTrashEntryName(entryId), true);
+      assert.equal(isSafeTrashEntryId(entryId), true);
+      assert.ok(entryId.length <= 200);
+      const manifest = JSON.parse(
+        readFileSync(join(root, "trash", entryId, "manifest.json"), "utf8"),
+      );
+      assert.equal(manifest.project.id, longId);
+      assert.equal(manifest.moved, true);
+      assert.equal(store.getProject(longId), undefined);
+      assert.equal(existsSync(join(root, "trash", entryId, "content", "instructions.md")), true);
+      assert.equal(existsSync(join(root, "trash", entryId, "workspace", "note.txt")), true);
+
+      const listed = trash.listTrash();
+      assert.equal(listed.entries.length, 1);
+      assert.equal(listed.entries[0].entryId, entryId);
+      assert.equal(listed.entries[0].projectId, longId);
+      assert.equal(listed.entries[0].name, projectName);
+      assert.equal(listed.entries[0].threadCount, 1);
+      assert.equal(listed.entries[0].restorable, true);
+      assert.ok(listed.entries[0].sizeBytes > 0);
+
+      const restored = trash.restoreTrash(entryId);
+      assert.equal(restored.ok, true);
+      assert.equal(restored.projectId, longId);
+      assert.equal(restored.name, projectName);
+      assert.equal(store.getProject(longId)?.name, projectName);
+      assert.equal(store.listThreads(longId)[0]?.sessionId, "session-long");
+      assert.equal(readFileSync(join(contentDir, "instructions.md"), "utf8"), "# long id\n");
+      assert.equal(readFileSync(join(contentDir, "memory", "MEMORY.md"), "utf8"), "- long\n");
+      assert.equal(readFileSync(join(workspaceDir, "note.txt"), "utf8"), "workspace data\n");
+      assert.equal(existsSync(join(root, "trash", entryId)), false);
+
+      // 再次删除：同一长 id 生成同一 hash 段但新时间戳的条目；deleteTrashEntry 走确认流程。
+      /** @type {string} */
+      let secondEntryId = "";
+      const realNow2 = Date.now;
+      try {
+        Date.now = () => fixedNow + 1500;
+        const deletedAgain = await createProjectDeletion(deletionDeps(root, store)).deleteProject(
+          longId,
+        );
+        secondEntryId = String(deletedAgain.trashDir.split("/").at(-1));
+      } finally {
+        Date.now = realNow2;
+      }
+      assert.notEqual(secondEntryId, entryId);
+      assert.equal(isHashedTrashEntryName(secondEntryId), true);
+      const secondDry = trash.deleteTrashEntry({ entryId: secondEntryId });
+      assert.equal(secondDry.ok, false);
+      assert.equal(secondDry.reason, "confirm-required");
+      assert.equal(existsSync(join(root, "trash", secondEntryId)), true);
+      const removed = trash.deleteTrashEntry({ entryId: secondEntryId, confirm: true });
+      assert.equal(removed.ok, true);
+      assert.equal(existsSync(join(root, "trash", secondEntryId)), false);
+      assert.equal(existsSync(contentDir), false);
+      assert.equal(existsSync(workspaceDir), false);
+    }),
+);
+
+test(
+  "真实模块：purgeTrash 按 manifest 归属两个不同长 ID hash 条目，dry-run/开关/confirm 只清目标",
+  { skip: SKIP_POSIX },
+  async () =>
+    withUmask022(async () => {
+      const { root } = makeLayout("dsh-proj-purge-long-hash-");
+      const store = new ProjectStore({ root }).load();
+      const idA = "甲".repeat(120);
+      const idB = "乙".repeat(120);
+      for (const [id, name, switchOn] of [
+        [idA, "Long A", true],
+        [idB, "Long B", false],
+      ]) {
+        store.restoreProject({
+          project: {
+            id,
+            name,
+            state: "active",
+            policy: { danger: { purgeAfterRetention: switchOn } },
+          },
+          threads: [],
+        });
+      }
+      store.save();
+      const oldNow = Date.parse("2020-01-01T00:00:00Z");
+      const entries = [idA, idB].map((/** @type {string} */ id, index) => {
+        const entry = trashDirFor({ dataRoot: root, projectId: id, now: oldNow + index });
+        mkdirSync(entry, { recursive: true });
+        writeFileSync(
+          join(entry, "manifest.json"),
+          JSON.stringify({
+            format: 1,
+            deletedAt: new Date(oldNow).toISOString(),
+            project: { id, name: index === 0 ? "Long A" : "Long B", state: "active" },
+            threads: [],
+          }),
+        );
+        return entry;
+      });
+      const entryA = String(entries[0]);
+      const entryB = String(entries[1]);
+      const nameA = String(entryA.split("/").at(-1));
+      const nameB = String(entryB.split("/").at(-1));
+      assert.equal(isHashedTrashEntryName(nameA), true);
+      assert.equal(isHashedTrashEntryName(nameB), true);
+      const trash = createProjectTrash({
+        getStore: () => store,
+        dataRoot: root,
+        sizeOf: (/** @type {string} */ dir) => privateTreeSizeSync(root, dir),
+      });
+      const dry = trash.purgeTrash({ dryRun: true, retentionDays: 1, projectId: idA });
+      assert.equal(dry.ok, true);
+      assert.deepEqual(
+        dry.eligible.map((/** @type {any} */ entry) => entry.name),
+        [nameA],
+      );
+      assert.equal(dry.purged.length, 0);
+      assert.equal(existsSync(entryA), true);
+      assert.equal(existsSync(entryB), true);
+      const noConfirm = trash.purgeTrash({ dryRun: false, retentionDays: 1, projectId: idA });
+      assert.equal(noConfirm.ok, false);
+      assert.equal(noConfirm.reason, "confirm-required");
+      assert.equal(existsSync(entryA), true);
+      const offB = trash.purgeTrash({
+        dryRun: false,
+        confirm: "purge",
+        retentionDays: 1,
+        projectId: idB,
+      });
+      assert.equal(offB.ok, false);
+      assert.equal(offB.reason, "switch-off");
+      assert.equal(existsSync(entryB), true);
+      const purgedA = trash.purgeTrash({
+        dryRun: false,
+        confirm: "purge",
+        retentionDays: 1,
+        projectId: idA,
+      });
+      assert.equal(purgedA.ok, true);
+      assert.deepEqual(purgedA.purged, [nameA]);
+      assert.equal(existsSync(entryA), false);
+      assert.equal(existsSync(entryB), true, "不能误删另一个长 ID 项目的条目");
+      assert.ok(purgedA.manifestPath && existsSync(purgedA.manifestPath));
+      const projectB = store.state.projects[idB];
+      projectB.policy.danger.purgeAfterRetention = true;
+      const purgedB = trash.purgeTrash({
+        dryRun: false,
+        confirm: "purge",
+        retentionDays: 1,
+        projectId: idB,
+      });
+      assert.equal(purgedB.ok, true);
+      assert.deepEqual(purgedB.purged, [nameB]);
+      assert.equal(existsSync(entryB), false);
+      assert.equal(
+        store.state.audit.some(
+          (/** @type {any} */ row) => row.action === "trash/purged" && row.count === 1,
+        ),
+        true,
+      );
+    }),
+);
+
+test(
+  "真实模块：hash 条目 manifest 为 symlink/坏 JSON 时 purge 过滤不跟随，全局清理也不删不可归属条目",
+  { skip: SKIP_POSIX },
+  async () =>
+    withUmask022(async () => {
+      const { base, root } = makeLayout("dsh-proj-purge-hash-manifest-");
+      const outside = join(base, "outside");
+      mkdirSync(outside);
+      const idA = "甲".repeat(120);
+      const idB = "乙".repeat(120);
+      const outsideText = JSON.stringify({
+        format: 1,
+        project: { id: idA, name: "Outside" },
+        threads: [],
+      });
+      const outsideManifest = join(outside, "manifest.json");
+      writeFileSync(outsideManifest, outsideText);
+      chmodSync(outsideManifest, 0o644);
+      const store = new ProjectStore({ root }).load();
+      for (const id of [idA, idB]) {
+        store.restoreProject({
+          project: {
+            id,
+            name: id === idA ? "A" : "B",
+            state: "active",
+            policy: { danger: { purgeAfterRetention: true } },
+          },
+          threads: [],
+        });
+      }
+      store.save();
+      const oldNow = Date.parse("2020-01-01T00:00:00Z");
+      const goodEntry = trashDirFor({ dataRoot: root, projectId: idA, now: oldNow });
+      const linkedEntry = trashDirFor({ dataRoot: root, projectId: idA, now: oldNow + 1000 });
+      const badEntry = trashDirFor({ dataRoot: root, projectId: idB, now: oldNow });
+      for (const entry of [goodEntry, linkedEntry, badEntry]) mkdirSync(entry, { recursive: true });
+      const manifestText = (/** @type {string} */ id) =>
+        JSON.stringify({
+          format: 1,
+          deletedAt: new Date(oldNow).toISOString(),
+          project: { id, name: "X", state: "active" },
+          threads: [],
+        });
+      writeFileSync(join(goodEntry, "manifest.json"), manifestText(idA));
+      symlinkSync(outsideManifest, join(linkedEntry, "manifest.json"), "file");
+      writeFileSync(join(badEntry, "manifest.json"), '{"format":1,"project":');
+      const goodName = String(goodEntry.split("/").at(-1));
+      const linkedName = String(linkedEntry.split("/").at(-1));
+      const badName = String(badEntry.split("/").at(-1));
+      const trash = createProjectTrash({
+        getStore: () => store,
+        dataRoot: root,
+        sizeOf: (/** @type {string} */ dir) => privateTreeSizeSync(root, dir),
+      });
+      const dryA = trash.purgeTrash({ dryRun: true, retentionDays: 1, projectId: idA });
+      assert.deepEqual(
+        dryA.eligible.map((/** @type {any} */ entry) => entry.name),
+        [goodName],
+        "symlink manifest 不跟随，也不能被算进目标过滤",
+      );
+      const dryB = trash.purgeTrash({ dryRun: true, retentionDays: 1, projectId: idB });
+      assert.deepEqual(dryB.eligible, [], "坏 JSON manifest 不匹配任何目标");
+      const dryGlobal = trash.purgeTrash({ dryRun: true, retentionDays: 1 });
+      assert.deepEqual(
+        dryGlobal.eligible.map((/** @type {any} */ entry) => entry.name),
+        [goodName],
+        "全局清理只纳入能确认归属的条目",
+      );
+      const purged = trash.purgeTrash({
+        dryRun: false,
+        confirm: "purge",
+        retentionDays: 1,
+        projectId: idA,
+      });
+      assert.equal(purged.ok, true);
+      assert.deepEqual(purged.purged, [goodName]);
+      assert.equal(existsSync(goodEntry), false);
+      assert.equal(existsSync(linkedEntry), true);
+      assert.equal(existsSync(badEntry), true);
+      assert.equal(lstatSync(join(linkedEntry, "manifest.json")).isSymbolicLink(), true);
+      assert.equal(readFileSync(outsideManifest, "utf8"), outsideText);
+      const global = trash.purgeTrash({ dryRun: false, confirm: "purge", retentionDays: 1 });
+      assert.equal(global.ok, true);
+      assert.deepEqual(global.purged, []);
+      assert.equal(existsSync(linkedEntry), true, "不可归属的 symlink manifest 条目保留");
+      assert.equal(existsSync(badEntry), true, "不可归属的坏 JSON 条目保留");
+      assert.equal(existsSync(join(root, "trash", linkedName)), true);
+      assert.equal(existsSync(join(root, "trash", badName)), true);
     }),
 );

@@ -110,11 +110,19 @@ describe("生命周期保护：在跑/等你的线程不许被回收/归档清�
     assert.match(del, /worktrees: preview\.worktrees/u);
   });
 
-  it("purgeTrash 枚举整个 trash 根（不是按现存项目过滤）", () => {
+  it("purgeTrash 枚举整个 trash 根（不是按现存项目过滤），hash 条目按 manifest 归属", () => {
     const start = projectTrashSource.indexOf("  function purgeTrash(");
     assert.ok(start >= 0, "purgeTrash 现在在 lib/project-trash.js");
     const region = projectTrashSource.slice(start, start + 5000);
-    assert.match(region, /trashProjectIdOf\(/u);
+    assert.match(region, /trashEntryProjectIdOf\(/u);
+    assert.match(
+      region,
+      /projectId === ""/u,
+      "无法确认项目的条目（含坏 manifest hash 条目）不能进入清理",
+    );
+    assert.match(projectTrashSource, /function trashEntryProjectIdOf\(/u);
+    assert.match(projectTrashSource, /manifestProjectIdOf\(dataRoot, dir\)/u);
+    assert.match(projectTrashSource, /isHashedTrashEntryName\(name\)/u);
     assert.doesNotMatch(region, /names\.startsWith/u);
   });
 
